@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.5.2
+
+### Fixed
+- **NAS-Paket-Updates (Synology):** `extra_values` geht jetzt als JSON-Zeichenkette (`"{}"`) an DSM; als Objekt (`{}`) lehnte `Installation.install` mit `{"name": "extra_values", "reason": "type"}` ab. Betrifft die Installation der geladenen Datei (Ausweichweg nach 4501 bei `upgrade`) und die direkte Installation des RIMPERIO-Pakets. Neuer Zwischenversuch `upgrade` mit `path` der geladenen Datei; der Versuch mit JSON-kodierter `task_id` entfällt (brachte am NAS dasselbe 4501).
+
 ## 0.5.1
 
 ### Fixed

@@ -101,6 +101,10 @@ class DsmTest(unittest.TestCase):
             if m == "upgrade":
                 return httpx.Response(200, json={"success": False, "error": {"code": 4501}})
             if m == "install":
+                # Wie DSM: extra_values muss eine JSON-Zeichenkette sein, kein Objekt.
+                if not isinstance(json.loads(f["extra_values"]), str):
+                    return httpx.Response(200, json={"success": False, "error": {
+                        "code": 120, "errors": {"name": "extra_values", "reason": "type"}}})
                 state["version"] = "1.9.1-20813"
                 return httpx.Response(200, json={"success": True, "data": {"packageName": "SAS"}})
             return httpx.Response(200, json={"success": True, "data": {}})
@@ -111,7 +115,7 @@ class DsmTest(unittest.TestCase):
         asyncio.run(nas.synology_update_package(self._pkg_dsm(handler), pkg, logs.append))
         upgrades = [c for c in calls if c["method"] == "upgrade"]
         self.assertEqual(len(upgrades), 2)
-        self.assertEqual(json.loads(upgrades[1]["task_id"]), "@SYNOPKG_DOWNLOAD_SAS")
+        self.assertEqual(upgrades[1]["path"], "/volume1/@tmp/synopkg/download.x/@SYNOPKG_DOWNLOAD_SAS")
         inst = [c for c in calls if c["method"] == "install" and "path" in c][0]
         self.assertEqual(inst["path"], "/volume1/@tmp/synopkg/download.x/@SYNOPKG_DOWNLOAD_SAS")
         self.assertEqual(inst["volume_path"], "/volume2")

@@ -671,6 +671,10 @@ async def _wait(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+# Leere Zusatzangaben fuer Installation.install/upgrade - als JSON-Zeichenkette kodiert.
+_EXTRA_VALUES = json.dumps(json.dumps({}))
+
+
 def _json_str(v: Any) -> Any:
     """Wie die DSM-Oberflaeche: Zeichenketten JSON-kodiert ("name" statt name)."""
     return json.dumps(v) if isinstance(v, str) else v
@@ -778,15 +782,16 @@ async def synology_update_package(dsm: Synology, pkg: dict, log) -> None:
         volume = pre.get("volume_path") or ""
 
     log(f"{pid}: installiere …")
-    common = dict(type=0, check_codesign=False, installrunpackage=True, extra_values=json.dumps({}))
-    attempts: List[Tuple[str, str, dict]] = [
-        ("upgrade", "", dict(common, force=False, task_id=task_id)),
-        ("upgrade", "DSM-Kodierung", dict(common, force=False, task_id=json.dumps(task_id),
-                                          extra_values=json.dumps(json.dumps({})))),
-    ]
+    # extra_values will DSM als JSON-Zeichenkette ("{}"), ein JSON-Objekt ({}) lehnt
+    # install mit {"name": "extra_values", "reason": "type"} ab.
+    common = dict(type=0, check_codesign=False, installrunpackage=True, extra_values=_EXTRA_VALUES)
+    attempts: List[Tuple[str, str, dict]] = [("upgrade", "", dict(common, force=False, task_id=task_id))]
     if filename:
-        attempts.append(("install", "Datei aus dem Download", dict(common, force=True, path=filename,
-                                                                    volume_path=volume or "/volume1")))
+        attempts += [
+            ("upgrade", "mit Dateipfad", dict(common, force=False, task_id=task_id, path=filename)),
+            ("install", "Datei aus dem Download", dict(common, force=True, path=filename,
+                                                       volume_path=volume or "/volume1")),
+        ]
     res: Any = None
     errors: List[str] = []
     for method, label, params in attempts:
@@ -1532,7 +1537,7 @@ async def install_spk(db: AsyncSession, nas: NasDevice, data: bytes, filename: s
             volume = (vlist[0].get("volume_path") if vlist else "") or "/volume1"
         res = await dsm.call(api, "install", version=1, type=0, volume_path=volume or "/volume1", path=path,
                              task_id=task_id, check_codesign=False, force=True, installrunpackage=True,
-                             extra_values=json.dumps({}), timeout=600)
+                             extra_values=_EXTRA_VALUES, timeout=600)
         return {"ok": True, "message": "Installiert – im DSM-Paketzentrum als „RIMPERIO Agent“ sichtbar. "
                                        "Der Agent meldet sich in einer Minute unter Geräte → Rechner.",
                 "detail": res if isinstance(res, dict) else {}}
