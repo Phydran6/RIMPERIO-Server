@@ -6,6 +6,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - **NAS-Paket-Updates (Synology):** `Installation.upgrade` scheiterte mit 4501, obwohl der Download „fertig“ war. Jetzt: Status-Antwort mit `success: false` gilt als Fehler; `Download.check` liefert Version und Datei – passt die Version nicht (liegengebliebener Download eines früheren Versuchs), wird er gelöscht (`Installation.delete`) und neu geladen; `Installation.check` vorab (Volume). Lehnt DSM `upgrade` ab, folgen `upgrade` mit JSON-kodierten Angaben und zuletzt `install` der geladenen Datei (`path`, `volume_path`, `force`) wie bei einer manuellen Installation. Danach wird die installierte Version nachgeprüft (bis 3 min); „Erfolg“ ohne neue Version gilt als Fehler. Das Protokoll nennt Download-Dauer, geprüfte Datei und jeden abgelehnten Versuch; Paketzentrum-Fehler tragen ihre Nummer.
+- **Backup-Aufträge:** `keep_last` = 0 wurde mit 422 abgelehnt (`ge=1`), obwohl die Oberfläche 0 anbot. 0 heißt jetzt „nur nach `keep_days`“, die neueste Sicherung bleibt immer; sind `keep_last` und `keep_days` beide 0, kommt eine verständliche Meldung.
 - **Tests:** `tests/test_nas_dsm.py` (4501 → Installation der Datei, liegengebliebener Download, Versionsprüfung).
 
 ## 0.5.0
