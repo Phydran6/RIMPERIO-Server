@@ -1,0 +1,51 @@
+# ---------------------------------------------------------------------------
+# Datei:        .github/workflows/branch-cleanup.yml
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.11.28.23.55.00
+# Beschreibung: Löscht von Hand gestartet (Actions → Branches aufräumen → Run
+#               workflow) alle Branches, deren Commits vollständig in main
+#               stecken. Branches mit eigenen Commits bleiben stehen und werden
+#               im Protokoll genannt. „Nur anzeigen“ löscht nichts.
+# ---------------------------------------------------------------------------
+name: Branches aufräumen
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Nur anzeigen, nichts löschen"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gemergte Branches löschen
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          deleted=0; kept=0
+          for ref in $(git for-each-ref --format='%(refname:short)' refs/remotes/origin/); do
+            b="${ref#origin/}"
+            case "$b" in main|HEAD|origin) continue ;; esac
+            ahead=$(git rev-list --count "origin/main..$ref")
+            if [ "$ahead" -gt 0 ]; then
+              echo "behalten: $b ($ahead Commit(s) nicht in main)"; kept=$((kept + 1)); continue
+            fi
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "würde löschen: $b"
+            else
+              git push origin --delete "$b" && echo "gelöscht: $b"
+            fi
+            deleted=$((deleted + 1))
+          done
+          echo "Fertig: $deleted gelöscht, $kept behalten."
