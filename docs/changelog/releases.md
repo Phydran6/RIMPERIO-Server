@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.5.1 (2026-11-28) – NAS-Paket-Updates
+
+- **Paket-Updates auf Synology laufen durch:** Scheitert das Aktualisieren nach dem Download (DSM-Fehler 4501),
+  installiert RIMPERIO die geladene Datei so, wie es eine manuelle Installation tun würde. Ein alter, liegengebliebener
+  Download wird erkannt und neu geladen, und erst wenn DSM die neue Version meldet, gilt das Update als erledigt.
+
 ## v0.5.0 (2026-11-28) – NAS an einem anderen Standort, nur über HTTPS
 
 - **Kein VPN, kein offener Port:** Ein NAS, das der RIMPERIO-Server nicht erreicht (anderes Netz, anderer Ort),
