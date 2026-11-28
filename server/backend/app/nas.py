@@ -413,8 +413,9 @@ class Synology:
         if not data.get("success"):
             err = data.get("error") or {}
             code = int(err.get("code", 0) or 0)
-            text = DSM_ERRORS.get(code) or (PACKAGE_ERRORS.get(code) if api.startswith("SYNO.Core.Package") else None) \
-                or f"Fehler {code}"
+            text = DSM_ERRORS.get(code) or f"Fehler {code}"
+            if api.startswith("SYNO.Core.Package") and code in PACKAGE_ERRORS:
+                text = f"{PACKAGE_ERRORS[code]} (Fehler {code})"
             extra = err.get("errors")
             if isinstance(extra, (dict, list)) and extra:
                 text += f" ({json.dumps(extra, ensure_ascii=False)[:200]})"
@@ -675,44 +676,143 @@ def _json_str(v: Any) -> Any:
     return json.dumps(v) if isinstance(v, str) else v
 
 
-async def synology_update_package(dsm: Synology, pkg: dict, log) -> None:
-    """Ein Paket aktualisieren: herunterladen, pruefen, upgraden."""
-    if not pkg.get("link"):
-        raise NasError(f"{pkg['id']}: kein Download-Link im Paketzentrum – bitte im DSM-Paketzentrum aktualisieren "
-                       "(kostenpflichtige oder Drittanbieter-Pakete lassen sich nicht aus der Ferne laden).")
-    log(f"{pkg['id']}: Download {pkg.get('installed')} → {pkg.get('available')}")
-    params = dict(operation="install", type=0, blqinst=False, url=pkg["link"], name=pkg["id"],
+async def _installed_version(dsm: Synology, pid: str) -> Optional[str]:
+    """Installierte Version eines Pakets laut DSM (None, wenn nicht ermittelbar)."""
+    if not dsm.has("SYNO.Core.Package"):
+        return None
+    data, _ = await dsm.try_call("SYNO.Core.Package", "get", id=pid)
+    if isinstance(data, dict) and data.get("version"):
+        return str(data["version"])
+    data, _ = await dsm.try_call("SYNO.Core.Package", "list")
+    for p in (data or {}).get("packages") or []:
+        if p.get("id") == pid:
+            return str(p.get("version") or "")
+    return None
+
+
+def _brief(d: Any, keys: Tuple[str, ...]) -> str:
+    """Die fuer die Fehlersuche wichtigen Felder einer DSM-Antwort, knapp."""
+    if not isinstance(d, dict):
+        return str(d)[:200]
+    return ", ".join(f"{k}={d[k]}" for k in keys if d.get(k) not in (None, "")) or "keine Angaben"
+
+
+async def _pkg_download(dsm: Synology, pkg: dict, log) -> Tuple[str, dict, dict]:
+    """Paket aufs NAS laden. Liefert (task_id, letzter Status, Download.check)."""
+    pid = pkg["id"]
+    api = "SYNO.Core.Package.Installation"
+    params = dict(operation="install", type=0, blqinst=False, url=pkg["link"], name=pid,
                   checksum=pkg.get("md5", ""), filesize=str(pkg.get("size", "")))
     try:
-        data = await dsm.call("SYNO.Core.Package.Installation", "install", version=1, **params)
+        data = await dsm.call(api, "install", version=1, **params)
     except NasError as exc:
         # Manche DSM-Staende lesen die Angaben nur JSON-kodiert (so schickt sie die eigene Oberflaeche).
         if exc.code not in (101, 114, 120, 4500, 4501):
             raise
-        log(f"{pkg['id']}: zweiter Versuch mit DSM-Kodierung ({exc})")
-        data = await dsm.call("SYNO.Core.Package.Installation", "install", version=1,
-                              **{k: _json_str(v) for k, v in params.items()})
+        log(f"{pid}: zweiter Versuch mit DSM-Kodierung ({exc})")
+        data = await dsm.call(api, "install", version=1, **{k: _json_str(v) for k, v in params.items()})
     task_id = (data or {}).get("taskid") or (data or {}).get("task_id")
     if not task_id:
-        raise NasError(f"{pkg['id']}: DSM hat den Download nicht gestartet (Antwort: {str(data)[:200]}).")
+        raise NasError(f"{pid}: DSM hat den Download nicht gestartet (Antwort: {str(data)[:200]}).")
+    started = asyncio.get_running_loop().time()
+    st: dict = {}
     for _ in range(360):                          # bis 30 min
-        st = await dsm.call("SYNO.Core.Package.Installation", "status", version=1, task_id=task_id) or {}
-        if str(st.get("status", "")).lower() in ("error", "failed", "fail", "broken"):
-            raise NasError(f"{pkg['id']}: Download fehlgeschlagen ({st.get('status')}"
-                           + (f", Fehler {st['error']}" if st.get("error") else "") + ").")
+        st = await dsm.call(api, "status", version=1, task_id=task_id) or {}
+        if str(st.get("status", "")).lower() in ("error", "failed", "fail", "broken") or st.get("success") is False:
+            raise NasError(f"{pid}: Download fehlgeschlagen ("
+                           + _brief(st, ("status", "error", "error_code", "progress", "remote_link")) + ").")
         if st.get("finished"):
             break
         await _wait(5)
     else:
-        raise NasError(f"{pkg['id']}: Download nach 30 Minuten nicht fertig.")
+        raise NasError(f"{pid}: Download nach 30 Minuten nicht fertig.")
+    secs = asyncio.get_running_loop().time() - started
+    log(f"{pid}: Download fertig nach {secs:.0f} s ({_brief(st, ('progress', 'size', 'tmp_folder'))})")
+    chk: dict = {}
     if dsm.has("SYNO.Core.Package.Installation.Download"):
-        chk, err = await dsm.try_call("SYNO.Core.Package.Installation.Download", "check", version=1, taskid=task_id)
+        res, err = await dsm.try_call("SYNO.Core.Package.Installation.Download", "check", version=1, taskid=task_id)
         if err:
-            log(f"{pkg['id']}: Prüfung des Downloads: {err}")
-    log(f"{pkg['id']}: installiere …")
-    res = await dsm.call("SYNO.Core.Package.Installation", "upgrade", version=1, type=0, check_codesign=False,
-                         force=False, installrunpackage=True, task_id=task_id, extra_values={}, timeout=900)
-    log(f"{pkg['id']}: {(res or {}).get('message') or 'aktualisiert'}")
+            log(f"{pid}: Prüfung des Downloads: {err}")
+        elif isinstance(res, dict):
+            chk = res
+            log(f"{pid}: Download geprüft ({_brief(chk, ('version', 'status', 'status_description', 'filename'))})")
+    return str(task_id), st, chk
+
+
+async def _pkg_discard_download(dsm: Synology, st: dict, chk: dict, task_id: str) -> None:
+    path = chk.get("filename") or (f"{st['tmp_folder']}/{task_id}" if st.get("tmp_folder") else "")
+    if path:
+        await dsm.try_call("SYNO.Core.Package.Installation", "delete", version=1, path=path)
+
+
+async def synology_update_package(dsm: Synology, pkg: dict, log) -> None:
+    """Ein Paket aktualisieren: herunterladen, pruefen, upgraden, Version nachpruefen.
+
+    Ablauf wie die DSM-Oberflaeche (Installation.install -> status -> Download.check ->
+    Installation.check -> Installation.upgrade). Lehnt DSM das ``upgrade`` ab (z. B. 4501),
+    wird es noch JSON-kodiert und zuletzt als ``install`` der geladenen Datei versucht -
+    so wie eine manuelle Installation eines neueren .spk."""
+    pid = pkg["id"]
+    if not pkg.get("link"):
+        raise NasError(f"{pid}: kein Download-Link im Paketzentrum – bitte im DSM-Paketzentrum aktualisieren "
+                       "(kostenpflichtige oder Drittanbieter-Pakete lassen sich nicht aus der Ferne laden).")
+    api = "SYNO.Core.Package.Installation"
+    log(f"{pid}: Download {pkg.get('installed')} → {pkg.get('available')}")
+    task_id, st, chk = await _pkg_download(dsm, pkg, log)
+    # Ein alter, liegengebliebener Download-Auftrag (frueherer Versuch) meldet sofort
+    # "fertig", die Datei ist aber eine andere Version oder schon weg -> verwerfen, neu laden.
+    want = pkg.get("available") or ""
+    stale = bool(chk.get("version") and want and version_key(str(chk["version"])) != version_key(want))
+    if stale:
+        log(f"{pid}: geladene Datei passt nicht (Version {chk.get('version') or '?'} statt {want}) – lade neu")
+        await _pkg_discard_download(dsm, st, chk, task_id)
+        task_id, st, chk = await _pkg_download(dsm, pkg, log)
+    filename = chk.get("filename") or (f"{st['tmp_folder']}/{task_id}" if st.get("tmp_folder") else "")
+
+    volume = ""
+    pre, err = await dsm.try_call(api, "check", version=1, id=pid, install_type="", install_on_cold_storage=False,
+                                  blCheckDep=False, replacepkgs=json.dumps({}))
+    if err:
+        log(f"{pid}: Vorprüfung: {err}")
+    elif isinstance(pre, dict):
+        volume = pre.get("volume_path") or ""
+
+    log(f"{pid}: installiere …")
+    common = dict(type=0, check_codesign=False, installrunpackage=True, extra_values=json.dumps({}))
+    attempts: List[Tuple[str, str, dict]] = [
+        ("upgrade", "", dict(common, force=False, task_id=task_id)),
+        ("upgrade", "DSM-Kodierung", dict(common, force=False, task_id=json.dumps(task_id),
+                                          extra_values=json.dumps(json.dumps({})))),
+    ]
+    if filename:
+        attempts.append(("install", "Datei aus dem Download", dict(common, force=True, path=filename,
+                                                                    volume_path=volume or "/volume1")))
+    res: Any = None
+    errors: List[str] = []
+    for method, label, params in attempts:
+        try:
+            res = await dsm.call(api, method, version=1, timeout=900, **params)
+            break
+        except NasError as exc:
+            errors.append(str(exc))
+            if exc.code in (105, 4503, 4504, 4505, 4506, 4508):    # Weitere Versuche aendern daran nichts.
+                break
+            log(f"{pid}: {method}{' (' + label + ')' if label else ''} abgelehnt: {exc}")
+    if res is None:
+        await _pkg_discard_download(dsm, st, chk, task_id)
+        raise NasError("; ".join(dict.fromkeys(errors)))
+
+    # Nachpruefen: DSM meldet Erfolg, ehe das Paket wieder laeuft - kurz warten.
+    now = None
+    for _ in range(36):                           # bis 3 min
+        now = await _installed_version(dsm, pid)
+        if now is None or not want or version_key(now) >= version_key(want):
+            break
+        await _wait(5)
+    if now is not None and want and version_key(now) < version_key(want):
+        raise NasError(f"{pid}: DSM meldet Erfolg, installiert ist aber weiterhin {now} (erwartet {want}).")
+    msg = (res or {}).get("message") if isinstance(res, dict) else None
+    log(f"{pid}: aktualisiert auf {now or want}" + (f" ({msg})" if msg else ""))
 
 
 async def synology_start_dsm_update(dsm: Synology, log) -> None:

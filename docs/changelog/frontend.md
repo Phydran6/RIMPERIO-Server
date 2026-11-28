@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.5.1
+
+### Fixed
+- **Backup-Auftrag:** „Behalten (letzte n)“ erlaubt 0 (= nur nach Tagen); sind beide Werte 0, meldet das Formular das vor dem Speichern. Prüffehler der API laufen über `formatDetail()` in `stores/auth.js`.
+
 ## 0.5.0
 
 ### Added
