@@ -31,6 +31,9 @@ class SpkTest(unittest.TestCase):
         info = spk["INFO"][1].decode()
         self.assertIn('dsmuidir="ui"', info)
         self.assertIn('dsmappname="com.rimperio.agent"', info)
+        for want in ('maintainer="Phydran6"', 'distributor="Phydran6"', 'maintainer_url="https://github.com/Phydran6"',
+                     'distributor_url="https://github.com/Phydran6/RIMPERIO-Server"'):
+            self.assertIn(want, info)
         for line in info.strip().splitlines():          # key="value", kein weiteres " im Wert
             key, _, value = line.partition("=")
             self.assertTrue(value.startswith('"') and value.endswith('"') and value.count('"') == 2, line)

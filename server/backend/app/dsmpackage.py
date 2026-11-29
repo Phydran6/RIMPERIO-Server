@@ -197,7 +197,10 @@ UI_CONFIG = {".url": {APP_ID: {
     "allUsers": False, "grantPrivilege": "local", "advanceGrantPrivilege": True,
 }}}
 ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
-PROJECT_URL = "https://github.com/Phydran6/RIMPERIO-Server"
+# Entwickler und Herausgeber wie beim Windows-Agent (MSI "Manufacturer", versioninfo "CompanyName").
+AUTHOR = "Phydran6"
+AUTHOR_URL = "https://github.com/Phydran6"
+PROJECT_URL = AUTHOR_URL + "/RIMPERIO-Server"
 DESC_GER = ("Verbindet dieses NAS mit RIMPERIO: Live-Werte, Inventur, Befehle, Checks und Logs. Zustand, "
             "Server-Adresse und Einladung: App „RIMPERIO Agent“ im Hauptmenü. Updates: neues Paket aus RIMPERIO "
             "(Geräte → NAS → „RIMPERIO auf dem NAS“).")
@@ -278,11 +281,11 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
                 _add(t, f"ui/images/icon_{size}.png", icon.read_bytes())
     info = {
         "package": PACKAGE, "version": version, "os_min_ver": "7.0-40000", "arch": "noarch",
-        "displayname": "RIMPERIO Agent", "maintainer": "RIMPERIO", "distributor": "RIMPERIO",
+        "displayname": "RIMPERIO Agent", "maintainer": AUTHOR, "distributor": AUTHOR,
         "description": DESC_GER, "description_ger": DESC_GER,
         "description_enu": "Connects this NAS to RIMPERIO: live metrics, inventory, commands, checks and logs. "
                            "Status, server address and invitation: app “RIMPERIO Agent” in the main menu.",
-        "maintainer_url": PROJECT_URL, "distributor_url": PROJECT_URL,
+        "maintainer_url": AUTHOR_URL, "distributor_url": PROJECT_URL,
         "support_url": PROJECT_URL + "/blob/main/docs/rmm/nas.md", "thirdparty": "yes",
         "startable": "yes", "ctl_stop": "yes", "silent_upgrade": "yes", "install_dep_services": "",
         "dsmuidir": "ui", "dsmappname": APP_ID,

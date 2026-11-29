@@ -369,4 +369,6 @@ Anhalten und Starten geht dort ebenfalls.</p></section>
 <section class="card"><h2>Protokoll <span class="muted">(letzte Zeilen)</span></h2>
 {{if .Log}}<pre>{{.Log}}</pre>{{else}}<p class="muted">Noch keine Einträge.</p>{{end}}
 <p class="muted">Konfiguration: {{.ConfigPath}}</p></section>
+<p class="muted" style="margin-top:16px">RIMPERIO von <a href="https://github.com/Phydran6" target="_blank" rel="noopener">Phydran6</a> ·
+<a href="https://github.com/Phydran6/RIMPERIO-Server" target="_blank" rel="noopener">github.com/Phydran6/RIMPERIO-Server</a></p>
 </main></body></html>`))
