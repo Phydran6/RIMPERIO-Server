@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.20.22.00.00
+# Version:      2026.11.29.12.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -173,6 +173,11 @@ jobs:
           check "Konto erreicht das Hilfsskript"  'sudo -u rimperio sudo -n $H version | grep -q rimperio'
           check "Konto bekommt sonst kein root"   '! sudo -u rimperio sudo -n /usr/bin/id >/dev/null 2>&1'
           check "Hilfsskript: keine Paketdateien" '! sudo -u rimperio sudo -n $H pkg-upgrade evil.deb >/dev/null 2>&1'
+          # Ein Agent für alles: Er liest das Journal selbst und liefert die Logs.
+          check "Dienst darf das Journal lesen"   'grep -Eq "^SupplementaryGroups=.*(systemd-journal|adm)" /etc/systemd/system/rimperio-agent.service'
+          sleep 5
+          logger -t smoke "agentlogs-rimperio-test"
+          check_or_diag "Agent liefert das Journal selbst" 'wait_for "log_arrived agentlogs-rimperio-test" 90' 'sudo journalctl -u rimperio-agent -n 9 --no-pager -o cat'
           check "Hilfsskript: keine Pfade"        '! sudo -u rimperio sudo -n $H pkg-upgrade ./evil >/dev/null 2>&1'
           check "Hilfsskript: keine Optionen"     '! sudo -u rimperio sudo -n $H pkg-upgrade -o APT::Update::Pre-Invoke::=id >/dev/null 2>&1'
           check "Hilfsskript: installiert nichts Neues" 'sudo -u rimperio sudo -n $H pkg-upgrade hello >/dev/null 2>&1; ! dpkg -s hello >/dev/null 2>&1'
@@ -293,7 +298,7 @@ jobs:
           INVITE7=$(invite smoke7); INVITE8=$(invite smoke8)
           must alter-Log-Installer sudo bash /tmp/old-log.sh --mode https --yes --fqdn 127.0.0.1 --port 8443 --insecure --token "$INVITE7"
           check "Alter Log-Agent läuft als root"  '[ "$(runs_as rimperio-agent)" = root ] && grep -q rimperio_agent.py /etc/systemd/system/rimperio-agent.service'
-          install_rmm --secret "$INVITE8"
+          install_rmm --secret "$INVITE8" --keep-log-agent
           check "Alter Log-Agent umbenannt, läuft weiter" 'systemctl is-active --quiet rimperio-log-agent && grep -q rimperio_agent.py /etc/systemd/system/rimperio-log-agent.service'
           check "Fernwartung daneben als rimperio" '[ "$(runs_as rimperio-agent)" = rimperio ]'
           must install-linux.sh sudo bash agent/logship/install-linux.sh --yes   # ohne Token: übernimmt die alte Einrichtung
@@ -305,6 +310,19 @@ jobs:
           uninstall_log
           uninstall_rmm
           check "Zum Schluss alles weg"            'all_gone && ! test -e /etc/systemd/system/rimperio-log-agent.service'
+
+          # 7b') Dasselbe ohne --keep-log-agent: Der Agent löst den alten Log-Agent
+          #      ab und liefert die Logs selbst.
+          INVITE10=$(invite smoke10); INVITE11=$(invite smoke11)
+          must alter-Log-Installer sudo bash /tmp/old-log.sh --mode https --yes --fqdn 127.0.0.1 --port 8443 --insecure --token "$INVITE10"
+          install_rmm --secret "$INVITE11"
+          check "Alter Log-Agent abgelöst"         '! test -e /etc/systemd/system/rimperio-log-agent.service && ! test -e /opt/rimperio-agent && ! grep -qs rimperio_agent.py /etc/systemd/system/rimperio-agent.service'
+          check "Fernwartung läuft als rimperio"   '[ "$(runs_as rimperio-agent)" = rimperio ]'
+          sleep 5
+          logger -t smoke "agent-uebernimmt-test"
+          check_or_diag "Agent liefert nach Ablösung" 'wait_for "log_arrived agent-uebernimmt-test" 90' 'sudo journalctl -u rimperio-agent -n 9 --no-pager -o cat'
+          uninstall_rmm
+          check "Ablösung: danach alles weg"       'all_gone && ! test -e /etc/systemd/system/rimperio-log-agent.service'
 
           # 7c) Log-Agent: /opt/rimperio-logship, als root, Dienst rimperio-logship
           #     (Stand 2026.11.18 auf main, nie getaggt - also über den Commit)

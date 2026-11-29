@@ -737,7 +737,7 @@ rescue_old_log_agent() {
 # bleibt liegen — der Agent macht dort weiter, ohne Lücke und ohne Doppel.
 # Konfiguration samt Log-Schlüssel und Programm verschwinden.
 take_over_log_agent() {
-    local unit name
+    local unit name old_dir
     for unit in "$LOG_UNIT" /etc/systemd/system/rimperio-logship.service; do
         [ -f "$unit" ] || continue
         name="$(basename "$unit" .service)"
@@ -745,9 +745,15 @@ take_over_log_agent() {
             warn "Der Log-Agent $name bleibt (--keep-log-agent). Solange er läuft, schickt der Agent selbst keine Logs."
             continue
         fi
+        # Ältere Fassungen lagen als root unter /opt/rimperio-agent bzw.
+        # /opt/rimperio-logship - samt Log-Schlüssel. Mit dem Dienst gehen sie.
+        old_dir="$(grep -o '/opt/rimperio-\(agent\|logship\)/' "$unit" 2>/dev/null | head -n1 || true)"
         timeout 30 systemctl stop "$name" 2>/dev/null || true
         systemctl disable "$name" >/dev/null 2>&1 || true
         rm -f "$unit"
+        case "$old_dir" in
+            /opt/rimperio-agent/|/opt/rimperio-logship/) rm -rf "$old_dir" ;;
+        esac
         say "Log-Agent $name abgelöst — der Agent liest das Journal jetzt selbst (Leseposition übernommen)."
     done
     if [ "$KEEP_LOG_AGENT" != 1 ]; then
