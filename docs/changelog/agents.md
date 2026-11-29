@@ -2,6 +2,16 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## Unreleased — Logs über den Agent
+
+### Added
+- **Ein Agent für alles: Logs** (`internal/core/logship.go`, `logs_linux.go`, `logs_windows.go`, `logs_parse.go`): Der Agent liest die Logs seines Rechners und schickt sie an `/api/rmm/agent/logs` – Linux aus journald (`journalctl -o json --after-cursor`, Leseposition `var/agent-logs.cursor`), Windows aus dem Ereignisprotokoll über `wevtapi.dll` (EvtQuery/EvtRender/EvtFormatMessage, Leseposition je Kanal in `ProgramData\RIMPERIO\logs.pos`, geleerte Protokolle werden erkannt). An/aus und Mindeststufe kommen mit dem Check-in (`logs`); ein älterer Server schickt nichts – dann bleibt es aus. Pakete bis 500 Einträge, Position rückt erst nach Annahme vor; 5xx/Netz → dasselbe Paket mit wachsender Pause (bis 5 min), 503 mit Retry-After, 400/413/422 → verwerfen und weiter, 404 → älterer Server, später erneut. Auf einem Synology-Paket aus (DSM schickt per Syslog).
+- **Früherer Log-Agent:** Läuft noch `rimperio-log-agent` (Linux) bzw. die Aufgabe `RIMPERIOAgent` (Windows), schweigt der Agent. `install-agent.sh` löst ihn ab (Dienst weg, `lib/log-agent.py` und `etc/log-agent.json` gelöscht, Leseposition `var/log-agent.cursor` übernommen) und gibt dem Dienst die Gruppe `systemd-journal` (sonst `adm`); `--keep-log-agent` lässt ihn stehen. `install-agent.ps1` entfernt die alte Aufgabe samt Skript und Konfiguration; `-KeepLogAgent` lässt sie stehen.
+- **Tests:** `logship_test.go` (journald-JSON, Windows-XML inkl. Überwachung fehlgeschlagen, Senden mit allen Ausgängen, Position erst nach Erfolg, Schweigen bei altem Log-Agent), `logs_linux_test.go` (nachgebildetes journalctl, Übernahme der alten Leseposition, ungültiger Cursor).
+
+### Changed
+- `Client`: Fehlerantworten sind jetzt `*HTTPError` (Status, Text, Retry-After) – die Meldung bleibt gleich.
+
 ## 0.6.0 — Seite im DSM-Hauptmenü
 
 ### Added

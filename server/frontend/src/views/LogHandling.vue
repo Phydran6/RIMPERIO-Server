@@ -171,6 +171,21 @@
           <label>Fenster (Sekunden)<input v-model.number="dedup.window_seconds" type="number" min="0" max="3600" class="input" :disabled="!auth.isAdmin" /></label>
         </div>
         <button v-if="auth.isAdmin" class="btn btn-primary btn-sm mt-4" @click="saveDedup">Dubletten-Einstellung speichern</button>
+
+        <h3 class="card-title mt-4 mb-2">Logs über den RIMPERIO-Agent</h3>
+        <p class="rmm-muted mb-2">
+          Der Agent liest die Logs seines Rechners selbst (Linux: Journal, Windows: Ereignisprotokoll) und schickt sie mit —
+          kein zweiter Dienst, kein eigener Log-Schlüssel. Gilt für alle Rechner mit Agent, auch Proxmox-Knoten.
+        </p>
+        <div class="rmm-form">
+          <label><span><input v-model="agentLogs.enabled" type="checkbox" :disabled="!auth.isAdmin" /> eingeschaltet</span></label>
+          <label>Ab Stufe
+            <select v-model="agentLogs.min_level" class="select" :disabled="!auth.isAdmin">
+              <option v-for="lv in TIER_ORDER" :key="lv" :value="lv">{{ LEVEL_LABEL[lv] || lv }}</option>
+            </select>
+          </label>
+        </div>
+        <button v-if="auth.isAdmin" class="btn btn-primary btn-sm mt-4" @click="saveAgentLogs">Agent-Logs speichern</button>
       </div>
     </section>
 
@@ -235,6 +250,7 @@ const noise = ref(null)
 const rules = ref([])
 const tiers = ref({})
 const dedup = ref({ enabled: true, window_seconds: 300 })
+const agentLogs = ref({ enabled: true, min_level: 'info' })
 const hours = ref(24)
 const form = ref(null)
 const preview = ref(null)
@@ -283,9 +299,13 @@ async function openTopic(key) {
     topic.value = await auth.api(`/api/log-handling/category/${key}?hours=72&problems_only=${!topicsAll.value}`)
   })
 }
+async function loadAgentLogs() {
+  const s = await auth.api('/api/rmm/settings')
+  if (s && s.logs) agentLogs.value = { ...s.logs }
+}
 async function loadAll() {
   loading.value = true
-  await run(async () => { await Promise.all([loadOverview(), loadNoise(), loadTopics()]) })
+  await run(async () => { await Promise.all([loadOverview(), loadNoise(), loadTopics(), loadAgentLogs().catch(() => {})]) })
   loading.value = false
 }
 
@@ -344,6 +364,12 @@ async function saveDedup() {
   await run(async () => {
     dedup.value = await auth.api('/api/log-handling/dedup', { method: 'PUT', body: dedup.value })
   }, 'Gespeichert.')
+}
+
+async function saveAgentLogs() {
+  await run(async () => {
+    agentLogs.value = await auth.api('/api/rmm/settings/logs', { method: 'PUT', body: agentLogs.value })
+  }, 'Gespeichert – die Agents übernehmen es beim nächsten Check-in.')
 }
 
 onMounted(loadAll)

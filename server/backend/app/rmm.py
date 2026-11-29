@@ -110,6 +110,50 @@ async def set_thresholds(db: AsyncSession, values: dict) -> dict:
     return merged
 
 
+# --- Logs über den RIMPERIO-Agent -------------------------------------------------
+# Der Agent liest die Logs seines Rechners selbst (Linux: journald, Windows:
+# Ereignisprotokoll) und schickt sie an /api/rmm/agent/logs - ein Agent für
+# alles, kein zweiter Dienst und kein zweiter Schlüssel. Der Check-in sagt ihm,
+# ob und ab welcher Stufe. Je Gerät abschaltbar über extra_data["agent_logs"]
+# = "off" (etwa, wenn das Gerät seine Logs schon per Syslog schickt).
+LOGS_KEY = "rmm_agent_logs"
+LOG_LEVELS = ("debug", "info", "notice", "warning", "error", "critical")
+DEFAULT_LOGS = {"enabled": True, "min_level": "info"}
+
+
+async def get_log_shipping(db: AsyncSession) -> dict:
+    row = (await db.execute(select(Setting).where(Setting.key == LOGS_KEY))).scalar_one_or_none()
+    out = dict(DEFAULT_LOGS)
+    if row is not None and isinstance(row.value, dict):
+        out.update({k: v for k, v in row.value.items() if k in out})
+    if out.get("min_level") not in LOG_LEVELS:
+        out["min_level"] = DEFAULT_LOGS["min_level"]
+    out["enabled"] = bool(out.get("enabled"))
+    return out
+
+
+async def set_log_shipping(db: AsyncSession, values: dict) -> dict:
+    merged = {**await get_log_shipping(db), **{k: v for k, v in values.items() if k in DEFAULT_LOGS}}
+    if merged.get("min_level") not in LOG_LEVELS:
+        merged["min_level"] = DEFAULT_LOGS["min_level"]
+    merged["enabled"] = bool(merged.get("enabled"))
+    row = (await db.execute(select(Setting).where(Setting.key == LOGS_KEY))).scalar_one_or_none()
+    if row is None:
+        db.add(Setting(key=LOGS_KEY, value=merged,
+                       description="RMM: Logs über den RIMPERIO-Agent (an/aus, Mindeststufe)"))
+    else:
+        row.value = merged
+    await db.commit()
+    return merged
+
+
+def logs_for_agent(agent, shipping: dict) -> dict:
+    """Was der Check-in dem Agent zu Logs sagt."""
+    extra = agent.extra_data if isinstance(agent.extra_data, dict) else {}
+    enabled = shipping["enabled"] and str(extra.get("agent_logs") or "").lower() != "off"
+    return {"enabled": enabled, "min_level": shipping["min_level"]}
+
+
 # --- Status ---------------------------------------------------------------------
 
 def iso(dt: Optional[datetime]) -> Optional[str]:

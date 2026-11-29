@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -106,6 +107,8 @@ type CheckinResponse struct {
 	Commands     []PendingCommand `json:"commands"`
 	Checks       []CheckSpec      `json:"checks"`
 	Snmp         []SnmpTask       `json:"snmp"`
+	// Logs über den Agent. Fehlt bei älteren Servern — dann bleibt es aus.
+	Logs *LogSettings `json:"logs"`
 }
 
 type CommandResult struct {
@@ -121,6 +124,20 @@ type CheckResultOut struct {
 	Status  string `json:"status"` // pass | fail | unknown
 	Value   string `json:"value"`
 	Output  string `json:"output,omitempty"`
+}
+
+// HTTPError ist eine Antwort außerhalb von 2xx. Der Text entspricht der
+// früheren Fehlermeldung; dazu Status und Retry-After zum Auswerten.
+type HTTPError struct {
+	Method     string
+	Path       string
+	Status     int
+	Body       string
+	RetryAfter time.Duration
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("%s %s: HTTP %d: %s", e.Method, e.Path, e.Status, e.Body)
 }
 
 // doJSON schickt body als JSON und liest die Antwort in out (falls != nil).
@@ -155,7 +172,12 @@ func (c *Client) doJSON(method, path, bearer string, body, out any) error {
 		return ErrNoWait
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+		he := &HTTPError{Method: method, Path: path, Status: resp.StatusCode,
+			Body: strings.TrimSpace(string(data))}
+		if secs, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After"))); err == nil && secs > 0 {
+			he.RetryAfter = time.Duration(secs) * time.Second
+		}
+		return he
 	}
 	if out != nil && len(data) > 0 {
 		return json.Unmarshal(data, out)
@@ -229,6 +251,16 @@ func (c *Client) SendSnmpResults(results []SnmpResult) error {
 		return nil
 	}
 	return c.doJSON(http.MethodPost, "/api/rmm/agent/snmp-results", c.Token, results, nil)
+}
+
+// SendLogs schickt ein Paket Logzeilen (journald bzw. Ereignisprotokoll).
+func (c *Client) SendLogs(events []LogEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	return c.doJSON(http.MethodPost, "/api/rmm/agent/logs", c.Token, struct {
+		Events []LogEvent `json:"events"`
+	}{events}, nil)
 }
 
 // Unregister meldet den Agent beim Server ab. Der Server löscht dann Messwerte,

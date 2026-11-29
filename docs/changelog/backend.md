@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## Unreleased — Logs über den Agent
+
+### Added
+- **`POST /api/rmm/agent/logs`** (`app/routes/rmm.py`): Logzeilen vom RIMPERIO-Agent, angemeldet mit seinem persönlichen Token – kein eigener Log-Schlüssel. Bis 5000 Einträge, bei voller Platte 503 mit Retry-After.
+- **Check-in liefert `logs`** (`enabled`, `min_level`); Einstellung `rmm_agent_logs` (Standard: an, ab Info), `PUT /api/rmm/settings/logs`, in `GET /api/rmm/settings`. Je Gerät abschaltbar über `extra_data.agent_logs = "off"`.
+- **`POST /api/pve/hosts/{id}/nodes/{node}/install-agent`** (`app/routes/pveconsole.py`): installiert den RIMPERIO-Agent auf dem Proxmox-Knoten über die Knoten-Shell (termproxy, ohne SSH); Schlüssel und Standort werden auf harmlose Zeichen geprüft, Eintrag im Systemtagebuch.
+- **Tests:** `tests/test_agent_logs.py`.
+
+### Changed
+- **Abmelden/Entfernen des Agents:** Ein Gerät bleibt nur stehen, wenn es Logs aus anderen Quellen hat (Syslog, früherer Log-Agent, Sammler) oder einen eigenen Log-Schlüssel. Die eigenen Logs des Agents halten es nicht – sie bleiben nach dem Löschen ohne Gerätebezug in der Suche.
+- **`app/logingest.py`:** die Verarbeitung einer HTTPS-Lieferung (Sperrregeln, Dubletten, Wiederholungen, Duplikatschlüssel, Einfügen in Stücken) aus `main.py` herausgelöst – `/api/agents/ingest` und `/api/rmm/agent/logs` nutzen denselben Weg. `extra_data.ingested_via` ist `https` bzw. `agent`.
+
 ## 0.7.0
 
 ### Added
