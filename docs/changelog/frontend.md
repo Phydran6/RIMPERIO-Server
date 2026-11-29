@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.7.0
+
+### Added
+- **NAS-Seite → „RIMPERIO auf dem NAS (Paket)“:** Adresse der Paketquelle zum Kopieren und Anleitung für automatische Updates.
+
 ## 0.6.0
 
 ### Changed
