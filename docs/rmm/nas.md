@@ -99,6 +99,9 @@ verbundenen NAS). In DSM unter *Paket-Zentrum → Manuelle Installation* einspie
     (Zugangsschlüssel) meldet sich das NAS neu an; ohne bleibt die bestehende Anmeldung (z. B. wenn nur die Adresse
     des Servers wechselt). Danach startet der Agent neu.
   - *Agent neu starten*.
+- **Updates:** Das Paket kommt aus keiner Paketquelle; der Haken „Automatisch aktualisieren“ im Paket-Zentrum greift
+  deshalb nicht. Ein neues Paket aus RIMPERIO herunterladen (oder „Direkt auf dem NAS installieren“) und über das
+  vorhandene einspielen – die Anmeldung bleibt.
 - Konfiguration und Protokoll liegen unter `/var/packages/RIMPERIOAgent/var` (`etc/agent.json`, `agent.log`).
 
 **Paket nicht zu sehen?** Steht es nicht unter *Paket-Zentrum → Installiert*, ist die Installation gescheitert – DSM

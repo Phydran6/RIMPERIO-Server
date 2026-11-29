@@ -8,6 +8,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **DSM-Paket mit App im Hauptmenü** (`app/dsmpackage.py`): `ui/config` (App `com.rimperio.agent`, nur Administratoren), `ui/index.cgi` (übergibt an `rimperio-agent dsm-ui`; ist das Programm zu alt oder fehlt es, eine Hinweisseite), Symbole; INFO `dsmuidir`/`dsmappname`.
 
 ### Fixed
+- **INFO des Pakets:** Links zu Website und Hilfe (`maintainer_url`, `distributor_url`, `support_url` auf die NAS-Anleitung), `description_ger`, Beschreibung nennt die App und den Weg für Updates; ein `"` im Wert wird ersetzt (würde die INFO-Zeile für DSM zerbrechen).
 - **Startskript des Pakets:** startete den Agent mit `run` (Weg über einen Dienstmanager) statt `foreground`; Eingabe jetzt `/dev/null`, Stopp wartet bis 10 s, neu `restart`.
 - **Tests:** `tests/test_dsmpackage.py` (Aufbau, App, Start/Status/Neustart/Stopp und `index.cgi` mit nachgebautem Agent).
 

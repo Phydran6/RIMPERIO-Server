@@ -31,6 +31,9 @@ class SpkTest(unittest.TestCase):
         info = spk["INFO"][1].decode()
         self.assertIn('dsmuidir="ui"', info)
         self.assertIn('dsmappname="com.rimperio.agent"', info)
+        for line in info.strip().splitlines():          # key="value", kein weiteres " im Wert
+            key, _, value = line.partition("=")
+            self.assertTrue(value.startswith('"') and value.endswith('"') and value.count('"') == 2, line)
         for name in ("package.tgz", "conf/privilege", "scripts/start-stop-status", "scripts/postinst",
                      "WIZARD_UIFILES/install_uifile"):
             self.assertIn(name, spk)

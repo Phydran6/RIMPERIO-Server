@@ -197,6 +197,10 @@ UI_CONFIG = {".url": {APP_ID: {
     "allUsers": False, "grantPrivilege": "local", "advanceGrantPrivilege": True,
 }}}
 ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
+PROJECT_URL = "https://github.com/Phydran6/RIMPERIO-Server"
+DESC_GER = ("Verbindet dieses NAS mit RIMPERIO: Live-Werte, Inventur, Befehle, Checks und Logs. Zustand, "
+            "Server-Adresse und Einladung: App „RIMPERIO Agent“ im Hauptmenü. Updates: neues Paket aus RIMPERIO "
+            "(Geräte → NAS → „RIMPERIO auf dem NAS“).")
 
 INDEX_CGI = r"""#!/bin/sh
 # RIMPERIO Agent - Seite im DSM-Hauptmenue (CGI). Die Arbeit macht das Agent-Programm.
@@ -275,15 +279,17 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
     info = {
         "package": PACKAGE, "version": version, "os_min_ver": "7.0-40000", "arch": "noarch",
         "displayname": "RIMPERIO Agent", "maintainer": "RIMPERIO", "distributor": "RIMPERIO",
-        "description": "Verbindet dieses NAS mit RIMPERIO: Live-Werte, Inventur, Befehle, Checks und Logs. "
-                       "Das NAS erscheint in RIMPERIO unter Geräte → Rechner.",
-        "description_enu": "Connects this NAS to RIMPERIO: live metrics, inventory, commands, checks and logs.",
-        "support_url": "https://github.com/Phydran6/RIMPERIO-Server", "thirdparty": "yes",
+        "description": DESC_GER, "description_ger": DESC_GER,
+        "description_enu": "Connects this NAS to RIMPERIO: live metrics, inventory, commands, checks and logs. "
+                           "Status, server address and invitation: app “RIMPERIO Agent” in the main menu.",
+        "maintainer_url": PROJECT_URL, "distributor_url": PROJECT_URL,
+        "support_url": PROJECT_URL + "/blob/main/docs/rmm/nas.md", "thirdparty": "yes",
         "startable": "yes", "ctl_stop": "yes", "silent_upgrade": "yes", "install_dep_services": "",
         "dsmuidir": "ui", "dsmappname": APP_ID,
         "checksum": "",
     }
-    info_txt = "".join(f'{k}="{v}"\n' for k, v in info.items() if v != "")
+    # INFO ist key="value" je Zeile - ein " im Wert wuerde die Zeile fuer DSM zerbrechen.
+    info_txt = "".join(f'{k}="{str(v).replace(chr(34), chr(39))}"\n' for k, v in info.items() if v != "")
 
     def fill(text: str) -> bytes:
         return (text.replace("__SERVER__", server).replace("__SECRET__", secret).replace("__SITE__", site or "Standard")
