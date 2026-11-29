@@ -3,6 +3,13 @@
 Kleine Dienste, die Logs von einem Rechner an den RIMPERIO-Server schicken.
 Für **Linux** und **Windows**, jeweils als Einzeiler installierbar.
 
+> **Neu: Der RIMPERIO-Agent schickt die Logs selbst.** Auf Rechnern mit dem
+> [RIMPERIO-Agent](../README.md) (Fernwartung) braucht es diesen Log-Agent nicht
+> mehr — der Agent liest Journal bzw. Ereignisprotokoll und liefert sie über seine
+> eigene Anmeldung. Sein Installer löst einen vorhandenen Log-Agent ab und übernimmt
+> die Leseposition. Dieser Log-Agent bleibt für Rechner, auf denen nur Logs gesammelt
+> werden sollen, und für den Syslog-Modus.
+
 ← [Zurück zur Übersicht](../README.md) · [Alle Dokumente](../../docs/README.md)
 
 ---

@@ -41,6 +41,22 @@ sequenceDiagram
 Der Agent **holt** ab — der Server verbindet sich nie zum Agent. Darum braucht
 der Rechner keine offene Tür nach außen.
 
+**Logs gehören dazu — ein Agent für alles.** Der Agent liest die Logs seines
+Rechners selbst und schickt sie an `/api/rmm/agent/logs`: unter Linux das Journal
+(`journalctl -o json`, Gruppe `systemd-journal`), unter Windows das
+Ereignisprotokoll (Windows-API `wevtapi.dll`: Anwendung, System, Sicherheit, Setup
+und die wichtigsten Betriebsprotokolle). Ein zweiter Dienst oder ein eigener
+Log-Schlüssel ist nicht nötig. An/aus und Mindeststufe stellt der Server ein
+(*Logs → Log-Handling → Aufbewahrung*) und schickt sie mit jedem Check-in. Die
+Leseposition rückt erst vor, wenn ein Paket angekommen ist; ein früherer Log-Agent
+(`rimperio-log-agent`) wird vom Installer abgelöst, seine Leseposition übernommen.
+Solange er noch läuft, schweigt dieser Teil — es kommt keine Zeile doppelt. Code:
+[`internal/core/logship.go`](internal/core/logship.go).
+
+Das gilt auch für **Proxmox-Knoten**: Unter *Geräte → Proxmox VE → Hosts & Gäste*
+installiert „Agent installieren“ den Agent über die Knoten-Shell (ohne SSH); beim
+Verbinden eines Hosts geht das in einem Schritt mit.
+
 Ab 0.5.0 kündigt der Agent bei der Warte-Verbindung an, dass er weiterleiten kann
 (`{"caps": ["relay"]}`). Dann liefert sie neben Befehlen auch HTTP-Anfragen für Geräte
 in seinem Netz, siehe [Weiterleitung](#weiterleitung-für-geräte-am-standort).

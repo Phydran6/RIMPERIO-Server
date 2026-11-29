@@ -46,7 +46,8 @@ type program struct {
 	checkLast map[int]time.Time // wann ein Check zuletzt lief
 	jobs      chan PendingCommand
 	snmp      *snmpScheduler
-	checkedIn bool // nach dem ersten erfolgreichen Check-in seit dem Start
+	logs      logShipper // Logs über den Agent (logship.go)
+	checkedIn bool       // nach dem ersten erfolgreichen Check-in seit dem Start
 }
 
 // liveLoop hält die Warte-Verbindung zum Server offen und führt Aufträge aus,
@@ -291,6 +292,9 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 
 	// Fällige Checks ausführen.
 	p.runDueChecks(client, resp.Checks)
+
+	// Logs über den Agent: an/aus und Mindeststufe kommen mit dem Check-in.
+	p.logs.apply(client, p.stop, resp.Logs)
 
 	// Zugewiesene SNMP-Geräte abfragen (nebenher, eine Runde zur Zeit).
 	if p.snmp != nil {

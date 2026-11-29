@@ -2,11 +2,17 @@
   Datei:        install-agent.ps1
   Projekt:      RIMPERIO - Agent
   Autor:        Phydran6
-  Version:      2026.10.31.15.40.00
+  Version:      2026.11.29.12.00.00
 
   Beschreibung: Schnelle Einrichtung eines Windows-Agents ohne MSI: laedt die
                 (signierte) rimperio-agent.exe, legt sie nach "Program Files\RIMPERIO
                 Agent" und richtet den Dienst ein. Muss als Administrator laufen.
+
+                Logs: Der Agent liest das Windows-Ereignisprotokoll selbst und
+                schickt es an den Server - ein Agent fuer alles. Ein frueherer
+                Log-Agent (geplante Aufgabe "RIMPERIOAgent" aus
+                ProgramData\RIMPERIO-Agent) wird dabei abgeloest;
+                -KeepLogAgent laesst ihn stehen.
 
   Aufruf (als Administrator):
     powershell -ExecutionPolicy Bypass -File install-agent.ps1 `
@@ -24,7 +30,8 @@ param(
     [string]$Description = "",
     [string]$ExeUrl = "https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download/rimperio-agent.exe",
     [string]$InstallDir = "$env:ProgramFiles\RIMPERIO Agent",
-    [switch]$Insecure
+    [switch]$Insecure,
+    [switch]$KeepLogAgent
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +60,25 @@ if ($sig.Status -ne "Valid") {
 $arguments = @("setup", "-server", $Server, "-secret", $Secret, "-site", $Site)
 if ($Description) { $arguments += @("-desc", $Description) }
 if ($Insecure) { $arguments += "-insecure" }
+
+# Frueheren Log-Agent abloesen: sonst kaemen die Ereignisse doppelt an (der
+# Agent schweigt, solange er ihn findet).
+$legacyDir = Join-Path $env:ProgramData "RIMPERIO-Agent"
+$legacyTask = Get-ScheduledTask -TaskName "RIMPERIOAgent" -ErrorAction SilentlyContinue
+if (($legacyTask -or (Test-Path (Join-Path $legacyDir "RIMPERIOAgent.ps1"))) -and -not $KeepLogAgent) {
+    Write-Host "Loese den frueheren Log-Agent ab (der Agent liest das Ereignisprotokoll jetzt selbst) ..."
+    if ($legacyTask) {
+        try { Stop-ScheduledTask -TaskName "RIMPERIOAgent" -ErrorAction SilentlyContinue } catch {}
+        try { Unregister-ScheduledTask -TaskName "RIMPERIOAgent" -Confirm:$false -ErrorAction Stop } catch {
+            Write-Warning "Aufgabe RIMPERIOAgent liess sich nicht entfernen: $_"
+        }
+    }
+    # Programm und Konfiguration (mit Log-Schluessel) entfernen.
+    Remove-Item -Force -ErrorAction SilentlyContinue `
+        (Join-Path $legacyDir "RIMPERIOAgent.ps1"), (Join-Path $legacyDir "config.json")
+} elseif ($legacyTask) {
+    Write-Warning "Der fruehere Log-Agent bleibt (-KeepLogAgent). Solange es ihn gibt, schickt der Agent selbst keine Logs."
+}
 
 Write-Host "Richte Dienst ein ..."
 & $exe @arguments

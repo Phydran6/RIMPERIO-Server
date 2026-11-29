@@ -25,10 +25,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, diskguard, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
+from ..schemas import LogIngestEntry
 from ..models import (Agent, AgentToken, Check, CheckResult, Command, Log, PatchItem,
                       PatchReport, PatchRun, PveLink, RmmAlert, Script, Telemetry, User)
 
@@ -197,6 +198,17 @@ _RMM_COLUMNS = ("agent_uid", "rmm_token_hash", "enrolled_at", "rmm_last_seen", "
                 "last_cpu", "last_mem", "last_disk", "inventory", "agent_version")
 
 
+def _foreign_logs(agent_id: int):
+    """Logzeilen des Geräts, die NICHT vom RIMPERIO-Agent selbst stammen
+    (Syslog, früherer Log-Agent, Sammler). Nur sie halten ein Gerät nach dem
+    Abmelden des Agents am Leben - die eigenen Logs des Agents gehören zu ihm
+    und bleiben nach dem Löschen ohne Gerätebezug in der Suche (SET NULL)."""
+    return (select(Log.id)
+            .where(Log.agent_id == agent_id,
+                   func.coalesce(Log.extra_data["ingested_via"].as_string(), "") != "agent")
+            .limit(1))
+
+
 async def _remove_rmm(db: AsyncSession, agent: Agent) -> bool:
     """Nimmt den RMM-Agent vom Gerät: Messwerte, Befehle, Check-Ergebnisse,
     Patch-Stand und Alarme gehen. Gehört dem Gerät sonst nichts (keine Logs,
@@ -205,8 +217,7 @@ async def _remove_rmm(db: AsyncSession, agent: Agent) -> bool:
     for model in (Telemetry, Command, CheckResult, PatchReport, RmmAlert, PatchItem, PatchRun,
                   PveLink):
         await db.execute(delete(model).where(model.agent_id == agent.id))
-    has_logs = (await db.execute(
-        select(Log.id).where(Log.agent_id == agent.id).limit(1))).first() is not None
+    has_logs = (await db.execute(_foreign_logs(agent.id))).first() is not None
     has_key = (await db.execute(
         select(AgentToken.id).where(AgentToken.agent_id == agent.id).limit(1))).first() is not None
     if has_logs or has_key:
@@ -436,8 +447,37 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                            "interval": ck.interval_sec})
     await db.commit()
     snmp_tasks = await snmpmon.tasks_for_agent(db, agent)
+    logs = rmm.logs_for_agent(agent, await rmm.get_log_shipping(db))
     return {"interval": rmm.CHECKIN_INTERVAL, "offline_after": th["offline_after"],
-            "commands": commands, "checks": checks, "snmp": snmp_tasks}
+            "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
+
+
+class AgentLogsIn(BaseModel):
+    events: List[LogIngestEntry] = Field(..., max_length=5000)
+
+
+@agent_router.post("/logs")
+async def agent_logs(data: AgentLogsIn, request: Request, agent: Agent = Depends(current_agent),
+                     db: AsyncSession = Depends(get_db)) -> dict:
+    """Logzeilen vom RIMPERIO-Agent (journald bzw. Windows-Ereignisprotokoll).
+
+    Angemeldet ist der Agent schon über seinen persönlichen Token - ein
+    eigener Log-Schlüssel wie beim früheren Log-Agent ist nicht nötig. Die
+    Zeilen landen auf demselben Gerät wie Messwerte und Inventur und laufen
+    durch dieselbe Verarbeitung wie /api/agents/ingest (app/logingest.py).
+    """
+    if diskguard.ingest_blocked():
+        # Der Agent behält seine Leseposition und schickt dasselbe Paket später.
+        raise HTTPException(status_code=503, detail="Platte fast voll - Annahme pausiert.",
+                            headers={"Retry-After": "300"})
+    agent.last_seen = _now()
+    agent.rmm_last_seen = _now()
+    hostname = agent.hostname
+    device_ip = agent.ip_address or client_ip(request)
+    inserted = await logingest.store_events(db, agent, hostname, device_ip, agent.device_type,
+                                            data.events, via="agent")
+    await db.commit()
+    return {"accepted": inserted, "duplicates": len(data.events) - inserted}
 
 
 @agent_router.post("/inventory")
@@ -939,7 +979,24 @@ async def summary(db: AsyncSession = Depends(get_db),
 async def get_settings(db: AsyncSession = Depends(get_db),
                        _: User = Depends(get_current_user)) -> dict:
     return {"thresholds": await rmm.get_thresholds(db),
-            "checkin_interval": rmm.CHECKIN_INTERVAL}
+            "checkin_interval": rmm.CHECKIN_INTERVAL,
+            "logs": await rmm.get_log_shipping(db)}
+
+
+class LogShippingIn(BaseModel):
+    enabled: bool = True
+    min_level: str = Field("info", pattern="^(debug|info|notice|warning|error|critical)$")
+
+
+@router.put("/settings/logs")
+async def put_log_shipping(data: LogShippingIn, db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_admin)) -> dict:
+    """Logs über den RIMPERIO-Agent: an/aus und Mindeststufe (für alle Geräte)."""
+    saved = await rmm.set_log_shipping(db, data.model_dump())
+    rmm.record("settings.logs", "Logs über den Agent geändert: "
+               + (f"an, ab {saved['min_level']}" if saved["enabled"] else "aus") + ".",
+               actor=user.username)
+    return saved
 
 
 @router.put("/settings/thresholds")
