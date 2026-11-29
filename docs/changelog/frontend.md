@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.6.0
+
+### Changed
+- **NAS-Seite → „RIMPERIO auf dem NAS (Paket)“:** nennt die App „RIMPERIO Agent“ im DSM-Hauptmenü.
+
 ## 0.5.1
 
 ### Fixed

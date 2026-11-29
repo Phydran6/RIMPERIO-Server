@@ -14,7 +14,9 @@ NAS selbst war nichts zu sehen. Dieses Modul baut ein Paket fuer das
 Paketzentrum (DSM 7.0 und neuer):
 
 * **Sichtbar** im Paketzentrum unter "Installiert" als "RIMPERIO Agent" -
-  starten, anhalten, deinstallieren wie jedes andere Paket.
+  starten, anhalten, deinstallieren wie jedes andere Paket - und als App
+  "RIMPERIO Agent" im DSM-Hauptmenue (nur Administratoren): Zustand, Server-
+  Adresse, Einladung und Standort aendern, Agent neu starten, Protokoll.
 * **Vorbelegt**: Server-Adresse und Einladung stehen schon im Paket (der
   Assistent beim Installieren zeigt sie und laesst sie aendern). Der Agent
   meldet sich beim ersten Start selbst an und erscheint unter Geraete -> Rechner.
@@ -139,12 +141,19 @@ case "$1" in
     B="$(binary)" || exit 1
     mkdir -p "$PKGVAR/etc" "$PKGVAR/var"
     [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 5000000 ] && mv -f "$LOG" "$LOG.1"
-    nohup "$B" run >> "$LOG" 2>&1 &
+    # "foreground": ohne Dienstmanager, endet bei SIGTERM ("run" waere der Weg ueber systemd).
+    nohup "$B" foreground < /dev/null >> "$LOG" 2>&1 &
     echo $! > "$PID"
     exit 0 ;;
   stop)
-    if running; then kill "$(cat "$PID")"; sleep 2; running && kill -9 "$(cat "$PID")"; fi
+    if running; then
+      kill "$(cat "$PID")"
+      for _ in 1 2 3 4 5 6 7 8 9 10; do running || break; sleep 1; done
+      running && kill -9 "$(cat "$PID")"
+    fi
     rm -f "$PID"; exit 0 ;;
+  restart)
+    "$0" stop; "$0" start; exit $? ;;
   status)
     running && exit 0 || exit 3 ;;
   log)
@@ -177,6 +186,37 @@ exit 0
 """
 
 NOOP = "#!/bin/sh\nexit 0\n"
+
+# Seite "RIMPERIO Agent" im DSM-Hauptmenue (nur Administratoren): DSM ruft
+# /webman/3rdparty/RIMPERIOAgent/index.cgi, das startet "rimperio-agent dsm-ui"
+# (agent/internal/core/dsmui.go: Zustand, Server/Einladung aendern, Neustart).
+APP_ID = "com.rimperio.agent"
+UI_CONFIG = {".url": {APP_ID: {
+    "type": "url", "title": "RIMPERIO Agent", "desc": "Zustand und Verbindung des RIMPERIO-Agents",
+    "icon": "images/icon_{0}.png", "url": "/webman/3rdparty/RIMPERIOAgent/index.cgi",
+    "allUsers": False, "grantPrivilege": "local", "advanceGrantPrivilege": True,
+}}}
+ICON_SIZES = (16, 24, 32, 48, 64, 72, 256)
+
+INDEX_CGI = r"""#!/bin/sh
+# RIMPERIO Agent - Seite im DSM-Hauptmenue (CGI). Die Arbeit macht das Agent-Programm.
+PKGVAR="/var/packages/RIMPERIOAgent/var"
+export RIMPERIO_HOME="$PKGVAR" RIMPERIO_PACKAGE=synology
+B="$PKGVAR/bin/rimperio-agent"
+if [ -x "$B" ] && "$B" help 2>&1 | grep -q "dsm-ui"; then
+  exec "$B" dsm-ui
+fi
+printf 'Status: 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n\r\n'
+printf '<!doctype html><meta charset="utf-8"><title>RIMPERIO Agent</title><body style="font:14px system-ui;padding:20px">'
+if [ -x "$B" ]; then
+  printf '<h1>RIMPERIO Agent</h1><p>Das Agent-Programm ist zu alt f&uuml;r diese Seite. Bitte ein neues Paket aus RIMPERIO '
+  printf 'herunterladen und hier im Paket-Zentrum unter &bdquo;Manuelle Installation&ldquo; einspielen.</p>'
+else
+  printf '<h1>RIMPERIO Agent</h1><p>Das Agent-Programm fehlt noch. Im Paket-Zentrum &bdquo;RIMPERIO Agent&ldquo; starten '
+  printf '(beim ersten Start l&auml;dt das NAS das Programm, falls es nicht im Paket war).</p>'
+fi
+printf '<p>Protokoll: %s/agent.log</p></body>' "$PKGVAR"
+"""
 
 PREUNINST = r"""#!/bin/sh
 # Beim Deinstallieren: beim Server abmelden (Eintrag bleibt, Agent verschwindet).
@@ -225,6 +265,13 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
             _add(t, f"bin/rimperio-agent-linux-{arch}", data, 0o755)
         _add(t, "README.txt", ("RIMPERIO Agent für Synology DSM\nKonfiguration und Protokoll: "
                                "/var/packages/RIMPERIOAgent/var\n").encode())
+        # DSM-App (Hauptmenue): ui/ wird nach /webman/3rdparty/RIMPERIOAgent verlinkt.
+        _add(t, "ui/config", json.dumps(UI_CONFIG, ensure_ascii=False, indent=1).encode())
+        _add(t, "ui/index.cgi", INDEX_CGI.encode(), 0o755)
+        for size in ICON_SIZES:
+            icon = ASSETS / f"spk-icon-{256 if size > 72 else 72}.png"
+            if icon.exists():
+                _add(t, f"ui/images/icon_{size}.png", icon.read_bytes())
     info = {
         "package": PACKAGE, "version": version, "os_min_ver": "7.0-40000", "arch": "noarch",
         "displayname": "RIMPERIO Agent", "maintainer": "RIMPERIO", "distributor": "RIMPERIO",
@@ -233,6 +280,7 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
         "description_enu": "Connects this NAS to RIMPERIO: live metrics, inventory, commands, checks and logs.",
         "support_url": "https://github.com/Phydran6/RIMPERIO-Server", "thirdparty": "yes",
         "startable": "yes", "ctl_stop": "yes", "silent_upgrade": "yes", "install_dep_services": "",
+        "dsmuidir": "ui", "dsmappname": APP_ID,
         "checksum": "",
     }
     info_txt = "".join(f'{k}="{v}"\n' for k, v in info.items() if v != "")

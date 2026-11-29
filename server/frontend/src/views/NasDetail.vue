@@ -209,8 +209,9 @@
         <div class="card-body space-y-2 text-sm">
           <p>Bisher spricht RIMPERIO nur von außen mit dem NAS (DSM per HTTPS). Mit dem Paket <strong>RIMPERIO Agent</strong>
             ist RIMPERIO auch auf dem NAS selbst zu sehen: im DSM-Paketzentrum unter „Installiert“ – starten, anhalten,
-            deinstallieren wie jedes Paket. Das NAS erscheint dann zusätzlich unter Geräte → Rechner mit Live-Werten,
-            Befehlen, Checks und Logs. Server-Adresse und Einladung sind im Paket schon eingetragen.</p>
+            deinstallieren wie jedes Paket – und als App <strong>RIMPERIO Agent</strong> im DSM-Hauptmenü (für Administratoren):
+            Zustand, Server-Adresse und Einladung ändern, neu starten, Protokoll. Das NAS erscheint dann zusätzlich unter
+            Geräte → Rechner mit Live-Werten, Befehlen, Checks und Logs. Server-Adresse und Einladung sind im Paket schon eingetragen.</p>
           <div class="rmm-form">
             <label class="is-wide">Server-Adresse, unter der das NAS RIMPERIO erreicht
               <input v-model="pkg.server" class="input" :placeholder="origin" /></label>

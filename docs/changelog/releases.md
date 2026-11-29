@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.6.0 (2026-11-29) – RIMPERIO auf dem NAS sichtbar und einstellbar
+
+- **App „RIMPERIO Agent“ im DSM-Hauptmenü** (nur Administratoren): zeigt, ob der Agent läuft und mit welchem Server
+  er verbunden ist, samt letzter Protokollzeilen. Server-Adresse, Einladung (Zugangsschlüssel), Standort und
+  Zertifikatsprüfung lassen sich dort ändern, der Agent neu starten. Starten, Anhalten und Deinstallieren wie gehabt
+  im Paket-Zentrum.
+- **Behoben:** Das Paket startete den Agent im falschen Modus.
+- Neues Paket aus RIMPERIO herunterladen (oder „Direkt auf dem NAS installieren“) und über das vorhandene einspielen –
+  die Anmeldung bleibt erhalten.
+  Die App braucht das Agent-Programm 0.6.0. Das lädt der Server aus dem GitHub-Release, sobald es gebaut ist.
+
 ## v0.5.2 (2026-11-28) – NAS-Paket-Updates, zweiter Teil
 
 - **Paket-Updates auf Synology:** Der Ausweichweg aus 0.5.1 (geladene Datei installieren) scheiterte an einer

@@ -75,6 +75,9 @@ func main() {
 		fmt.Println("Testdurchlauf ok.")
 	case "status":
 		doStatus()
+	case "dsm-ui":
+		// Von ui/index.cgi des Synology-Pakets gerufen: Seite im DSM-Hauptmenü.
+		must(core.ServeDSMUI(), "DSM-Oberfläche")
 	case "version", "-v", "--version":
 		fmt.Println("rimperio-agent", core.Version)
 	default:
@@ -197,6 +200,7 @@ Verwendung:
                         (-keep-record: Eintrag auf dem Server behalten).
   rimperio-agent start | stop | restart
   rimperio-agent foreground Im Vordergrund laufen (Synology-Paket, Container).
+  rimperio-agent dsm-ui     Seite „RIMPERIO Agent“ im DSM-Hauptmenü (CGI, nur im Paket).
   rimperio-agent once       Ein Testdurchlauf.
   rimperio-agent status
   rimperio-agent version

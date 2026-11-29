@@ -88,6 +88,23 @@ verbundenen NAS). In DSM unter *Paket-Zentrum → Manuelle Installation* einspie
 *Einstellungen → Vertrauensebene* „Alle Herausgeber“. Danach meldet sich der Agent selbst an und erscheint unter
 *Rechner* mit dem System „Synology DSM …“.
 
+**Auf dem NAS** (ab 0.6.0):
+
+- *Paket-Zentrum → Installiert → RIMPERIO Agent*: Zustand („Läuft“/„Angehalten“), Starten, Anhalten, Deinstallieren.
+  Beim Deinstallieren meldet sich der Agent beim Server ab; das NAS unter *Geräte → NAS* bleibt.
+- **App „RIMPERIO Agent“ im DSM-Hauptmenü** (nur Konten der Gruppe *administrators*):
+  - Zustand: läuft/angehalten, angemeldet bzw. wartet auf die Anmeldung, Server, Agent-ID, Standort, Version,
+    letzte Protokollzeilen.
+  - **Verbindung ändern**: Server-Adresse, Standort, Zertifikatsprüfung. Mit einer **neuen Einladung**
+    (Zugangsschlüssel) meldet sich das NAS neu an; ohne bleibt die bestehende Anmeldung (z. B. wenn nur die Adresse
+    des Servers wechselt). Danach startet der Agent neu.
+  - *Agent neu starten*.
+- Konfiguration und Protokoll liegen unter `/var/packages/RIMPERIOAgent/var` (`etc/agent.json`, `agent.log`).
+
+**Paket nicht zu sehen?** Steht es nicht unter *Paket-Zentrum → Installiert*, ist die Installation gescheitert – DSM
+zeigt den Grund im Dialog der manuellen Installation (häufig: Vertrauensebene). Steht es dort, aber „Angehalten“,
+nennt das Protokoll den Grund (meist: Agent-Programm ließ sich nicht laden, weil das NAS GitHub nicht erreicht).
+
 ### Einrichten
 
 1. *Geräte → NAS → NAS verbinden* → **Über einen Agent am Standort**.
