@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.7.0 (2026-11-29) – RIMPERIO als Paketquelle für Synology
+
+- **Automatische Updates für das Paket „RIMPERIO Agent“:** RIMPERIO ist jetzt eine Paketquelle für das DSM-Paket-Zentrum.
+  In DSM unter *Paket-Zentrum → Einstellungen → Paketquellen* die Adresse `https://<RIMPERIO>/api/dsm/packages`
+  eintragen (steht auf der NAS-Seite zum Kopieren). Danach findet DSM neue Versionen selbst, und „Automatisch
+  aktualisieren“ greift. Die Anmeldung des NAS bleibt bei Updates erhalten.
+
 ## v0.6.0 (2026-11-29) – RIMPERIO auf dem NAS sichtbar und einstellbar
 
 - **App „RIMPERIO Agent“ im DSM-Hauptmenü** (nur Administratoren): zeigt, ob der Agent läuft und mit welchem Server
