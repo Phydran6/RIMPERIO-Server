@@ -198,6 +198,17 @@ _RMM_COLUMNS = ("agent_uid", "rmm_token_hash", "enrolled_at", "rmm_last_seen", "
                 "last_cpu", "last_mem", "last_disk", "inventory", "agent_version")
 
 
+def _foreign_logs(agent_id: int):
+    """Logzeilen des Geräts, die NICHT vom RIMPERIO-Agent selbst stammen
+    (Syslog, früherer Log-Agent, Sammler). Nur sie halten ein Gerät nach dem
+    Abmelden des Agents am Leben - die eigenen Logs des Agents gehören zu ihm
+    und bleiben nach dem Löschen ohne Gerätebezug in der Suche (SET NULL)."""
+    return (select(Log.id)
+            .where(Log.agent_id == agent_id,
+                   func.coalesce(Log.extra_data["ingested_via"].as_string(), "") != "agent")
+            .limit(1))
+
+
 async def _remove_rmm(db: AsyncSession, agent: Agent) -> bool:
     """Nimmt den RMM-Agent vom Gerät: Messwerte, Befehle, Check-Ergebnisse,
     Patch-Stand und Alarme gehen. Gehört dem Gerät sonst nichts (keine Logs,
@@ -206,8 +217,7 @@ async def _remove_rmm(db: AsyncSession, agent: Agent) -> bool:
     for model in (Telemetry, Command, CheckResult, PatchReport, RmmAlert, PatchItem, PatchRun,
                   PveLink):
         await db.execute(delete(model).where(model.agent_id == agent.id))
-    has_logs = (await db.execute(
-        select(Log.id).where(Log.agent_id == agent.id).limit(1))).first() is not None
+    has_logs = (await db.execute(_foreign_logs(agent.id))).first() is not None
     has_key = (await db.execute(
         select(AgentToken.id).where(AgentToken.agent_id == agent.id).limit(1))).first() is not None
     if has_logs or has_key:

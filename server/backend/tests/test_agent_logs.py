@@ -118,6 +118,17 @@ class StoreEvents(unittest.TestCase):
         self.assertIsNone(info["dedup_key"])
 
 
+class ForeignLogs(unittest.TestCase):
+    def test_only_foreign_logs_keep_device(self):
+        from sqlalchemy.dialects import postgresql
+        from app.routes.rmm import _foreign_logs
+        sql = str(_foreign_logs(5).compile(dialect=postgresql.dialect(),
+                                           compile_kwargs={"literal_binds": True}))
+        self.assertIn("logs.agent_id = 5", sql)
+        self.assertIn("ingested_via", sql)
+        self.assertIn("!= 'agent'", sql)
+
+
 class Validation(unittest.TestCase):
     def test_node_install_rejects_shell(self):
         with self.assertRaises(ValidationError):

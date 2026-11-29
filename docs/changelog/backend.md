@@ -11,6 +11,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Tests:** `tests/test_agent_logs.py`.
 
 ### Changed
+- **Abmelden/Entfernen des Agents:** Ein Gerät bleibt nur stehen, wenn es Logs aus anderen Quellen hat (Syslog, früherer Log-Agent, Sammler) oder einen eigenen Log-Schlüssel. Die eigenen Logs des Agents halten es nicht – sie bleiben nach dem Löschen ohne Gerätebezug in der Suche.
 - **`app/logingest.py`:** die Verarbeitung einer HTTPS-Lieferung (Sperrregeln, Dubletten, Wiederholungen, Duplikatschlüssel, Einfügen in Stücken) aus `main.py` herausgelöst – `/api/agents/ingest` und `/api/rmm/agent/logs` nutzen denselben Weg. `extra_data.ingested_via` ist `https` bzw. `agent`.
 
 ## 0.6.0
