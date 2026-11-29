@@ -66,6 +66,10 @@ func patchScan() (PatchScanResult, error) {
 		r := Execute(PendingCommand{Shell: "sh", Command: "yum -q check-update", Timeout: 600})
 		sec := Execute(PendingCommand{Shell: "sh", Command: "yum -q updateinfo list updates 2>/dev/null", Timeout: 300})
 		res.Updates = parseDnf(r.Stdout, parseUpdateinfo(sec.Stdout))
+	case Packaged() == "synology" || fileExists("/etc.defaults/VERSION") && fileExists("/usr/syno"):
+		// DSM hat keinen Paketmanager fuer das System; DSM- und Paket-Updates
+		// laufen ueber die DSM-API (RIMPERIO -> Geraete -> NAS).
+		return res, fmt.Errorf("Synology DSM: System- und Paket-Updates laufen über RIMPERIO → Geräte → NAS, nicht über den Agent")
 	default:
 		return res, fmt.Errorf("kein unterstützter Paketmanager (apt/dnf/yum) gefunden")
 	}

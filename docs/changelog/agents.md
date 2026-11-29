@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.7.1 — DSM-Seite am echten NAS
+
+### Fixed
+- **App „RIMPERIO Agent“ zeigte nur „Seite nicht gefunden“** (`internal/core/dsmui.go`): DSM 7 lässt Pakete `login.cgi` nicht ausführen (Permission denied), die Anmeldeprüfung scheiterte und die Seite antwortete mit 403 – DSM ersetzt solche Antworten durch seine 404-Seite. Jetzt holt der Browser den SynoToken (`/webman/login.cgi`, wie die DSM-Oberfläche) über eine kurze Ladeseite und schickt ihn mit; geprüft wird er mit `authenticate.cgi` (auf dem NAS bestätigt). Antworten immer mit 200, Fehler stehen in der Seite. Formulare tragen den Token als `SynoToken`.
+- **Patch-Suche auf Synology DSM** (`patch_linux.go`): klare Meldung statt „kein unterstützter Paketmanager“ – DSM- und Paket-Updates laufen über Geräte → NAS.
+- **Tests:** `dsmui_test.go` (Ladeseite ohne Token, kein Zugang mit ungültiger Sitzung, Token-Prüfung mit nachgebautem `authenticate.cgi`, ungültige Zeichen im Token, Nicht-Admin).
+
 ## 0.6.0 — Seite im DSM-Hauptmenü
 
 ### Added

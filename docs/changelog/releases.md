@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.7.1 (2026-11-29) – App „RIMPERIO Agent“ auf dem NAS repariert
+
+- **Behoben:** Die App im DSM-Hauptmenü zeigte nur „Seite nicht gefunden“. DSM 7 erlaubt Paketen einen Teil der
+  Anmeldeprüfung nicht; die Seite holt die Anmeldung jetzt über den Browser. Neues Paket einspielen bzw. über die
+  Paketquelle aktualisieren.
+- Die Patch-Suche meldet auf Synology DSM verständlich, dass Updates über Geräte → NAS laufen.
+
 ## v0.7.0 (2026-11-29) – RIMPERIO als Paketquelle für Synology
 
 - **Automatische Updates für das Paket „RIMPERIO Agent“:** RIMPERIO ist jetzt eine Paketquelle für das DSM-Paket-Zentrum.
