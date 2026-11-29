@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## Unreleased — Logs über den Agent
+## 0.7.1 — Logs über den Agent
 
 ### Added
 - **`POST /api/rmm/agent/logs`** (`app/routes/rmm.py`): Logzeilen vom RIMPERIO-Agent, angemeldet mit seinem persönlichen Token – kein eigener Log-Schlüssel. Bis 5000 Einträge, bei voller Platte 503 mit Retry-After.

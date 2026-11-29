@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.00.30.00
+// Version:      2026.11.29.03.00.00
 //
 // Beschreibung: Oberfläche des Synology-Pakets „RIMPERIO Agent“ im DSM-
 //               Hauptmenü. DSM ruft ui/index.cgi auf, das startet
@@ -12,12 +12,15 @@
 //               Server-Adresse, Einladung (Zugangsschlüssel), Standort und
 //               Zertifikatsprüfung ändern sowie den Agent neu starten.
 //
-//               Zugang nur für DSM-Administratoren: Die DSM-Sitzung des
-//               Browsers wird über login.cgi/authenticate.cgi geprüft, die
-//               Gruppe "administrators" über /etc/group. Gelingt die Prüfung
-//               nicht, zeigt die Seite nichts (fail closed). Änderungen
-//               brauchen zusätzlich den SynoToken der Sitzung im Formular
-//               (Schutz gegen fremde Seiten, die ein Formular abschicken).
+//               Zugang nur für DSM-Administratoren. DSM 7 lässt Pakete
+//               login.cgi nicht ausführen; den SynoToken der Sitzung holt
+//               deshalb der Browser (/webman/login.cgi, wie die DSM-Oberfläche)
+//               und schickt ihn mit. Geprüft wird er mit authenticate.cgi
+//               (Cookie der Sitzung + Token), die Gruppe "administrators" über
+//               /etc/group. Ohne gültigen Token zeigt die Seite nichts (fail
+//               closed); Formulare tragen den Token, fremde Seiten kennen ihn
+//               nicht. Antworten immer mit 200: Fehlerseiten (403/404/...)
+//               ersetzt DSM durch seine eigene „Seite nicht gefunden“.
 // ---------------------------------------------------------------------------
 
 package core
@@ -44,7 +47,6 @@ import (
 
 // Pfade auf dem NAS (für Tests austauschbar).
 var (
-	dsmLoginCGI  = "/usr/syno/synoman/webman/login.cgi"
 	dsmAuthCGI   = "/usr/syno/synoman/webman/modules/authenticate.cgi"
 	dsmGroupFile = "/etc/group"
 	dsmScript    = "/var/packages/RIMPERIOAgent/scripts/start-stop-status"
@@ -70,7 +72,18 @@ var dsmRestart = func() error {
 	return nil
 }
 
-var synoTokenRe = regexp.MustCompile(`"SynoToken"\s*:\s*"([^"]+)"`)
+// SynoToken: nur Zeichen, die DSM dafür verwendet.
+var synoTokenRe = regexp.MustCompile(`^[A-Za-z0-9._~-]{4,128}$`)
+
+// dsmToken liest den SynoToken aus Kopfzeile, Adresse oder Formular.
+func dsmToken(r *http.Request) string {
+	for _, t := range []string{r.Header.Get("X-SYNO-TOKEN"), r.FormValue("SynoToken")} {
+		if t = strings.TrimSpace(t); synoTokenRe.MatchString(t) {
+			return t
+		}
+	}
+	return ""
+}
 
 // runCGI ruft ein DSM-CGI mit der Umgebung dieses Aufrufs (Cookie der
 // Sitzung) und den angegebenen Zusätzen auf und liefert den Rumpf ohne Kopf.
@@ -93,28 +106,27 @@ func runCGI(path string, extra ...string) (string, error) {
 }
 
 func authenticateDSM(r *http.Request) (*DSMSession, error) {
-	login, err := runCGI(dsmLoginCGI, "QUERY_STRING=", "REQUEST_METHOD=GET")
-	if err != nil {
-		return nil, fmt.Errorf("DSM-Anmeldung nicht prüfbar: %w", err)
+	token := dsmToken(r)
+	if token == "" {
+		return nil, errNoToken
 	}
-	m := synoTokenRe.FindStringSubmatch(login)
-	if m == nil {
-		return nil, errors.New("keine DSM-Sitzung")
-	}
-	token := m[1]
-	user, err := runCGI(dsmAuthCGI, "QUERY_STRING=SynoToken="+url.QueryEscape(token), "HTTP_X_SYNO_TOKEN="+token)
+	user, err := runCGI(dsmAuthCGI, "QUERY_STRING=SynoToken="+url.QueryEscape(token), "HTTP_X_SYNO_TOKEN="+token,
+		"REQUEST_METHOD=GET")
 	if err != nil {
-		return nil, fmt.Errorf("DSM-Anmeldung nicht prüfbar: %w", err)
+		return nil, errors.New("keine gültige DSM-Sitzung (abgemeldet oder abgelaufen)")
 	}
 	user = strings.TrimSpace(strings.SplitN(user, "\n", 2)[0])
 	if user == "" || strings.ContainsAny(user, " <>\"{}") {
-		return nil, errors.New("keine DSM-Sitzung")
+		return nil, errors.New("keine gültige DSM-Sitzung (abgemeldet oder abgelaufen)")
 	}
 	if !dsmIsAdmin(user) {
 		return nil, fmt.Errorf("%s ist kein DSM-Administrator", user)
 	}
 	return &DSMSession{User: user, Token: token}, nil
 }
+
+// errNoToken: Der Browser hat (noch) keinen SynoToken geschickt - Ladeseite zeigen.
+var errNoToken = errors.New("kein SynoToken")
 
 // dsmIsAdmin: Ist der Benutzer Mitglied der DSM-Gruppe "administrators"?
 func dsmIsAdmin(user string) bool {
@@ -157,27 +169,29 @@ type dsmView struct {
 func dsmUIHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	_ = r.ParseForm()
 	sess, err := dsmAuthenticate(r)
+	if errors.Is(err, errNoToken) && r.Method == http.MethodGet {
+		_ = dsmLoaderTpl.Execute(w, nil)
+		return
+	}
 	if err != nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusForbidden)
 		_ = dsmDeniedTpl.Execute(w, err.Error())
 		return
 	}
 	v := dsmView{User: sess.User, Token: sess.Token}
-	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		if err := r.ParseForm(); err != nil {
-			status, v.Error = http.StatusBadRequest, "Formular unlesbar."
-		} else if subtle.ConstantTimeCompare([]byte(r.PostFormValue("token")), []byte(sess.Token)) != 1 {
-			status, v.Error = http.StatusForbidden, "Sitzung abgelaufen – Seite neu laden und noch einmal versuchen."
+		// Der Token im Formular ist zugleich der Schutz gegen fremde Seiten:
+		// dsmAuthenticate hat ihn eben mit der Sitzung abgeglichen.
+		if subtle.ConstantTimeCompare([]byte(r.PostFormValue("SynoToken")), []byte(sess.Token)) != 1 {
+			v.Error = "Sitzung abgelaufen – Seite neu laden und noch einmal versuchen."
 		} else if v.Message, err = dsmAction(r); err != nil {
-			status, v.Message, v.Error = http.StatusUnprocessableEntity, "", err.Error()
+			v.Message, v.Error = "", err.Error()
 		}
 	}
 	dsmFill(&v)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
 	_ = dsmPageTpl.Execute(w, v)
 }
 
@@ -327,7 +341,23 @@ var dsmDeniedTpl = template.Must(template.New("denied").Parse(`<!doctype html><h
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>RIMPERIO Agent</title>` + dsmStyle + `</head>
 <body><main><h1>RIMPERIO Agent</h1><div class="card"><p class="bad">Kein Zugang.</p>
 <p>Diese Seite ist nur für DSM-Administratoren. Bitte in DSM mit einem Konto der Gruppe „administrators“ anmelden
-und die App „RIMPERIO Agent“ aus dem Hauptmenü öffnen.</p><p class="muted">{{.}}</p></div></main></body></html>`))
+und die App „RIMPERIO Agent“ aus dem Hauptmenü öffnen.</p><p class="muted">{{.}}</p><p><a href="index.cgi">Neu laden</a></p></div></main></body></html>`))
+
+// Ladeseite: holt den SynoToken der DSM-Sitzung im Browser (wie die DSM-Oberfläche)
+// und lädt die Seite damit neu.
+var dsmLoaderTpl = template.Must(template.New("loader").Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>RIMPERIO Agent</title>` + dsmStyle + `</head>
+<body><main><h1>RIMPERIO Agent</h1><div class="card"><p id="msg" class="muted">Anmeldung wird geprüft …</p></div></main>
+<script>
+fetch("/webman/login.cgi", {credentials: "same-origin", cache: "no-store"})
+  .then(function (r) { return r.text(); })
+  .then(function (t) {
+    var m = t.match(/"SynoToken"\s*:\s*"([^"]+)"/);
+    if (m) { location.replace("index.cgi?SynoToken=" + encodeURIComponent(m[1])); return; }
+    document.getElementById("msg").textContent = "Bitte in DSM als Administrator anmelden und die App aus dem Hauptmenü öffnen.";
+  })
+  .catch(function () { document.getElementById("msg").textContent = "DSM-Anmeldung nicht erreichbar."; });
+</script></body></html>`))
 
 var dsmPageTpl = template.Must(template.New("page").Parse(`<!doctype html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>RIMPERIO Agent</title>` + dsmStyle + `</head>
@@ -345,12 +375,12 @@ var dsmPageTpl = template.Must(template.New("page").Parse(`<!doctype html><html 
 <dt>Standort</dt><dd>{{if .Site}}{{.Site}}{{else}}–{{end}}</dd>
 <dt>Version</dt><dd>{{.Version}}</dd>
 </dl>
-<form method="post" class="row" style="margin-top:14px"><input type="hidden" name="token" value="{{.Token}}">
+<form method="post" class="row" style="margin-top:14px"><input type="hidden" name="SynoToken" value="{{.Token}}">
 <button name="action" value="restart" class="secondary">Agent neu starten</button></form>
 </section>
 
 <section class="card"><h2>Verbindung zu RIMPERIO ändern</h2>
-<form method="post"><input type="hidden" name="token" value="{{.Token}}">
+<form method="post"><input type="hidden" name="SynoToken" value="{{.Token}}">
 <label><span>Server-Adresse</span><input type="url" name="server" value="{{.Server}}" placeholder="https://rimperio.example.de" required></label>
 <label><span>Einladung (Zugangsschlüssel) – leer lassen, um die bestehende Anmeldung zu behalten</span>
 <input type="password" name="secret" value="" autocomplete="off" placeholder="nur für eine neue Anmeldung"></label>

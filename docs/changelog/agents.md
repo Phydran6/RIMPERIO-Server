@@ -2,7 +2,12 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## Unreleased — Logs über den Agent
+## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
+
+### Fixed
+- **App „RIMPERIO Agent“ zeigte nur „Seite nicht gefunden“** (`internal/core/dsmui.go`): DSM 7 lässt Pakete `login.cgi` nicht ausführen (Permission denied), die Anmeldeprüfung scheiterte und die Seite antwortete mit 403 – DSM ersetzt solche Antworten durch seine 404-Seite. Jetzt holt der Browser den SynoToken (`/webman/login.cgi`, wie die DSM-Oberfläche) über eine kurze Ladeseite und schickt ihn mit; geprüft wird er mit `authenticate.cgi` (auf dem NAS bestätigt). Antworten immer mit 200, Fehler stehen in der Seite. Formulare tragen den Token als `SynoToken`.
+- **Patch-Suche auf Synology DSM** (`patch_linux.go`): klare Meldung statt „kein unterstützter Paketmanager“ – DSM- und Paket-Updates laufen über Geräte → NAS.
+- **Tests:** `dsmui_test.go` (Ladeseite ohne Token, kein Zugang mit ungültiger Sitzung, Token-Prüfung mit nachgebautem `authenticate.cgi`, ungültige Zeichen im Token, Nicht-Admin).
 
 ### Added
 - **Ein Agent für alles: Logs** (`internal/core/logship.go`, `logs_linux.go`, `logs_windows.go`, `logs_parse.go`): Der Agent liest die Logs seines Rechners und schickt sie an `/api/rmm/agent/logs` – Linux aus journald (`journalctl -o json --after-cursor`, Leseposition `var/agent-logs.cursor`), Windows aus dem Ereignisprotokoll über `wevtapi.dll` (EvtQuery/EvtRender/EvtFormatMessage, Leseposition je Kanal in `ProgramData\RIMPERIO\logs.pos`, geleerte Protokolle werden erkannt). An/aus und Mindeststufe kommen mit dem Check-in (`logs`); ein älterer Server schickt nichts – dann bleibt es aus. Pakete bis 500 Einträge, Position rückt erst nach Annahme vor; 5xx/Netz → dasselbe Paket mit wachsender Pause (bis 5 min), 503 mit Retry-After, 400/413/422 → verwerfen und weiter, 404 → älterer Server, später erneut. Auf einem Synology-Paket aus (DSM schickt per Syslog).
