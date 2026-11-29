@@ -63,6 +63,22 @@
             </dd></div>
           </dl>
           <p v-if="h.last_error" class="rmm-muted pve-error">{{ h.last_error }}</p>
+          <div v-if="nodes[h.id] && nodes[h.id].length" class="pve-nodes">
+            <div v-for="n in nodes[h.id]" :key="n.node" class="pve-node">
+              <span class="rmm-dot" :class="n.status === 'online' ? 'is-online' : 'is-offline'" />
+              <strong>{{ n.node }}</strong>
+              <span v-if="nodeAgent(n)" class="badge badge-success" :title="'Rechner ' + nodeAgent(n).hostname">Agent ✓</span>
+              <span v-else-if="nodeState[nodeKey(h, n)]" class="rmm-muted">{{ nodeState[nodeKey(h, n)] }}</span>
+              <span v-else class="badge badge-neutral">ohne Agent</span>
+              <button v-if="auth.isAdmin && !nodeAgent(n) && !nodeBusy(h, n)" class="btn btn-secondary btn-sm pve-node-btn"
+                      :disabled="n.status !== 'online'" @click="installNode(h, n)">Agent installieren</button>
+            </div>
+            <p v-if="nodes[h.id].some(n => !nodeAgent(n))" class="rmm-muted pve-node-hint">
+              Mit Agent liefert der Knoten wie jeder Rechner Logs, Messwerte und Inventur und ist per Shell erreichbar.
+              Installiert wird über die Knoten-Shell — ohne SSH.
+            </p>
+            <pre v-if="nodeOutput[h.id]" class="rmm-pre">{{ nodeOutput[h.id] }}</pre>
+          </div>
           <footer v-if="auth.isAdmin" class="rmm-actions">
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="test(h)">Testen</button>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh(h)">VMs lesen</button>
@@ -243,6 +259,8 @@
               <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
             </div>
           </details>
+          <label v-if="!form.id" class="is-wide pol-check"><input v-model="form.install_agent" type="checkbox" />
+            RIMPERIO-Agent auch auf den Knoten installieren (Logs, Messwerte, Shell — wie bei jedem Rechner)</label>
           <p v-if="form.mode === 'login'" class="is-wide rmm-muted">
             Einmal mit <span class="rmm-code">root@pam</span> anmelden — RIMPERIO legt in Proxmox den API-Token
             <span class="rmm-code">root@pam!rimperio</span> an und speichert nur diesen, nicht das Passwort.
@@ -419,7 +437,7 @@ const TABS = [
   { key: 'snapshots', label: 'Snapshots', count: () => snapshots.value.length },
 ]
 
-const blank = () => ({ name: '', url: '', mode: 'login', token_id: '', username: 'root@pam', password: '', secret: '', verify_tls: false, enabled: true, default_storage: '' })
+const blank = () => ({ name: '', url: '', mode: 'login', token_id: '', username: 'root@pam', password: '', secret: '', verify_tls: false, enabled: true, default_storage: '', install_agent: true })
 const countType = (h, type) => h.guests.filter(g => (g.type || 'qemu') === type).length
 
 async function guard(fn) {
@@ -433,6 +451,52 @@ async function load() {
     hosts.value = h; agents.value = a; snapshots.value = s
     links.value = Object.fromEntries(l.map(x => [x.agent_uid, x]))
   })
+  loadNodes()
+}
+
+// ---------------------------------------------------------------- Knoten
+// Ein Agent für alles: Auch der Proxmox-Knoten selbst bekommt den RIMPERIO-Agent.
+// Dann liefert er Logs (journald), Messwerte und Inventur wie jeder Rechner.
+const nodes = ref({})
+const nodeState = ref({})
+const nodeOutput = ref({})
+const nodeKey = (h, n) => h.id + '|' + n.node
+const shortName = v => (v || '').toLowerCase().split('.')[0]
+const nodeAgent = n => agents.value.find(a => shortName(a.hostname) === shortName(n.node)) || null
+const nodeBusy = (h, n) => /läuft|installiert/.test(nodeState.value[nodeKey(h, n)] || '')
+
+async function loadNodes(only) {
+  for (const h of hosts.value) {
+    if (!h.enabled || (only && h.id !== only)) continue
+    try {
+      const r = await auth.api('/api/pve/hosts/' + h.id + '/nodes')
+      nodes.value = { ...nodes.value, [h.id]: (r.items || []).sort((a, b) => a.node.localeCompare(b.node)) }
+    } catch { /* Host nicht erreichbar: steht schon unter Zustand */ }
+  }
+}
+
+async function installNode(h, n) {
+  const key = nodeKey(h, n)
+  nodeState.value = { ...nodeState.value, [key]: 'läuft (bis zu einigen Minuten) …' }
+  try {
+    await ensureInvite()
+    const r = await auth.api('/api/pve/hosts/' + h.id + '/nodes/' + encodeURIComponent(n.node) + '/install-agent', {
+      method: 'POST', body: { secret: invite.value, site: 'Standard' } })
+    nodeState.value = { ...nodeState.value, [key]: r.ok ? 'installiert ✓ – erscheint gleich unter Rechner' : 'fehlgeschlagen (Ausgabe unten)' }
+    nodeOutput.value = { ...nodeOutput.value, [h.id]: r.ok ? '' : (r.output || '').split('\n').slice(-25).join('\n') }
+    if (r.ok) setTimeout(load, 8000)
+  } catch (e) {
+    nodeState.value = { ...nodeState.value, [key]: 'Fehler: ' + e.message }
+  }
+}
+
+async function installAllNodes(hostId) {
+  await loadNodes(hostId)
+  const h = hosts.value.find(x => x.id === hostId)
+  if (!h) return
+  for (const n of nodes.value[hostId] || []) {
+    if (n.status === 'online' && !nodeAgent(n)) await installNode(h, n)
+  }
 }
 
 async function saveHost() {
@@ -447,16 +511,18 @@ async function saveHost() {
       notice.value = r.message
       form.value = null
       await load()
+      if (!f.id && f.install_agent && r.id) installAllNodes(r.id) // läuft nebenher, Zustand je Knoten im Kasten
       if (importable.value.length) {
         notice.value = r.message + ' ' + importable.value.length + ' laufende Gäste sind noch keine Rechner — unten „Als Rechner einbinden“.'
         tab.value = 'guests'
       }
       return
     } else {
-      const { id, guests: _g, guests_at, last_ok_at, last_error, secret_set, mode, password, ...body } = f
+      const { id, guests: _g, guests_at, last_ok_at, last_error, secret_set, mode, password, install_agent, ...body } = f
       body.auth_type = mode
       body.name = (body.name || '').trim() || body.url
-      await auth.api(id ? `/api/patching/pve/hosts/${id}` : '/api/patching/pve/hosts', { method: id ? 'PUT' : 'POST', body })
+      const saved = await auth.api(id ? `/api/patching/pve/hosts/${id}` : '/api/patching/pve/hosts', { method: id ? 'PUT' : 'POST', body })
+      if (!id && install_agent && saved && saved.id) setTimeout(() => installAllNodes(saved.id), 1500)
       notice.value = 'Gespeichert.'
     }
     form.value = null
@@ -523,4 +589,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 .pve-way { display: flex; flex-direction: column; gap: .4rem; align-items: flex-start; padding: .75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
 .pve-way pre { width: 100%; }
 .cmd-pre { cursor: copy; }
+.pve-nodes { display: flex; flex-direction: column; gap: .35rem; border-top: 1px solid var(--color-border); padding-top: .6rem; font-size: .875rem; }
+.pve-node { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.pve-node-btn { margin-left: auto; }
+.pve-node-hint { font-size: .78rem; margin: 0; }
 </style>

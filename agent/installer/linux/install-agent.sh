@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.11.27.14.00.00
+# Version:      2026.11.29.12.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -27,6 +27,11 @@
 #                   nichts (dann keine Updates und kein Neustart aus der Ferne).
 #                 * Docker: Gibt es die Gruppe docker, bekommt der Dienst sie
 #                   dazu (für Container-Updates). --no-docker lässt das weg.
+#                 * Logs: Der Agent liest das Journal (Gruppe systemd-journal
+#                   bzw. adm) und schickt die Logs selbst an den Server — ein
+#                   Agent für alles. Ein früherer Log-Agent (rimperio-log-agent)
+#                   wird abgelöst, seine Leseposition übernommen.
+#                   --keep-log-agent lässt ihn stehen.
 #
 #               Das Skript selbst braucht root (sudo) — nur, um Konto, Dienst
 #               und Verzeichnisse anzulegen. Ein zweiter Lauf aktualisiert:
@@ -39,7 +44,7 @@
 #     | sudo bash -s -- --server https://rmm.example.de --secret SCHLÜSSEL [--site Buero] [--user rimperio]
 #
 #   Weitere Optionen:  --desc TEXT  --insecure  --sudo limited|full|none
-#                      --no-docker  --binary DATEI (statt Download)
+#                      --no-docker  --keep-log-agent  --binary DATEI (statt Download)
 #   Entfernen:         … | sudo bash -s -- uninstall [--keep-record]
 #   Per Umgebung:      SERVER, SECRET, SITE, DESC, INSECURE=1, RIMPERIO_USER,
 #                      RIMPERIO_SUDO, RIMPERIO_DOCKER=0, RIMPERIO_BINARY,
@@ -75,6 +80,7 @@ SUDO_MODE="${RIMPERIO_SUDO:-limited}"
 DOCKER="${RIMPERIO_DOCKER:-1}"
 LOCAL_BINARY="${RIMPERIO_BINARY:-}"
 KEEP_RECORD=0
+KEEP_LOG_AGENT="${RIMPERIO_KEEP_LOG_AGENT:-0}"
 BASE_URL="${RIMPERIO_BASE_URL:-https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download}"
 
 AGENT_GROUP=""
@@ -82,6 +88,7 @@ AGENT_VERSION=""
 REUSE_CONF=""
 RUNS_AS=""
 DOCKER_NOTE="nein"
+LOGS_NOTE="nein (keine Gruppe systemd-journal/adm)"
 
 say()  { printf '%s\n' "$*"; }
 warn() { printf 'Hinweis: %s\n' "$*" >&2; }
@@ -105,6 +112,7 @@ RIMPERIO-Agent (Fernwartung) für Linux einrichten — läuft als eigenes Dienst
                      Hilfsskript · full: zusätzlich sudo für Befehle aus der
                      Oberfläche · none: keine Rechte
   --no-docker        dem Dienst die Gruppe docker nicht geben
+  --keep-log-agent   einen vorhandenen Log-Agent (rimperio-log-agent) nicht ablösen
   --binary DATEI     dieses Programm statt des Downloads (offline, Tests)
   --keep-record      (uninstall) Eintrag auf dem Server behalten
 
@@ -126,6 +134,7 @@ while [ $# -gt 0 ]; do
         --user)        need_value "$@"; AGENT_USER="$2"; shift 2 ;;
         --sudo)        need_value "$@"; SUDO_MODE="$2"; shift 2 ;;
         --no-docker)   DOCKER=0; shift ;;
+        --keep-log-agent) KEEP_LOG_AGENT=1; shift ;;
         --binary)      need_value "$@"; LOCAL_BINARY="$2"; shift 2 ;;
         --keep-record) KEEP_RECORD=1; shift ;;
         -h|--help)     usage; exit 0 ;;
@@ -723,11 +732,50 @@ rescue_old_log_agent() {
         || warn "Der ältere Log-Agent ließ sich nicht wieder starten: journalctl -u rimperio-log-agent"
 }
 
+# Der frühere Log-Agent (Python, Dienst rimperio-log-agent) wird abgelöst: Der
+# Agent liest das Journal jetzt selbst. Seine Leseposition (var/log-agent.cursor)
+# bleibt liegen — der Agent macht dort weiter, ohne Lücke und ohne Doppel.
+# Konfiguration samt Log-Schlüssel und Programm verschwinden.
+take_over_log_agent() {
+    local unit name
+    for unit in "$LOG_UNIT" /etc/systemd/system/rimperio-logship.service; do
+        [ -f "$unit" ] || continue
+        name="$(basename "$unit" .service)"
+        if [ "$KEEP_LOG_AGENT" = 1 ]; then
+            warn "Der Log-Agent $name bleibt (--keep-log-agent). Solange er läuft, schickt der Agent selbst keine Logs."
+            continue
+        fi
+        timeout 30 systemctl stop "$name" 2>/dev/null || true
+        systemctl disable "$name" >/dev/null 2>&1 || true
+        rm -f "$unit"
+        say "Log-Agent $name abgelöst — der Agent liest das Journal jetzt selbst (Leseposition übernommen)."
+    done
+    if [ "$KEEP_LOG_AGENT" != 1 ]; then
+        rm -f "$BASE/lib/log-agent.py" "$BASE/etc/log-agent.json" "$BASE/etc/log-agent.json.tmp"
+    fi
+    systemctl daemon-reload 2>/dev/null || true
+}
+
+# Gruppe, die das ganze Journal lesen darf.
+journal_group() {
+    if getent group systemd-journal >/dev/null 2>&1; then echo systemd-journal
+    elif getent group adm >/dev/null 2>&1; then echo adm
+    fi
+}
+
 write_unit() {
-    local groups_line="" nnp_line=""
+    local groups_line="" nnp_line="" groups="" jgroup
     if [ "$DOCKER" != 0 ] && getent group docker >/dev/null 2>&1; then
-        groups_line="SupplementaryGroups=docker"
+        groups="docker"
         DOCKER_NOTE="ja (Gruppe docker, für Container-Updates)"
+    fi
+    jgroup="$(journal_group)"
+    if [ -n "$jgroup" ]; then
+        groups="${groups:+$groups }$jgroup"
+        LOGS_NOTE="ja — Journal über die Gruppe $jgroup (an/aus und Stufe in der Oberfläche)"
+    fi
+    if [ -n "$groups" ]; then
+        groups_line="SupplementaryGroups=$groups"
     fi
     if [ "$SUDO_MODE" = none ]; then
         nnp_line="NoNewPrivileges=true"
@@ -814,6 +862,7 @@ summary() {
  Konfiguration:  $CONF
  Rechte (sudo):  $rights
  Docker:         $DOCKER_NOTE
+ Logs:           $LOGS_NOTE
 
    systemctl status $SERVICE
    journalctl -u $SERVICE -f
@@ -838,6 +887,7 @@ do_install() {
     install_binary
     write_helper
     rescue_old_log_agent
+    take_over_log_agent
     if find_enrollment; then
         adopt_enrollment
     else

@@ -26,6 +26,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from typing import Any, Dict, List, Optional
 
@@ -310,6 +311,36 @@ async def lxc_install(host_id: int, vmid: int, data: LxcInstallIn, request: Requ
     journal.fire(category="rmm", event="pve.lxc.install", actor=user.username, target=f"{h.name}/{data.node}/{vmid}",
                  ok=result.get("ok", False),
                  message=f"RIMPERIO-Agent in Container {vmid} ({h.name}/{data.node}) per pct exec "
+                         + ("installiert." if result.get("ok") else "– Installation fehlgeschlagen."))
+    return result
+
+
+class NodeInstallIn(BaseModel):
+    # Landen in der Befehlszeile auf dem Knoten (als root): nur harmlose Zeichen.
+    secret: str = Field(..., min_length=8, max_length=200, pattern=r"^[A-Za-z0-9_.\-]+$")
+    site: str = Field("Standard", max_length=100, pattern=r"^[\w .\-]*$")
+
+
+@router.post("/hosts/{host_id}/nodes/{node}/install-agent")
+async def node_install(host_id: int, node: str, data: NodeInstallIn, request: Request,
+                       db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)):
+    """Installiert den RIMPERIO-Agent auf dem Proxmox-Knoten selbst - ueber die
+    Knoten-Shell (termproxy), also ohne SSH. Danach liefert der Knoten wie
+    jeder andere Rechner Logs (journald), Messwerte und Inventur und ist per
+    Shell erreichbar: ein Agent fuer alles."""
+    from .. import public_url
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,99}", node or ""):
+        raise HTTPException(status_code=400, detail="Ungültiger Knotenname.")
+    h = await _host(db, host_id)
+    server = public_url.base_url(request).rstrip("/")
+    command = pve.install_command("linux", server, data.secret, data.site or "Standard")
+    try:
+        result = await pveterm.run_on_node(h, node, command, 900)
+    except pve.PveError as exc:
+        raise _bad(exc) from exc
+    journal.fire(category="rmm", event="pve.node.install", actor=user.username, target=f"{h.name}/{node}",
+                 ok=result.get("ok", False),
+                 message=f"RIMPERIO-Agent auf Proxmox-Knoten {node} ({h.name}) "
                          + ("installiert." if result.get("ok") else "– Installation fehlgeschlagen."))
     return result
 
