@@ -2,6 +2,12 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.6.0 — Seite im DSM-Hauptmenü
+
+### Added
+- **`rimperio-agent dsm-ui`** (`internal/core/dsmui.go`): CGI für die App „RIMPERIO Agent“ im DSM-Hauptmenü. Zeigt Zustand (läuft laut PID-Datei des Pakets, angemeldet/wartet, Server, Agent-ID, Standort, Version, letzte 40 Protokollzeilen) und ändert Server-Adresse, Einladung, Standort und Zertifikatsprüfung; danach Neustart über `start-stop-status restart`. Mit neuer Einladung werden `agent_uid`/`agent_token` verworfen und der Agent meldet sich neu an; ohne bleibt die Anmeldung. Zugang nur für DSM-Administratoren: Sitzung über `login.cgi` (SynoToken) und `authenticate.cgi`, Gruppe `administrators` aus `/etc/group`; gelingt das nicht, zeigt die Seite nichts. Änderungen brauchen den SynoToken im Formular.
+- **Tests:** `dsmui_test.go` (kein Zugang ohne Sitzung bzw. für Nicht-Admins, Escaping, Token-Prüfung, neue Einladung, Adresse ändern mit Anmeldung, Prüfung der Adresse).
+
 ## 0.5.0 — Weiterleitung für Geräte am Standort
 
 ### Added
