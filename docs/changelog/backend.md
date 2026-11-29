@@ -14,6 +14,13 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Abmelden/Entfernen des Agents:** Ein Gerät bleibt nur stehen, wenn es Logs aus anderen Quellen hat (Syslog, früherer Log-Agent, Sammler) oder einen eigenen Log-Schlüssel. Die eigenen Logs des Agents halten es nicht – sie bleiben nach dem Löschen ohne Gerätebezug in der Suche.
 - **`app/logingest.py`:** die Verarbeitung einer HTTPS-Lieferung (Sperrregeln, Dubletten, Wiederholungen, Duplikatschlüssel, Einfügen in Stücken) aus `main.py` herausgelöst – `/api/agents/ingest` und `/api/rmm/agent/logs` nutzen denselben Weg. `extra_data.ingested_via` ist `https` bzw. `agent`.
 
+## 0.7.0
+
+### Added
+- **Paketquelle für das Synology-Paketzentrum** (`app/routes/dsmsource.py`, ohne Anmeldung): `GET|POST /api/dsm/packages` liefert die Paketliste im Format der Synology-Paketquellen (`packages`, `keyrings`), `GET /api/dsm/packages/<datei>.spk` das Paket, `icon_72.png`/`icon_256.png` die Symbole. Das Paket der Quelle trägt keine Einladung (Updates behalten die Anmeldung; eine Neuinstallation fragt sie im Assistenten ab), Server-Adresse aus `public_url`. Je Adresse eine Stunde zwischengespeichert; 60 bzw. 20 Abrufe je Minute.
+- **Reproduzierbare Pakete** (`app/dsmpackage.py`): fester Zeitstempel in tar und gzip, `md5` im Ergebnis – gleiche Eingaben ergeben dieselbe Datei (Prüfsumme in der Paketliste passt zum Download).
+- **Tests:** `tests/test_dsmpackage.py` (Paketliste per GET und POST, Download mit passender Prüfsumme und Größe, keine Einladung im Paket, Symbol, unbekannte Datei, gleiche Prüfsumme bei gleichem Inhalt).
+
 ## 0.6.0
 
 ### Added

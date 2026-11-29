@@ -55,6 +55,7 @@ from .routes.loghandling import router as loghandling_router
 from .routes.pveconsole import router as pveconsole_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
+from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
 from .routes.vault import router as vault_router
 from .routes.compose import router as compose_router
@@ -184,6 +185,7 @@ app.include_router(loghandling_router)
 app.include_router(pveconsole_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
+app.include_router(dsmsource_router)
 app.include_router(backupjobs_router)
 app.include_router(backup_upload_router)
 app.include_router(vault_router)

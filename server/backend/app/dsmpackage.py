@@ -36,6 +36,8 @@ gewaehlt sein (das Paket ist nicht von Synology signiert).
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import io
 import json
 import logging
@@ -57,6 +59,7 @@ ARCHES = ("amd64", "arm64", "armv7")
 CACHE = Path(os.getenv("RIMPERIO_AGENT_CACHE", "/tmp/rimperio-agent-cache"))
 CACHE_HOURS = 12
 ASSETS = Path(__file__).parent / "assets"
+MTIME = 1764547200                       # 2025-12-01, fuer reproduzierbare Pakete
 
 
 def _spk_version() -> str:
@@ -91,7 +94,7 @@ def _add(tar: tarfile.TarFile, name: str, data: bytes, mode: int = 0o644) -> Non
     info = tarfile.TarInfo(name)
     info.size = len(data)
     info.mode = mode
-    info.mtime = int(time.time())
+    info.mtime = MTIME                  # fester Zeitstempel: gleiche Eingaben -> gleiches Paket (Paketquelle, md5)
     info.uname = info.gname = "root"
     tar.addfile(info, io.BytesIO(data))
 
@@ -267,7 +270,7 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
 
     # package.tgz: Programme (falls vorhanden)
     pkg = io.BytesIO()
-    with tarfile.open(fileobj=pkg, mode="w:gz") as t:
+    with gzip.GzipFile(fileobj=pkg, mode="wb", mtime=MTIME) as gz, tarfile.open(fileobj=gz, mode="w") as t:
         for arch, data in binaries.items():
             _add(t, f"bin/rimperio-agent-linux-{arch}", data, 0o755)
         _add(t, "README.txt", ("RIMPERIO Agent für Synology DSM\nKonfiguration und Protokoll: "
@@ -314,5 +317,49 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
             icon = ASSETS / f"spk-icon-{size}.png"
             if icon.exists():
                 _add(spk, name, icon.read_bytes())
-    return {"data": out.getvalue(), "filename": f"RIMPERIO-Agent-{version}-noarch.spk",
+    data = out.getvalue()
+    return {"data": data, "filename": f"RIMPERIO-Agent-{version}-noarch.spk", "md5": hashlib.md5(data).hexdigest(),
             "binaries": sorted(binaries), "version": version}
+
+
+# -----------------------------------------------------------------------------
+# Paketquelle fuer das DSM-Paketzentrum (app/routes/dsmsource.py)
+# -----------------------------------------------------------------------------
+# DSM fragt die Quelle regelmaessig ab ("Automatisch aktualisieren"). Das Paket
+# dort traegt KEINE Einladung: Ein Update behaelt die Anmeldung des NAS (postinst
+# schreibt die Konfiguration nur beim ersten Mal), eine Neuinstallation aus der
+# Quelle fragt die Einladung im Assistenten ab.
+SOURCE_CACHE_SECONDS = 3600
+_source_cache: Dict[str, tuple] = {}
+
+
+async def source_spk(server: str) -> Dict[str, object]:
+    """Paket ohne Einladung fuer die Paketquelle (je Server-Adresse eine Stunde zwischengespeichert)."""
+    hit = _source_cache.get(server)
+    if hit and time.time() - hit[0] < SOURCE_CACHE_SECONDS and hit[1]["version"] == _spk_version():
+        return hit[1]
+    spk = await build_spk(server, "", "Standard", False)
+    _source_cache[server] = (time.time(), spk)
+    return spk
+
+
+def source_catalog(spk: Dict[str, object], base: str) -> dict:
+    """Antwort im Format der Synology-Paketquellen (wie spkrepo/SynoCommunity)."""
+    files = f"{base}/api/dsm/packages"
+    return {"keyrings": [], "packages": [{
+        "package": PACKAGE, "version": spk["version"], "dname": "RIMPERIO Agent", "desc": DESC_GER,
+        "price": 0, "download_count": 0, "recent_download_count": 0,
+        "link": f"{files}/{spk['filename']}", "size": len(spk["data"]), "md5": spk["md5"],
+        "thumbnail": [f"{files}/icon_72.png", f"{files}/icon_256.png"], "thumbnail_retina": [], "snapshot": [],
+        "qinst": False, "qstart": True, "qupgrade": True, "depsers": None, "deppkgs": None, "conflictpkgs": None,
+        "start": True, "maintainer": AUTHOR, "maintainer_url": AUTHOR_URL, "distributor": AUTHOR,
+        "distributor_url": PROJECT_URL, "support_url": PROJECT_URL + "/blob/main/docs/rmm/nas.md",
+        "changelog": f"Version {spk['version']}: {PROJECT_URL}/blob/main/docs/changelog/releases.md",
+        "thirdparty": True, "category": 0, "subcategory": 0, "type": 0, "beta": False,
+        "silent_install": False, "silent_uninstall": False, "silent_upgrade": True,
+    }]}
+
+
+def icon(size: int) -> Optional[bytes]:
+    path = ASSETS / f"spk-icon-{256 if size > 72 else 72}.png"
+    return path.read_bytes() if path.exists() else None

@@ -112,3 +112,50 @@ class ScriptsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourceTest(unittest.TestCase):
+    """Paketquelle /api/dsm/packages: Liste, Download, keine Einladung, gleiches Paket bei gleichen Eingaben."""
+
+    def setUp(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from app.limiter import limiter
+        from app.routes import dsmsource
+        dsmpackage._source_cache.clear()
+        self.patch = mock.patch.object(dsmpackage, "_binary", mock.AsyncMock(return_value=None))
+        self.patch.start()
+        app = FastAPI()
+        app.state.limiter = limiter
+        app.include_router(dsmsource.router)
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.patch.stop()
+        dsmpackage._source_cache.clear()
+
+    def test_catalog_and_download(self):
+        for method in ("get", "post"):
+            r = getattr(self.client, method)("/api/dsm/packages", params={"arch": "x86_64", "build": "69057"})
+            self.assertEqual(r.status_code, 200, r.text)
+        data = r.json()
+        self.assertEqual(data["keyrings"], [])
+        pkg = data["packages"][0]
+        self.assertEqual(pkg["package"], "RIMPERIOAgent")
+        self.assertEqual(pkg["maintainer"], "Phydran6")
+        self.assertTrue(pkg["link"].startswith("http://testserver/api/dsm/packages/RIMPERIO-Agent-"))
+        path = pkg["link"].replace("http://testserver", "")
+        spk = self.client.get(path)
+        self.assertEqual(spk.status_code, 200)
+        import hashlib
+        self.assertEqual(hashlib.md5(spk.content).hexdigest(), pkg["md5"])
+        self.assertEqual(len(spk.content), pkg["size"])
+        postinst = _members(spk.content)["scripts/postinst"][1].decode()
+        self.assertIn('SECRET="${wizard_secret:-}"', postinst)       # keine Einladung im Paket der Quelle
+        self.assertEqual(self.client.get("/api/dsm/packages/icon_72.png").status_code, 200)
+        self.assertEqual(self.client.get("/api/dsm/packages/RIMPERIO-Agent-0.0.1-0001-noarch.spk").status_code, 404)
+
+    def test_reproducible(self):
+        a = _build()
+        time.sleep(1.1)
+        self.assertEqual(a["md5"], _build()["md5"])

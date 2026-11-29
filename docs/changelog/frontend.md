@@ -8,6 +8,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - **Proxmox → Hosts & Gäste:** Jeder Host zeigt seine Knoten mit Agent-Zustand und „Agent installieren“ (über die Knoten-Shell, ohne SSH). Beim Verbinden eines neuen Hosts ist „RIMPERIO-Agent auch auf den Knoten installieren“ vorgewählt – danach liefert der Knoten Logs, Messwerte und Inventur wie jeder Rechner.
 - **Logs → Log-Handling → Aufbewahrung:** „Logs über den RIMPERIO-Agent“ an/aus und ab welcher Stufe.
 
+## 0.7.0
+
+### Added
+- **NAS-Seite → „RIMPERIO auf dem NAS (Paket)“:** Adresse der Paketquelle zum Kopieren und Anleitung für automatische Updates.
+
 ## 0.6.0
 
 ### Changed

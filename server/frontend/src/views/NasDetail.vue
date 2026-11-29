@@ -223,6 +223,16 @@
           </div>
           <p class="rmm-muted">Von Hand: DSM → Paketzentrum → Einstellungen → Vertrauensebene „Alle Herausgeber“, dann
             Paketzentrum → „Manuelle Installation“ → die .spk-Datei wählen. DSM 7.0 oder neuer, Intel/AMD und ARM (64 und 32 Bit).</p>
+          <div class="rmm-note is-info">
+            <strong>Automatische Updates:</strong> RIMPERIO als Paketquelle eintragen – DSM → Paket-Zentrum → Einstellungen →
+            Paketquellen → Hinzufügen, Name „RIMPERIO“, Ort:
+            <div class="rmm-actions mt-2">
+              <span class="rmm-code">{{ pkgSource }}</span>
+              <button class="btn btn-ghost btn-sm" @click="copySource">{{ copied ? 'Kopiert' : 'Kopieren' }}</button>
+            </div>
+            Danach findet DSM neue Versionen selbst und „Automatisch aktualisieren“ greift. Die Anmeldung des NAS bleibt
+            bei Updates erhalten. DSM muss RIMPERIO unter dieser Adresse mit gültigem Zertifikat erreichen.
+          </div>
         </div>
       </section>
 
@@ -367,6 +377,12 @@ async function loadData() {
   } catch (e) { error.value = e.message }
 }
 const origin = window.location.origin
+// Paketquelle fuer das DSM-Paketzentrum (app/routes/dsmsource.py)
+const pkgSource = computed(() => `${(pkg.value.server || '').trim().replace(/\/+$/, '') || origin}/api/dsm/packages`)
+const copied = ref(false)
+async function copySource() {
+  try { await navigator.clipboard.writeText(pkgSource.value); copied.value = true; setTimeout(() => { copied.value = false }, 2000) } catch { /* ohne Zwischenablage */ }
+}
 const pkg = ref({ server: '', insecure: false })
 const agentPkg = computed(() => (st.value?.packages || []).find(p => p.id === 'RIMPERIOAgent' || p.name === 'RIMPERIO Agent'))
 async function downloadPkg() {
