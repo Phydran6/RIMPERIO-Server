@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.7.2 (2026-11-30) – Remotedesktop repariert
+
+- **Behoben:** Remotedesktop und Live-Sitzung im Browser brachen mit „Server timeout.“ ab, wenn der Rechner länger als
+  15 s für den Tunnel brauchte. Abgebrochene Versuche ließen außerdem eine RDP-Anmeldung im Hintergrund offen.
+- „Remotedesktop einschalten“ wartet auf den Dienst und sagt, warum es auf einem Windows Server nicht geht
+  (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
+- Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
+- Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)

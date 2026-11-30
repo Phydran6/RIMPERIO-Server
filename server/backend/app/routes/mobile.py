@@ -1018,9 +1018,12 @@ async def app_remote_rdp(uid: str, username: str = Query("", max_length=120), db
              "authentication level:i:2", "screen mode id:i:2", "smart sizing:i:1", "dynamic resolution:i:1"]
     if username:
         lines.append(f"username:s:{username}")
-    uri = "rdp://" + "&".join(quote(x, safe=":") for x in lines[:1] + ([f"username:s:{username}"] if username else []))
+    # URI-Schema von Microsoft (Windows App / Remote Desktop): Name=Typ:Wert, also
+    # rdp://full%20address=s:host:3389&username=s:benutzer - nicht wie in der .rdp-Datei "Name:Typ:Wert".
+    params = [("full address", f"s:{address}:3389")] + ([("username", f"s:{username}")] if username else [])
+    uri = "rdp://" + "&".join(f"{quote(k)}={quote(v, safe=':')}" for k, v in params)
     return {"host": agent.hostname, "address": address, "port": 3389, "rdp_file": "\r\n".join(lines) + "\r\n",
-            "uri": uri.replace("%20", "%20"),
+            "uri": uri,
             "hint": "Das Handy muss den Rechner erreichen (gleiches Netz oder VPN). Gebraucht wird eine RDP-App, "
                     "z. B. „Windows App“ (Microsoft Remote Desktop)."}
 
