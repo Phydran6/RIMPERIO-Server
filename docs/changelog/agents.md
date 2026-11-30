@@ -2,6 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0
+
+### Fixed
+- **`install-agent.ps1`:** Der Einzeiler im Kopf zeigte auf `main/installer/windows/…` (404), richtig ist `main/agent/installer/windows/…`; Verweis auf `agent/installer/README.md` korrigiert. Der Installer läuft jetzt auch über WinRM (Einbinden aus der Netzwerksuche).
+
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 
 ### Fixed

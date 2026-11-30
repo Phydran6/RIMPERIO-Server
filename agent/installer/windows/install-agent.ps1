@@ -2,7 +2,7 @@
   Datei:        install-agent.ps1
   Projekt:      RIMPERIO - Agent
   Autor:        Phydran6
-  Version:      2026.11.29.12.00.00
+  Version:      0.8.0
 
   Beschreibung: Schnelle Einrichtung eines Windows-Agents ohne MSI: laedt die
                 (signierte) rimperio-agent.exe, legt sie nach "Program Files\RIMPERIO
@@ -19,7 +19,7 @@
       -Server https://rmm.example.de -Secret GEHEIMNIS -Site Buero
 
   Oder als Einzeiler (Platzhalter ersetzen):
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/installer/windows/install-agent.ps1))) `
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer/windows/install-agent.ps1))) `
       -Server https://rmm.example.de -Secret GEHEIMNIS
 #>
 [CmdletBinding()]
@@ -52,7 +52,7 @@ Invoke-WebRequest -Uri $ExeUrl -OutFile $exe -UseBasicParsing
 $sig = Get-AuthenticodeSignature $exe
 if ($sig.Status -ne "Valid") {
     Write-Warning "Die heruntergeladene Datei ist nicht gueltig signiert (Status: $($sig.Status))."
-    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe installer/README.md."
+    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe agent/installer/README.md."
 } else {
     Write-Host "Signatur gueltig: $($sig.SignerCertificate.Subject)"
 }

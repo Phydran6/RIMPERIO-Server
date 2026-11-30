@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0 — Windows per WinRM einbinden
+
+### Added
+- **Windows-Rechner per IP einbinden** (`app/onboard_win.py`): PowerShell Remoting über WinRM (`pypsrp`, Negotiate/NTLM). Ablauf wie beim Linux-Weg: Erreichbarkeit und Zertifikat ohne Anmeldung prüfen, Administratorrechte, PowerShell ≥ 4 und 64 Bit prüfen, `install-agent.ps1` vom Server (nicht aus dem Netz) nach `%TEMP%` schreiben, mit einer Einladung (1 h, einmalig, `windows_agent`) in einem eigenen `powershell.exe` ausführen und wieder löschen, Dienst `rimperio-agent` prüfen, auf Anmeldung und erste Logs warten. Einladung und Standort gehen als Parameter, nie in den Skripttext; in Meldungen ist die Einladung geschwärzt. Zugangsdaten nur für den Vorgang (`Credentials.wipe()`), Tagebuch `onboard.ok`/`onboard.failed`.
+- **Zertifikatsbindung:** Bei HTTPS (5986) bestätigt der Administrator das Zertifikat (SHA-1-Fingerabdruck wie in `winrm enumerate winrm/config/listener`, dazu SHA-256); die Verbindung erwartet danach genau dieses Zertifikat (urllib3 `assert_fingerprint`) – ein anderes bricht ab, bevor Zugangsdaten fließen. Selbstsignierte Zertifikate gehen damit. HTTP (5985) nur mit `accept_http` (Inhalt per NTLM verschlüsselt, Gegenstelle nicht nachweisbar).
+- **API:** `GET /api/discovery/devices/{id}/winrm` (offene WinRM-Wege, Zertifikat), `POST /api/discovery/devices/{id}/onboard-windows` (`username`, `password`, `transport`, `cert_sha256`, `accept_http`, `site`); Fortschritt wie bisher über `GET …/onboard`. Verbindungsfehler mit Abhilfe (Anmeldung abgelehnt, kein Admin/`LocalAccountTokenFilterPolicy`, WinRM aus, Firewall, Zertifikat abweichend).
+- **Abhängigkeit:** `pypsrp==0.8.1`.
+- **Tests:** `tests/test_onboard.py` (Linux: welcher Installer mit welcher Einladung; Windows: Ablauf mit nachgebauter Sitzung, kein Admin, alte PowerShell, 32 Bit, fehlgeschlagener Installer ohne Einladung in der Meldung, Dienst steht; Zertifikat lesen und Bindung gegen einen echten TLS-Server, passend und abweichend).
+
+### Changed
+- **Linux per SSH** (`app/onboard.py`): Mit RMM-Agent wird nur noch der RIMPERIO-Agent (`install-agent.sh`) eingerichtet und nur eine Einladung erzeugt. Vorher lief zuerst der frühere Log-Agent, den `install-agent.sh` seit 0.7.1 gleich wieder ablöste. Ohne RMM-Agent wie bisher nur der Log-Agent; python3 wird nur dafür verlangt.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

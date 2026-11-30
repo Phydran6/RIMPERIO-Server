@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Windows-Server per IP einbinden
+
+- **Windows automatisch einbinden:** Unter Systeme im Netz gibt es für Windows jetzt „Automatisch einbinden (WinRM)“.
+  RIMPERIO meldet sich mit einem Administratorkonto über WinRM an (HTTPS 5986 mit bestätigtem Zertifikat, HTTP 5985
+  nur auf ausdrücklichen Wunsch) und richtet den RIMPERIO-Agent ein. Danach liefert der Server Ereignisprotokoll,
+  Inventur, Patches und Checks – ohne Anmeldung am Server selbst. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+- **Linux per SSH:** richtet nur noch den RIMPERIO-Agent ein (er liest seit 0.7.1 auch journald) statt erst den
+  früheren Log-Agent, den der Agent gleich wieder ablöste.
+- **Behoben:** Der Windows-Einzeiler in der Netzwerksuche installierte noch den früheren Log-Agent; der Einzeiler im
+  Kopf von `install-agent.ps1` zeigte auf einen falschen Pfad (404).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
