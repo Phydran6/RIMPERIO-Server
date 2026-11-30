@@ -130,7 +130,7 @@ def readme(cfg: dict, with_msi: bool) -> str:
         "3. Rechner neu starten (oder warten). Beim Start installiert sich der Agent",
         "   und erscheint in RIMPERIO unter Geräte -> Rechner.",
         "",
-        "Protokoll auf dem Rechner: C:\\ProgramData\\RIMPERIO\\gpo-install.log und",
+        "Protokoll auf dem Rechner: C:\\ProgramData\\RIMPERIO-GPO\\gpo-install.log und",
         "Ereignisanzeige -> Anwendung, Quelle \"RIMPERIO GPO\".",
         "",
         "Sicherheit: rimperio-gpo.json enthält die Einladung. Das Skript legt den Ordner",

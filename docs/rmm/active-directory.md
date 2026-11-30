@@ -91,7 +91,7 @@ Bei jedem Start, vor der Anmeldung, als SYSTEM:
 Ein neueres MSI verteilen: neues Paket aus RIMPERIO holen und `Deploy-RimperioGpo.ps1` erneut
 ausführen – oder nur `rimperio-agent.msi` im NETLOGON-Ordner ersetzen.
 
-**Protokoll** auf dem Rechner: `C:\ProgramData\RIMPERIO\gpo-install.log`, das MSI-Protokoll
+**Protokoll** auf dem Rechner: `C:\ProgramData\RIMPERIO-GPO\gpo-install.log`, das MSI-Protokoll
 daneben (`gpo-msi-install.log`), und die Ereignisanzeige → *Anwendung*, Quelle
 „RIMPERIO GPO“:
 

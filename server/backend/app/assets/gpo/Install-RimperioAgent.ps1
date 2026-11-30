@@ -15,7 +15,7 @@
                   * Dienst angehalten   -> wieder starten (ausser er ist deaktiviert),
                   * sonst               -> nichts tun (dauert Millisekunden).
 
-                Protokoll: C:\ProgramData\RIMPERIO\gpo-install.log und die
+                Protokoll: C:\ProgramData\RIMPERIO-GPO\gpo-install.log und die
                 Ereignisanzeige (Anwendung, Quelle "RIMPERIO GPO").
 
   Aufruf:       von der GPO (Computerkonfiguration -> Skripts -> Starten), oder
@@ -37,7 +37,10 @@ Set-StrictMode -Version 2.0
 
 $ServiceName = 'rimperio-agent'
 $RegKey      = 'HKLM:\SOFTWARE\RIMPERIO\Agent'
-$DataDir     = Join-Path $env:ProgramData 'RIMPERIO'
+# Eigener Ordner: C:\ProgramData\RIMPERIO verwaltet der Agent selbst und setzt dort
+# beim ersten Start die Rechte neu - msiexec verlor dabei mitten in der
+# Installation sein Protokoll (Exitcode 1622).
+$DataDir     = Join-Path $env:ProgramData 'RIMPERIO-GPO'
 $LogFile     = Join-Path $DataDir 'gpo-install.log'
 $EventSource = 'RIMPERIO GPO'
 
@@ -119,7 +122,7 @@ function Invoke-Msi {
   param([string]$Source, [hashtable]$Properties, [string]$Action)
   # Lokal kopieren: msiexec braucht die Datei waehrend der ganzen Installation,
   # eine kurze Netzunterbrechung waehrend des Starts soll nicht stoeren.
-  $work = Join-Path $DataDir 'gpo'
+  $work = $DataDir
   $local = Join-Path $work 'rimperio-agent.msi'
   $msiLog = Join-Path $DataDir "gpo-msi-$Action.log"
   $msiArgs = @('/i', (Format-MsiValue $local))

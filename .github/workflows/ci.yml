@@ -155,19 +155,20 @@ jobs:
           Copy-Item agent/installer/windows/rimperio-agent.msi, server/backend/app/assets/gpo/Install-RimperioAgent.ps1 $share
           @{ server = 'http://127.0.0.1:9'; secret = 'probe'; site = 'CI GPO'; upgrade = $true } |
             ConvertTo-Json | Set-Content (Join-Path $share 'rimperio-gpo.json') -Encoding utf8
-          $start = { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $share 'Install-RimperioAgent.ps1'); $LASTEXITCODE }
+          # Ausgabe anzeigen, nicht mitzaehlen - zurueck kommt nur der Exitcode.
+          $start = { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $share 'Install-RimperioAgent.ps1') | Out-Host; $LASTEXITCODE }
 
           $code = & $start
           Check "Startskript installiert (Exitcode $code)" ($code -eq 0)
           Start-Sleep -Seconds 5
           Check "Dienst läuft"                 ((Get-Service rimperio-agent -ErrorAction SilentlyContinue).Status -eq 'Running')
           Check "Standort aus rimperio-gpo.json" ((Get-ItemProperty HKLM:\SOFTWARE\RIMPERIO\Agent -ErrorAction SilentlyContinue).Site -eq 'CI GPO')
-          Check "Protokoll geschrieben"        (Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent' -Quiet)
-          Check "Schlüssel nicht im Protokoll" (-not (Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'probe' -SimpleMatch -Quiet))
+          Check "Protokoll geschrieben"        (Select-String -Path C:\ProgramData\RIMPERIO-GPO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent' -Quiet)
+          Check "Schlüssel nicht im Protokoll" (-not (Select-String -Path C:\ProgramData\RIMPERIO-GPO\gpo-install.log -Pattern 'probe' -SimpleMatch -Quiet))
 
           $code = & $start
           Check "Zweiter Start ändert nichts (Exitcode $code)" ($code -eq 0)
-          Check "kein zweites Installieren" (@(Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent').Count -eq 1)
+          Check "kein zweites Installieren" (@(Select-String -Path C:\ProgramData\RIMPERIO-GPO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent').Count -eq 1)
 
           Stop-Service rimperio-agent
           $code = & $start
@@ -176,7 +177,12 @@ jobs:
 
           $msi = (Resolve-Path agent/installer/windows/rimperio-agent.msi).Path
           Start-Process msiexec -Wait -ArgumentList "/x `"$msi`" /qn /norestart" | Out-Null
-          if ($script:fail) { Get-Content C:\ProgramData\RIMPERIO\gpo-install.log -ErrorAction SilentlyContinue; exit 1 }
+          if ($script:fail) {
+            Get-Content C:\ProgramData\RIMPERIO-GPO\gpo-install.log -ErrorAction SilentlyContinue
+            Select-String -Path C:\ProgramData\RIMPERIO-GPO\gpo-msi-*.log -Pattern 'Return value 3|error' -ErrorAction SilentlyContinue |
+              Select-Object -Last 10 | ForEach-Object { Write-Host "::error title=MSI-Protokoll::$($_.Line.Trim())" }
+            exit 1
+          }
 
   frontend:
     runs-on: ubuntu-latest

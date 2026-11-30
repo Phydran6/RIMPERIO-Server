@@ -308,6 +308,6 @@ Say "und erscheint in RIMPERIO unter Geräte → Rechner (Standort: $(if ((Get-C
 Say ''
 Say 'Einen Rechner gleich testen (dort als Administrator):'
 Say "  gpupdate /force; powershell -ExecutionPolicy Bypass -File `"$scriptUnc`""
-Say 'Protokoll auf dem Rechner: C:\ProgramData\RIMPERIO\gpo-install.log, Ereignisanzeige → Anwendung, Quelle „RIMPERIO GPO“.'
+Say 'Protokoll auf dem Rechner: C:\ProgramData\RIMPERIO-GPO\gpo-install.log, Ereignisanzeige → Anwendung, Quelle „RIMPERIO GPO“.'
 $exp = [string](Get-ConfigValue $cfg 'invite_expires' '')
 if ($exp) { Say "Die Einladung im Paket gilt bis $exp – danach ein neues Paket aus RIMPERIO laden und dieses Skript erneut ausführen." 'Yellow' }
