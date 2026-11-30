@@ -74,9 +74,23 @@ class NasIn(BaseModel):
 
 
 class UpdateIn(BaseModel):
-    what: str = Field(pattern="^(dsm|packages)$")
+    what: str = Field(pattern="^(dsm|packages|containers)$")
     packages: Optional[List[str]] = None
+    containers: Optional[List[str]] = Field(default=None, description="what=containers: Namen (leer = alle mit Update)")
     confirm: str = Field(default="", description="Bei DSM-Update: 'UPDATE'")
+
+
+class ContainerActionIn(BaseModel):
+    action: str = Field(pattern="^(start|stop|restart)$")
+
+
+class ProjectActionIn(BaseModel):
+    action: str = Field(pattern="^(start|stop|restart)$")
+
+
+class ProjectSaveIn(BaseModel):
+    content: str = Field(min_length=1, max_length=200_000, description="Compose-Datei (YAML)")
+    restart: bool = Field(default=True, description="danach anhalten und starten (Änderungen greifen)")
 
 
 def _bad(exc: Exception) -> HTTPException:
@@ -148,8 +162,8 @@ async def summary(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
     for n in rows:
         by[n.status] = by.get(n.status, 0) + 1
     return {"total": len(rows), "by_status": by,
-            "updates": sum(1 for n in rows if nas._upd_summary(n.updates or {})["dsm"] or
-                           nas._upd_summary(n.updates or {})["packages"])}
+            "updates": sum(1 for n in rows if any(nas._upd_summary(n.updates or {})[k]
+                                                   for k in ("dsm", "packages", "containers")))}
 
 
 @router.get("/discovered")
@@ -276,9 +290,11 @@ async def update(nas_id: int, data: NasIn, db: AsyncSession = Depends(get_db),
                  user: User = Depends(get_current_admin)) -> dict:
     n = await _get(db, nas_id)
     auto = {**nas.DEFAULT_AUTOMATION, **(n.automation or {}), **data.automation}
-    for k in ("dsm", "packages"):
+    for k in ("dsm", "packages", "containers"):
         if auto.get(k) not in ("off", "notify", "auto"):
             raise HTTPException(status_code=422, detail=f"automation.{k}: off, notify oder auto")
+    auto["container_exclude"] = [str(x).strip() for x in auto.get("container_exclude") or [] if str(x).strip()]
+    auto["container_recreate"] = bool(auto.get("container_recreate"))
     auto["days"] = sorted({int(d) for d in auto.get("days") or [] if 0 <= int(d) <= 6})
     n.name, n.site, n.verify_tls, n.enabled = data.name.strip(), data.site, data.verify_tls, data.enabled
     n.poll_interval_sec, n.automation = data.poll_interval_sec, auto
@@ -335,12 +351,101 @@ async def run_update(nas_id: int, data: UpdateIn, db: AsyncSession = Depends(get
     n = await _get(db, nas_id)
     if data.what == "dsm" and data.confirm != "UPDATE":
         raise HTTPException(status_code=422, detail="Ein DSM-Update startet das NAS neu – bitte mit 'UPDATE' bestätigen.")
+    if data.what == "containers" and n.vendor not in ("synology", "truenas"):
+        raise HTTPException(status_code=422, detail="Container gehen bei Synology (Container Manager) und TrueNAS (Apps).")
     try:
-        job_id = await nas.run_update(n.id, data.what, data.packages, user.username)
+        job_id = await nas.run_update(n.id, data.what, data.containers if data.what == "containers" else data.packages,
+                                      user.username)
     except nas.NasError as exc:
         raise _bad(exc) from exc
+    label = {"dsm": "DSM-Update", "packages": "Paket-Updates", "containers": "Container-Updates"}[data.what]
     journal.fire(category="rmm", event="nas.update.start", actor=user.username,
-                 message=f"{'DSM-Update' if data.what == 'dsm' else 'Paket-Updates'} auf NAS „{n.name}“ gestartet.")
+                 message=f"{label} auf NAS „{n.name}“ gestartet.")
+    return {"job_id": job_id}
+
+
+# -----------------------------------------------------------------------------
+# Container auf dem NAS (Container Manager / TrueNAS-Apps)
+# -----------------------------------------------------------------------------
+def _containers(n: NasDevice) -> dict:
+    return (n.state or {}).get("containers") or {}
+
+
+@router.get("/{nas_id}/containers")
+async def containers(nas_id: int, db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
+    """Container, Projekte und anstehende Updates (Stand der letzten Abfrage)."""
+    n = await _get(db, nas_id)
+    return {**_containers(n), "updates": (n.updates or {}).get("containers") or [], "busy": nas.busy(n.id)}
+
+
+@router.post("/{nas_id}/containers/{name}/action")
+async def container_action(nas_id: int, name: str, data: ContainerActionIn, db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_admin)) -> dict:
+    """Container (bzw. TrueNAS-App) starten, anhalten oder neu starten - als Vorgang mit Protokoll."""
+    n = await _get(db, nas_id)
+    item = next((i for i in _containers(n).get("items") or [] if i.get("name") == name), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail=f"Container „{name}“ ist auf diesem NAS nicht bekannt – erst neu lesen.")
+    try:
+        job_id = await nas.run_container_job(n.id, "container_action", {"name": name, "action": data.action},
+                                             user.username)
+    except nas.NasError as exc:
+        raise _bad(exc) from exc
+    return {"job_id": job_id}
+
+
+def _project(n: NasDevice, project_id: str) -> dict:
+    p = next((x for x in _containers(n).get("projects") or [] if x.get("id") == project_id), None)
+    if p is None:
+        raise HTTPException(status_code=404, detail="Projekt auf diesem NAS nicht bekannt – erst neu lesen.")
+    return p
+
+
+@router.post("/{nas_id}/projects/{project_id}/action")
+async def project_action(nas_id: int, project_id: str, data: ProjectActionIn, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_admin)) -> dict:
+    n = await _get(db, nas_id)
+    p = _project(n, project_id)
+    try:
+        job_id = await nas.run_container_job(n.id, "project_action", {"project_id": project_id, "project_name": p["name"],
+                                                                      "action": data.action}, user.username)
+    except nas.NasError as exc:
+        raise _bad(exc) from exc
+    return {"job_id": job_id}
+
+
+@router.get("/{nas_id}/projects/{project_id}")
+async def project_get(nas_id: int, project_id: str, db: AsyncSession = Depends(get_db),
+                      _: User = Depends(get_current_admin)) -> dict:
+    """Compose-Datei eines Projekts (live vom NAS)."""
+    n = await _get(db, nas_id)
+    _project(n, project_id)
+    if n.vendor != "synology":
+        raise HTTPException(status_code=422, detail="Projekte gibt es bei Synology (Container Manager).")
+    try:
+        dsm = await nas.synology_session(db, n)
+        try:
+            return await nas.nascontainers.synology_project_get(dsm, project_id)
+        finally:
+            await dsm.__aexit__(None, None, None)
+    except (nas.NasError, vault.VaultError, nas.nascontainers.ContainerError) as exc:
+        raise _bad(exc) from exc
+
+
+@router.put("/{nas_id}/projects/{project_id}")
+async def project_save(nas_id: int, project_id: str, data: ProjectSaveIn, db: AsyncSession = Depends(get_db),
+                       user: User = Depends(get_current_admin)) -> dict:
+    """Compose-Datei ersetzen (und das Projekt neu starten) - als Vorgang mit Protokoll."""
+    n = await _get(db, nas_id)
+    p = _project(n, project_id)
+    if n.vendor != "synology":
+        raise HTTPException(status_code=422, detail="Projekte gibt es bei Synology (Container Manager).")
+    try:
+        job_id = await nas.run_container_job(n.id, "project_save", {"project_id": project_id, "project_name": p["name"],
+                                                                    "content": data.content, "restart": data.restart},
+                                             user.username)
+    except nas.NasError as exc:
+        raise _bad(exc) from exc
     return {"job_id": job_id}
 
 

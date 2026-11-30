@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Container auf dem NAS
+
+- **Container auf Synology und TrueNAS verwalten:** Auf der NAS-Seite stehen jetzt die Container aus dem Container
+  Manager (bzw. die TrueNAS-Apps) – mit Zustand, Neustart, Anhalten, Starten und **Updates**, wenn es ein neues Image
+  gibt. Von Hand oder im Wartungsfenster, mit Protokoll und Meldung. Compose-Projekte lassen sich starten, anhalten
+  und ändern. Auch in der App. Einzelheiten: [NAS](../rmm/nas.md#container-auf-dem-nas), [Backend](backend.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
