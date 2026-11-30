@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Systemliste: erst bestätigen, dann Updates
+
+- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
+  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
+  **Wichtig nach dem Update auf 0.8.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
+  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
+  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
