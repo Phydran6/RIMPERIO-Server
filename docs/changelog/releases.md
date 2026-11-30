@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.7.2 (2026-11-30) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
