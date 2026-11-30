@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.7.2 — Sicherheitsdurchsicht
+
+### Security
+- **Branding nur durch den Betreiber** (`app/branding.py`, `app/tenancy.py`): `PUT /api/branding/config`, `POST /api/branding/upload/*` und `POST /api/branding/reset` verlangen jetzt `auth.get_operator_admin` (Admin ohne Mandant). Vorher reichte jeder Admin – auch der eines Mandanten, der so das Branding (samt Custom-CSS) für Betreiber und alle anderen Mandanten ändern oder löschen konnte. `/api/branding` steht für Mandanten zusätzlich nur noch lesend in der Positivliste.
+- **API-Doku hinter Anmeldung** (`app/main.py`): FastAPI liefert Doku und Schema nicht mehr selbst aus. Eigene Routen für `/api/docs`, `/api/redoc`, `/api/openapi.json` nehmen ein Ticket (Zweck `api-docs`, wie es die Oberfläche unter „Über“ schon schickte – geprüft wurde es bisher nicht), ein Doku-Cookie (`rimperio_docs`, HttpOnly, SameSite=Strict, Pfad `/api`, 1 h) oder einen Bearer-Token eines Betreiber-Admins. Ohne: 401.
+- **Einmal-Tickets** (`app/auth.py`): Tickets tragen eine `jti`; `admin_from_token` löst jede nur einmal ein (Merkliste im Speicher bis zum Ablauf). Ein abgelehntes Ticket (falscher Zweck/Benutzer) wird dabei nicht verbraucht.
+- **Tests:** `tests/test_security_hardening.py`.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

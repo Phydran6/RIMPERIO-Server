@@ -18,7 +18,7 @@
         </h1>
         <p v-if="n" class="page-subtitle">{{ n.model || n.vendor_label }} · {{ n.firmware || '–' }} ·
           <span v-if="n.via_agent_id" class="rmm-code">{{ n.url }}</span>
-          <a v-else :href="n.url" target="_blank" rel="noopener" class="rmm-code">{{ n.url }}</a>
+          <a v-else :href="$safeUrl(n.url)" target="_blank" rel="noopener" class="rmm-code">{{ n.url }}</a>
           <template v-if="n.via_agent"> · über Agent <router-link :to="`/rmm/agents/${n.via_agent.agent_uid}`">{{ n.via_agent.hostname }}</router-link></template>
           · gelesen {{ fmtAgo(n.last_ok_at) }}</p>
       </div>

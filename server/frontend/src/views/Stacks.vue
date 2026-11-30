@@ -69,7 +69,7 @@
             <a
               v-if="stack.url && stack.running"
               class="btn btn-ghost btn-sm"
-              :href="stack.url"
+              :href="$safeUrl(stack.url)"
               target="_blank"
               rel="noopener"
             >{{ t('stacks.openService') }}</a>

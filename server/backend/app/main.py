@@ -114,10 +114,12 @@ app = FastAPI(
     title="RIMPERIO",
     description="Zentraler Log-Server",
     version=settings.app_version,
-    docs_url="/api/docs",
-    openapi_url="/api/openapi.json",
-    # Swagger/ReDoc nur mit Auth erreichbar machen würde redoc_url/docs_url=None erfordern
-    # Für interne Tools lassen wir es offen, aber per Caddy-Auth absicherbar
+    # Doku und Schema nicht oeffentlich: sie listen jeden Endpunkt samt
+    # Parametern - eine Landkarte fuer Angreifer. Ausgeliefert werden sie
+    # unten von eigenen Routen, nur fuer angemeldete Betreiber-Admins.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Rate-Limiter am App registrieren
@@ -893,6 +895,75 @@ async def ingest_logs(
     # ihm gehoert, und kann sich beim Deinstallieren gezielt abmelden.
     return LogIngestResponse(accepted=inserted, duplicates=len(data.events) - inserted,
                              agent_id=agent.id)
+
+
+# =============================================================================
+# API-Dokumentation (nur fuer Admins des Betreibers)
+# =============================================================================
+async def _docs_admin(request: Request, token: str = ""):
+    """Admin fuer die Doku: Ticket (Zweck api-docs), Doku-Cookie oder Bearer."""
+    from .auth import DOCS_COOKIE, DOCS_SESSION_PURPOSE, admin_from_token
+
+    if token:
+        return await admin_from_token(token.strip(), purpose="api-docs")
+    cookie = request.cookies.get(DOCS_COOKIE, "")
+    if cookie:
+        user = await admin_from_token(cookie, purpose=DOCS_SESSION_PURPOSE)
+        if user is not None:
+            return user
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        return await admin_from_token(auth_header[7:].strip())
+    return None
+
+
+def _docs_denied() -> Response:
+    return Response(
+        content="API-Dokumentation nur nach Anmeldung: in RIMPERIO unter „Über“ öffnen.",
+        status_code=401, media_type="text/plain; charset=utf-8")
+
+
+def _with_docs_cookie(response: Response, request: Request, user) -> Response:
+    from .auth import DOCS_COOKIE, DOCS_SESSION_SECONDS, create_docs_session
+
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    response.set_cookie(DOCS_COOKIE, create_docs_session(user), max_age=DOCS_SESSION_SECONDS,
+                        path="/api", httponly=True, samesite="strict",
+                        secure=(proto == "https"))
+    return response
+
+
+@app.get("/api/openapi.json", include_in_schema=False)
+@limiter.limit("60/minute")
+async def openapi_schema(request: Request):
+    if await _docs_admin(request) is None:
+        return _docs_denied()
+    from fastapi.responses import JSONResponse
+    return JSONResponse(app.openapi())
+
+
+@app.get("/api/docs", include_in_schema=False)
+@limiter.limit("30/minute")
+async def swagger_docs(request: Request, token: str = Query("", max_length=2000)):
+    from fastapi.openapi.docs import get_swagger_ui_html
+    user = await _docs_admin(request, token)
+    if user is None:
+        return _docs_denied()
+    page = get_swagger_ui_html(openapi_url="/api/openapi.json", title="RIMPERIO – API")
+    page.headers["Referrer-Policy"] = "no-referrer"
+    return _with_docs_cookie(page, request, user)
+
+
+@app.get("/api/redoc", include_in_schema=False)
+@limiter.limit("30/minute")
+async def redoc_docs(request: Request, token: str = Query("", max_length=2000)):
+    from fastapi.openapi.docs import get_redoc_html
+    user = await _docs_admin(request, token)
+    if user is None:
+        return _docs_denied()
+    page = get_redoc_html(openapi_url="/api/openapi.json", title="RIMPERIO – API")
+    page.headers["Referrer-Policy"] = "no-referrer"
+    return _with_docs_cookie(page, request, user)
 
 
 @app.get("/api")

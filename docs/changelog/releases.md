@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.7.2 (2026-11-30) – Sicherheitsdurchsicht
+
+- **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
+  und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
+  jetzt nur noch der Betreiber; Mandanten sehen das Branding weiter.
+- **API-Dokumentation nicht mehr öffentlich:** `/api/docs`, `/api/redoc` und `/api/openapi.json` verlangen eine
+  Anmeldung als Admin (Öffnen wie bisher unter „Über“).
+- **Tickets wirklich einmalig:** Ein Ticket für Konsole, Ereignisströme oder Downloads gilt genau einmal – ein aus
+  einem Proxy-Protokoll gefischtes Ticket bringt nichts mehr.
+- **Links aus fremden Quellen** (Sicherheitshinweise, KI-Quellen, Geräte-Adressen) werden nur noch als http(s)/mailto
+  verlinkt. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
