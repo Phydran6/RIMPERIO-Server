@@ -1,13 +1,23 @@
 # API
 
 Die vollständige, immer aktuelle Referenz steht am laufenden Server unter
-`/api/docs` (OpenAPI/Swagger). Sie ist **nur für Administratoren** erreichbar:
-in der Oberfläche unter **Über RIMPERIO → API-Dokumentation** öffnen. Der Link
-trägt ein Ticket, das eine Minute gilt. Das Schema als Datei gibt es mit
-demselben Ticket unter `/api/openapi.json?token=…`.
+**Hilfe → API-Referenz** (`/help/api`): alle Endpunkte nach Bereichen,
+durchsuchbar, mit Parametern, Anfrage-Rumpf, Antworten, curl-Befehl und
+**Ausprobieren** mit der eigenen Anmeldung. Von dort öffnen sich auch
+**Swagger UI** (`/api/docs`) und **ReDoc** (`/api/redoc`) in einem neuen Tab.
 
-Wer die Doku wie früher offen haben will, setzt `RIMPERIO_API_DOCS=public` in der
-`.env`. Mit `RIMPERIO_API_DOCS=off` ist sie ganz abgeschaltet.
+Alles das ist **nur für Administratoren** erreichbar – das Schema ist ein
+Lageplan aller Endpunkte. Swagger und ReDoc öffnen sich mit einem Ticket, das
+eine Minute gilt. Das Schema als Datei gibt es über den Knopf `openapi.json`
+oder per `GET /api/openapi.json` mit `Authorization: Bearer <Admin-Token>`
+(bzw. `?token=<Ticket>`).
+
+Wer die Doku offen haben will, setzt `RIMPERIO_API_DOCS=public` in der `.env`.
+Mit `RIMPERIO_API_DOCS=off` ist sie ganz abgeschaltet.
+
+Ob alle Dienste laufen, zeigt **RIMPERIO-Server → Dienste & Endpunkte** – mit
+Prüfschritten je Dienst. Für externe Monitore: `GET /api/health` (immer 200,
+Zustand im Rumpf) und `GET /api/health/ready` (200/503), beide ohne Anmeldung.
 
 Hier steht das, was man vorher wissen will.
 

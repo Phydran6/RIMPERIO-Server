@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Dienste & Endpunkte, API-Referenz
+
+- **Health-Check auf einen Blick:** Neue Seite *RIMPERIO-Server → Dienste & Endpunkte*. Ampel und Antwortzeit für
+  Backend-API, Datenbank, Log-Eingang, Hintergrundaufgaben, Server-Ressourcen, Caddy, Weboberfläche, Syslog,
+  guacd und Agents. Je Dienst die zugehörigen Endpunkte (im Browser ausführbar, curl zum Kopieren), Links in die
+  Oberfläche und Prüfschritte zum Selbermachen. Auch in der App (ab App 0.4.0) unter *Mehr → Dienste-Status*.
+- **API-Referenz:** *Hilfe → API-Referenz* listet alle Endpunkte aus dem OpenAPI-Schema – durchsuchbar, mit
+  Parametern, Beispiel-Rumpf, curl und „Ausprobieren“. Dazu Swagger UI und neu ReDoc.
+- **Sicherheit, behoben:** `/api/docs` und `/api/openapi.json` waren seit einer Zusammenführung wieder ohne
+  Anmeldung erreichbar. Jetzt wieder nur für Administratoren (wie in 0.x dokumentiert); Tests halten das fest.
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)

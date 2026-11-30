@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.08.17.00.00
+# Version:     2026.11.30.23.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -110,14 +110,36 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 # =============================================================================
 # App-Instanz
 # =============================================================================
+# API-Dokumentation: Offen fuer jeden im Netz waere sie ein vollstaendiger
+# Lageplan aller Endpunkte samt Parametern, noch bevor sich jemand anmeldet.
+# Deshalb nur fuer Administratoren (Ticket aus der Oberflaeche oder normaler
+# Admin-Login, siehe "API-Dokumentation" unten). RIMPERIO_API_DOCS=public
+# stellt das offene Verhalten her, =off schaltet die Doku ganz ab.
+#
+# Der Schutz stand schon einmal hier (Angriffsflaeche Teil 2) und ist bei einer
+# spaeteren Zusammenfuehrung verloren gegangen - /api/docs war seitdem wieder
+# fuer jeden offen. Die Tests in tests/test_api_docs.py halten ihn jetzt fest.
+API_DOCS_MODE = (os.getenv("RIMPERIO_API_DOCS", "admin").strip().lower() or "admin")
+if API_DOCS_MODE not in ("admin", "public", "off"):
+    API_DOCS_MODE = "admin"
+
+API_DESCRIPTION = (
+    "Schnittstelle des RIMPERIO-Servers: Logs, Geraete, Fernwartung (RMM), Backup, "
+    "Patchmanagement und Serververwaltung.\n\n"
+    "**Anmelden:** `POST /api/auth/login` (Formular `username`, `password`) liefert "
+    "`access_token`. Danach bei jeder Anfrage `Authorization: Bearer <access_token>`. "
+    "In dieser Oberflaeche: oben rechts **Authorize**.\n\n"
+    "**Ohne Anmeldung:** `GET /api/health` (Lebenszeichen) und `GET /api/health/ready` "
+    "(200/503 fuer externe Monitore)."
+)
+
 app = FastAPI(
-    title="RIMPERIO",
-    description="Zentraler Log-Server",
+    title="RIMPERIO API",
+    description=API_DESCRIPTION,
     version=settings.app_version,
-    docs_url="/api/docs",
-    openapi_url="/api/openapi.json",
-    # Swagger/ReDoc nur mit Auth erreichbar machen würde redoc_url/docs_url=None erfordern
-    # Für interne Tools lassen wir es offen, aber per Caddy-Auth absicherbar
+    docs_url="/api/docs" if API_DOCS_MODE == "public" else None,
+    redoc_url="/api/redoc" if API_DOCS_MODE == "public" else None,
+    openapi_url="/api/openapi.json" if API_DOCS_MODE == "public" else None,
 )
 
 # Rate-Limiter am App registrieren
@@ -895,9 +917,68 @@ async def ingest_logs(
                              agent_id=agent.id)
 
 
-@app.get("/api")
+@app.get("/api", include_in_schema=False)
 async def root():
-    return {"name": "RIMPERIO", "version": settings.app_version, "docs": "/api/docs"}
+    return {"name": "RIMPERIO", "version": settings.app_version}
+
+
+# =============================================================================
+# API-Dokumentation (nur fuer Administratoren)
+# =============================================================================
+# Zwei Wege hinein:
+#   * Swagger/ReDoc in einem neuen Tab: die Oberflaeche holt ein Ticket (Zweck
+#     api-docs, 60 Sekunden) und oeffnet /api/docs?token=... - die Seite laedt
+#     das Schema mit demselben Ticket nach.
+#   * Die API-Referenz in der Oberflaeche (/help/api) holt das Schema mit
+#     dem normalen Admin-Login im Authorization-Kopf.
+_DOCS_HINT = (
+    "<!doctype html><meta charset='utf-8'><title>RIMPERIO API</title>"
+    "<body style='font-family:sans-serif;max-width:40em;margin:3em auto'>"
+    "<h1>API-Dokumentation</h1><p>Die Dokumentation ist nur für Administratoren "
+    "sichtbar. Bitte in der Oberfläche unter <b>Hilfe → API-Referenz</b> "
+    "öffnen (der Link gilt eine Minute).</p></body>")
+
+if API_DOCS_MODE == "admin":
+    from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+    from fastapi.responses import HTMLResponse, JSONResponse
+    from urllib.parse import quote as _quote
+    from .auth import admin_from_token as _admin_from_token
+
+    async def _docs_admin(token: str, authorization: Optional[str]):
+        if token:
+            return await _admin_from_token(token, purpose="api-docs")
+        scheme, _, bearer = (authorization or "").partition(" ")
+        if scheme.lower() == "bearer" and bearer:
+            return await _admin_from_token(bearer.strip())
+        return None
+
+    @app.get("/api/openapi.json", include_in_schema=False)
+    async def openapi_schema(token: str = Query(""),
+                             authorization: Optional[str] = Header(None)):
+        if not await _docs_admin(token, authorization):
+            raise HTTPException(status_code=401,
+                                detail="Nur für Administratoren (Anmeldung oder Ticket fehlt bzw. abgelaufen).")
+        return JSONResponse(app.openapi(), headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/docs", include_in_schema=False)
+    async def api_docs(token: str = Query("")):
+        if not token or not await _admin_from_token(token, purpose="api-docs"):
+            return HTMLResponse(_DOCS_HINT, status_code=401)
+        return get_swagger_ui_html(openapi_url=f"/api/openapi.json?token={_quote(token)}",
+                                   title="RIMPERIO API")
+
+    @app.get("/api/redoc", include_in_schema=False)
+    async def api_redoc(token: str = Query("")):
+        if not token or not await _admin_from_token(token, purpose="api-docs"):
+            return HTMLResponse(_DOCS_HINT, status_code=401)
+        return get_redoc_html(openapi_url=f"/api/openapi.json?token={_quote(token)}",
+                              title="RIMPERIO API")
+
+
+@app.get("/api/docs-mode", include_in_schema=False)
+async def api_docs_mode():
+    """Fuer die Oberflaeche: ist die Doku an, offen oder nur fuer Admins?"""
+    return {"mode": API_DOCS_MODE}
 
 
 # =============================================================================

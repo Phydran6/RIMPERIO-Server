@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0 — Dienste-Status, API-Doku
+
+### Added
+- **`GET /api/health/services`** (`app/status.py`, angemeldet): Dienste-Status mit `overall` (ok/warn/fail), je Dienst `status`, `summary`, `detail`, `latency_ms`. Proben: API, Datenbank (`SELECT 1`), Log-Eingang und Hintergrundaufgaben (Wachhund), Server-Ressourcen, Caddy (Admin-Socket), Weboberfläche, Syslog (TCP 514), guacd (TCP 4822), Agents (Schwelle „offline nach“ der RMM-Einstellungen). Alle gleichzeitig, je 3 s Zeitlimit (`STATUS_PROBE_TIMEOUT`), 10 s zwischengespeichert (`STATUS_CACHE_SECONDS`), `?force=true` misst sofort. Ausfall von guacd oder fehlende Agents färben nur gelb.
+- **ReDoc** unter `/api/redoc` (Admin-Ticket wie Swagger); `GET /api/openapi.json` nimmt auch den Admin-Login im `Authorization`-Kopf (für die API-Referenz der Oberfläche). Titel „RIMPERIO API“ mit Beschreibung der Anmeldung; `/api/docs-mode` für die Oberfläche.
+- **App-Fähigkeit `service-status`** in `/api/app/bootstrap`.
+- **Tests:** `tests/test_api_docs.py`, `tests/test_service_status.py`.
+
+### Fixed
+- **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

@@ -2,6 +2,16 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0 — Dienste & Endpunkte, API-Referenz
+
+### Added
+- **RIMPERIO-Server → Dienste & Endpunkte** (`views/ServiceStatus.vue`, `/status`): Gesamtzustand, Kacheln je Dienst, aufgeklappt Befund, Endpunkte (`components/RequestRunner.vue`: Ausführen mit der eigenen Anmeldung, Antwort roh mit Statuscode und Dauer, curl kopieren), Links in die Oberfläche und Prüfschritte (`components/CheckStep.vue`, Inhalte in `utils/serviceCatalog.js`). Alle 30 s neu (abschaltbar), Adressen für externe Monitore, Anleitung „Zugangstoken holen“ für curl.
+- **Hilfe → API-Referenz** (`views/ApiReference.vue`, `/help/api`, nur Admins): alle Endpunkte aus `openapi.json` nach Bereichen, Suche, Filter nach Methode, je Endpunkt Parameter mit Eingabefeldern, Beispiel-Rumpf aus dem Schema, Antworten, „Ausprobieren“, curl; Knöpfe für Swagger UI, ReDoc und `openapi.json`.
+- Icons `code`, `external`, `play`; Link „Dienste & Endpunkte“ auf *Systemzustand*; *Über RIMPERIO* verweist auf API-Referenz und Dienste-Status.
+
+### Notes
+- Die Referenz liegt bewusst unter `/help/api` und nicht unter `/api-…`: nginx und der Vite-Proxy schicken alles, was mit `/api` beginnt, ans Backend.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

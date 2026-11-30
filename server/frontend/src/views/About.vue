@@ -84,13 +84,19 @@
             <span class="font-medium" style="color: var(--color-primary)">{{ link.label }}</span>
             <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">{{ link.hint }}</span>
           </a>
-          <!-- API-Doku: nur fuer Admins, mit Ticket (gilt eine Minute) -->
-          <button v-if="auth.isAdmin" type="button" class="link-card text-left" @click="openApiDocs">
-            <span class="font-medium" style="color: var(--color-primary)">API-Dokumentation</span>
+          <!-- API-Referenz: nur fuer Admins (Swagger/ReDoc von dort per Ticket) -->
+          <router-link v-if="auth.isAdmin" to="/help/api" class="link-card text-left">
+            <span class="font-medium" style="color: var(--color-primary)">API-Referenz</span>
             <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">
-              Alle Endpunkte zum Ausprobieren (Swagger). Nur für Administratoren.
+              Alle Endpunkte zum Ausprobieren, dazu Swagger UI und ReDoc. Nur für Administratoren.
             </span>
-          </button>
+          </router-link>
+          <router-link to="/status" class="link-card text-left">
+            <span class="font-medium" style="color: var(--color-primary)">Dienste &amp; Endpunkte</span>
+            <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">
+              Health-Check aller Server-Dienste mit Prüfschritten zum Selbermachen.
+            </span>
+          </router-link>
         </div>
       </div>
 
@@ -150,25 +156,6 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 
 const auth = useAuthStore()
-
-// Die API-Doku ist nicht mehr offen im Netz. Ein Ticket (60 s) oeffnet sie in
-// einem neuen Tab; danach einfach hier noch einmal klicken.
-async function openApiDocs() {
-  const tab = window.open('', '_blank')
-  try {
-    const ticket = await auth.ticket('api-docs')
-    const url = `/api/docs?token=${encodeURIComponent(ticket)}`
-    if (tab) {
-      tab.opener = null
-      tab.location.href = url
-    } else {
-      window.location.href = url
-    }
-  } catch (err) {
-    tab?.close()
-    error.value = err.message
-  }
-}
 
 const about = ref(null)
 const error = ref('')
