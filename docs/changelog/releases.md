@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Agent per Active Directory (GPO)
+
+- **RIMPERIO-Agent automatisch auf alle Windows-Server und -Clients einer Domäne:** *Geräte → Rechner → Agent
+  hinzufügen → Windows per Active Directory (GPO)* baut ein Paket für den Domänencontroller – MSI, Startskript und
+  Einrichtungsskript, mit eigener Einladung. Ein Skriptlauf auf dem DC legt die Gruppenrichtlinie an (Startskript,
+  „auf das Netzwerk warten“), stellt die Dateien in NETLOGON bereit (nur Computerkonten dürfen lesen) und verknüpft
+  sie mit den gewählten OUs, auf Wunsch nur für eine AD-Gruppe. Danach installiert sich der Agent beim nächsten Start
+  jedes Rechners selbst, startet einen angehaltenen Dienst wieder und aktualisiert sich, sobald in der Freigabe ein
+  neueres MSI liegt. Standort fest oder aus dem AD-Standort des Rechners. Anleitung:
+  [Agent per Active Directory](../rmm/active-directory.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)

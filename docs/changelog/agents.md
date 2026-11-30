@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0 — Agent per Active Directory (GPO)
+
+### Added
+- **`Install-RimperioAgent.ps1`** (Computer-Startskript, `server/backend/app/assets/gpo/`): installiert den Agent per MSI, wenn der Dienst fehlt (MSI erst lokal kopiert), aktualisiert ihn, wenn das MSI in der Freigabe neuer ist als das installierte (danach Schlüssel aus der Registry gelöscht), startet einen angehaltenen Dienst, sonst nichts. Standort fest oder AD-Standort, Domänencontroller optional ausgelassen, Exitcode 1618 → nächster Start. Protokoll `ProgramData\RIMPERIO\gpo-install.log` (Schlüssel maskiert) und Ereignisanzeige, Quelle „RIMPERIO GPO“.
+- **`Deploy-RimperioGpo.ps1`** (einmal auf dem DC): Ordner in NETLOGON mit Rechten per SID (Domänencomputer bzw. Gruppe + Domänencontroller lesen, SYSTEM/Administratoren/Domänen-Admins voll, Vererbung aus), GPO mit Startskript (`scripts.ini`, `gPCMachineExtensionNames`, Versionszähler in AD und `GPT.INI`), „immer auf das Netzwerk warten“ und 60 s Start-Wartezeit, Benutzerteil aus, Verknüpfung mit OUs (DN oder Name, sonst Auswahl), optional Sicherheitsfilter; `-Remove` nimmt alles wieder heraus. Zeigt die Signatur des MSI.
+- **CI:** beide Skripte durch den Parser von PowerShell 7 und Windows PowerShell 5.1; das Startskript installiert das frisch gebaute MSI aus einer nachgebauten Freigabe, ein zweiter Lauf ändert nichts, ein angehaltener Dienst wird wieder gestartet.
+
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 
 ### Fixed

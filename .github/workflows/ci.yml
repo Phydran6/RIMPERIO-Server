@@ -131,6 +131,52 @@ jobs:
             }
             exit 1
           }
+      - name: GPO-Skripte prüfen (Parser, Startskript gegen das echte MSI)
+        # Das Einrichtungsskript braucht einen Domänencontroller – hier nur der
+        # Parser. Das Startskript läuft wie beim Rechnerstart unter Windows
+        # PowerShell 5.1 aus einer "Freigabe" mit MSI und rimperio-gpo.json.
+        shell: pwsh
+        run: |
+          $script:fail = 0
+          function Check($name, $ok) {
+            if ($ok) { Write-Host "ok   $name" } else { Write-Host "::error title=GPO-Probe::$name"; $script:fail = 1 }
+          }
+          foreach ($f in Get-ChildItem server/backend/app/assets/gpo/*.ps1) {
+            $t = $null; $e = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e) | Out-Null
+            foreach ($x in $e) { Write-Host "::error title=$($f.Name) Zeile $($x.Extent.StartLineNumber)::$($x.Message)"; $script:fail = 1 }
+            $r = powershell.exe -NoProfile -Command "`$t=`$null;`$e=`$null;[void][System.Management.Automation.Language.Parser]::ParseFile('$($f.FullName)',[ref]`$t,[ref]`$e);`$e.Count"
+            Check "$($f.Name): Windows PowerShell 5.1 liest es fehlerfrei" ("$r".Trim() -eq '0')
+          }
+          if ($script:fail) { exit 1 }
+
+          $share = Join-Path $env:RUNNER_TEMP 'NETLOGON\RIMPERIO'
+          New-Item -ItemType Directory -Path $share -Force | Out-Null
+          Copy-Item agent/installer/windows/rimperio-agent.msi, server/backend/app/assets/gpo/Install-RimperioAgent.ps1 $share
+          @{ server = 'http://127.0.0.1:9'; secret = 'probe'; site = 'CI GPO'; upgrade = $true } |
+            ConvertTo-Json | Set-Content (Join-Path $share 'rimperio-gpo.json') -Encoding utf8
+          $start = { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $share 'Install-RimperioAgent.ps1'); $LASTEXITCODE }
+
+          $code = & $start
+          Check "Startskript installiert (Exitcode $code)" ($code -eq 0)
+          Start-Sleep -Seconds 5
+          Check "Dienst läuft"                 ((Get-Service rimperio-agent -ErrorAction SilentlyContinue).Status -eq 'Running')
+          Check "Standort aus rimperio-gpo.json" ((Get-ItemProperty HKLM:\SOFTWARE\RIMPERIO\Agent -ErrorAction SilentlyContinue).Site -eq 'CI GPO')
+          Check "Protokoll geschrieben"        (Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent' -Quiet)
+          Check "Schlüssel nicht im Protokoll" (-not (Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'probe' -SimpleMatch -Quiet))
+
+          $code = & $start
+          Check "Zweiter Start ändert nichts (Exitcode $code)" ($code -eq 0)
+          Check "kein zweites Installieren" (@(Select-String -Path C:\ProgramData\RIMPERIO\gpo-install.log -Pattern 'Installiere RIMPERIO-Agent').Count -eq 1)
+
+          Stop-Service rimperio-agent
+          $code = & $start
+          Start-Sleep -Seconds 3
+          Check "Angehaltener Dienst wird gestartet (Exitcode $code)" ((Get-Service rimperio-agent).Status -eq 'Running')
+
+          $msi = (Resolve-Path agent/installer/windows/rimperio-agent.msi).Path
+          Start-Process msiexec -Wait -ArgumentList "/x `"$msi`" /qn /norestart" | Out-Null
+          if ($script:fail) { Get-Content C:\ProgramData\RIMPERIO\gpo-install.log -ErrorAction SilentlyContinue; exit 1 }
 
   frontend:
     runs-on: ubuntu-latest
