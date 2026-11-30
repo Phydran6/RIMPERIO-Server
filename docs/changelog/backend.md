@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.0 — Analyse-Chat
+
+### Added
+- **Analyse-Chat** (`app/chat.py`): Frage in Alltagssprache, RIMPERIO stellt den Lagebericht selbst zusammen – in der Frage genannte Geräte (Name, Kurzname, IP), Logzeilen (Gerät, Stichworte, Warnungen/Fehler; höchstens `max_logs`), Häufungen über alle Zeilen im Zeitraum, aktive Alarme, fehlgeschlagene Prüfungen, offline Rechner, NAS mit Problemen, fehlgeschlagene Patch-Läufe, offene Meldungen, für Betreiber das Systemtagebuch. Zeitraum 24 h oder aus der Frage. Antwort „Das hier könnte es sein: …“ mit Belegen `[#ID]`; die belegten Zeilen kommen als `evidence` zurück. Mandanten-Trennung wie überall.
+- **`POST /api/app/chat`**, **`GET /api/app/chat/status`** (`app/routes/chat.py`): für App (und Kunden-Konten); Verlauf schickt die App mit. Fähigkeit `ai-chat`.
+- **`POST /api/webhook/{id}/chat?token=…`**: Analyse-Chat für n8n mit dem Token eines Webhooks; Verlauf je `conversation` eine Stunde im Speicher, `reset`; Hostnamen-Filter des Webhooks gilt; 20/min.
+- **Telegram nativ** (`app/telegram_chat.py`): derselbe Bot wie für Meldungen beantwortet Fragen (Long-Polling, kein offener Port). Einstellung `channels.telegram.chat_enabled`/`chat_ids` (leer = `chat_id`); nicht freigeschaltete Chats bekommen nur ihre ID. `/neu`, `/stunden N`, `/id`, `/hilfe`. Liegengebliebene Nachrichten älter als 15 min werden übersprungen. Ein Webhook am Bot (n8n) wird nicht gelöscht – der Konflikt steht in `GET /api/alerts/config` → `telegram_chat`. Jede Frage im Systemtagebuch (`ai`/`chat.telegram`).
+- **`ai.chat()`**: Gespräch mit mehreren Runden für alle Wege (Claude, OpenAI, Open WebUI, Ollama, OpenAI-kompatibel, n8n mit `kind: "chat"`). Neuer Anweisungsbereich `chat` mit Vorlagen.
+- **Tests:** `tests/test_chat.py` (Stichworte, Zeitraum, Geräte, Verlauf, Telegram-Aufteilung, n8n-Payload; Lagebericht gegen SQLite, wenn `aiosqlite` da ist).
+
+### Security
+- `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

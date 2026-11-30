@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.8.0 (2026-11-30) – Analyse-Chat: „Was ist los?“
+
+- **Fragen statt suchen:** In der App, per Telegram oder über n8n einfach fragen, was los ist. RIMPERIO prüft dazu
+  selbst die passenden Logs, Alarme, Prüfungen, offline Geräte, NAS und Meldungen und antwortet mit „Das hier könnte es
+  sein: …“ samt Belegen. Die KI ist die unter *KI-Auswertung* eingestellte – auch Open WebUI/Ollama im eigenen Netz.
+- **Telegram ohne n8n:** *Meldungen → Telegram → Analyse-Chat* einschalten, Chat freigeben, fertig.
+- **n8n:** neuer Endpunkt `/api/webhook/{id}/chat` und fertige Workflows (Telegram-Bot, KI-Backend).
+  Einzelheiten: [Integrationen](../integrations/README.md#analyse-chat), [Backend](backend.md).
+
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
 - **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)

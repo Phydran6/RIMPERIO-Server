@@ -58,6 +58,7 @@ from .routes.nas import router as nas_router
 from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
 from .routes.vault import router as vault_router
+from .routes.chat import router as chat_router
 from .routes.compose import router as compose_router
 from .routes.remote import router as remote_router, agent_router as remote_agent_router
 from .routes.licensing import router as licensing_router
@@ -165,6 +166,7 @@ app.include_router(passkey_router)
 app.include_router(diagnostics_router)
 app.include_router(updates_router)
 app.include_router(backup_router)
+app.include_router(chat_router)          # vor mobile: /api/app/chat
 app.include_router(mobile_router)
 app.include_router(ai_router)
 app.include_router(stacks_router)
@@ -1115,6 +1117,10 @@ async def start_background_tasks():
     # Merkt, wenn RIMPERIO selbst nicht mehr sammelt, und meldet es nach aussen
     # (app/watchdog.py + app/alerts.py).
     _spawn(watchdog.watch_task())
+    # Analyse-Chat per Telegram: derselbe Bot wie fuer die Meldungen beantwortet
+    # Fragen, wenn eingeschaltet (app/telegram_chat.py, app/chat.py).
+    from . import telegram_chat
+    _spawn(telegram_chat.loop())
     _spawn(agent_retention_task())
     _spawn(archiving_task())
     _spawn(housekeeping_task())
