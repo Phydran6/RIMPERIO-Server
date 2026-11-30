@@ -422,6 +422,20 @@ Andere Anbieter (Keycloak, Authentik, Google Workspace, Okta) gehen über
 dieselbe Einstellung; statt der Verzeichnis-ID trägt man dort die Adresse des
 Discovery-Dokuments ein.
 
+**Zweitfaktor.** Wer über Single Sign-on kommt, hat die MFA beim Anbieter
+schon bestanden (Entra-MFA, Conditional Access). Der RIMPERIO-eigene
+Zweitfaktor wird dann nicht noch einmal abgefragt — weder im Web noch in der
+App. Für die Anmeldung mit Benutzername und Passwort gilt er weiter.
+
+**In der App** (ab App 0.4.0, Server ab 0.8.0) erscheint derselbe Knopf auf dem
+Anmeldeschirm. Die Anmeldung läuft im Browser des Handys bei Microsoft — dort,
+wo auch Authenticator und eine bestehende Microsoft-Sitzung greifen — und
+kehrt danach in die App zurück. In Entra ID ist dafür **nichts zusätzlich**
+einzutragen: Microsoft schickt wie im Web auf `/api/auth/sso/callback`, erst
+RIMPERIO reicht die Anmeldung an die App weiter. Der Einmal-Schlüssel dafür
+ist an einen Prüfwert gebunden, den nur die App kennt (wie PKCE); fängt ein
+anderes Programm ihn ab, kann es nichts damit anfangen.
+
 ### Zugangsschlüssel für Agents
 
 *Geräte → Zugangsschlüssel* — nur für Administratoren.
