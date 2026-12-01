@@ -53,6 +53,56 @@
           </div>
           <pre class="rmm-pre cmd-pre" title="Klicken zum Kopieren" @click="copy(c.id, c.text)">{{ c.text }}</pre>
         </template>
+        <div class="cmd-head mt-4">
+          <h3 class="card-title">Windows per Active Directory (GPO) – automatisch</h3>
+          <button class="btn btn-secondary btn-sm" @click="gpo.open = !gpo.open">{{ gpo.open ? 'Zuklappen' : 'Einrichten' }}</button>
+        </div>
+        <p class="rmm-muted">
+          Für Windows-Server und -Clients in einer Domäne: RIMPERIO baut ein Paket für den Domänencontroller
+          (MSI, Startskript, Einrichtungsskript). Das Skript legt dort die Gruppenrichtlinie an und verknüpft sie mit den
+          gewählten OUs – danach installiert sich der Agent beim nächsten Start jedes Rechners selbst und hält sich per MSI
+          aktuell. Mit eigener Einladung. <a :href="GPO_DOC" target="_blank" rel="noopener">Anleitung</a>
+        </p>
+        <div v-if="gpo.open" class="rmm-form mt-2">
+          <label>Standort<input v-model="gpo.site" class="input" :disabled="gpo.site_from_ad" /></label>
+          <label class="pol-check"><input v-model="gpo.site_from_ad" type="checkbox" /> Standort = AD-Standort des Rechners</label>
+          <label>Name der GPO<input v-model="gpo.gpo_name" class="input" maxlength="64" /></label>
+          <label>Ordner in NETLOGON<input v-model="gpo.share_folder" class="input" maxlength="64" /></label>
+          <label>Einladung gültig (Tage)<input v-model.number="gpo.expires_days" type="number" min="1" max="1825" class="input" /></label>
+          <label>für bis zu (Rechner)<input v-model.number="gpo.max_uses" type="number" min="1" max="10000" class="input" /></label>
+          <details class="is-wide">
+            <summary class="rmm-muted" style="cursor:pointer">Erweitert</summary>
+            <div class="rmm-form mt-2">
+              <label class="is-wide">Nur aus diesen Netzen anmelden (optional)
+                <input v-model="gpo.allowed_cidrs" class="input" placeholder="z. B. 10.0.0.0/8, 192.168.0.0/16" /></label>
+              <label class="pol-check"><input v-model="gpo.upgrade" type="checkbox" /> ältere Agents beim Start per MSI aktualisieren</label>
+              <label class="pol-check"><input v-model="gpo.skip_domain_controllers" type="checkbox" /> Domänencontroller auslassen</label>
+              <label class="pol-check"><input v-model="gpo.insecure" type="checkbox" /> Zertifikat nicht prüfen (nur Labor)</label>
+            </div>
+          </details>
+          <p v-if="gpo.error" class="is-wide rmm-note is-error">{{ gpo.error }}</p>
+          <p v-if="gpo.notice" class="is-wide rmm-note is-info">{{ gpo.notice }}</p>
+          <div class="is-wide rmm-actions">
+            <button class="btn btn-primary btn-sm" :disabled="gpo.busy" @click="downloadGpo">
+              <AppIcon name="download" :size="14" /> {{ gpo.busy ? 'Baue Paket …' : 'GPO-Paket herunterladen' }}
+            </button>
+          </div>
+          <div class="is-wide">
+            <div class="cmd-head">
+              <span class="rmm-muted">Dann auf dem Domänencontroller (PowerShell als Domänen-Administrator, im entpackten Ordner):</span>
+              <button class="btn btn-secondary btn-sm" @click="copy('gpo', cmdGpo)">
+                <AppIcon :name="copied === 'gpo' ? 'check' : 'copy'" :size="14" /> {{ copied === 'gpo' ? 'Kopiert' : 'Kopieren' }}
+              </button>
+            </div>
+            <pre class="rmm-pre cmd-pre" title="Klicken zum Kopieren" @click="copy('gpo', cmdGpo)">{{ cmdGpo }}</pre>
+            <p class="rmm-muted">
+              Ohne <code>-LinkOU</code> fragt das Skript nach den OUs; <code>-ComputerGroup NAME</code> beschränkt auf eine
+              AD-Gruppe, <code>-Remove</code> nimmt alles wieder heraus. Die Konfiguration mit der Einladung dürfen nur
+              Computerkonten und Administratoren lesen.
+            </p>
+          </div>
+        </div>
+
         <p class="rmm-muted mt-2">
           Der Agent läuft unter dem Dienstkonto <code>rimperio</code>, <strong>nicht als root</strong>
           (anderes Konto: <code>--user NAME</code>; fehlt es, wird es angelegt). Alles liegt unter
@@ -104,7 +154,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL } from '../utils/rmm'
@@ -143,9 +193,45 @@ const cmdMsi = computed(() =>
 const cmdLinux = computed(() =>
   `curl -sSL ${raw}/linux/install-agent.sh | sudo bash -s -- \\\n  --server ${server} --secret ${k.value} --site Standard --user rimperio`)
 
+const GPO_DOC = 'https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/rmm/active-directory.md'
+const cmdGpo = `Unblock-File .\\*.ps1\n.\\Deploy-RimperioGpo.ps1 -LinkOU 'OU=Server,DC=firma,DC=local','OU=Clients,DC=firma,DC=local'`
+const gpo = reactive({
+  open: false, busy: false, error: '', notice: '',
+  site: 'Standard', site_from_ad: false, gpo_name: 'RIMPERIO Agent', share_folder: 'RIMPERIO',
+  expires_days: 365, max_uses: 500, allowed_cidrs: '', upgrade: true, skip_domain_controllers: false, insecure: false,
+})
+
+// ZIP fuer den Domaenencontroller (POST /api/rmm/gpo-package) - mit eigener Einladung.
+async function downloadGpo() {
+  gpo.error = ''
+  gpo.notice = ''
+  gpo.busy = true
+  try {
+    const { open, busy, error, notice, ...body } = gpo
+    const res = await fetch('/api/rmm/gpo-package', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}` },
+      body: JSON.stringify({ ...body, server: '' }) })
+    if (!res.ok) {
+      let m = `HTTP ${res.status}`
+      try { const d = (await res.json()).detail; m = typeof d === 'string' ? d : (d?.[0]?.msg || m) } catch { /* Text */ }
+      throw new Error(m)
+    }
+    const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'RIMPERIO-GPO.zip'
+    const url = URL.createObjectURL(await res.blob())
+    const link = document.createElement('a'); link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+    gpo.notice = `${name} heruntergeladen – auf den Domänencontroller kopieren, entpacken, Skript ausführen.` +
+      (res.headers.get('X-Rimperio-Msi') === '0' ? ' Das MSI fehlt im Paket (GitHub nicht erreichbar); das Skript lädt es selbst.' : '')
+  } catch (e) {
+    gpo.error = e.message
+  } finally {
+    gpo.busy = false
+  }
+}
+
 const commands = computed(() => [
   { id: 'win', title: 'Windows (PowerShell als Administrator)', text: cmdWindows.value },
-  { id: 'msi', title: 'Windows per MSI (GPO, Intune)', text: cmdMsi.value },
+  { id: 'msi', title: 'Windows per MSI (Intune, Softwareverteilung)', text: cmdMsi.value },
   { id: 'linux', title: 'Linux', text: cmdLinux.value },
 ])
 
@@ -212,4 +298,5 @@ onUnmounted(() => clearInterval(timer))
 .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .cmd-pre { cursor: copy; }
 .cmd-pre:hover { border-color: var(--color-primary); }
+.pol-check { flex-direction: row !important; align-items: center; gap: .5rem !important; }
 </style>

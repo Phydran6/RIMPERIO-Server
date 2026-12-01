@@ -72,6 +72,13 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
 
+## 0.9.0 — Agent per Active Directory (GPO)
+
+### Added
+- **`POST /api/rmm/gpo-package`** (`app/routes/rmm.py`, nur Administratoren): ZIP für den Domänencontroller mit `rimperio-agent.msi` (aus dem Release, 12 h zwischengespeichert; fehlt es, lädt das Einrichtungsskript es), `Install-RimperioAgent.ps1`, `Deploy-RimperioGpo.ps1`, `rimperio-gpo.json` und `LIESMICH.txt`. Legt eine eigene Einladung an („GPO <Name>“, Standard 365 Tage / 500 Rechner, optional nur aus bestimmten Netzen); GPO- und Ordnername werden auf harmlose Zeichen geprüft, Server-Adresse ohne Leerzeichen/Anführungszeichen. Eintrag im Systemtagebuch (`gpo.package`), Kopf `X-Rimperio-Msi`.
+- **`app/gpopackage.py`** baut das Paket; die Skripte liegen unverändert unter `app/assets/gpo/` (UTF-8 mit BOM für Windows PowerShell 5.1), Eingaben nur in der JSON-Datei.
+- **Tests:** `tests/test_gpopackage.py` (Inhalt, Konfiguration, BOM, kein Schlüssel in den Skripten, Paket ohne MSI, Namensprüfung).
+
 ## 0.8.0 — Single Sign-on für die App
 
 ### Added

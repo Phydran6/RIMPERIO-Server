@@ -34,6 +34,14 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Notes
 - Die Referenz liegt bewusst unter `/help/api` und nicht unter `/api-…`: nginx und der Vite-Proxy schicken alles, was mit `/api` beginnt, ans Backend.
 
+## 0.9.0 — Agent per Active Directory (GPO)
+
+### Added
+- **Geräte → Rechner → Agent hinzufügen:** neuer Abschnitt „Windows per Active Directory (GPO) – automatisch“: Standort (fest oder AD-Standort), Name der GPO, Ordner in NETLOGON, Gültigkeit und Anzahl der Rechner; unter *Erweitert* Netzbereiche, Aktualisieren per MSI, Domänencontroller auslassen, Zertifikatsprüfung. „GPO-Paket herunterladen“ und der Befehl für den DC zum Kopieren.
+
+### Changed
+- Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

@@ -138,7 +138,13 @@ Server-Adresse stehen unter *Fernwartung → Rechner → Agent hinzufügen*.
   -Server https://rmm.example.de -Secret SCHLÜSSEL -Site Buero
 ```
 
-**Per MSI (GPO, Intune, SCCM):**
+**Per Active Directory (GPO), automatisch:** *Fernwartung → Rechner → Agent hinzufügen →
+Windows per Active Directory (GPO)* baut ein Paket für den Domänencontroller (MSI,
+Startskript, Einrichtungsskript). Ein Skriptlauf dort legt die GPO an und verknüpft sie mit
+den OUs; danach installiert und aktualisiert sich der Agent beim Rechnerstart selbst –
+[Anleitung](../../docs/rmm/active-directory.md).
+
+**Per MSI (Intune, SCCM, eigene Softwareverteilung):**
 
 ```powershell
 msiexec /i rimperio-agent.msi SERVER=https://rmm.example.de SECRET=SCHLÜSSEL SITE=Buero /qn
