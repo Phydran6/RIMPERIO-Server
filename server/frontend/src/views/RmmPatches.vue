@@ -2,7 +2,7 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Patch-Center: Stand, Freigaben (mit KI), Updates, Läufe, Docker
+     Beschreibung: RIMPERIO - Patch-Center: Stand, Freigaben (mit KI), Updates, Läufe, Systeme, Docker
      ============================================================================== -->
 <template>
   <div class="page">
@@ -31,6 +31,9 @@
       <button class="card patch-kpi" @click="setFilter('review')"><strong>{{ totals.review || 0 }}</strong><span>KI prüft gerade</span></button>
       <button class="card patch-kpi" @click="setFilter('failed')"><strong>{{ totals.failed || 0 }}</strong><span>fehlgeschlagen</span></button>
       <button class="card patch-kpi" @click="tab = 'runs'"><strong>{{ activeRuns }}</strong><span>Läufe aktiv</span></button>
+      <button class="card patch-kpi" :class="{ 'is-alert': unconfirmed }" @click="tab = 'systems'"
+              title="Rechner bekommen erst Updates, wenn ihre Systemliste bestätigt ist">
+        <strong>{{ unconfirmed }}</strong><span>Systemlisten unbestätigt</span></button>
       <router-link v-if="pveTotal !== null" to="/devices/proxmox/patching" class="card patch-kpi"
                    title="Updates der Proxmox-Knoten selbst – patchen unter Geräte → Proxmox VE">
         <strong>{{ pveTotal }}</strong><span>Proxmox-Knoten-Updates</span></router-link>
@@ -39,6 +42,7 @@
     <nav class="rmm-tabs">
       <button v-for="t in TABS" :key="t.key" :class="{ 'is-active': tab === t.key }" @click="tab = t.key">
         {{ t.label }}<span v-if="t.key === 'approvals' && approvals.length" class="badge badge-warning" style="margin-left:.35rem">{{ approvals.length }}</span>
+        <span v-if="t.key === 'systems' && unconfirmed" class="badge badge-warning" style="margin-left:.35rem">{{ unconfirmed }}</span>
       </button>
     </nav>
 
@@ -211,7 +215,7 @@
                   <span v-else-if="r.snapshot?.failed" class="badge badge-danger" :title="r.snapshot.failed">fehlgeschlagen</span>
                   <span v-else class="rmm-muted">–</span>
                   <div v-if="r.snapshot?.delete_after && !r.snapshot?.deleted_at && !r.snapshot?.keep" class="rmm-muted">löscht {{ fmtTime(r.snapshot.delete_after) }}</div>
-                  <div v-if="r.snapshot?.keep" class="rmm-muted">wird behalten</div>
+                  <div v-if="r.snapshot?.keep" class="rmm-muted">wird behalten<span v-if="r.snapshot?.final_check?.at && !r.snapshot.final_check.ok"> – nicht alle Systeme laufen</span></div>
                 </td>
                 <td>{{ fmtTime(r.started_at) }}</td><td>{{ fmtTime(r.finished_at) }}</td>
                 <td><button class="btn btn-ghost btn-sm" @click="openRun(r.id)">Details</button></td>
@@ -228,6 +232,8 @@
             <button v-if="hasSnapshot(run) && !run.snapshot.keep" class="btn btn-secondary btn-sm" :disabled="busy" @click="runAction(run, 'keep')">Sicherung behalten</button>
             <button v-if="hasSnapshot(run) && run.snapshot.keep" class="btn btn-secondary btn-sm" :disabled="busy" @click="runAction(run, 'unkeep')">Löschen nach Frist</button>
             <button v-if="hasSnapshot(run)" class="btn btn-ghost btn-sm" :disabled="busy" @click="runAction(run, 'delete')">Sicherung jetzt löschen</button>
+            <button v-if="hasSnapshot(run) && run.snapshot.final_check?.at && !run.snapshot.final_check.ok" class="btn btn-ghost btn-sm" :disabled="busy"
+                    @click="runAction(run, 'force')">Ohne Prüfung löschen</button>
             <button v-if="['pending','snapshotting','baseline'].includes(run.status)" class="btn btn-ghost btn-sm" @click="runAction(run, 'cancel')">Abbrechen</button>
           </div>
         </div>
@@ -237,6 +243,13 @@
             <div><dt>Sicherung</dt><dd>{{ run.snapshot?.name || run.snapshot?.volid || '–' }}<span v-if="run.snapshot?.vmid" class="rmm-muted"> (VM {{ run.snapshot.vmid }} auf {{ run.snapshot.node }})</span></dd></div>
             <div><dt>Gesundheitsbild</dt><dd>vorher {{ run.baseline ? '✓' : '–' }} · nachher {{ run.after ? '✓' : '–' }}</dd></div>
             <div v-if="run.verify?.problems"><dt>Prüfung</dt><dd>{{ run.verify.problems.length ? run.verify.problems.join(' · ') : 'ohne Befund' }}</dd></div>
+            <div v-if="run.snapshot?.final_check"><dt>Systeme vor dem Löschen</dt><dd>
+              <template v-if="run.snapshot.final_check.at">
+                <span class="badge" :class="run.snapshot.final_check.ok ? 'badge-success' : 'badge-danger'">{{ run.snapshot.final_check.ok ? `alle ${run.snapshot.final_check.total} laufen` : 'nicht alle laufen' }}</span>
+                <span v-if="!run.snapshot.final_check.ok"> {{ run.snapshot.final_check.problems.join(' · ') }}</span>
+              </template>
+              <span v-else class="rmm-muted">Prüfung läuft …</span>
+            </dd></div>
           </dl>
           <h3 class="mt-4 mb-2" style="font-weight:600">Updates</h3>
           <ul class="patch-adv">
@@ -249,6 +262,90 @@
           <ol class="patch-log">
             <li v-for="(l, i) in run.log" :key="i" :class="`is-${l.level}`"><span class="rmm-muted">{{ fmtTime(l.ts) }}</span> {{ l.text }}</li>
           </ol>
+        </div>
+      </section>
+    </section>
+
+    <!-- Systeme ----------------------------------------------------------- -->
+    <section v-if="tab === 'systems'">
+      <p class="rmm-note is-info">
+        Der Agent erkennt, was auf einem Rechner läuft: Dienste, Container und – auf einem Proxmox-Knoten – die
+        laufenden VMs und LXC-Container. Die Liste wird <strong>einmal bestätigt</strong>; erst danach bekommt der
+        Rechner Updates. Nach jedem Update und noch einmal <strong>bevor die Sicherung gelöscht wird</strong>, muss
+        jedes bestätigte System laufen – sonst bleibt die Sicherung und es kommt eine Meldung.
+      </p>
+      <div class="card mb-4">
+        <div class="rmm-table-wrap">
+          <table class="table">
+            <thead><tr><th>Rechner</th><th>Status</th><th>Systeme</th><th>Bestätigt</th><th>Letzte Prüfung</th><th></th></tr></thead>
+            <tbody>
+              <tr v-if="!systems.length"><td colspan="6" class="rmm-muted">Noch keine Rechner mit Agent.</td></tr>
+              <tr v-for="sl in systems" :key="sl.agent_uid" :class="{ 'patch-row-active': sysDetail?.agent_uid === sl.agent_uid }">
+                <td><span class="rmm-dot" :class="sl.online ? 'is-online' : 'is-offline'" /><strong>{{ sl.hostname }}</strong>
+                  <div class="rmm-muted">{{ sl.platform }}</div></td>
+                <td>
+                  <span class="badge" :class="SYS_STATUS[sl.status]?.[0]">{{ SYS_STATUS[sl.status]?.[1] || sl.status }}</span>
+                  <div v-if="!sl.required" class="rmm-muted">Bestätigung laut Richtlinie nicht nötig</div>
+                  <div v-else-if="sl.status !== 'confirmed'" class="rmm-muted">keine Updates bis zur Bestätigung</div>
+                  <div v-if="sl.error" class="rmm-muted" style="color:var(--color-danger)">{{ sl.error }}</div>
+                </td>
+                <td>{{ sl.status === 'confirmed' ? sl.confirmed_count : sl.detected_count }}
+                  <span v-if="sl.new_count" class="badge badge-warning" title="Seit der Bestätigung neu erkannt">+{{ sl.new_count }} neu</span>
+                  <span v-if="sl.gone_count" class="badge badge-neutral" title="Bestätigt, zuletzt aber nicht mehr erkannt">{{ sl.gone_count }} fehlen</span>
+                  <div v-if="sl.detecting" class="rmm-muted">wird erkannt …</div>
+                </td>
+                <td>{{ sl.confirmed_at ? fmtTime(sl.confirmed_at) : '–' }}<div class="rmm-muted">{{ sl.confirmed_by }}</div></td>
+                <td>
+                  <template v-if="sl.last_check">
+                    <span class="badge" :class="sl.last_check.ok ? 'badge-success' : 'badge-danger'">{{ sl.last_check.ok ? 'alle laufen' : 'Problem' }}</span>
+                    <div class="rmm-muted">{{ fmtTime(sl.last_check.at) }} · {{ sl.last_check.context }}</div>
+                  </template>
+                  <span v-else class="rmm-muted">–</span>
+                </td>
+                <td><button class="btn btn-ghost btn-sm" @click="openSystems(sl.agent_uid)">{{ sl.status === 'pending' ? 'Prüfen und bestätigen' : 'Liste' }}</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <section v-if="sysDetail" class="card">
+        <div class="card-header">
+          <h2 class="card-title">Systeme auf {{ sysDetail.hostname }}</h2>
+          <div v-if="auth.isAdmin" class="rmm-actions">
+            <button class="btn btn-secondary btn-sm" :disabled="busy || sysDetail.detecting" @click="detectSystems">
+              {{ sysDetail.detecting ? 'Wird erkannt …' : 'Neu erkennen' }}</button>
+            <button v-if="sysDetail.detected.length || sysDetail.detected_at" class="btn btn-primary btn-sm" :disabled="busy" @click="confirmSystems">
+              {{ sysDetail.status === 'confirmed' ? 'Erneut bestätigen' : 'Bestätigen' }} ({{ sysChecked.length }} System{{ sysChecked.length === 1 ? '' : 'e' }})</button>
+            <button v-if="sysDetail.status === 'confirmed'" class="btn btn-ghost btn-sm" :disabled="busy" @click="revokeSystems">Bestätigung zurücknehmen</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="rmm-muted mb-2">
+            Erkannt {{ sysDetail.detected_at ? fmtTime(sysDetail.detected_at) : '– noch nicht' }}<template v-if="sysDetail.confirmed_at">
+            · bestätigt {{ fmtTime(sysDetail.confirmed_at) }} von {{ sysDetail.confirmed_by }}</template>.
+            Häkchen = wird nach jedem Update und vor dem Löschen der Sicherung geprüft. Was nicht immer laufen muss, herausnehmen.
+          </p>
+          <p v-if="sysDetail.last_check && !sysDetail.last_check.ok" class="rmm-note is-error">
+            Letzte Prüfung ({{ sysDetail.last_check.context }}): {{ sysDetail.last_check.problems.join(' · ') }}
+          </p>
+          <p v-if="sysDetail.gone.length" class="rmm-note is-info">
+            Bestätigt, bei der letzten Erkennung aber nicht gefunden: {{ sysDetail.gone.map(e => e.label || e.name).join(', ') }}.
+            Läuft es absichtlich nicht mehr, die Liste erneut bestätigen.
+          </p>
+          <p v-if="!sysDetail.detected.length && !sysDetail.detecting" class="rmm-muted">Noch nichts erkannt – „Neu erkennen“ fragt den Agent.</p>
+          <div v-for="kind in ['guest', 'container', 'service']" :key="kind">
+            <template v-if="sysGroup(kind).length">
+              <h3 class="mt-4 mb-2" style="font-weight:600">{{ { guest: 'Proxmox-Gäste', container: 'Container', service: 'Dienste' }[kind] }} ({{ sysGroup(kind).length }})</h3>
+              <div class="sys-list">
+                <label v-for="e in sysGroup(kind)" :key="e.kind + e.name" class="sys-item">
+                  <input type="checkbox" :value="e.kind + '|' + e.name" v-model="sysChecked" :disabled="!auth.isAdmin" />
+                  <span>{{ e.label || e.name }}</span>
+                  <span v-if="sysDetail.status === 'confirmed' && !e.confirmed" class="badge badge-warning">neu</span>
+                </label>
+              </div>
+            </template>
+          </div>
         </div>
       </section>
     </section>
@@ -301,8 +398,13 @@ import { fmtAgo, fmtTime, PATCH_STATUS, RISK, RUN_STATUS, TIER, URGENCY } from '
 
 const TABS = [
   { key: 'overview', label: 'Übersicht' }, { key: 'approvals', label: 'Freigaben' },
-  { key: 'items', label: 'Alle Updates' }, { key: 'runs', label: 'Läufe' }, { key: 'docker', label: 'Docker' },
+  { key: 'items', label: 'Alle Updates' }, { key: 'runs', label: 'Läufe' }, { key: 'systems', label: 'Systeme' },
+  { key: 'docker', label: 'Docker' },
 ]
+const SYS_STATUS = {
+  confirmed: ['badge-success', 'bestätigt'], pending: ['badge-warning', 'wartet auf Bestätigung'],
+  detecting: ['badge-neutral', 'wird erkannt'], none: ['badge-neutral', 'noch nicht erkannt'],
+}
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -320,6 +422,9 @@ const selectedItems = ref([])
 const runs = ref([])
 const run = ref(null)
 const dockerInv = ref({})
+const systems = ref([])                    // Systemliste je Rechner (Übersicht)
+const sysDetail = ref(null)                // Systemliste eines Rechners
+const sysChecked = ref([])                 // 'kind|name' der zu prüfenden Systeme
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -332,6 +437,8 @@ const agentFilter = ref('')
 let timer = null
 
 const c = (a, s) => a.counts?.[s] || 0
+const unconfirmed = computed(() => systems.value.filter(s => s.required && s.status !== 'confirmed').length)
+const sysGroup = kind => (sysDetail.value?.detected || []).filter(e => e.kind === kind)
 const activeRuns = computed(() => agents.value.filter(a => a.active_run).length)
 const allSelected = computed(() => approvals.value.length && selected.value.length === approvals.value.length)
 const dockerHosts = computed(() => agents.value.filter(a => a.docker))
@@ -366,6 +473,49 @@ async function loadItems() {
   items.value = await auth.api(`/api/patching/items?${p}`)
 }
 async function loadRuns() { runs.value = await auth.api('/api/patching/runs?limit=100') }
+async function loadSystems() { systems.value = await auth.api('/api/patching/systems') }
+function sysSelection(d) {
+  // Vorauswahl: bestätigte Systeme; ohne Bestätigung alles Erkannte.
+  const src = d.status === 'confirmed' ? d.confirmed : d.detected
+  return src.map(e => e.kind + '|' + e.name)
+}
+async function openSystems(uid, keepSelection = false) {
+  try {
+    const d = await auth.api(`/api/patching/agents/${uid}/systems`)
+    const same = sysDetail.value?.agent_uid === uid && sysDetail.value?.detected_at === d.detected_at
+    sysDetail.value = d
+    if (!(keepSelection && same)) sysChecked.value = sysSelection(d)
+  } catch (e) { error.value = e.message }
+}
+async function detectSystems() {
+  const d = sysDetail.value
+  await guard(async () => {
+    await auth.api(`/api/patching/agents/${d.agent_uid}/systems/detect`, { method: 'POST' })
+    flash(`${d.hostname}: Erkennung eingereiht – der Agent meldet sich gleich.`)
+    await loadSystems(); await openSystems(d.agent_uid)
+  })
+}
+async function confirmSystems() {
+  const d = sysDetail.value
+  const exclude = d.detected.filter(e => !sysChecked.value.includes(e.kind + '|' + e.name)).map(e => ({ kind: e.kind, name: e.name }))
+  if (!confirm(`${sysChecked.value.length} System(e) auf ${d.hostname} bestätigen?` +
+    (exclude.length ? ` ${exclude.length} werden nicht geprüft.` : '') +
+    ' Danach sind Updates erlaubt; die Sicherung wird nur gelöscht, wenn alle bestätigten Systeme laufen.')) return
+  await guard(async () => {
+    await auth.api(`/api/patching/agents/${d.agent_uid}/systems/confirm`, { method: 'POST', body: { exclude } })
+    flash(`${d.hostname}: Systemliste bestätigt – Updates sind jetzt erlaubt.`)
+    await loadSystems(); await openSystems(d.agent_uid)
+  })
+}
+async function revokeSystems() {
+  const d = sysDetail.value
+  if (!confirm(`Bestätigung für ${d.hostname} zurücknehmen? Bis zur neuen Bestätigung bekommt der Rechner keine Updates.`)) return
+  await guard(async () => {
+    await auth.api(`/api/patching/agents/${d.agent_uid}/systems/revoke`, { method: 'POST' })
+    flash(`${d.hostname}: Bestätigung zurückgenommen.`)
+    await loadSystems(); await openSystems(d.agent_uid)
+  })
+}
 async function loadDocker() {
   const out = {}
   await Promise.all(dockerHosts.value.map(async a => { out[a.agent_uid] = await auth.api(`/api/patching/agents/${a.agent_uid}/docker`) }))
@@ -389,6 +539,10 @@ async function load() {
     if (tab.value === 'items') await loadItems()
     if (tab.value === 'runs') { await loadRuns(); if (run.value) await openRun(run.value.id, false) }
     if (tab.value === 'docker') await loadDocker()
+    if (tab.value === 'systems') {
+      await loadSystems()
+      if (sysDetail.value) await openSystems(sysDetail.value.agent_uid, true)
+    } else await loadSystems().catch(() => {})
     error.value = ''
   } catch (e) { error.value = e.message }
 }
@@ -436,12 +590,17 @@ const hasSnapshot = r => !!(r.snapshot?.name || r.snapshot?.volid) && !r.snapsho
 const canRollback = r => hasSnapshot(r) && r.snapshot.mode === 'snapshot' && ['failed', 'succeeded', 'verifying'].includes(r.status)
 async function runAction(r, what) {
   const texts = { rollback: `VM ${r.snapshot?.vmid} auf den Snapshot ${r.snapshot?.name} zurückrollen? Alles seit dem Snapshot geht verloren.`,
-    delete: 'Sicherung jetzt löschen?', cancel: 'Lauf abbrechen?' }
+    delete: 'Sicherung löschen? Vorher werden alle Systeme des Rechners geprüft – gelöscht wird nur, wenn alle laufen.',
+    force: 'Sicherung OHNE Prüfung löschen? Nicht alle Systeme laufen – danach gibt es keinen Rückweg mehr.',
+    cancel: 'Lauf abbrechen?' }
   if (texts[what] && !confirm(texts[what])) return
   await guard(async () => {
-    const path = { rollback: 'rollback', delete: 'snapshot/delete', keep: 'snapshot/keep?keep=true', unkeep: 'snapshot/keep?keep=false', cancel: 'cancel' }[what]
-    await auth.api(`/api/patching/runs/${r.id}/${path}`, { method: 'POST' })
-    flash('Erledigt.'); await loadRuns(); await openRun(r.id, false)
+    const path = { rollback: 'rollback', delete: 'snapshot/delete', force: 'snapshot/delete?force=true',
+      keep: 'snapshot/keep?keep=true', unkeep: 'snapshot/keep?keep=false', cancel: 'cancel' }[what]
+    const res = await auth.api(`/api/patching/runs/${r.id}/${path}`, { method: 'POST' })
+    flash(what === 'delete' && !res.snapshot?.deleted_at
+      ? 'Die Systeme werden geprüft – laufen alle, wird die Sicherung danach gelöscht.' : 'Erledigt.')
+    await loadRuns(); await openRun(r.id, false)
   })
 }
 
@@ -475,4 +634,6 @@ onBeforeUnmount(() => clearInterval(timer))
 .patch-log .is-error { color: var(--color-danger); }
 .patch-log .is-warning { color: var(--color-warning); }
 .patch-row-active { background: var(--color-surface); }
+.sys-list { display: grid; gap: .25rem .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.sys-item { display: flex; gap: .45rem; align-items: center; font-size: .85rem; overflow-wrap: anywhere; }
 </style>
