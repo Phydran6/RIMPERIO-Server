@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.0 — Dienste-Status, API-Doku
+## 0.11.0 — Dienste-Status, API-Doku
 
 ### Added
 - **`GET /api/health/services`** (`app/status.py`, angemeldet): Dienste-Status mit `overall` (ok/warn/fail), je Dienst `status`, `summary`, `detail`, `latency_ms`. Proben: API, Datenbank (`SELECT 1`), Log-Eingang und Hintergrundaufgaben (Wachhund), Server-Ressourcen, Caddy (Admin-Socket), Weboberfläche, Syslog (TCP 514), guacd (TCP 4822), Agents (Schwelle „offline nach“ der RMM-Einstellungen). Alle gleichzeitig, je 3 s Zeitlimit (`STATUS_PROBE_TIMEOUT`), 10 s zwischengespeichert (`STATUS_CACHE_SECONDS`), `?force=true` misst sofort. Ausfall von guacd oder fehlende Agents färben nur gelb.
@@ -12,6 +12,20 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
+
+## 0.10.0 — RDP-App des Handys durch den Agent-Tunnel
+
+### Added
+- **`POST /api/app/remote/{uid}/rdp/tunnel`** (`app/routes/mobile.py`, Admin): legt eine rohe Tunnel-Sitzung zu `127.0.0.1:3389` an (Auftrag `tunnel`, `kind: tcp`) – ohne Zugangsdaten, ohne guacd. Antwort mit `ws`. Eintrag im Systemtagebuch (`app.remote.rdp_tunnel`). Fähigkeit `rdp-tunnel` in `/api/app/bootstrap`.
+- **`WS /api/remote/sessions/{id}/tcp`** (`app/routes/remote.py`, Ticket `console`): binäre Nachrichten = Bytes der RDP-Verbindung in beide Richtungen; Text nur zur Steuerung (`ready`, `error`, `closed` an die App, `close` von ihr). Was die App vor `ready` schickt, wartet in der Warteschlange zum Agent. Nur für rohe Sitzungen des eigenen Kontos, je Sitzung genau eine Verbindung.
+- **`open_tunnel()`** (`app/routes/remote.py`): Sitzung + Tunnel-Auftrag an einer Stelle, für Browser und App.
+- **Tests:** `tests/test_remote_tunnel.py` (App ⇄ Server ⇄ Agent über beide WebSockets, Bytes vor dem Agent, Fehler des Agents, falsches Ticket, fremdes Konto, Guacamole-Sitzung nicht roh abgreifbar und umgekehrt, nur eine Verbindung je Sitzung, Auftrag an den Agent, `rdp://`-Format).
+
+### Changed
+- **`Session.raw` / `client_attached`** (`app/remote.py`): rohe Sitzungen gehen nicht über `/guac`, Guacamole-Sitzungen (mit RDP-Kennwort) nicht über `/tcp`; eine zweite Verbindung auf dieselbe Sitzung wird abgelehnt.
+
+### Fixed
+- **`GET /api/app/remote/{uid}/rdp`:** `uri` im Format der Microsoft-RDP-Apps (`rdp://full%20address=s:host:3389&username=s:…`); vorher fehlte das `=`.
 
 ## 0.9.0 — Systemliste vor Updates
 

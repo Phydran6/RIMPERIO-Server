@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.0 — Dienste & Endpunkte, API-Referenz
+## 0.11.0 — Dienste & Endpunkte, API-Referenz
 
 ### Added
 - **RIMPERIO-Server → Dienste & Endpunkte** (`views/ServiceStatus.vue`, `/status`): Gesamtzustand, Kacheln je Dienst, aufgeklappt Befund, Endpunkte (`components/RequestRunner.vue`: Ausführen mit der eigenen Anmeldung, Antwort roh mit Statuscode und Dauer, curl kopieren), Links in die Oberfläche und Prüfschritte (`components/CheckStep.vue`, Inhalte in `utils/serviceCatalog.js`). Alle 30 s neu (abschaltbar), Adressen für externe Monitore, Anleitung „Zugangstoken holen“ für curl.
