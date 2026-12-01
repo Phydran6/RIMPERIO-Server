@@ -161,6 +161,8 @@ AREAS: Dict[str, dict] = {
                      "hint": "Patchmanagement: Risiko und Freigabe je Update."},
     "db_review": {"label": "DB-Update prüfen", "structured": True,
                   "hint": "Bewertung des Probelaufs bei Datenbank-Updates."},
+    "chat": {"label": "Analyse-Chat", "structured": False,
+             "hint": "„Was ist los?“ in der App, per Telegram oder n8n – prüft Logs, Alarme und Checks selbst."},
 }
 
 # Fertige Vorlagen je Bereich - waehlbar in der Oberflaeche, danach frei aenderbar.
@@ -194,6 +196,17 @@ PROMPT_TEMPLATES: Dict[str, List[dict]] = {
         {"id": "sicherheit", "label": "Sicherheit zuerst",
          "text": ("Sicherheitsupdates mit bekannten, ausgenutzten Lücken (CISA KEV, aktive Exploits) haben "
                   "Vorrang und sollen sofort eingespielt werden, auch wenn ein kleines Störungsrisiko besteht.")},
+    ],
+    "chat": [
+        {"id": "standard", "label": "Ursache zuerst (Standard)", "text": ""},
+        {"id": "einsteiger", "label": "Für Einsteiger",
+         "text": ("Du bist der Analyse-Assistent von RIMPERIO und erklärst geduldig ohne Fachchinesisch. Beginne mit "
+                  "„Das hier könnte es sein: …“, belege es mit den Einträgen aus dem Lagebericht ([#ID] für Logzeilen) "
+                  "und sag Schritt für Schritt, was zu tun ist. Kein Markdown. Erfinde nichts.")},
+        {"id": "security", "label": "Sicherheit zuerst",
+         "text": ("Du bist Security-Analyst. Prüfe den Lagebericht zuerst auf Angriffe, Brute-Force, ungewöhnliche "
+                  "Anmeldungen und Rechteausweitung, dann auf Betriebsstörungen. Beginne mit „Das hier könnte es sein: …“, "
+                  "belege mit [#ID], nenne die Sofortmaßnahme. Kein Markdown. Erfinde nichts.")},
     ],
     "db_review": [
         {"id": "standard", "label": "Standard", "text": ""},
@@ -789,6 +802,81 @@ _WEB_SEARCH_NEW = ("claude-opus-5", "claude-opus-4-6", "claude-opus-4-7", "claud
 # Modell ausweichen kann ("fallbacks": "default").
 _FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1")
 TEXT_TIMEOUT = 240.0
+
+
+# =============================================================================
+# Gespraech (Analyse-Chat): mehrere Runden, der Lagebericht steckt in der letzten
+# =============================================================================
+async def chat(config: dict, system: str, messages: List[dict], max_tokens: int = 2500,
+               extra: Optional[dict] = None) -> dict:
+    """Ein Gespraech mit der eingestellten KI.
+
+    `messages` ist [{"role": "user"|"assistant", "content": str}, ...] und endet
+    mit der Frage (samt Lagebericht). n8n bekommt alles als JSON - `question`
+    ist dort die fertige letzte Nachricht, damit auch ein schlichter Workflow
+    ("Text an die KI, Antwort zurueck") ohne Umbau funktioniert; `extra`
+    (Lagebericht strukturiert, Frage ohne Bericht) kommt dazu.
+    """
+    provider = config.get("provider", "off")
+    if provider == "off":
+        raise ValueError("Die KI-Anbindung ist ausgeschaltet. "
+                         "Einzurichten unter Automatisierung → KI-Auswertung.")
+    if not messages or messages[-1].get("role") != "user":
+        raise ValueError("Es fehlt die Frage.")
+    started = time.time()
+    try:
+        if provider == "anthropic":
+            spec = PROVIDERS["anthropic"]
+            model = config.get("model") or spec["default_model"]
+            headers = {"x-api-key": config["api_key"], "anthropic-version": "2023-06-01",
+                       "content-type": "application/json"}
+            body: Dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system,
+                                    "messages": messages}
+            if model in _FALLBACK_MODELS:
+                headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+                body["fallbacks"] = "default"
+            async with httpx.AsyncClient(timeout=TEXT_TIMEOUT) as client:
+                response = await client.post(spec["endpoint"], json=body, headers=headers)
+                data = _json_or_error(response, "Anthropic")
+            if data.get("stop_reason") == "refusal":
+                raise RuntimeError("Das Modell hat die Anfrage abgelehnt.")
+            text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+            result = {"answer": text.strip(), "model": data.get("model", model), "usage": data.get("usage", {})}
+        elif provider in ("openai", "openwebui", "ollama", "openai_compatible"):
+            if provider == "openai":
+                endpoint, model, who = PROVIDERS["openai"]["endpoint"], \
+                    config.get("model") or PROVIDERS["openai"]["default_model"], "OpenAI"
+            else:
+                endpoint, model = _chat_endpoint(config), config.get("model") or ""
+                who = PROVIDERS[provider]["label"].split(" —")[0]
+            if not model:
+                raise ValueError(f"{who}: kein Modell gewählt.")
+            body = {"model": model, "stream": False,
+                    "messages": [{"role": "system", "content": system}, *messages]}
+            try:
+                async with _client(config, TEXT_TIMEOUT) as client:
+                    response = await client.post(endpoint, json=body, headers=_auth_headers(config))
+                    data = _json_or_error(response, who)
+            except httpx.ConnectError as exc:
+                raise RuntimeError(_conn_hint(config, exc)) from exc
+            choices = data.get("choices") or [{}]
+            result = {"answer": ((choices[0].get("message") or {}).get("content") or "").strip(),
+                      "model": data.get("model", model), "usage": data.get("usage", {})}
+        elif provider in ("n8n_external", "n8n_local"):
+            payload = {"kind": "chat", "system": system, "question": messages[-1]["content"],
+                       "messages": messages, "count": 0, "logs": [], **(extra or {})}
+            result = await _ask_n8n(config, payload)
+        else:
+            raise ValueError(f"Für '{provider}' gibt es keinen Weg.")
+    except httpx.TimeoutException as exc:
+        raise RuntimeError(f"Keine Antwort innerhalb von {TEXT_TIMEOUT:.0f} Sekunden.") from exc
+    except httpx.HTTPError as exc:
+        raise RuntimeError(f"Verbindung fehlgeschlagen: {exc}") from exc
+    if not result.get("answer"):
+        raise RuntimeError("Die KI hat geantwortet, aber ohne Text.")
+    result["provider"] = provider
+    result["duration_seconds"] = round(time.time() - started, 1)
+    return result
 
 
 def supports_native_web_search(config: dict) -> bool:

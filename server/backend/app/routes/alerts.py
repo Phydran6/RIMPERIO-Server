@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import alerts, diskguard, journal, watchdog
+from .. import alerts, diskguard, journal, telegram_chat, watchdog
 from ..auth import get_current_admin
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
@@ -45,6 +45,7 @@ async def get_config(db: AsyncSession = Depends(get_db), _=Depends(get_current_a
         "events": alerts.describe(),
         "mail_recipients": alerts.recipients_preview(),
         "state": watchdog.snapshot(),
+        "telegram_chat": telegram_chat.status(),
         "disk": {
             "percent": diskguard.usage()["percent"],
             "ingest_stop": diskguard.INGEST_STOP,

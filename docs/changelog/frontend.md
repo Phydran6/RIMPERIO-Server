@@ -60,6 +60,12 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - **Linux per SSH:** Der Haken heißt „Den RIMPERIO-Agent einrichten“; ohne ihn nur der frühere Log-Agent (ohne Internet).
 
+## 0.8.0 — Analyse-Chat
+
+### Added
+- **Meldungen → Telegram:** „Analyse-Chat: der Bot beantwortet Fragen“, erlaubte Chat-IDs, Zustand des Bots (läuft, Konflikt mit n8n-Webhook, Fehler).
+- **KI-Auswertung → Anweisungen:** Bereich „Analyse-Chat“ mit Vorlagen.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added
