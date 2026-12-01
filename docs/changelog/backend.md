@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.0 — Dienste-Status, API-Doku
+## 0.10.0 — Dienste-Status, API-Doku
 
 ### Added
 - **`GET /api/health/services`** (`app/status.py`, angemeldet): Dienste-Status mit `overall` (ok/warn/fail), je Dienst `status`, `summary`, `detail`, `latency_ms`. Proben: API, Datenbank (`SELECT 1`), Log-Eingang und Hintergrundaufgaben (Wachhund), Server-Ressourcen, Caddy (Admin-Socket), Weboberfläche, Syslog (TCP 514), guacd (TCP 4822), Agents (Schwelle „offline nach“ der RMM-Einstellungen). Alle gleichzeitig, je 3 s Zeitlimit (`STATUS_PROBE_TIMEOUT`), 10 s zwischengespeichert (`STATUS_CACHE_SECONDS`), `?force=true` misst sofort. Ausfall von guacd oder fehlende Agents färben nur gelb.
@@ -12,6 +12,19 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
+
+## 0.9.0 — Systemliste vor Updates
+
+### Added
+- **Systemliste je Rechner** (`app/systemlist.py`, Tabelle `system_lists`): Der Agent erkennt über `health_snapshot` laufende Dienste und Container; auf Proxmox-Knoten kommen die laufenden VMs/LXC des Knotens dazu. Die Liste wird einmal bestätigt (einzelne Einträge herausnehmbar), Meldung `confirm_systems` an Glocke und App, Einträge im Systemtagebuch (`systems.detect|confirm|revoke`).
+- **API:** `GET /api/patching/systems`, `GET /api/patching/agents/{uid}/systems`, `POST …/systems/detect`, `POST …/systems/confirm`, `POST …/systems/revoke`; `POST /api/patching/runs/{id}/snapshot/delete?force=true`.
+- **Richtlinie `systems`:** `require_confirmation`, `check_before_delete` (Standard beide an).
+- **Tests:** `tests/test_systemlist.py`.
+
+### Changed
+- **Updates erst nach bestätigter Systemliste** (`app/patchmgmt.py`): `install_now` (Weboberfläche, App, RMM) antwortet mit Hinweis statt Lauf; Wartungsfenster- und Sofort-Läufe starten nicht. Die erste Erkennung läuft mit der Patch-Suche von selbst an.
+- **Prüfung nach dem Update** schließt die bestätigten Systeme ein (ohne Liste: Gesundheitsbild vorher).
+- **Sicherung löschen erst nach Prüfung aller Systeme:** nach Ablauf der Frist und bei „jetzt löschen“ ein frisches Gesundheitsbild; fehlt ein System, bleibt die Sicherung (`keep`) mit kritischer Meldung, antwortet der Rechner nicht, neuer Versuch in 6 h. Ergebnis in `snapshot.final_check`.
 
 ## 0.8.2 — Live-Shell in der App
 

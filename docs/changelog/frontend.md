@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.0 — Dienste & Endpunkte, API-Referenz
+## 0.10.0 — Dienste & Endpunkte, API-Referenz
 
 ### Added
 - **RIMPERIO-Server → Dienste & Endpunkte** (`views/ServiceStatus.vue`, `/status`): Gesamtzustand, Kacheln je Dienst, aufgeklappt Befund, Endpunkte (`components/RequestRunner.vue`: Ausführen mit der eigenen Anmeldung, Antwort roh mit Statuscode und Dauer, curl kopieren), Links in die Oberfläche und Prüfschritte (`components/CheckStep.vue`, Inhalte in `utils/serviceCatalog.js`). Alle 30 s neu (abschaltbar), Adressen für externe Monitore, Anleitung „Zugangstoken holen“ für curl.
@@ -11,6 +11,13 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Notes
 - Die Referenz liegt bewusst unter `/help/api` und nicht unter `/api-…`: nginx und der Vite-Proxy schicken alles, was mit `/api` beginnt, ans Backend.
+
+## 0.9.0 — Systemliste vor Updates
+
+### Added
+- **Patch-Center → Systeme:** je Rechner die erkannte Systemliste (Dienste, Container, Proxmox-Gäste) mit Häkchen, „Neu erkennen“, „Bestätigen“, „Bestätigung zurücknehmen“, letzte Prüfung; Kachel „Systemlisten unbestätigt“.
+- **Läufe:** Ergebnis der Prüfung vor dem Löschen der Sicherung; „Ohne Prüfung löschen“ nach fehlgeschlagener Prüfung.
+- **Patch-Richtlinien → Systemliste:** beide Schalter.
 
 ## 0.8.1
 

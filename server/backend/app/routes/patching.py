@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import advisories, journal, notify, patchmgmt as pm, pve
+from .. import advisories, journal, notify, patchmgmt as pm, pve, systemlist
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import (Advisory, Agent, Notification, PatchItem, PatchPolicy, PatchRun,
@@ -51,6 +51,16 @@ class IdsIn(BaseModel):
 class InstallIn(BaseModel):
     item_ids: List[int] = Field(default_factory=list, max_length=2000)
     snapshot: Optional[bool] = None
+
+
+class SystemRef(BaseModel):
+    kind: str = Field(pattern="^(service|container|guest)$")
+    name: str = Field(min_length=1, max_length=512)
+
+
+class SystemsConfirmIn(BaseModel):
+    # Eintraege der erkannten Liste, die NICHT geprueft werden sollen
+    exclude: List[SystemRef] = Field(default_factory=list, max_length=5000)
 
 
 class PolicyIn(BaseModel):
@@ -294,6 +304,73 @@ async def docker_inventory(uid: str, db: AsyncSession = Depends(get_db),
 
 
 # ==============================================================================
+# Systemliste: erkennen, einmal bestätigen, vor dem Löschen der Sicherung prüfen
+# ==============================================================================
+@router.get("/systems")
+async def systems_overview(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
+    """Alle Rechner mit dem Stand ihrer Systemliste (unbestätigte zuerst)."""
+    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
+                               .order_by(Agent.hostname))).scalars().all()
+    pols = await pm.policies(db)
+    out = []
+    for a in agents:
+        d = systemlist.public(await systemlist.get(db, a), a)
+        settings = pm.effective_settings(pm.pick_policy(a, pols))
+        d["required"] = systemlist.required(settings)
+        d["online"] = is_online(a, 300)
+        # Ohne Details – die Liste je Rechner holt /agents/{uid}/systems
+        d["detected_count"], d["confirmed_count"] = len(d.pop("detected")), len(d.pop("confirmed"))
+        d["new_count"], d["gone_count"] = len(d.pop("new")), len(d.pop("gone"))
+        out.append(d)
+    order = {"pending": 0, "detecting": 1, "none": 2, "confirmed": 3}
+    out.sort(key=lambda d: (not d["required"] or d["status"] == "confirmed", order.get(d["status"], 9),
+                            (d["hostname"] or "").lower()))
+    return out
+
+
+@router.get("/agents/{uid}/systems")
+async def agent_systems(uid: str, db: AsyncSession = Depends(get_db),
+                        _: User = Depends(get_current_user)) -> dict:
+    agent = await _agent(db, uid)
+    _, settings = await pm.policy_for(db, agent)
+    return {**systemlist.public(await systemlist.get(db, agent), agent),
+            "required": systemlist.required(settings)}
+
+
+@router.post("/agents/{uid}/systems/detect", status_code=201)
+async def agent_systems_detect(uid: str, db: AsyncSession = Depends(get_db),
+                               user: User = Depends(get_current_admin)) -> dict:
+    agent = await _agent(db, uid)
+    sl = await systemlist.detect(db, agent, user.username)
+    await db.commit()
+    return systemlist.public(sl, agent)
+
+
+@router.post("/agents/{uid}/systems/confirm")
+async def agent_systems_confirm(uid: str, data: SystemsConfirmIn, db: AsyncSession = Depends(get_db),
+                                user: User = Depends(get_current_admin)) -> dict:
+    agent = await _agent(db, uid)
+    try:
+        sl = await systemlist.confirm(db, agent, user.username, [e.model_dump() for e in data.exclude])
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    return systemlist.public(sl, agent)
+
+
+@router.post("/agents/{uid}/systems/revoke")
+async def agent_systems_revoke(uid: str, db: AsyncSession = Depends(get_db),
+                               user: User = Depends(get_current_admin)) -> dict:
+    agent = await _agent(db, uid)
+    try:
+        sl = await systemlist.revoke(db, agent, user.username)
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    return systemlist.public(sl, agent)
+
+
+# ==============================================================================
 # Läufe
 # ==============================================================================
 @router.get("/runs")
@@ -334,10 +411,12 @@ async def run_rollback(run_id: int, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/runs/{run_id}/snapshot/delete")
-async def run_snapshot_delete(run_id: int, db: AsyncSession = Depends(get_db),
+async def run_snapshot_delete(run_id: int, force: bool = False, db: AsyncSession = Depends(get_db),
                               user: User = Depends(get_current_admin)) -> dict:
+    """Ohne `force` werden erst alle Systeme des Rechners geprüft; gelöscht
+    wird danach von selbst – nur wenn alle laufen."""
     try:
-        run = await pm.delete_snapshot_now(db, run_id, user.username)
+        run = await pm.delete_snapshot_now(db, run_id, user.username, force)
     except (ValueError, pve.PveError) as exc:
         raise _bad(exc) from exc
     return pm.public_run(run)
