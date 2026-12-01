@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.7.2 — Remotedesktop repariert
+## 0.8.1 — Remotedesktop repariert
 
 ### Fixed
 - **RDP/Live-Sitzung brach nach 15 s ab** (`app/routes/remote.py`): Guacamole-JS gibt nach 15 s ohne Nachricht auf („Server timeout.“), der Server wartet aber bis zu 40 s auf den Tunnel des Agents und danach auf guacd. Bis die Verbindung steht, bekommt der Browser jetzt alle 5 s ein `nop` – und am Ende die echte Fehlermeldung statt eines Zeitlimits.
@@ -11,6 +11,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **„Remotedesktop einschalten“** (`POST /api/remote/{uid}/rdp/enable`): wartet bis zu 30 s auf Port 3389 (der Listener braucht nach dem Einschalten ein paar Sekunden), Test über `TcpClient` statt `Test-NetConnection`. Klare Meldung, wenn eine Gruppenrichtlinie RDP verbietet, RDP an eine einzelne Netzwerkkarte gebunden ist oder auf einem anderen Port lauscht (typisch auf Windows Server).
 - **RDP-Link für die App** (`GET /api/app/remote/{uid}/rdp`): `uri` im Schema von Microsoft (`rdp://full%20address=s:host:3389&username=s:…`); vorher `Name:Typ:Wert` wie in der .rdp-Datei, das die Windows App nicht auswertet.
 - **Tests:** `tests/test_remote_guac.py`.
+
+## 0.8.0 — Single Sign-on für die App
+
+### Added
+- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
+- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
+- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
+- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
+- **Tests:** `tests/test_sso_app.py`.
+
+### Changed
+- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
 ## 0.7.1 — Logs über den Agent
 

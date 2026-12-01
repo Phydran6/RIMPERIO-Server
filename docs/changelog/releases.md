@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.7.2 (2026-11-30) – Remotedesktop repariert
+## v0.8.1 (2026-12-01) – Remotedesktop repariert
 
 - **Behoben:** Remotedesktop und Live-Sitzung im Browser brachen mit „Server timeout.“ ab, wenn der Rechner länger als
   15 s für den Tunnel brauchte. Abgebrochene Versuche ließen außerdem eine RDP-Anmeldung im Hintergrund offen.
@@ -19,6 +19,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
 - Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
 - Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
+
+- **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
+  Microsoft 365 eingeschaltet, zeigt die RIMPERIO-App (ab 0.4.0) denselben Knopf wie die Weboberfläche. Die
+  Anmeldung läuft im Browser des Handys bei Microsoft – samt der dort eingerichteten MFA – und kehrt danach in die
+  App zurück. In Entra ID ist nichts zusätzlich einzutragen: die Rückadresse bleibt dieselbe wie im Web.
+- **Kein doppelter Zweitfaktor:** Wer über Microsoft kommt, hat die MFA dort schon bestanden. Der RIMPERIO-eigene
+  Zweitfaktor wird – wie bisher im Web – nicht noch einmal abgefragt. Einzelheiten: [Backend](backend.md).
 
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
