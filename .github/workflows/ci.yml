@@ -2,16 +2,24 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.27.14.00.00
-# Beschreibung: Baut bei jedem Push/PR die drei Teile — Backend, Agent, Frontend —
-#               damit Fehler früh auffallen.
+# Version:      2026.12.01.10.00.00
+# Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
+#               Backend, Agent, Frontend — damit Fehler früh auffallen.
+#               Branches ohne PR: von Hand über "Run workflow" starten.
+#               Ein neuer Commit im selben PR bricht den alten Lauf ab
+#               (keine Fehlermails für überholte Zwischenstände).
 # ---------------------------------------------------------------------------
 name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   version:

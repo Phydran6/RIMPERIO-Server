@@ -2,6 +2,7 @@
   Datei:        Install-RimperioAgent.ps1
   Projekt:      RIMPERIO - Agent per Active Directory / Gruppenrichtlinie
   Autor:        Phydran6
+  Version:      2026.12.01.10.00.00
   Changelog:    docs/changelog/agents.md
 
   Beschreibung: Computer-Startskript der GPO "RIMPERIO Agent". Laeuft bei jedem

@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.0 — Agent per Active Directory (GPO)
+## 0.9.0 — Agent per Active Directory (GPO)
 
 ### Added
 - **`Install-RimperioAgent.ps1`** (Computer-Startskript, `server/backend/app/assets/gpo/`): installiert den Agent per MSI, wenn der Dienst fehlt (MSI erst lokal kopiert), aktualisiert ihn, wenn das MSI in der Freigabe neuer ist als das installierte (danach Schlüssel aus der Registry gelöscht), startet einen angehaltenen Dienst, sonst nichts. Standort fest oder AD-Standort, Domänencontroller optional ausgelassen, Exitcode 1618 → nächster Start. Protokoll `ProgramData\RIMPERIO-GPO\gpo-install.log` (Schlüssel maskiert) und Ereignisanzeige, Quelle „RIMPERIO GPO“.
