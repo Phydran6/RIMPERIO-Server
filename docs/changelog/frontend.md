@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.0 — Analyse-Chat
+## 0.11.0 — Analyse-Chat
 
 ### Added
 - **Meldungen → Telegram:** „Analyse-Chat: der Bot beantwortet Fragen“, erlaubte Chat-IDs, Zustand des Bots (läuft, Konflikt mit n8n-Webhook, Fehler).

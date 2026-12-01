@@ -9,6 +9,8 @@
                                                bekommt den Auftrag, den Tunnel aufzubauen.
 * ``WS   /api/remote/sessions/{id}/shell``     Browser <-> Live-Shell (Ticket "console")
 * ``WS   /api/remote/sessions/{id}/guac``      Browser (Guacamole-JS) <-> guacd <-> Tunnel
+* ``WS   /api/remote/sessions/{id}/tcp``       App: roher TCP-Strom <-> Tunnel (RDP-App des Handys,
+                                               Sitzung aus ``POST /api/app/remote/{uid}/rdp/tunnel``)
 * ``WS   /api/rmm/agent/tunnel/{id}``          Agent (Agent-Token im Kopf)
 * ``POST /api/remote/{uid}/rdp/enable``        Remotedesktop auf dem Rechner einschalten
 * ``POST /api/remote/{uid}/live/prepare``      VNC-Dienst fuer die Live-Sitzung vorbereiten
@@ -59,6 +61,26 @@ def _is_windows(agent: Agent) -> bool:
     return (agent.platform or "").lower().startswith("win")
 
 
+async def open_tunnel(db: AsyncSession, agent: Agent, username: str, kind: str, params: Optional[dict] = None,
+                      raw: bool = False, cols: int = 120, rows: int = 32, shell: str = "",
+                      actor_suffix: str = "") -> "remote.Session":
+    """Sitzung anlegen und dem Agent den Auftrag geben, den Tunnel aufzubauen.
+
+    ``raw``: roher TCP-Strom fuer die App (``/sessions/{id}/tcp``) statt guacd."""
+    try:
+        s = remote.create(kind, agent.id, agent.hostname, username, params, raw=raw)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    payload = {"session": s.id, "kind": "shell" if kind == "shell" else "tcp",
+               "port": {"rdp": 3389, "vnc": 5900}.get(kind, 0), "cols": cols, "rows": rows, "shell": shell}
+    label = {"shell": "Live-Shell", "rdp": "Remotedesktop", "vnc": "Live-Sitzung"}[kind]
+    db.add(Command(agent_id=agent.id, shell="sh", command=json.dumps(payload), timeout=60, kind="tunnel",
+                   source=label + (" (RDP-App)" if raw else ""), created_by=username + actor_suffix))
+    await db.commit()
+    agentwake.notify(agent.id)
+    return s
+
+
 @router.post("/{uid}/sessions", status_code=201)
 async def create_session(uid: str, data: SessionIn, db: AsyncSession = Depends(get_db),
                          user: User = Depends(get_current_admin)) -> dict:
@@ -72,18 +94,8 @@ async def create_session(uid: str, data: SessionIn, db: AsyncSession = Depends(g
                   "security": data.security, "layout": data.layout}
     elif data.kind == "vnc":
         params = {"password": remote.vnc_password(agent.agent_uid)}
-    try:
-        s = remote.create(data.kind, agent.id, agent.hostname, user.username, params)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
-    payload = {"session": s.id, "kind": "shell" if data.kind == "shell" else "tcp",
-               "port": {"rdp": 3389, "vnc": 5900}.get(data.kind, 0), "cols": data.cols, "rows": data.rows,
-               "shell": data.shell}
-    db.add(Command(agent_id=agent.id, shell="sh", command=json.dumps(payload), timeout=60, kind="tunnel",
-                   source={"shell": "Live-Shell", "rdp": "Remotedesktop", "vnc": "Live-Sitzung"}[data.kind],
-                   created_by=user.username))
-    await db.commit()
-    agentwake.notify(agent.id)
+    s = await open_tunnel(db, agent, user.username, data.kind, params, cols=data.cols, rows=data.rows,
+                          shell=data.shell)
     journal.fire(category="shell", event=f"remote.{data.kind}", actor=user.username, target=agent.hostname,
                  message=f"{user.username} öffnet {({'shell': 'eine Live-Shell', 'rdp': 'Remotedesktop', 'vnc': 'eine Live-Sitzung'})[data.kind]} "
                          f"auf {agent.hostname}.")
@@ -206,10 +218,12 @@ async def guac_ws(websocket: WebSocket, sid: str, token: str = Query(...),
         await websocket.send_text(remote.encode("error", text, "519"))
         await websocket.close()
 
-    if not user or s is None or s.user != user.username or s.kind not in ("rdp", "vnc"):
+    if not user or s is None or s.user != user.username or s.kind not in ("rdp", "vnc") or s.raw \
+            or s.client_attached:
         await fail("Sitzung unbekannt oder abgelaufen.")
         return
     s.used = True
+    s.client_attached = True
     try:
         await remote.wait_agent(s)
         g, server = await remote.open_guacd(s, width, height, dpi)
@@ -260,6 +274,81 @@ async def guac_ws(websocket: WebSocket, sid: str, token: str = Query(...),
         except Exception:                                           # defensiv
             pass
         server.close()
+        await s.to_agent.put(("ctl", {"type": "close"}))
+        await s.to_agent.put(("eof", None))
+        s.closed.set()
+        try:
+            await websocket.close()
+        except Exception:                                           # defensiv
+            pass
+
+
+# -----------------------------------------------------------------------------
+# App: roher TCP-Strom (RDP-App des Handys -> lokaler Port der App -> hier)
+# -----------------------------------------------------------------------------
+@router.websocket("/sessions/{sid}/tcp")
+async def tcp_ws(websocket: WebSocket, sid: str, token: str = Query(...)):
+    """Binaere Nachrichten = Bytes der RDP-Verbindung, in beide Richtungen.
+
+    Text (JSON) nur zur Steuerung: an die App ``ready`` / ``error`` / ``closed``,
+    von der App ``close``. Was die App vor ``ready`` schickt, wartet in der
+    Warteschlange zum Agent - der Verbindungsaufbau der RDP-App geht nicht
+    verloren."""
+    user = await admin_from_token(token, purpose="console")
+    await websocket.accept()
+    s = remote.get(sid)
+    if not user or s is None or s.user != user.username or not s.raw or s.client_attached:
+        await websocket.send_json({"type": "error", "message": "Sitzung unbekannt oder abgelaufen."})
+        await websocket.close(code=1008)
+        return
+    s.used = True
+    s.client_attached = True
+
+    async def from_app() -> None:
+        while True:
+            msg = await websocket.receive()
+            if msg.get("type") == "websocket.disconnect":
+                break
+            if msg.get("bytes") is not None:
+                await s.to_agent.put(("data", msg["bytes"]))
+            elif msg.get("text") is not None:
+                try:
+                    ctl = json.loads(msg["text"])
+                except ValueError:
+                    continue
+                if ctl.get("type") == "close":
+                    break
+        await s.to_agent.put(("ctl", {"type": "close"}))
+
+    async def to_app() -> None:
+        try:
+            await remote.wait_agent(s)
+        except RuntimeError as exc:
+            await websocket.send_json({"type": "error", "message": str(exc)})
+            return
+        await websocket.send_json({"type": "ready", "message": f"Verbunden mit {s.hostname}."})
+        while True:
+            kind, payload = await s.from_agent.get()
+            if kind == "eof":
+                break
+            if kind == "data":
+                await websocket.send_bytes(payload)
+            elif payload.get("type") == "error":
+                await websocket.send_json({"type": "error", "message": payload.get("message") or "Fehler"})
+                break
+            elif payload.get("type") == "exit":
+                break
+        try:
+            await websocket.send_json({"type": "closed", "message": "Verbindung beendet."})
+        except Exception:                                           # App schon weg
+            pass
+
+    tasks = [asyncio.create_task(from_app()), asyncio.create_task(to_app())]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in tasks:
+            t.cancel()
         await s.to_agent.put(("ctl", {"type": "close"}))
         await s.to_agent.put(("eof", None))
         s.closed.set()
