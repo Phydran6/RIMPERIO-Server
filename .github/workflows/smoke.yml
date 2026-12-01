@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.29.12.00.00
+# Version:      2026.11.30.12.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -13,15 +13,21 @@
 #               die Übernahme älterer Installationen, die als root liefen,
 #               Syslog und die RMM- und Log-Schnittstellen. Fehler stehen als
 #               Annotation am Lauf (ohne Anmeldung lesbar).
+#               Läuft bei jedem PR und jedem Push auf main; ein neuer Commit im
+#               selben PR bricht den alten Lauf ab.
 # ---------------------------------------------------------------------------
 name: Smoke
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: smoke-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   stack:

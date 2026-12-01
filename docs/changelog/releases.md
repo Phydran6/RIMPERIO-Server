@@ -11,13 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.7.2 (2026-11-30) – Live-Shell in der App
+## v0.8.1 (2026-12-01) – Live-Shell in der App
 
 - **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
   Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
-  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.4.0; ältere
+  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
   Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
 - Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
+
+## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
+
+- **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
+  Microsoft 365 eingeschaltet, zeigt die RIMPERIO-App (ab 0.4.0) denselben Knopf wie die Weboberfläche. Die
+  Anmeldung läuft im Browser des Handys bei Microsoft – samt der dort eingerichteten MFA – und kehrt danach in die
+  App zurück. In Entra ID ist nichts zusätzlich einzutragen: die Rückadresse bleibt dieselbe wie im Web.
+- **Kein doppelter Zweitfaktor:** Wer über Microsoft kommt, hat die MFA dort schon bestanden. Der RIMPERIO-eigene
+  Zweitfaktor wird – wie bisher im Web – nicht noch einmal abgefragt. Einzelheiten: [Backend](backend.md).
 
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
