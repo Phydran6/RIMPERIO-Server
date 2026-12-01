@@ -11,13 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.1 (2026-12-01) – Live-Shell in der App
+## v0.8.2 (2026-12-01) – Live-Shell in der App
 
 - **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
   Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
   Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
   Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
 - Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
+
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
 
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
