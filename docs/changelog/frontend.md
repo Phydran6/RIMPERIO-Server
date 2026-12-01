@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.7.2
+## 0.8.1
 
 ### Added
 - **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
