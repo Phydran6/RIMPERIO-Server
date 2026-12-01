@@ -2,12 +2,6 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.0 — Live-Shell in der App
-
-### Added
-- **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
-- **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
-
 ## 0.9.0 — Remotedesktop repariert
 
 ### Fixed
@@ -26,13 +20,6 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Einmal-Tickets** (`app/auth.py`): Tickets tragen eine `jti`; `admin_from_token` löst jede nur einmal ein (Merkliste im Speicher bis zum Ablauf). Ein abgelehntes Ticket (falscher Zweck/Benutzer) wird dabei nicht verbraucht.
 - **Tests:** `tests/test_security_hardening.py`.
 - **Server-Installer** (`install.sh`): die `.env` (Datenbank-Passwort, JWT-Secret, Startpasswort) entsteht mit Rechten 600 – vorher kurz mit den Vorgaberechten (meist 644) geschrieben und erst danach eingeschränkt.
-
-## 0.9.0 — Tägliche Erinnerung an Server-Updates
-
-### Added
-- **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
-- **Einstellungen:** `daily_reminder` (Standard: an) und `reminder_time` (HH:MM) in `GET|PUT /api/updates/auto`; Zustand `last_reminder`.
-- **Tests:** `tests/test_selfupdate.py` (`reminder_due`).
 
 ## 0.9.0 — RDP-App des Handys durch den Agent-Tunnel
 
@@ -79,18 +66,6 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`app/gpopackage.py`** baut das Paket; die Skripte liegen unverändert unter `app/assets/gpo/` (UTF-8 mit BOM für Windows PowerShell 5.1), Eingaben nur in der JSON-Datei.
 - **Tests:** `tests/test_gpopackage.py` (Inhalt, Konfiguration, BOM, kein Schlüssel in den Skripten, Paket ohne MSI, Namensprüfung).
 
-## 0.8.0 — Single Sign-on für die App
-
-### Added
-- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
-- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
-- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
-- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
-- **Tests:** `tests/test_sso_app.py`.
-
-### Changed
-- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
-
 ## 0.9.0 — Container auf dem NAS
 
 ### Added
@@ -124,6 +99,31 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Security
 - `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
+
+## 0.8.2 — Live-Shell in der App
+
+### Added
+- **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
+- **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
+
+## 0.8.1 — Tägliche Erinnerung an Server-Updates
+
+### Added
+- **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
+- **Einstellungen:** `daily_reminder` (Standard: an) und `reminder_time` (HH:MM) in `GET|PUT /api/updates/auto`; Zustand `last_reminder`.
+- **Tests:** `tests/test_selfupdate.py` (`reminder_due`).
+
+## 0.8.0 — Single Sign-on für die App
+
+### Added
+- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
+- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
+- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
+- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
+- **Tests:** `tests/test_sso_app.py`.
+
+### Changed
+- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
 ## 0.7.1 — Logs über den Agent
 

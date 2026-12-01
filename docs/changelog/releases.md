@@ -11,9 +11,9 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.9.0 (2026-12-01) – Systemliste, Agent per Active Directory, RDP ohne VPN, Live-Shell, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
+## v0.9.0 (2026-12-01) – Systemliste, Agent per Active Directory, RDP ohne VPN, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 
-Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt. Passende App: RIMPERIO-App 0.5.0.
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Live-Shell und Update-Erinnerung kamen schon mit 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.5.0.
 
 ### Systemliste: erst bestätigen, dann Updates
 
@@ -57,14 +57,6 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt. Passende App
   Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
   Einzelheiten: [Backend](backend.md).
 
-### Live-Shell in der App
-
-- **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
-  Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
-  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
-  Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
-- Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
-
 ### Dienste & Endpunkte, API-Referenz
 
 - **Health-Check auf einen Blick:** Neue Seite *RIMPERIO-Server → Dienste & Endpunkte*. Ampel und Antwortzeit für
@@ -92,13 +84,6 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt. Passende App
   gibt. Von Hand oder im Wartungsfenster, mit Protokoll und Meldung. Compose-Projekte lassen sich starten, anhalten
   und ändern. Auch in der App. Einzelheiten: [NAS](../rmm/nas.md#container-auf-dem-nas), [Backend](backend.md).
 
-### Tägliche Erinnerung an Server-Updates
-
-- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
-  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
-  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
-  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
-
 ### Sicherheitsdurchsicht
 
 - **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
@@ -125,6 +110,21 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt. Passende App
   (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
 - Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
 - Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.8.2 (2026-12-01) – Live-Shell in der App
+
+- **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
+  Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
+  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
+  Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
+- Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
+
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
 
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
