@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.9.1 — guacd: beschreibbares Home
+
+### Fixed
+- `docker-compose.yml`, Dienst `guacd`: tmpfs `/home/guacd` (uid 1000, mode 0700). Mit `read_only: true` konnte FreeRDP `~/.config/freerdp` nicht anlegen; jede RDP-Verbindung endete mit „Security negotiation failed“ (769).
+
 ## 0.2.0
 
 ### Added

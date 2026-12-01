@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.9.1 (2026-12-01) – Remotedesktop im Browser repariert
+
+- **RDP im Browser funktioniert wieder:** Jede RDP-Verbindung zu Windows-Rechnern scheiterte, weil guacd
+  (Apache Guacamole) schreibgeschützt läuft und FreeRDP darin seinen Zertifikatsspeicher `~/.config/freerdp` nicht
+  anlegen konnte – die Verbindung brach bei der Sicherheitsaushandlung ab („Security negotiation failed“).
+  guacd bekommt jetzt ein Home-Verzeichnis im Arbeitsspeicher (tmpfs); der Schreibschutz bleibt.
+  **Nach dem Update** wird guacd automatisch neu angelegt (`install.sh update` bzw. `docker compose up -d`).
+- Die Oberfläche erklärt RDP-Fehler jetzt verständlich (gescheiterte Aushandlung, abgelehnte oder nicht erlaubte
+  Anmeldung) statt der rohen guacd-Meldung.
+
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
 - **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden

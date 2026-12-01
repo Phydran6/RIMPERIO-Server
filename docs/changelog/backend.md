@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.9.1 — RDP im Browser repariert
+
+### Fixed
+- **Tests:** `tests/test_guacd_compose.py` prüft, dass guacd bei `read_only: true` ein beschreibbares `/home/guacd` hat (sonst scheitert jede RDP-Verbindung).
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added
