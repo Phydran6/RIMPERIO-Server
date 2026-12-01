@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.7.2 (2026-11-30) – Sicherheitsdurchsicht
+## v0.8.1 (2026-12-01) – Sicherheitsdurchsicht
 
 - **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
   und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
@@ -22,6 +22,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   einem Proxy-Protokoll gefischtes Ticket bringt nichts mehr.
 - **Links aus fremden Quellen** (Sicherheitshinweise, KI-Quellen, Geräte-Adressen) werden nur noch als http(s)/mailto
   verlinkt. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
+
+- **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
+  Microsoft 365 eingeschaltet, zeigt die RIMPERIO-App (ab 0.4.0) denselben Knopf wie die Weboberfläche. Die
+  Anmeldung läuft im Browser des Handys bei Microsoft – samt der dort eingerichteten MFA – und kehrt danach in die
+  App zurück. In Entra ID ist nichts zusätzlich einzutragen: die Rückadresse bleibt dieselbe wie im Web.
+- **Kein doppelter Zweitfaktor:** Wer über Microsoft kommt, hat die MFA dort schon bestanden. Der RIMPERIO-eigene
+  Zweitfaktor wird – wie bisher im Web – nicht noch einmal abgefragt. Einzelheiten: [Backend](backend.md).
 
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 
