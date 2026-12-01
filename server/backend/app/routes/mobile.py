@@ -74,6 +74,8 @@ CAPABILITIES = [
     "pve-patching",      # /api/pve/patching, /api/pve/hosts/{id}/patch - rollierend, Zeitplan
     "pve-console",       # /api/pve/console/ws - Konsole Knoten/LXC/VM
     "remote-console",    # Befehle auf Rechnern (Linux als rimperio, Windows PowerShell)
+    "live-shell",        # Live-Shell ueber den Agent-Tunnel: POST /api/remote/{uid}/sessions
+                         # (kind=shell), dann WS /api/remote/sessions/{id}/shell (Ticket "console")
     "rdp",               # RDP-Verbindung zu Windows-Rechnern
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
