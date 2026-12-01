@@ -14,6 +14,7 @@ Fernzugriff ueber den Agent-Tunnel
      xterm  ◄──────── Live-Shell ──────── PTY / ConPTY
      Guacamole-JS ◄── guacd ── TCP ─────► 127.0.0.1:3389 (RDP)
                                           127.0.0.1:5900 (VNC, Live-Sitzung)
+     App (Handy) ◄──wss── roh, TCP ─────► 127.0.0.1:3389 (RDP-App des Handys)
 
 * Der Rechner oeffnet nie einen Port nach aussen. Auf Anforderung baut der Agent
   selbst eine WebSocket-Verbindung zu RIMPERIO auf - durch dieselbe HTTPS-
@@ -25,6 +26,11 @@ Fernzugriff ueber den Agent-Tunnel
 * **RDP**: der Remotedesktop des Rechners, im Browser gezeichnet von Apache
   Guacamole (guacd als Container neben RIMPERIO). guacd verbindet sich mit
   einem Port dieses Backends, der direkt in den Agent-Tunnel fuehrt.
+* **RDP aus der App**: die App oeffnet auf dem Handy einen Port auf 127.0.0.1
+  und reicht jede Verbindung roh (ohne guacd) durch den Tunnel. Die RDP-App
+  des Handys (Microsoft „Windows App“) verbindet sich mit diesem Port - kein
+  VPN, kein offener Port am Rechner. Zugangsdaten gibt man nur in der RDP-App
+  ein, RIMPERIO sieht sie nie (NLA/TLS laufen Ende zu Ende).
 * **Live-Sitzung** (wie bei NinjaOne): der Bildschirm der angemeldeten Person
   ueber VNC auf 127.0.0.1:5900. Der VNC-Dienst nimmt nur Verbindungen von
   localhost an - erreichbar also ausschliesslich durch den Tunnel.
@@ -72,6 +78,8 @@ class Session:
     closed: asyncio.Event = field(default_factory=asyncio.Event)
     used: bool = False
     params: Dict[str, str] = field(default_factory=dict)   # RDP-Zugang, VNC-Passwort (nur im Speicher)
+    raw: bool = False               # roher TCP-Tunnel fuer die App (ohne guacd)
+    client_attached: bool = False   # die Gegenseite (Browser/App) ist schon verbunden
     to_agent: asyncio.Queue = field(default_factory=asyncio.Queue)
     from_agent: asyncio.Queue = field(default_factory=asyncio.Queue)
 
@@ -86,12 +94,13 @@ def _prune() -> None:
             SESSIONS.pop(sid, None)
 
 
-def create(kind: str, agent_id: int, hostname: str, user: str, params: Optional[dict] = None) -> Session:
+def create(kind: str, agent_id: int, hostname: str, user: str, params: Optional[dict] = None,
+           raw: bool = False) -> Session:
     _prune()
     if len(SESSIONS) >= MAX_SESSIONS:
         raise RuntimeError("Zu viele offene Fernzugriffe – bitte alte Fenster schließen.")
     s = Session(id=secrets.token_urlsafe(24), kind=kind, agent_id=agent_id, hostname=hostname, user=user,
-                params={k: str(v) for k, v in (params or {}).items() if v not in (None, "")})
+                params={k: str(v) for k, v in (params or {}).items() if v not in (None, "")}, raw=raw)
     SESSIONS[s.id] = s
     return s
 
@@ -103,7 +112,7 @@ def get(sid: str) -> Optional[Session]:
 
 def public(s: Session) -> dict:
     return {"id": s.id, "kind": s.kind, "hostname": s.hostname, "user": s.user,
-            "created": s.created, "connected": s.agent_ready.is_set()}
+            "created": s.created, "connected": s.agent_ready.is_set(), "raw": s.raw}
 
 
 # -----------------------------------------------------------------------------
