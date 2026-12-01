@@ -12,6 +12,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Notes
 - Die Referenz liegt bewusst unter `/help/api` und nicht unter `/api-…`: nginx und der Vite-Proxy schicken alles, was mit `/api` beginnt, ans Backend.
 
+## 0.8.1
+
+### Added
+- **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added
