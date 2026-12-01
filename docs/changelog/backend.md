@@ -2,12 +2,25 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.0 — Agent per Active Directory (GPO)
+## 0.10.0 — Agent per Active Directory (GPO)
 
 ### Added
 - **`POST /api/rmm/gpo-package`** (`app/routes/rmm.py`, nur Administratoren): ZIP für den Domänencontroller mit `rimperio-agent.msi` (aus dem Release, 12 h zwischengespeichert; fehlt es, lädt das Einrichtungsskript es), `Install-RimperioAgent.ps1`, `Deploy-RimperioGpo.ps1`, `rimperio-gpo.json` und `LIESMICH.txt`. Legt eine eigene Einladung an („GPO <Name>“, Standard 365 Tage / 500 Rechner, optional nur aus bestimmten Netzen); GPO- und Ordnername werden auf harmlose Zeichen geprüft, Server-Adresse ohne Leerzeichen/Anführungszeichen. Eintrag im Systemtagebuch (`gpo.package`), Kopf `X-Rimperio-Msi`.
 - **`app/gpopackage.py`** baut das Paket; die Skripte liegen unverändert unter `app/assets/gpo/` (UTF-8 mit BOM für Windows PowerShell 5.1), Eingaben nur in der JSON-Datei.
 - **Tests:** `tests/test_gpopackage.py` (Inhalt, Konfiguration, BOM, kein Schlüssel in den Skripten, Paket ohne MSI, Namensprüfung).
+
+## 0.9.0 — Systemliste vor Updates
+
+### Added
+- **Systemliste je Rechner** (`app/systemlist.py`, Tabelle `system_lists`): Der Agent erkennt über `health_snapshot` laufende Dienste und Container; auf Proxmox-Knoten kommen die laufenden VMs/LXC des Knotens dazu. Die Liste wird einmal bestätigt (einzelne Einträge herausnehmbar), Meldung `confirm_systems` an Glocke und App, Einträge im Systemtagebuch (`systems.detect|confirm|revoke`).
+- **API:** `GET /api/patching/systems`, `GET /api/patching/agents/{uid}/systems`, `POST …/systems/detect`, `POST …/systems/confirm`, `POST …/systems/revoke`; `POST /api/patching/runs/{id}/snapshot/delete?force=true`.
+- **Richtlinie `systems`:** `require_confirmation`, `check_before_delete` (Standard beide an).
+- **Tests:** `tests/test_systemlist.py`.
+
+### Changed
+- **Updates erst nach bestätigter Systemliste** (`app/patchmgmt.py`): `install_now` (Weboberfläche, App, RMM) antwortet mit Hinweis statt Lauf; Wartungsfenster- und Sofort-Läufe starten nicht. Die erste Erkennung läuft mit der Patch-Suche von selbst an.
+- **Prüfung nach dem Update** schließt die bestätigten Systeme ein (ohne Liste: Gesundheitsbild vorher).
+- **Sicherung löschen erst nach Prüfung aller Systeme:** nach Ablauf der Frist und bei „jetzt löschen“ ein frisches Gesundheitsbild; fehlt ein System, bleibt die Sicherung (`keep`) mit kritischer Meldung, antwortet der Rechner nicht, neuer Versuch in 6 h. Ergebnis in `snapshot.final_check`.
 
 ## 0.8.2 — Live-Shell in der App
 

@@ -2,13 +2,20 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.0 — Agent per Active Directory (GPO)
+## 0.10.0 — Agent per Active Directory (GPO)
 
 ### Added
 - **Geräte → Rechner → Agent hinzufügen:** neuer Abschnitt „Windows per Active Directory (GPO) – automatisch“: Standort (fest oder AD-Standort), Name der GPO, Ordner in NETLOGON, Gültigkeit und Anzahl der Rechner; unter *Erweitert* Netzbereiche, Aktualisieren per MSI, Domänencontroller auslassen, Zertifikatsprüfung. „GPO-Paket herunterladen“ und der Befehl für den DC zum Kopieren.
 
 ### Changed
 - Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
+
+## 0.9.0 — Systemliste vor Updates
+
+### Added
+- **Patch-Center → Systeme:** je Rechner die erkannte Systemliste (Dienste, Container, Proxmox-Gäste) mit Häkchen, „Neu erkennen“, „Bestätigen“, „Bestätigung zurücknehmen“, letzte Prüfung; Kachel „Systemlisten unbestätigt“.
+- **Läufe:** Ergebnis der Prüfung vor dem Löschen der Sicherung; „Ohne Prüfung löschen“ nach fehlgeschlagener Prüfung.
+- **Patch-Richtlinien → Systemliste:** beide Schalter.
 
 ## 0.8.1
 

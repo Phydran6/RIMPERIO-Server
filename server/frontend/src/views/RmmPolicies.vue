@@ -222,6 +222,16 @@
         </div>
       </section>
 
+      <section v-if="s.systems" class="card mb-4">
+        <div class="card-header"><h2 class="card-title">Systemliste</h2>
+          <router-link to="/rmm/patches?tab=systems" class="btn btn-ghost btn-sm">Systeme →</router-link></div>
+        <div class="card-body rmm-form">
+          <label class="pol-check"><input v-model="s.systems.require_confirmation" type="checkbox" /> Updates erst nach bestätigter Systemliste</label>
+          <label class="pol-check"><input v-model="s.systems.check_before_delete" type="checkbox" /> Sicherung erst löschen, wenn alle Systeme laufen</label>
+          <div class="is-wide rmm-muted">Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden Gäste. Die Liste wird einmal bestätigt und nach jedem Update sowie vor dem Löschen der Sicherung geprüft.</div>
+        </div>
+      </section>
+
       <section class="card mb-4">
         <div class="card-header"><h2 class="card-title">Docker</h2></div>
         <div class="card-body rmm-form">
