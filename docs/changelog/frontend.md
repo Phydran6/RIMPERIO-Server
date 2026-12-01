@@ -2,17 +2,17 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.1 — Remotedesktop repariert
+## 0.9.0 — Remotedesktop repariert
 
 ### Fixed
 - **Remotedesktop** (`RemoteSession.vue`): ohne Benutzer wird nicht mehr verbunden (Windows prüft die Anmeldung mit NLA schon beim Verbindungsaufbau); abgelehnte Anmeldung (769) und fehlendes RDP-Recht (771) mit verständlicher Meldung; ein späterer Tunnel-Fehler überschreibt die eigentliche Ursache nicht mehr.
 
-## 0.8.1 — Sicherheitsdurchsicht
+## 0.9.0 — Sicherheitsdurchsicht
 
 ### Security
 - **`src/utils/safeUrl.js`** (global als `$safeUrl`): Links, deren Ziel nicht aus der Oberfläche selbst stammt, nur noch mit `http:`, `https:` oder `mailto:`. Vue filtert `javascript:` in `:href` nicht. Betroffen: Sicherheitshinweise und KI-Quellen (Patches, Quellen), NAS-Adresse, Docker-Stacks, Mail-Assistent, KI-Einstellungen, „Über“, HTTPS-Hinweis, Einstellungen. Das Microsoft-Anmeldefenster (SSO) wird nur noch auf http(s)-Adressen geschickt.
 
-## 0.8.1
+## 0.9.0
 
 ### Added
 - **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
@@ -42,14 +42,14 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
 
-## 0.8.0 — Container auf dem NAS
+## 0.9.0 — Container auf dem NAS
 
 ### Added
 - **NAS-Seite → Container** (Synology) bzw. **Apps** (TrueNAS): Zustand, Image, Projekt, Update; Neustart, Anhalten, Starten; ausgewählte Container aktualisieren. **Projekte (Compose):** starten, anhalten, neu starten, *Compose bearbeiten* (danach auf Wunsch neu starten).
 - **Automatik & Wartungsfenster:** Container-Updates (aus/melden/im Fenster), Container nie automatisch, einzelne Container neu erzeugen.
 - **NAS-Liste:** Anzahl Container mit neuem Image.
 
-## 0.8.0 — Windows per WinRM einbinden
+## 0.9.0 — Windows per WinRM einbinden
 
 ### Added
 - **Systeme im Netz → Windows:** „Automatisch einbinden (WinRM)“ – Weg wählen (HTTPS empfohlen, HTTP nur mit Haken), Zertifikat mit Fingerabdruck bestätigen, Administratorkonto, Standort; Fortschritt Schritt für Schritt. Ist WinRM nicht erreichbar, steht dabei, wie man es einschaltet.
@@ -60,7 +60,7 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - **Linux per SSH:** Der Haken heißt „Den RIMPERIO-Agent einrichten“; ohne ihn nur der frühere Log-Agent (ohne Internet).
 
-## 0.8.0 — Analyse-Chat
+## 0.9.0 — Analyse-Chat
 
 ### Added
 - **Meldungen → Telegram:** „Analyse-Chat: der Bot beantwortet Fragen“, erlaubte Chat-IDs, Zustand des Bots (läuft, Konflikt mit n8n-Webhook, Fehler).

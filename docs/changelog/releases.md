@@ -11,6 +11,121 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.9.0 (2026-12-01) – Systemliste, Agent per Active Directory, RDP ohne VPN, Live-Shell, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
+
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt. Passende App: RIMPERIO-App 0.5.0.
+
+### Systemliste: erst bestätigen, dann Updates
+
+- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
+  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
+  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
+  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
+  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
+
+### Agent per Active Directory (GPO)
+
+- **RIMPERIO-Agent automatisch auf alle Windows-Server und -Clients einer Domäne:** *Geräte → Rechner → Agent
+  hinzufügen → Windows per Active Directory (GPO)* baut ein Paket für den Domänencontroller – MSI, Startskript und
+  Einrichtungsskript, mit eigener Einladung. Ein Skriptlauf auf dem DC legt die Gruppenrichtlinie an (Startskript,
+  „auf das Netzwerk warten“), stellt die Dateien in NETLOGON bereit (nur Computerkonten dürfen lesen) und verknüpft
+  sie mit den gewählten OUs, auf Wunsch nur für eine AD-Gruppe. Danach installiert sich der Agent beim nächsten Start
+  jedes Rechners selbst, startet einen angehaltenen Dienst wieder und aktualisiert sich, sobald in der Freigabe ein
+  neueres MSI liegt. Standort fest oder aus dem AD-Standort des Rechners. Anleitung:
+  [Agent per Active Directory](../rmm/active-directory.md).
+
+### Windows-Server per IP einbinden
+
+- **Windows automatisch einbinden:** Unter Systeme im Netz gibt es für Windows jetzt „Automatisch einbinden (WinRM)“.
+  RIMPERIO meldet sich mit einem Administratorkonto über WinRM an (HTTPS 5986 mit bestätigtem Zertifikat, HTTP 5985
+  nur auf ausdrücklichen Wunsch) und richtet den RIMPERIO-Agent ein. Danach liefert der Server Ereignisprotokoll,
+  Inventur, Patches und Checks – ohne Anmeldung am Server selbst. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+- **Linux per SSH:** richtet nur noch den RIMPERIO-Agent ein (er liest seit 0.7.1 auch journald) statt erst den
+  früheren Log-Agent, den der Agent gleich wieder ablöste.
+- **Behoben:** Der Windows-Einzeiler in der Netzwerksuche installierte noch den früheren Log-Agent; der Einzeiler im
+  Kopf von `install-agent.ps1` zeigte auf einen falschen Pfad (404).
+
+### RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.5.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
+
+### Live-Shell in der App
+
+- **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
+  Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
+  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
+  Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
+- Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
+
+### Dienste & Endpunkte, API-Referenz
+
+- **Health-Check auf einen Blick:** Neue Seite *RIMPERIO-Server → Dienste & Endpunkte*. Ampel und Antwortzeit für
+  Backend-API, Datenbank, Log-Eingang, Hintergrundaufgaben, Server-Ressourcen, Caddy, Weboberfläche, Syslog,
+  guacd und Agents. Je Dienst die zugehörigen Endpunkte (im Browser ausführbar, curl zum Kopieren), Links in die
+  Oberfläche und Prüfschritte zum Selbermachen. Auch in der App (ab App 0.5.0) unter *Mehr → Dienste-Status*.
+- **API-Referenz:** *Hilfe → API-Referenz* listet alle Endpunkte aus dem OpenAPI-Schema – durchsuchbar, mit
+  Parametern, Beispiel-Rumpf, curl und „Ausprobieren“. Dazu Swagger UI und neu ReDoc.
+- **Sicherheit, behoben:** `/api/docs` und `/api/openapi.json` waren seit einer Zusammenführung wieder ohne
+  Anmeldung erreichbar. Jetzt wieder nur für Administratoren (wie in 0.x dokumentiert); Tests halten das fest.
+
+### Analyse-Chat: „Was ist los?“
+
+- **Fragen statt suchen:** In der App, per Telegram oder über n8n einfach fragen, was los ist. RIMPERIO prüft dazu
+  selbst die passenden Logs, Alarme, Prüfungen, offline Geräte, NAS und Meldungen und antwortet mit „Das hier könnte es
+  sein: …“ samt Belegen. Die KI ist die unter *KI-Auswertung* eingestellte – auch Open WebUI/Ollama im eigenen Netz.
+- **Telegram ohne n8n:** *Meldungen → Telegram → Analyse-Chat* einschalten, Chat freigeben, fertig.
+- **n8n:** neuer Endpunkt `/api/webhook/{id}/chat` und fertige Workflows (Telegram-Bot, KI-Backend).
+  Einzelheiten: [Integrationen](../integrations/README.md#analyse-chat), [Backend](backend.md).
+
+### Container auf dem NAS
+
+- **Container auf Synology und TrueNAS verwalten:** Auf der NAS-Seite stehen jetzt die Container aus dem Container
+  Manager (bzw. die TrueNAS-Apps) – mit Zustand, Neustart, Anhalten, Starten und **Updates**, wenn es ein neues Image
+  gibt. Von Hand oder im Wartungsfenster, mit Protokoll und Meldung. Compose-Projekte lassen sich starten, anhalten
+  und ändern. Auch in der App. Einzelheiten: [NAS](../rmm/nas.md#container-auf-dem-nas), [Backend](backend.md).
+
+### Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
+
+### Sicherheitsdurchsicht
+
+- **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
+  und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
+  jetzt nur noch der Betreiber; Mandanten sehen das Branding weiter.
+- **API-Dokumentation nicht mehr öffentlich:** `/api/docs`, `/api/redoc` und `/api/openapi.json` verlangen eine
+  Anmeldung als Admin (Öffnen unter *Hilfe → API-Referenz* oder „Über“).
+- **Tickets wirklich einmalig:** Ein Ticket für Konsole, Ereignisströme oder Downloads gilt genau einmal – ein aus
+  einem Proxy-Protokoll gefischtes Ticket bringt nichts mehr.
+- **Links aus fremden Quellen** (Sicherheitshinweise, KI-Quellen, Geräte-Adressen) werden nur noch als http(s)/mailto
+  verlinkt.
+- **Syslog über TCP begrenzt:** Höchstens 1000 Verbindungen (50 je Absender), stille Verbindungen schließen nach
+  15 Minuten – vorher konnte jeder im Netz den Empfänger mit offen gehaltenen Verbindungen lahmlegen.
+- **Agent-Installer prüfen Prüfsummen:** Das Release legt zu jedem Agent-Programm eine `.sha256` ab; die Installer
+  für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
+- **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
+  [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
+
+### Remotedesktop repariert
+
+- **Behoben:** Remotedesktop und Live-Sitzung im Browser brachen mit „Server timeout.“ ab, wenn der Rechner länger als
+  15 s für den Tunnel brauchte. Abgebrochene Versuche ließen außerdem eine RDP-Anmeldung im Hintergrund offen.
+- „Remotedesktop einschalten“ wartet auf den Dienst und sagt, warum es auf einem Windows Server nicht geht
+  (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
+- Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
+- Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
 - **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit

@@ -2,13 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.1 — Live-Shell in der App
+## 0.9.0 — Live-Shell in der App
 
 ### Added
 - **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
 - **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
 
-## 0.8.1 — Remotedesktop repariert
+## 0.9.0 — Remotedesktop repariert
 
 ### Fixed
 - **RDP/Live-Sitzung brach nach 15 s ab** (`app/routes/remote.py`): Guacamole-JS gibt nach 15 s ohne Nachricht auf („Server timeout.“), der Server wartet aber bis zu 40 s auf den Tunnel des Agents und danach auf guacd. Bis die Verbindung steht, bekommt der Browser jetzt alle 5 s ein `nop` – und am Ende die echte Fehlermeldung statt eines Zeitlimits.
@@ -18,7 +18,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **RDP-Link für die App** (`GET /api/app/remote/{uid}/rdp`): `uri` im Schema von Microsoft (`rdp://full%20address=s:host:3389&username=s:…`); vorher `Name:Typ:Wert` wie in der .rdp-Datei, das die Windows App nicht auswertet.
 - **Tests:** `tests/test_remote_guac.py`.
 
-## 0.8.1 — Sicherheitsdurchsicht
+## 0.9.0 — Sicherheitsdurchsicht
 
 ### Security
 - **Branding nur durch den Betreiber** (`app/branding.py`, `app/tenancy.py`): `PUT /api/branding/config`, `POST /api/branding/upload/*` und `POST /api/branding/reset` verlangen jetzt `auth.get_operator_admin` (Admin ohne Mandant). Vorher reichte jeder Admin – auch der eines Mandanten, der so das Branding (samt Custom-CSS) für Betreiber und alle anderen Mandanten ändern oder löschen konnte. `/api/branding` steht für Mandanten zusätzlich nur noch lesend in der Positivliste.
@@ -27,7 +27,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Tests:** `tests/test_security_hardening.py`.
 - **Server-Installer** (`install.sh`): die `.env` (Datenbank-Passwort, JWT-Secret, Startpasswort) entsteht mit Rechten 600 – vorher kurz mit den Vorgaberechten (meist 644) geschrieben und erst danach eingeschränkt.
 
-## 0.8.1 — Tägliche Erinnerung an Server-Updates
+## 0.9.0 — Tägliche Erinnerung an Server-Updates
 
 ### Added
 - **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
@@ -91,7 +91,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
-## 0.8.0 — Container auf dem NAS
+## 0.9.0 — Container auf dem NAS
 
 ### Added
 - **`app/nascontainers.py`:** Container auf dem NAS über dessen Web-API. Synology (`SYNO.Docker.Container|Image|Project`, Container Manager bzw. Docker-Paket): Container, Images (`upgradable`), Projekte lesen; Start/Stopp/Neustart (`name` JSON-kodiert wie die DSM-Oberfläche, sonst zweiter Versuch); Update: erst Container Manager selbst (`Image.upgrade_start`), sonst `Image.pull_start` und Neuerzeugen über das Projekt (`Project.stop_stream`/`start_stream`) bzw. – nur mit `automation.container_recreate` – Einstellungen exportieren (`Container.Profile.export`, im Vorgang aufbewahrt), löschen, neu anlegen; Compose-Datei lesen/ersetzen (`Project.get`/`update`). Ohne `upgradable` fragt RIMPERIO die Registry (`containers.remote_digest`) und vergleicht mit dem `digest` des Images. TrueNAS SCALE: `GET /app`, `/app/start|stop`, `/app/upgrade`, `/app/pull_images` (mit `redeploy`), Warten auf den Job.
@@ -100,7 +100,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **API:** `POST /api/nas/{id}/update` mit `what: "containers"`; `GET /api/nas/{id}/containers`; `POST /api/nas/{id}/containers/{name}/action`; `POST /api/nas/{id}/projects/{pid}/action`; `GET|PUT /api/nas/{id}/projects/{pid}`. Alles als NAS-Vorgang (`container_update`, `container_action`, `project_action`, `project_save`) mit Protokoll, Systemtagebuch und Meldung.
 - **Tests:** `tests/test_nas_containers.py` (Lesen, Registry-Abgleich, Aktionen mit zweiter Schreibweise, Update über Container Manager, über das Projekt, nur Laden, Neuerzeugen mit gesichertem Profil, kein Eingriff ohne Profil, Paket-Container, TrueNAS-Apps).
 
-## 0.8.0 — Windows per WinRM einbinden
+## 0.9.0 — Windows per WinRM einbinden
 
 ### Added
 - **Windows-Rechner per IP einbinden** (`app/onboard_win.py`): PowerShell Remoting über WinRM (`pypsrp`, Negotiate/NTLM). Ablauf wie beim Linux-Weg: Erreichbarkeit und Zertifikat ohne Anmeldung prüfen, Administratorrechte, PowerShell ≥ 4 und 64 Bit prüfen, `install-agent.ps1` vom Server (nicht aus dem Netz) nach `%TEMP%` schreiben, mit einer Einladung (1 h, einmalig, `windows_agent`) in einem eigenen `powershell.exe` ausführen und wieder löschen, Dienst `rimperio-agent` prüfen, auf Anmeldung und erste Logs warten. Einladung und Standort gehen als Parameter, nie in den Skripttext; in Meldungen ist die Einladung geschwärzt. Zugangsdaten nur für den Vorgang (`Credentials.wipe()`), Tagebuch `onboard.ok`/`onboard.failed`.
@@ -112,7 +112,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - **Linux per SSH** (`app/onboard.py`): Mit RMM-Agent wird nur noch der RIMPERIO-Agent (`install-agent.sh`) eingerichtet und nur eine Einladung erzeugt. Vorher lief zuerst der frühere Log-Agent, den `install-agent.sh` seit 0.7.1 gleich wieder ablöste. Ohne RMM-Agent wie bisher nur der Log-Agent; python3 wird nur dafür verlangt.
 
-## 0.8.0 — Analyse-Chat
+## 0.9.0 — Analyse-Chat
 
 ### Added
 - **Analyse-Chat** (`app/chat.py`): Frage in Alltagssprache, RIMPERIO stellt den Lagebericht selbst zusammen – in der Frage genannte Geräte (Name, Kurzname, IP), Logzeilen (Gerät, Stichworte, Warnungen/Fehler; höchstens `max_logs`), Häufungen über alle Zeilen im Zeitraum, aktive Alarme, fehlgeschlagene Prüfungen, offline Rechner, NAS mit Problemen, fehlgeschlagene Patch-Läufe, offene Meldungen, für Betreiber das Systemtagebuch. Zeitraum 24 h oder aus der Frage. Antwort „Das hier könnte es sein: …“ mit Belegen `[#ID]`; die belegten Zeilen kommen als `evidence` zurück. Mandanten-Trennung wie überall.
