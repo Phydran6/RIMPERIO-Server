@@ -50,7 +50,7 @@ curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/instal
 ```
 
 Danach: Oberfläche unter `https://DOMAIN` bzw. `http://SERVER-IP` (Anmeldung `admin` mit dem
-Startpasswort, das der Installer am Ende anzeigt, **sofort ändern**), API-Doku für Administratoren unter *Über RIMPERIO*, Syslog auf Port 514.
+Startpasswort, das der Installer am Ende anzeigt, **sofort ändern**), API-Referenz für Administratoren unter *Hilfe → API-Referenz*, Health-Check unter *RIMPERIO-Server → Dienste & Endpunkte*, Syslog auf Port 514.
 
 **Rechner anbinden** – in der Oberfläche unter *Geräte → Rechner → Agent hinzufügen*
 stehen die fertigen Befehle (PowerShell, MSI, Linux) samt Server-Adresse.

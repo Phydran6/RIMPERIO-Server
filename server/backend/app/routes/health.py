@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.13.20.58.33
+# Version:     2026.11.30.23.00.00
 # Beschreibung: RIMPERIO - Health API Endpoints
 # ==============================================================================
 
@@ -10,7 +10,7 @@ import os
 import asyncio
 from datetime import datetime, timedelta
 import psutil
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,7 @@ from ..database import get_db
 from ..models import Log, Agent
 from ..schemas import HealthResponse, HealthDetailedResponse
 from ..auth import get_current_user
-from .. import diskguard, watchdog
+from .. import diskguard, status as service_status, watchdog
 
 router = APIRouter(prefix="/api/health", tags=["Health"])
 SERVER_START = time.time()
@@ -112,3 +112,17 @@ async def health_detailed(db: AsyncSession = Depends(get_db), _=Depends(get_curr
         _health_cache = response
         _health_cache_expires = time.time() + _HEALTH_CACHE_TTL
         return response
+
+
+@router.get("/services")
+async def health_services(force: bool = Query(False, description="Zwischenspeicher umgehen"),
+                          _=Depends(get_current_user)):
+    """Dienste-Status: antwortet jeder Teil des Servers?
+
+    API, Datenbank, Log-Eingang, Hintergrundaufgaben, Caddy, Weboberflaeche,
+    Syslog-Empfaenger, guacd und die Agents - jede Probe ein kurzer Griff mit
+    Zeitlimit, alle gleichzeitig (app/status.py). `overall` ist `fail`, sobald
+    ein kritischer Dienst ausfaellt, `warn` bei Hinweisen. Das Ergebnis gilt
+    einige Sekunden (`cache_seconds`); `?force=true` misst sofort neu.
+    """
+    return await service_status.collect(force=force)
