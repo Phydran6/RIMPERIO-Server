@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.0 — Dienste-Status, API-Doku
+## 0.9.0 — Dienste-Status, API-Doku
 
 ### Added
 - **`GET /api/health/services`** (`app/status.py`, angemeldet): Dienste-Status mit `overall` (ok/warn/fail), je Dienst `status`, `summary`, `detail`, `latency_ms`. Proben: API, Datenbank (`SELECT 1`), Log-Eingang und Hintergrundaufgaben (Wachhund), Server-Ressourcen, Caddy (Admin-Socket), Weboberfläche, Syslog (TCP 514), guacd (TCP 4822), Agents (Schwelle „offline nach“ der RMM-Einstellungen). Alle gleichzeitig, je 3 s Zeitlimit (`STATUS_PROBE_TIMEOUT`), 10 s zwischengespeichert (`STATUS_CACHE_SECONDS`), `?force=true` misst sofort. Ausfall von guacd oder fehlende Agents färben nur gelb.
@@ -12,6 +12,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
+
+## 0.8.0 — Single Sign-on für die App
+
+### Added
+- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
+- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
+- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
+- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
+- **Tests:** `tests/test_sso_app.py`.
+
+### Changed
+- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
 ## 0.7.1 — Logs über den Agent
 
