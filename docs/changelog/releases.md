@@ -11,18 +11,9 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.9.0 (2026-12-01) – Systemliste, Agent per Active Directory, RDP ohne VPN, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
+## v0.10.0 (2026-12-01) – Agent per Active Directory, RDP ohne VPN, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 
-Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Live-Shell und Update-Erinnerung kamen schon mit 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.5.0.
-
-### Systemliste: erst bestätigen, dann Updates
-
-- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
-  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
-  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
-- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
-  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
-  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste, Live-Shell und Update-Erinnerung kamen schon mit 0.9.0, 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.5.0.
 
 ### Agent per Active Directory (GPO)
 
@@ -110,6 +101,15 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Live-Shell u
   (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
 - Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
 - Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
+
+- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
+  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
+  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
+  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
+  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
 
 ## v0.8.2 (2026-12-01) – Live-Shell in der App
 
