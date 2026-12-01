@@ -36,6 +36,7 @@ fuer genau einen Tunnel und verfaellt, wenn sie nicht binnen 60 s genutzt wird.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import logging
 import os
 import secrets
@@ -51,6 +52,10 @@ GUACD_PORT = int(os.getenv("GUACD_PORT", "4822"))
 TUNNEL_HOST = os.getenv("RIMPERIO_TUNNEL_HOST", "backend")
 SESSION_TTL = 60          # Sekunden bis zur ersten Verbindung
 MAX_SESSIONS = 50
+# Guacamole-JS gibt nach 15 s ohne Nachricht auf ("Server timeout."). Solange der
+# Agent geweckt wird, den Tunnel aufbaut und guacd verbindet, bekommt der Browser
+# deshalb in diesem Takt ein "nop".
+KEEPALIVE = 5.0
 
 
 @dataclass
@@ -210,6 +215,23 @@ class GuacdConnection:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.reader, self.writer = reader, writer
         self.buf = ""
+        # UTF-8 kann mitten in einem Zeichen zwischen zwei Paketen getrennt sein
+        # (Umlaute in Zwischenablage, Fenstertiteln): schrittweise dekodieren,
+        # sonst stimmen die Laengenangaben nicht mehr.
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def close(self) -> None:
+        try:
+            self.writer.close()
+        except Exception:                                           # defensiv
+            pass
+
+    async def read_chunk(self) -> str:
+        """Naechstes Stueck von guacd als Text ('' = Verbindung zu)."""
+        chunk = await self.reader.read(65536)
+        if not chunk:
+            return self.decoder.decode(b"", final=True)
+        return self.decoder.decode(chunk)
 
     async def send(self, text: str) -> None:
         self.writer.write(text.encode("utf-8"))
@@ -222,10 +244,13 @@ class GuacdConnection:
                 first_len = len(encode(*ins[0]))
                 self.buf = self.buf[first_len:]
                 return ins[0]
-            chunk = await asyncio.wait_for(self.reader.read(65536), timeout)
-            if not chunk:
+            try:
+                text = await asyncio.wait_for(self.read_chunk(), timeout)
+            except asyncio.TimeoutError as exc:
+                raise RuntimeError("guacd antwortet nicht.") from exc
+            if not text:
                 raise RuntimeError("guacd hat die Verbindung geschlossen.")
-            self.buf += chunk.decode("utf-8", errors="replace")
+            self.buf += text
 
 
 def connect_values(kind: str, arg_names: List[str], host: str, port: int, s: Session,
@@ -273,21 +298,31 @@ async def open_guacd(s: Session, width: int, height: int, dpi: int) -> Tuple[Gua
         raise RuntimeError(f"guacd ({GUACD_HOST}:{GUACD_PORT}) nicht erreichbar – läuft der Container guacd? "
                            "(docker compose up -d guacd)") from exc
     g = GuacdConnection(reader, writer)
-    protocol = "rdp" if s.kind == "rdp" else "vnc"
-    await g.send(encode("select", protocol))
-    args = await g.read_instruction()
-    if not args or args[0] != "args":
-        raise RuntimeError(f"guacd antwortet unerwartet: {args[:2]}")
-    await g.send(encode("size", str(width), str(height), str(dpi)))
-    await g.send(encode("audio"))
-    await g.send(encode("video"))
-    await g.send(encode("image", "image/png", "image/jpeg", "image/webp"))
-    await g.send(encode("timezone", "Europe/Berlin"))
-    await g.send(encode("connect", *connect_values(s.kind, args[1:], TUNNEL_HOST, port, s, width, height, dpi)))
-    ready = await g.read_instruction(timeout=20)
-    if ready[0] != "ready":
-        raise RuntimeError(f"guacd: {' '.join(ready)[:200]}")
-    s.params.pop("password", None)              # Zugang nur fuer den Handschlag
+    try:
+        protocol = "rdp" if s.kind == "rdp" else "vnc"
+        await g.send(encode("select", protocol))
+        args = await g.read_instruction()
+        if not args or args[0] != "args":
+            raise RuntimeError(f"guacd antwortet unerwartet: {args[:2]}")
+        await g.send(encode("size", str(width), str(height), str(dpi)))
+        await g.send(encode("audio"))
+        await g.send(encode("video"))
+        await g.send(encode("image", "image/png", "image/jpeg", "image/webp"))
+        await g.send(encode("timezone", "Europe/Berlin"))
+        await g.send(encode("connect", *connect_values(s.kind, args[1:], TUNNEL_HOST, port, s, width, height, dpi)))
+        ready = await g.read_instruction(timeout=20)
+        if ready[0] != "ready":
+            raise RuntimeError(f"guacd: {' '.join(ready)[:200]}")
+    except ValueError as exc:                                       # kaputte Anweisung
+        g.close()
+        server.close()
+        raise RuntimeError("guacd antwortet unverständlich.") from exc
+    except BaseException:                                           # auch Abbruch: nichts offen lassen
+        g.close()
+        server.close()
+        raise
+    finally:
+        s.params.pop("password", None)          # Zugang nur fuer den Handschlag
     return g, server
 
 

@@ -8,6 +8,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
 - **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
 
+## 0.8.1 — Remotedesktop repariert
+
+### Fixed
+- **RDP/Live-Sitzung brach nach 15 s ab** (`app/routes/remote.py`): Guacamole-JS gibt nach 15 s ohne Nachricht auf („Server timeout.“), der Server wartet aber bis zu 40 s auf den Tunnel des Agents und danach auf guacd. Bis die Verbindung steht, bekommt der Browser jetzt alle 5 s ein `nop` – und am Ende die echte Fehlermeldung statt eines Zeitlimits.
+- **Verwaiste RDP-Verbindungen:** Hatte der Browser schon aufgegeben, baute das Backend die Verbindung trotzdem auf (guacd meldete sich mit den Zugangsdaten am Rechner an) und ließ Port und guacd-Verbindung offen. Jetzt wird abgebrochen und der Tunnel zum Rechner geschlossen; auch ein fehlgeschlagener guacd-Handschlag lässt nichts mehr offen.
+- **Umlaute im Datenstrom** (`app/remote.py`): Daten von guacd werden schrittweise als UTF-8 dekodiert – ein auf zwei Pakete verteiltes Zeichen (Zwischenablage, Fenstertitel) zerbrach vorher die Längenangaben und beendete die Sitzung.
+- **„Remotedesktop einschalten“** (`POST /api/remote/{uid}/rdp/enable`): wartet bis zu 30 s auf Port 3389 (der Listener braucht nach dem Einschalten ein paar Sekunden), Test über `TcpClient` statt `Test-NetConnection`. Klare Meldung, wenn eine Gruppenrichtlinie RDP verbietet, RDP an eine einzelne Netzwerkkarte gebunden ist oder auf einem anderen Port lauscht (typisch auf Windows Server).
+- **RDP-Link für die App** (`GET /api/app/remote/{uid}/rdp`): `uri` im Schema von Microsoft (`rdp://full%20address=s:host:3389&username=s:…`); vorher `Name:Typ:Wert` wie in der .rdp-Datei, das die Windows App nicht auswertet.
+- **Tests:** `tests/test_remote_guac.py`.
+
 ## 0.8.0 — Single Sign-on für die App
 
 ### Added
