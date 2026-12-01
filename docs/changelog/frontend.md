@@ -10,6 +10,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
 
+## 0.8.1
+
+### Added
+- **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

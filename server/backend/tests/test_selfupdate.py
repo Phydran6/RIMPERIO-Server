@@ -21,6 +21,19 @@ class SelfUpdateTest(unittest.TestCase):
         night = {**w, "start": "22:00", "end": "02:00"}
         self.assertTrue(s.in_window(night, datetime(2026, 11, 28, 23, 30)))  # 00:30 Berlin
 
+    def test_reminder_due(self):
+        cfg = {"daily_reminder": True, "reminder_time": "09:00", "window": {"tz": "Europe/Berlin"}}
+        morning = datetime(2026, 11, 30, 7, 30)                              # 08:30 Berlin
+        later = datetime(2026, 11, 30, 8, 15)                                # 09:15 Berlin
+        self.assertIsNone(s.reminder_due(cfg, None, morning))
+        self.assertEqual(s.reminder_due(cfg, None, later), "2026-11-30")
+        self.assertEqual(s.reminder_due(cfg, "2026-11-29", later), "2026-11-30")
+        self.assertIsNone(s.reminder_due(cfg, "2026-11-30", later))          # heute schon erinnert
+        self.assertIsNone(s.reminder_due({**cfg, "daily_reminder": False}, None, later))
+        # Tageswechsel zaehlt in der Zeitzone des Fensters: 08:30 UTC = 09:30 Berlin
+        self.assertEqual(s.reminder_due(cfg, "2026-11-30", datetime(2026, 12, 1, 8, 30)), "2026-12-01")
+        self.assertIsNone(s.reminder_due(cfg, "2026-11-30", datetime(2026, 11, 30, 23, 30)))  # 00:30, zu frueh
+
 
 if __name__ == "__main__":
     unittest.main()

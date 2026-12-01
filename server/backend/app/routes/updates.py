@@ -310,6 +310,8 @@ class AutoConfigIn(BaseModel):
     images: Optional[bool] = None
     images_db: Optional[bool] = None
     host_security: Optional[bool] = None
+    daily_reminder: Optional[bool] = None
+    reminder_time: Optional[str] = None
     window: Optional[dict] = None
 
 
