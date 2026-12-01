@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.1 — Sicherheitsdurchsicht
+## 0.8.2 — Sicherheitsdurchsicht
 
 ### Security
 - **`src/utils/safeUrl.js`** (global als `$safeUrl`): Links, deren Ziel nicht aus der Oberfläche selbst stammt, nur noch mit `http:`, `https:` oder `mailto:`. Vue filtert `javascript:` in `:href` nicht. Betroffen: Sicherheitshinweise und KI-Quellen (Patches, Quellen), NAS-Adresse, Docker-Stacks, Mail-Assistent, KI-Einstellungen, „Über“, HTTPS-Hinweis, Einstellungen. Das Microsoft-Anmeldefenster (SSO) wird nur noch auf http(s)-Adressen geschickt.
+
+## 0.8.1
+
+### Added
+- **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
 
 ## 0.7.1 — Logs über den Agent
 

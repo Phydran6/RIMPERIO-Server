@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.1 (2026-12-01) – Sicherheitsdurchsicht
+## v0.8.2 (2026-12-01) – Sicherheitsdurchsicht
 
 - **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
   und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
@@ -28,6 +28,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
 - **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
   [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
+
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
 
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
