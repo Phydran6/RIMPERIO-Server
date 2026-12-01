@@ -29,6 +29,12 @@ Was er tut (jeder Teil einzeln abschaltbar unter RIMPERIO-Server → Updates):
    eingeschaltet (die gehoeren zu den DB-Updates mit Probelauf).
 4. **Host-Betriebssystem**: auf Wunsch richtet er `unattended-upgrades`
    (Debian/Ubuntu) fuer Sicherheitsupdates ein - ohne automatischen Neustart.
+5. **Taegliche Erinnerung**: Liegt auf GitHub ein neuerer Server-Stand, kommt
+   einmal am Tag (ab `reminder_time`, Zeitzone des Wartungsfensters) eine
+   Meldung in den Eingang - die App zeigt sie als Push. Unabhaengig davon, ob
+   der Autopilot an ist und auf welchem Kanal der Server steht. Keine
+   Erinnerung, waehrend das Update ohnehin laeuft oder fuer eine
+   uebersprungene Version; die Erinnerung vom Vortag gilt dann als gelesen.
 
 Ist ein automatisches Update fehlgeschlagen (Rueckfall gelaufen), versucht er
 dieselbe Version nicht noch einmal von selbst, sondern meldet sich.
@@ -61,6 +67,8 @@ DEFAULT: Dict[str, Any] = {
     "images": True,                # fremde Images (gleicher Tag, neuer Stand)
     "images_db": False,            # auch PostgreSQL & Co.
     "host_security": False,        # unattended-upgrades auf dem Host
+    "daily_reminder": True,        # einmal am Tag per App-Push an ein offenes Update erinnern
+    "reminder_time": "09:00",      # ab dann (Zeitzone des Wartungsfensters)
     "window": {"days": [0, 1, 2, 3, 4, 5, 6], "start": "03:00", "end": "05:00", "tz": "Europe/Berlin"},
 }
 
@@ -102,9 +110,14 @@ async def load_config() -> dict:
 
 async def save_config(incoming: dict) -> dict:
     cfg = await load_config()
-    for k in ("enabled", "auto_patch", "auto_minor", "security_now", "images", "images_db", "host_security"):
+    for k in ("enabled", "auto_patch", "auto_minor", "security_now", "images", "images_db", "host_security",
+              "daily_reminder"):
         if k in incoming and incoming[k] is not None:
             cfg[k] = bool(incoming[k])
+    if incoming.get("reminder_time"):
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(incoming["reminder_time"])):
+            raise ValueError("Uhrzeit bitte als HH:MM.")
+        cfg["reminder_time"] = str(incoming["reminder_time"])
     w = incoming.get("window")
     if isinstance(w, dict):
         days = [int(d) for d in (w.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6]
@@ -122,7 +135,7 @@ async def save_config(incoming: dict) -> dict:
 async def load_state() -> dict:
     return await _get(STATE_KEY, {"pending": None, "approved": [], "failed": [], "skipped": [],
                                   "last_check": None, "last_images": None, "history": [],
-                                  "host_security": None, "awaiting": None})
+                                  "host_security": None, "awaiting": None, "last_reminder": None})
 
 
 async def _save_state(st: dict) -> None:
@@ -170,6 +183,22 @@ def in_window(window: dict, now_utc: Optional[datetime] = None) -> bool:
     if cur >= start:
         return now.weekday() in days
     return (now - timedelta(days=1)).weekday() in days and cur < end
+
+
+def reminder_due(cfg: dict, last: Optional[str], now_utc: Optional[datetime] = None) -> Optional[str]:
+    """Ist die taegliche Erinnerung heute noch faellig? Gibt dann den Tag (YYYY-MM-DD) zurueck."""
+    if not cfg.get("daily_reminder"):
+        return None
+    from zoneinfo import ZoneInfo
+    try:
+        tz = ZoneInfo((cfg.get("window") or {}).get("tz") or "Europe/Berlin")
+    except Exception:                                               # defensiv
+        tz = ZoneInfo("UTC")
+    now = (now_utc or datetime.utcnow()).replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+    if now.strftime("%H:%M") < (cfg.get("reminder_time") or "09:00"):
+        return None
+    today = now.date().isoformat()
+    return None if last == today else today
 
 
 async def plan(force: bool = False) -> dict:
@@ -329,6 +358,65 @@ async def _images(cfg: dict, st: dict) -> None:
                       level="warning" if failed else "info", key=f"selfupdate:images:{_now()[:10]}")
 
 
+REMINDER_KIND = "server_update_daily"
+
+
+async def _daily_reminder(cfg: dict, p: dict) -> None:
+    """Einmal am Tag: Gibt es ein Server-Update, kommt es per App-Push in Erinnerung.
+
+    Nur Eingang und App (kein `event`): Mail/Telegram melden den neuen Stand
+    schon einmal beim Erscheinen (updater.announce_if_new) - taeglich dort
+    nachzuhaken waere Laerm.
+    """
+    from . import notify, updater
+    from .database import async_session
+    from .models import Notification
+    st = await load_state()
+    day = reminder_due(cfg, st.get("last_reminder"))
+    if not day or st.get("pending"):
+        return
+    status = await updater.version_check(force=False)
+    if not status.get("update_available"):
+        return
+    if p.get("action") == "install_now" or (await updater.read_run_state()).get("status") == "running":
+        return                                        # wird gerade eingespielt
+    remote, local = status.get("remote") or {}, status.get("local") or {}
+    available = remote.get("version") or remote.get("commit_short") or "?"
+    if any(compare_versions(available, t) == 0 for t in st.get("skipped") or []):
+        return
+    installed = local.get("version") or settings.app_version
+    c = p.get("candidate") or {}
+    approval = p.get("action") == "await_approval" and compare_versions(c.get("tag"), available) == 0
+    if approval:
+        hint = "Wartet auf deine Freigabe – hier in der App oder unter RIMPERIO-Server → Updates."
+    elif p.get("action") == "wait_window":
+        hint = p.get("reason") or ""
+    else:
+        hint = "Einspielen unter RIMPERIO-Server → Updates."
+    note = (remote.get("commit_message") or "").strip().splitlines()[:1]
+    body = f"Installiert: {installed}, verfügbar: {available}." + (f" {note[0][:200]}" if note and not c else "")
+    body += f" {hint}" + (" Enthält Sicherheitskorrekturen." if c.get("security") else "")
+    data = {"kind": REMINDER_KIND, "version": c.get("tag") if approval else available, "installed": installed}
+    try:
+        async with async_session() as db:
+            # Die Erinnerung vom Vortag ist durch die neue ueberholt.
+            old = (await db.execute(select(Notification).where(
+                Notification.category == "system", Notification.link == "/updates",
+                Notification.read_at.is_(None)))).scalars().all()
+            for n in old:
+                if (n.data or {}).get("kind") == REMINDER_KIND:
+                    n.read_at = datetime.utcnow()
+            await notify.push(db, category="system", title=f"Server-Update verfügbar: {available}", body=body,
+                              level="warning" if c.get("security") else "info", link="/updates",
+                              action="rimperio_update" if approval else "", data=data, tenant_id=None)
+    except Exception as exc:                                        # defensiv
+        logger.warning("Tägliche Update-Erinnerung nicht abgesetzt: %s", exc)
+        return
+    st = await load_state()
+    st["last_reminder"] = day
+    await _save_state(st)
+
+
 HOST_SECURITY_SCRIPT = r"""set -e
 if ! command -v apt-get >/dev/null 2>&1; then echo "UNSUPPORTED: kein apt (nur Debian/Ubuntu)"; exit 0; fi
 export DEBIAN_FRONTEND=noninteractive
@@ -395,6 +483,10 @@ async def tick() -> dict:
                                       "detail": (res.get("error") or "")[:300]})
     await _save_state(st)
     cfg = await load_config()
+    try:
+        await _daily_reminder(cfg, p)
+    except Exception as exc:                                        # defensiv
+        logger.warning("Autopilot: Update-Erinnerung: %s", exc)
     await _images(cfg, await load_state())
     if cfg.get("host_security") and not (await load_state()).get("host_security"):
         await _ensure_host_security()

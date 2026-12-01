@@ -15,6 +15,13 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Prüfung nach dem Update** schließt die bestätigten Systeme ein (ohne Liste: Gesundheitsbild vorher).
 - **Sicherung löschen erst nach Prüfung aller Systeme:** nach Ablauf der Frist und bei „jetzt löschen“ ein frisches Gesundheitsbild; fehlt ein System, bleibt die Sicherung (`keep`) mit kritischer Meldung, antwortet der Rechner nicht, neuer Versuch in 6 h. Ergebnis in `snapshot.final_check`.
 
+## 0.8.1 — Tägliche Erinnerung an Server-Updates
+
+### Added
+- **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
+- **Einstellungen:** `daily_reminder` (Standard: an) und `reminder_time` (HH:MM) in `GET|PUT /api/updates/auto`; Zustand `last_reminder`.
+- **Tests:** `tests/test_selfupdate.py` (`reminder_due`).
+
 ## 0.8.0 — Single Sign-on für die App
 
 ### Added

@@ -9,6 +9,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - **Läufe:** Ergebnis der Prüfung vor dem Löschen der Sicherung; „Ohne Prüfung löschen“ nach fehlgeschlagener Prüfung.
 - **Patch-Richtlinien → Systemliste:** beide Schalter.
 
+## 0.8.1
+
+### Added
+- **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

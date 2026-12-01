@@ -20,6 +20,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
   Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
 
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
+
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
 - **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
