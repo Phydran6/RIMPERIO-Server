@@ -160,6 +160,8 @@
             <label v-for="(d, i) in ['Mo','Di','Mi','Do','Fr','Sa','So']" :key="d" class="ap-day">
               <input type="checkbox" :checked="autoCfg.window.days.includes(i)" @change="toggleDay(i)"> {{ d }}</label>
           </div>
+          <label class="ap-check"><input v-model="autoCfg.daily_reminder" type="checkbox"> Täglich per App-Push an ein offenes Server-Update erinnern</label>
+          <label class="ap-field">ab<input v-model="autoCfg.reminder_time" type="time" class="input" :disabled="!autoCfg.daily_reminder"></label>
           <button class="btn btn-primary btn-sm" :disabled="autoBusy" @click="saveAuto">Speichern</button>
           <button class="btn btn-ghost btn-sm" :disabled="autoBusy" @click="checkAuto">Jetzt prüfen</button>
         </div>

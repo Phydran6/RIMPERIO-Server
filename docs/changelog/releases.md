@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.1 (2026-12-01) – Remotedesktop repariert
+## v0.8.2 (2026-12-01) – Remotedesktop repariert
 
 - **Behoben:** Remotedesktop und Live-Sitzung im Browser brachen mit „Server timeout.“ ab, wenn der Rechner länger als
   15 s für den Tunnel brauchte. Abgebrochene Versuche ließen außerdem eine RDP-Anmeldung im Hintergrund offen.
@@ -19,6 +19,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
 - Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
 - Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
 
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 

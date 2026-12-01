@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.1 — Remotedesktop repariert
+## 0.8.2 — Remotedesktop repariert
 
 ### Fixed
 - **Remotedesktop** (`RemoteSession.vue`): ohne Benutzer wird nicht mehr verbunden (Windows prüft die Anmeldung mit NLA schon beim Verbindungsaufbau); abgelehnte Anmeldung (769) und fehlendes RDP-Recht (771) mit verständlicher Meldung; ein späterer Tunnel-Fehler überschreibt die eigentliche Ursache nicht mehr.
+
+## 0.8.1
+
+### Added
+- **RIMPERIO-Server → Updates → Autopilot:** „Täglich per App-Push an ein offenes Server-Update erinnern“ mit Uhrzeit.
 
 ## 0.7.1 — Logs über den Agent
 

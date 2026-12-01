@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.1 — Remotedesktop repariert
+## 0.8.2 — Remotedesktop repariert
 
 ### Fixed
 - **RDP/Live-Sitzung brach nach 15 s ab** (`app/routes/remote.py`): Guacamole-JS gibt nach 15 s ohne Nachricht auf („Server timeout.“), der Server wartet aber bis zu 40 s auf den Tunnel des Agents und danach auf guacd. Bis die Verbindung steht, bekommt der Browser jetzt alle 5 s ein `nop` – und am Ende die echte Fehlermeldung statt eines Zeitlimits.
@@ -11,6 +11,13 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **„Remotedesktop einschalten“** (`POST /api/remote/{uid}/rdp/enable`): wartet bis zu 30 s auf Port 3389 (der Listener braucht nach dem Einschalten ein paar Sekunden), Test über `TcpClient` statt `Test-NetConnection`. Klare Meldung, wenn eine Gruppenrichtlinie RDP verbietet, RDP an eine einzelne Netzwerkkarte gebunden ist oder auf einem anderen Port lauscht (typisch auf Windows Server).
 - **RDP-Link für die App** (`GET /api/app/remote/{uid}/rdp`): `uri` im Schema von Microsoft (`rdp://full%20address=s:host:3389&username=s:…`); vorher `Name:Typ:Wert` wie in der .rdp-Datei, das die Windows App nicht auswertet.
 - **Tests:** `tests/test_remote_guac.py`.
+
+## 0.8.1 — Tägliche Erinnerung an Server-Updates
+
+### Added
+- **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
+- **Einstellungen:** `daily_reminder` (Standard: an) und `reminder_time` (HH:MM) in `GET|PUT /api/updates/auto`; Zustand `last_reminder`.
+- **Tests:** `tests/test_selfupdate.py` (`reminder_due`).
 
 ## 0.8.0 — Single Sign-on für die App
 
