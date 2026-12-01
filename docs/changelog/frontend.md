@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.9.1 — Mandant im linken Menü
+
+### Added
+- **Linkes Menü:** Mandanten-Umschalter unter dem Logo (eingeklappt als Symbol mit Tooltip), gleiche Auswahl wie oben rechts; Kunden-Konten sehen ihren Mandanten.
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added

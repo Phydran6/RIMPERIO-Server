@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.9.1 (2026-12-01) – Mandant auch im linken Menü umschalten
+
+- **Mandanten-Ansicht links wechseln:** Der Umschalter *Alle Mandanten / Nur Betreiber / einzelner Mandant* steht
+  jetzt auch im linken Menü unter dem Logo – eingeklappt als Symbol, ein Klick öffnet die Auswahl. Kunden-Konten
+  sehen dort ihren Mandanten. Der Umschalter oben rechts bleibt.
+
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
 - **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
