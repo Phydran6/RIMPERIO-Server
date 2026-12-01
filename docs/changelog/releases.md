@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.10.0 (2026-12-01) – Installer je Mandant
+
+- **„Agent hinzufügen“ ist mandantenfähig:** Der Betreiber wählt oben, für welchen Mandanten die Installer gelten.
+  Die Einladung gehört dann diesem Mandanten – Rechner, die sich damit anmelden, landen direkt bei ihm, ohne vorher
+  die Ansicht umzuschalten. Kunden-Admins bekommen wie bisher immer ihren eigenen Mandanten.
+- **Verschiedene Installer je Mandant:** Unter *Benutzer → Mandanten → Bearbeiten* legt der Betreiber fest, welche
+  Installer ein Mandant angeboten bekommt (PowerShell, MSI, Linux, Synology-Paket), welcher Standort in die Befehle
+  kommt und welche sudo-Stufe der Linux-Agent bekommt. Ohne Einstellung gibt es wie bisher alle.
+- **Synology-Paket direkt aus „Agent hinzufügen“**, mit Einladung für den gewählten Mandanten. Beim Einspielen auf ein
+  NAS gehört die Einladung jetzt dem Mandanten des NAS. Einzelheiten: [Mandanten](../tenants/README.md#installer-je-mandant).
+
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
 - **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden

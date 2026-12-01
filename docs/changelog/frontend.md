@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.10.0 — Installer je Mandant
+
+### Added
+- **Fernwartung → Rechner → Agent hinzufügen:** Auswahl „Für Mandant“ (Betreiber, Mandantenfähigkeit an); Wechsel lädt die Installer des Mandanten und erzeugt eine neue Einladung für ihn. Feld „Standort“, das in alle Befehle kommt. Synology-Paket als Download. Es erscheinen nur die Installer, die für den Mandanten freigegeben sind.
+- **Benutzer → Mandanten:** Anlegen und Bearbeiten mit Installer-Auswahl, Standort und Linux-sudo-Stufe (`components/InstallerPicker.vue`); die Liste zeigt die Auswahl.
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added

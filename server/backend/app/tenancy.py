@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.26.22.00.00
+# Version:     2026.12.01.15.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -422,6 +422,8 @@ async def ensure_schema(engine) -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=TENANT_TABLES))
+            # Seit 0.10.0: Installer je Mandant (app/installers.py).
+            await conn.exec_driver_sql("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS installers JSON")
             for table in OWNED_TABLES:
                 await conn.exec_driver_sql(
                     f"ALTER TABLE IF EXISTS {table} ADD COLUMN IF NOT EXISTS tenant_id INTEGER "
@@ -457,10 +459,12 @@ def slugify(value: str) -> str:
 
 
 def public(t, counts: Optional[dict] = None) -> dict:
+    from . import installers
     out = {
         "id": t.id, "slug": t.slug, "name": t.name, "is_active": bool(t.is_active),
         "contact_name": t.contact_name or "", "contact_email": t.contact_email or "",
         "note": t.note or "", "alert_emails": t.alert_emails or "",
+        "installers": installers.for_tenant(t),
         "created_at": t.created_at.isoformat() if t.created_at else None,
     }
     if counts is not None:

@@ -30,6 +30,26 @@
         <button class="btn-icon" title="Schließen" aria-label="Schließen" @click="showAdd = false"><AppIcon name="close" :size="18" /></button>
       </div>
       <div class="card-body">
+        <!-- Mandanten: der Betreiber waehlt, fuer wen die Installer gelten. Einladung,
+             Standort und angebotene Installer kommen dann von diesem Mandanten. -->
+        <div v-if="setup.can_choose" class="agent-key mb-3">
+          <label class="rmm-muted">Für Mandant
+            <select v-model="target" class="select" @change="switchTarget">
+              <option v-for="c in setup.choices" :key="c.id" :value="c.id">
+                {{ c.name }}{{ c.is_active ? '' : ' (gesperrt)' }}
+              </option>
+            </select>
+          </label>
+          <p class="rmm-muted flex-1">
+            Rechner, die sich mit diesen Befehlen anmelden, gehören
+            <strong>{{ setup.tenant ? setup.tenant.name : 'dem Betreiber' }}</strong>.
+            Welche Installer ein Mandant bekommt, steht unter
+            <router-link to="/tenants">Mandanten → Bearbeiten</router-link>.
+          </p>
+        </div>
+        <p v-else-if="setup.tenant" class="rmm-muted mb-3">
+          Rechner, die sich mit diesen Befehlen anmelden, gehören <strong>{{ setup.tenant.name }}</strong>.
+        </p>
         <p class="rmm-muted mb-3">
           RIMPERIO hat dafür eben eine <strong>Einladung</strong> erzeugt (gültig {{ INVITE_DAYS }} Tage, für bis zu
           {{ INVITE_USES }} Rechner) und in die Befehle eingesetzt — einfach kopieren und auf dem Rechner ausführen.
@@ -40,10 +60,17 @@
           <label class="rmm-muted flex-1">Zugangsschlüssel (automatisch erzeugt, änderbar)
             <input v-model="key" class="input rmm-code" placeholder="wird erzeugt …" />
           </label>
+          <label class="rmm-muted">Standort
+            <input v-model="siteName" class="input" style="max-width: 12rem" placeholder="Standard" />
+          </label>
           <button class="btn btn-secondary btn-sm" :disabled="keyBusy" @click="newInvite">{{ keyBusy ? 'Erzeuge…' : 'Neu erzeugen' }}</button>
           <button class="btn btn-secondary btn-sm" :disabled="!key" @click="copy('key', key)">{{ copied === 'key' ? 'Kopiert ✓' : 'Kopieren' }}</button>
         </div>
         <p v-if="keyNote" class="rmm-muted mt-1">{{ keyNote }}</p>
+        <p v-if="setup.loaded && !commands.length && !offersDsm" class="rmm-note mt-4">
+          Für {{ setup.tenant ? setup.tenant.name : 'diesen Mandanten' }} ist kein Installer freigegeben
+          (<router-link to="/tenants">Mandanten → Bearbeiten</router-link>).
+        </p>
         <template v-for="c in commands" :key="c.id">
           <div class="cmd-head mt-4">
             <h3 class="card-title">{{ c.title }}</h3>
@@ -53,7 +80,17 @@
           </div>
           <pre class="rmm-pre cmd-pre" title="Klicken zum Kopieren" @click="copy(c.id, c.text)">{{ c.text }}</pre>
         </template>
-        <p class="rmm-muted mt-2">
+        <template v-if="offersDsm">
+          <div class="cmd-head mt-4">
+            <h3 class="card-title">{{ dsmEntry.title }}</h3>
+            <button class="btn btn-primary btn-sm" :disabled="dsmBusy" @click="downloadDsm">
+              <AppIcon name="download" :size="14" /> {{ dsmBusy ? 'Baue Paket…' : 'Paket herunterladen' }}
+            </button>
+          </div>
+          <p class="rmm-muted">{{ dsmEntry.hint }}</p>
+          <p v-if="dsmNote" class="rmm-muted mt-1">{{ dsmNote }}</p>
+        </template>
+        <p v-if="offersLinux" class="rmm-muted mt-2">
           Der Agent läuft unter dem Dienstkonto <code>rimperio</code>, <strong>nicht als root</strong>
           (anderes Konto: <code>--user NAME</code>; fehlt es, wird es angelegt). Alles liegt unter
           <code>/opt/RMM/rimperio</code>. Updates und Neustart spielt er über ein festes Hilfsskript per
@@ -105,7 +142,7 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { useAuthStore } from '../stores/auth'
+import { useAuthStore, tenantHeaders } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL } from '../utils/rmm'
 
@@ -136,23 +173,59 @@ const shown = computed(() => {
 const server = window.location.origin
 const raw = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
 const k = computed(() => key.value.trim() || 'ZUGANGSSCHLÜSSEL')
-const cmdWindows = computed(() =>
-  `& ([scriptblock]::Create((irm ${raw}/windows/install-agent.ps1))) \`\n  -Server ${server} -Secret ${k.value} -Site Standard`)
-const cmdMsi = computed(() =>
-  `msiexec /i rimperio-agent.msi SERVER=${server} SECRET=${k.value} SITE=Standard /qn`)
-const cmdLinux = computed(() =>
-  `curl -sSL ${raw}/linux/install-agent.sh | sudo bash -s -- \\\n  --server ${server} --secret ${k.value} --site Standard --user rimperio`)
+// Standort steht im Befehl: nur harmlose Zeichen (wie app/installers.py).
+const siteArg = computed(() => siteName.value.replace(/[^\p{L}\p{N}_ .-]/gu, '').trim().slice(0, 100) || 'Standard')
+const quoted = computed(() => (/\s/.test(siteArg.value) ? `"${siteArg.value}"` : siteArg.value))
 
-const commands = computed(() => [
-  { id: 'win', title: 'Windows (PowerShell als Administrator)', text: cmdWindows.value },
-  { id: 'msi', title: 'Windows per MSI (GPO, Intune)', text: cmdMsi.value },
-  { id: 'linux', title: 'Linux', text: cmdLinux.value },
-])
+// Welche Installer es gibt und wie ihr Befehl aussieht. Welche davon angeboten
+// werden, sagt der Server je Mandant (GET /api/agent-tokens/installers).
+const BUILD = {
+  windows: () => `& ([scriptblock]::Create((irm ${raw}/windows/install-agent.ps1))) \`\n  -Server ${server} -Secret ${k.value} -Site ${quoted.value}`,
+  msi: () => `msiexec /i rimperio-agent.msi SERVER=${server} SECRET=${k.value} SITE=${quoted.value} /qn`,
+  linux: () => `curl -sSL ${raw}/linux/install-agent.sh | sudo bash -s -- \\\n  --server ${server} --secret ${k.value} --site ${quoted.value} --user rimperio` +
+    (setup.value.linux_sudo && setup.value.linux_sudo !== 'limited' ? ` --sudo ${setup.value.linux_sudo}` : ''),
+}
+
+const setup = ref({ loaded: false, can_choose: false, choices: [], tenant: null, installers: [], linux_sudo: 'limited' })
+const target = ref(null)
+const siteName = ref('Standard')
+const dsmBusy = ref(false)
+const dsmNote = ref('')
+
+const commands = computed(() => setup.value.installers
+  .filter(i => i.kind === 'command' && BUILD[i.id])
+  .map(i => ({ id: i.id, title: i.title, text: BUILD[i.id]() })))
+const dsmEntry = computed(() => setup.value.installers.find(i => i.id === 'dsm') || {})
+const offersDsm = computed(() => !!dsmEntry.value.id)
+const offersLinux = computed(() => setup.value.installers.some(i => i.id === 'linux'))
+
+async function loadSetup() {
+  const q = target.value === null ? '' : `?tenant_id=${target.value}`
+  try {
+    setup.value = { ...await auth.api('/api/agent-tokens/installers' + q), loaded: true }
+  } catch (e) {
+    // Aelterer Server ohne Installer-Auswahl: wie bisher alle anbieten.
+    setup.value = { loaded: true, can_choose: false, choices: [], tenant: null, linux_sudo: 'limited',
+      installers: Object.keys(BUILD).map(id => ({ id, kind: 'command', title: LEGACY_TITLES[id] })) }
+  }
+  target.value = setup.value.can_choose ? (setup.value.tenant_id ?? 0) : null
+  siteName.value = setup.value.site || 'Standard'
+}
+const LEGACY_TITLES = { windows: 'Windows (PowerShell als Administrator)', msi: 'Windows per MSI (GPO, Intune)', linux: 'Linux' }
 
 async function toggleAdd() {
   showAdd.value = !showAdd.value
   // Beim Öffnen gleich einen Schlüssel erzeugen - selbst ausdenken muss den niemand.
+  if (showAdd.value && !setup.value.loaded) await loadSetup()
   if (showAdd.value && !key.value) await newInvite()
+}
+
+// Anderer Mandant: andere Installer, anderer Standort - und eine eigene Einladung.
+async function switchTarget() {
+  await loadSetup()
+  key.value = ''
+  dsmNote.value = ''
+  await newInvite()
 }
 
 async function newInvite() {
@@ -160,16 +233,42 @@ async function newInvite() {
   keyNote.value = ''
   try {
     const stamp = new Date().toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
-    const data = await auth.api('/api/agent-tokens', { method: 'POST', body: {
-      name: 'Rechner hinzufügen ' + stamp, kind: 'enroll',
+    const who = setup.value.tenant ? ` (${setup.value.tenant.name})` : ''
+    const body = {
+      name: ('Rechner hinzufügen' + who + ' ' + stamp).slice(0, 100), kind: 'enroll',
       expires_in_hours: INVITE_DAYS * 24, max_uses: INVITE_USES,
-      note: 'Automatisch beim Öffnen von „Agent hinzufügen“ erzeugt.' } })
+      note: 'Automatisch beim Öffnen von „Agent hinzufügen“ erzeugt.' }
+    if (setup.value.can_choose && target.value !== null) body.tenant_id = target.value
+    const data = await auth.api('/api/agent-tokens', { method: 'POST', body })
     key.value = data.token
     keyNote.value = 'Der Schlüssel ist nur jetzt lesbar — danach steht er nur noch als Prüfsumme in der Datenbank.'
   } catch (e) {
     keyNote.value = 'Konnte keinen Schlüssel erzeugen: ' + e.message + ' — bitte einen vorhandenen eintragen.'
   } finally {
     keyBusy.value = false
+  }
+}
+
+// Synology-Paket: baut der Server, mit eigener Einladung fuer denselben Mandanten.
+async function downloadDsm() {
+  dsmBusy.value = true
+  dsmNote.value = ''
+  try {
+    const body = { server: '', site: siteArg.value }
+    if (setup.value.can_choose && target.value !== null) body.tenant_id = target.value
+    const res = await fetch('/api/nas/dsm-package', { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.token}`, ...tenantHeaders() },
+      body: JSON.stringify(body) })
+    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).detail || m } catch { /* Text */ } throw new Error(m) }
+    const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'RIMPERIO-Agent.spk'
+    const url = URL.createObjectURL(await res.blob())
+    const link = document.createElement('a'); link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+    dsmNote.value = `${name} heruntergeladen – im DSM-Paketzentrum über „Manuelle Installation“ einspielen.`
+  } catch (e) {
+    dsmNote.value = 'Paket ließ sich nicht bauen: ' + e.message
+  } finally {
+    dsmBusy.value = false
   }
 }
 

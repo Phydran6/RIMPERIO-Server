@@ -128,7 +128,9 @@ In der CI übernimmt das [`.github/workflows/agent-release.yml`](../../.github/w
 
 `SCHLÜSSEL` ist ein Zugangsschlüssel aus der Oberfläche (*Verwaltung → Zugang & Sicherheit →
 Zugangsschlüssel*), am besten eine Einladung. Die fertigen Befehle mit eingesetzter
-Server-Adresse stehen unter *Fernwartung → Rechner → Agent hinzufügen*.
+Server-Adresse stehen unter *Fernwartung → Rechner → Agent hinzufügen*. Mit Mandanten wählt der Betreiber dort
+den Mandanten; welche Installer ein Mandant angeboten bekommt, steht unter
+[Installer je Mandant](../../docs/tenants/README.md#installer-je-mandant).
 
 **Einzeln / schnell (ohne MSI):**
 
