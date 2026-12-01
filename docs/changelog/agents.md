@@ -2,6 +2,19 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.10.0 — Windows: Tray-Programm, Startmenü, Logo überall
+
+### Added
+- **Tray-Programm** (`cmd/rimperio-tray`, nur Windows, `fyne.io/systray`, ohne CGO, `-H windowsgui`): RIMPERIO-Logo im Infobereich; Menü mit Dienst-Zustand (über `OpenSCManager`/`SERVICE_QUERY_STATUS`, ohne Adminrechte), Server, letzter Meldung, *Weboberfläche öffnen* (nur http/https), *Dienst neu starten* (`rimperio-agent.exe restart` per `runas`), *Info*, *Symbol ausblenden*. Eine Instanz je Sitzung (Mutex `Local\RIMPERIO-Tray`), beendet sich in Sitzung 0. Manifest: `asInvoker`, PerMonitorV2.
+- **Status für das Tray** (`internal/status`): Der Dienst schreibt nach jedem Check-in Zustand (`ok`/`error`/`enrolling`/`stopped`), letzte Meldung, letzten Fehler, Server, Agent-ID, Standort und Version nach `HKLM\SOFTWARE\RIMPERIO\Agent\Status` – lesbar für Benutzer, ohne Token. `cleanup` und `uninstall` löschen den Schlüssel.
+- **MSI** (`rimperio-agent.wxs`): `rimperio-tray.exe`, Startmenü-Verknüpfung *RIMPERIO Agent* mit Logo, Autostart `HKLM\…\Run`, Start nach der Installation (`LaunchTray`), Beenden in allen Sitzungen vor Update/Deinstallation (`CloseTray`, `taskkill` als SYSTEM); „Apps & Features“ mit `ARPHELPLINK`, `ARPURLUPDATEINFO`, `ARPCOMMENTS`, `ARPCONTACT`, `ARPINSTALLLOCATION`.
+- **CI** (`msi`-Job): prüft Tray-Datei, Startmenü-Eintrag, Autostart, Eintrag unter „Apps & Features“ mit Symbol und Installationsordner, Status-Schlüssel sowie das Entfernen von allem.
+
+### Changed
+- **Logo** nach `internal/brand/rimperio.ico` (vorher `installer/windows/rimperio.ico`), jetzt mit 16, 20, 24, 32, 40, 48, 64 und 256 px; `docs/brand/make-ico.mjs` rechnet die Größen selbst (ohne Abhängigkeiten).
+- `build-agent.ps1` baut `rimperio-agent.exe` und `rimperio-tray.exe` (beide mit Versions-Ressource und Logo), `build-msi.ps1` packt und signiert beide; das Release hängt `rimperio-tray.exe` mit an, die SignPath-Konfiguration `agent-exe` signiert beide.
+- `install-agent.ps1`: lädt zusätzlich `rimperio-tray.exe`, legt Startmenü-Eintrag und Autostart an (`-NoTray`, `-TrayUrl`); `rimperio-agent uninstall` (ohne MSI) beendet das Tray und entfernt beides wieder.
+
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 
 ### Fixed

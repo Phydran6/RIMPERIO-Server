@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.01.12.00.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -11,6 +11,8 @@
 //               zurückmelden, ab und zu die Inventur erneuern. Dazu Anmeldung,
 //               das Ein-/Ausrichten des Dienstes und die vom Server verlangte
 //               Deinstallation (Befehl "uninstall", siehe uninstall.go).
+//               Unter Windows legt er nach jedem Check-in seinen Zustand für
+//               das Tray-Programm ab (internal/status).
 // ---------------------------------------------------------------------------
 
 package core
@@ -26,6 +28,8 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
+
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/status"
 )
 
 var logger service.Logger
@@ -48,6 +52,24 @@ type program struct {
 	snmp      *snmpScheduler
 	logs      logShipper // Logs über den Agent (logship.go)
 	checkedIn bool       // nach dem ersten erfolgreichen Check-in seit dem Start
+	lastOK    time.Time  // letzter erfolgreicher Check-in (für das Tray-Programm)
+}
+
+// publish legt den Zustand für das Tray-Programm ab (nur Windows, siehe
+// internal/status). Fehler dabei sind unwichtig: Der Dienst läuft weiter.
+func (p *program) publish(state, msg string) {
+	if p.cfg == nil {
+		return
+	}
+	_ = status.Write(status.Status{
+		State:       state,
+		Message:     msg,
+		Server:      p.cfg.ServerURL,
+		AgentID:     p.cfg.AgentUID,
+		Site:        p.cfg.Site,
+		Version:     Version,
+		LastCheckin: p.lastOK,
+	})
 }
 
 // liveLoop hält die Warte-Verbindung zum Server offen und führt Aufträge aus,
@@ -181,6 +203,7 @@ func (p *program) Stop(s service.Service) error {
 	case <-time.After(15 * time.Second):
 		logf("Laufender Befehl blockiert den Stopp — beende trotzdem.")
 	}
+	p.publish(status.StateStopped, "")
 	return nil
 }
 
@@ -193,6 +216,7 @@ func (p *program) run() {
 	for p.cfg.AgentToken == "" {
 		if err := p.selfEnroll(); err != nil {
 			logf("Selbst-Anmeldung fehlgeschlagen: %v — neuer Versuch in 30s.", err)
+			p.publish(status.StateEnrolling, err.Error())
 			select {
 			case <-p.stop:
 				return
@@ -257,9 +281,12 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
+		p.publish(status.StateError, err.Error())
 		return false
 	}
 	p.checkedIn = true
+	p.lastOK = time.Now()
+	p.publish(status.StateOK, "")
 
 	// Befehle ausführen (gewöhnliche Shell oder eingebaute Aktionen wie Patch).
 	// Lange Aufträge gehen an den Hintergrund-Arbeiter.

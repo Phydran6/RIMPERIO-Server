@@ -2,9 +2,10 @@
 # Datei:        .github/workflows/agent-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.27.14.00.00
-# Beschreibung: Baut die Agent-Artefakte (Windows .exe + .msi, Linux amd64/arm64),
-#               signiert sie und hängt sie bei einem v*-Tag an das GitHub-Release.
+# Version:      2026.12.01.12.00.00
+# Beschreibung: Baut die Agent-Artefakte (Windows: Agent- und Tray-.exe + .msi,
+#               Linux amd64/arm64/armv7/armv6), signiert sie und hängt sie bei
+#               einem v*-Tag an das GitHub-Release.
 #
 # Reihenfolge Windows:  exe bauen → exe signieren → MSI (mit signierter exe)
 #                       bauen → MSI signieren.
@@ -72,7 +73,7 @@ jobs:
       - name: goversioninfo installieren
         run: go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
 
-      - name: Agent-.exe bauen
+      - name: Agent- und Tray-.exe bauen
         shell: pwsh
         run: ./agent/installer/windows/build-agent.ps1
 
@@ -83,7 +84,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: agent-exe-unsigned
-          path: agent/bin/rimperio-agent.exe
+          # Beide Programme in einem ZIP — die SignPath-Konfiguration "agent-exe"
+          # signiert beide (agent/installer/signpath/agent-exe.xml).
+          path: |
+            agent/bin/rimperio-agent.exe
+            agent/bin/rimperio-tray.exe
           if-no-files-found: error
 
       - name: exe bei SignPath signieren
@@ -104,7 +109,10 @@ jobs:
       - name: signierte exe übernehmen
         if: steps.sign.outputs.method == 'signpath'
         shell: pwsh
-        run: Move-Item agent/bin/signed/rimperio-agent.exe agent/bin/rimperio-agent.exe -Force
+        run: |
+          foreach ($n in 'rimperio-agent.exe', 'rimperio-tray.exe') {
+            Move-Item "agent/bin/signed/$n" "agent/bin/$n" -Force
+          }
 
       - name: PFX bereitstellen
         if: steps.sign.outputs.method == 'pfx'
@@ -122,7 +130,9 @@ jobs:
         env:
           RIMPERIO_SIGN_METHOD: pfx
           RIMPERIO_PFX_PASSWORD: ${{ secrets.RIMPERIO_PFX_PASSWORD }}
-        run: ./agent/installer/windows/sign.ps1 -File agent/bin/rimperio-agent.exe
+        run: |
+          ./agent/installer/windows/sign.ps1 -File agent/bin/rimperio-agent.exe
+          ./agent/installer/windows/sign.ps1 -File agent/bin/rimperio-tray.exe
 
       # --- MSI bauen (mit der bereits signierten exe) ---------------------------
       # WiX bewusst auf v4 festgenagelt: die .wxs ist v4-Schema, und v4 steht
@@ -190,7 +200,7 @@ jobs:
         if: steps.sign.outputs.method != 'none'
         shell: pwsh
         run: |
-          foreach ($f in "agent/bin/rimperio-agent.exe", "agent/installer/windows/rimperio-agent.msi") {
+          foreach ($f in "agent/bin/rimperio-agent.exe", "agent/bin/rimperio-tray.exe", "agent/installer/windows/rimperio-agent.msi") {
             $s = Get-AuthenticodeSignature $f
             Write-Host "$f : $($s.Status) — $($s.SignerCertificate.Subject)"
             if ($s.Status -ne 'Valid') { throw "Signatur von $f ist nicht gültig ($($s.Status))." }
@@ -205,6 +215,7 @@ jobs:
           # Linux-Job ihn beide an, und er stand doppelt im Release.
           files: |
             agent/bin/rimperio-agent.exe
+            agent/bin/rimperio-tray.exe
             agent/installer/windows/rimperio-agent.msi
 
   linux:
