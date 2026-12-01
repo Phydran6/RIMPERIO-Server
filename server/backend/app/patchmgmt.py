@@ -46,10 +46,15 @@ mit Freigabe, wo es noetig ist.
    ``immediate`` sofort: Snapshot ueber Proxmox → Gesundheitsbild vorher →
    Installation → Neustart, falls noetig → Wartezeit → Gesundheitsbild
    nachher und Checks.
-6. Passt alles, wird der Snapshot nach 3 Tagen geloescht. Passt etwas nicht,
+6. Passt alles, wird der Snapshot nach 3 Tagen geloescht - aber erst, wenn
+   eine letzte Pruefung zeigt, dass alle bestaetigten Systeme des Rechners
+   laufen (app/systemlist.py). Passt etwas nicht,
    bleibt er, es kommt eine Meldung, und ein Klick rollt zurueck (oder, wenn
    eingestellt, passiert das von selbst). Dasselbe Update wartet dann auf den
    anderen Rechnern auf eine Freigabe.
+
+Updates gibt es nur fuer Rechner, deren *Systemliste* (Dienste, Container,
+Proxmox-Gaeste - vom Agent erkannt) einmal bestaetigt wurde.
 
 Alles davon ist je Richtlinie einstellbar; Richtlinien gelten global, je
 Standort oder je Rechner (die genaueste gewinnt).
@@ -69,7 +74,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, journal, notify, pve
+from . import advisories, agentwake, ai, journal, notify, pve, systemlist
 from .database import Base, async_session, engine
 from .models import (PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -232,6 +237,8 @@ DEFAULT_POLICY: Dict[str, Any] = {
     "verify": {"enabled": True, "settle_minutes": 5, "reboot_timeout_minutes": 45,
                "require_checks": True, "ignore_services": []},
     "rollback": {"auto": False},
+    # Systemliste: erst bestaetigen, dann Updates; vor dem Loeschen der Sicherung pruefen
+    "systems": {"require_confirmation": True, "check_before_delete": True},
     "docker": {"enabled": True, "cleanup_images": True, "health_timeout": 120,
                "rollback_on_fail": True, "prefer_compose": True,
                "include": [], "exclude": []},
@@ -327,6 +334,8 @@ def validate_settings(s: dict) -> dict:
     if merged["snapshot"]["mode"] not in ("snapshot", "backup", "auto"):
         raise ValueError("Sicherung: snapshot, backup oder auto.")
     merged["snapshot"]["retention_days"] = max(0, min(int(merged["snapshot"]["retention_days"]), 90))
+    merged["systems"] = {k: bool(merged["systems"].get(k, True))
+                         for k in ("require_confirmation", "check_before_delete")}
     for rule in merged["rules"]:
         if rule.get("tier") not in RULE_ACTIONS:
             raise ValueError(f"Regel '{rule.get('name')}': Stufe normal, important, critical oder ignore.")
@@ -1263,6 +1272,11 @@ async def install_now(db: AsyncSession, agent: Agent, item_ids: List[int], user:
                                                       PatchRun.status.in_(ACTIVE_RUN)))).scalars().first()
     if active:
         raise ValueError(f"Auf {agent.hostname} läuft bereits Lauf #{active.id}.")
+    _, gate_settings = await policy_for(db, agent)
+    blocked = await systemlist.gate(db, agent, gate_settings)
+    if blocked:
+        await db.commit()                   # angestossene Erkennung/Meldung behalten
+        raise ValueError(blocked)
     q = select(PatchItem).where(PatchItem.agent_id == agent.id)
     q = q.where(PatchItem.id.in_(item_ids)) if item_ids else q.where(PatchItem.status.in_(INSTALLABLE))
     items = [i for i in (await db.execute(q)).scalars().all()
@@ -1462,13 +1476,102 @@ async def rollback(db: AsyncSession, run_id: int, user: str) -> PatchRun:
     return run
 
 
-async def delete_snapshot_now(db: AsyncSession, run_id: int, user: str) -> PatchRun:
+async def delete_snapshot_now(db: AsyncSession, run_id: int, user: str, force: bool = False) -> PatchRun:
+    """Sicherung loeschen. Ohne `force` erst, wenn alle Systeme des Rechners
+    laufen: liegt keine frische, bestandene Pruefung vor, wird sie angestossen
+    und die Sicherung danach von selbst geloescht."""
     run = await db.get(PatchRun, run_id)
     if run is None:
         raise ValueError("Unbekannter Lauf.")
-    await _delete_snapshot(db, run, user)
+    snap = dict(run.snapshot or {})
+    if snap.get("deleted_at"):
+        return run
+    if not force and _systems_check_wanted(run):
+        fc = snap.get("final_check") or {}
+        fresh = False
+        if fc.get("ok") and fc.get("at"):
+            try:
+                fresh = datetime.utcnow() - datetime.fromisoformat(fc["at"].rstrip("Z")) < systemlist.CHECK_FRESH
+            except ValueError:
+                fresh = False
+        if not fresh:
+            if run.status in ACTIVE_RUN:
+                raise ValueError("Der Lauf ist noch aktiv.")
+            snap.pop("final_check", None)
+            snap["keep"] = False
+            snap["delete_after"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+            snap["delete_requested_by"] = user
+            run.snapshot = snap
+            _log(run, f"{user}: Sicherung soll gelöscht werden – vorher werden alle Systeme des Rechners geprüft.")
+            await db.commit()
+            return run
+    await _delete_snapshot(db, run, user + (" (ohne Prüfung)" if force else ""))
     await db.commit()
     return run
+
+
+def _systems_check_wanted(run: PatchRun) -> bool:
+    return bool(((run.settings or {}).get("systems") or {}).get("check_before_delete", True))
+
+
+async def _final_check(db: AsyncSession, run: PatchRun, now: datetime) -> Optional[bool]:
+    """Letzte Pruefung vor dem Loeschen der Sicherung: laufen alle Systeme?
+    None = laeuft noch, True = Sicherung darf weg, False = sie bleibt."""
+    snap = dict(run.snapshot or {})
+    agent = await db.get(Agent, run.agent_id)
+    if agent is None:
+        return True                         # Rechner geloescht - nichts mehr zu pruefen
+    fc = dict(snap.get("final_check") or {})
+    if not fc.get("command_id"):
+        cmd = await _queue(db, agent, "health_snapshot", "{}", 300,
+                           f"Patch-Lauf #{run.id}: Systeme prüfen vor dem Löschen der Sicherung")
+        snap["final_check"] = {"command_id": cmd.id, "started_at": now.isoformat(timespec="seconds") + "Z"}
+        run.snapshot = snap
+        _log(run, "Prüfe alle Systeme des Rechners, bevor die Sicherung gelöscht wird.")
+        return None
+    cmd = await db.get(Command, fc["command_id"])
+    if cmd is not None and cmd.status in ("pending", "running"):
+        try:
+            started = datetime.fromisoformat(str(fc.get("started_at", "")).rstrip("Z"))
+        except ValueError:
+            started = now
+        if now - started < timedelta(hours=2):
+            return None
+    health = _parse(cmd) if cmd is not None and cmd.status == "done" else None
+    if health is None:
+        # Rechner nicht erreichbar: nicht loeschen, spaeter neu versuchen.
+        snap.pop("final_check", None)
+        snap["delete_after"] = (now + timedelta(hours=6)).isoformat(timespec="seconds") + "Z"
+        snap["delete_error"] = "Rechner hat kein Gesundheitsbild geliefert – Systeme nicht geprüft."
+        run.snapshot = snap
+        _log(run, "Systeme nicht prüfbar (Rechner antwortet nicht) — Sicherung bleibt, neuer Versuch in 6 h.",
+             "warning")
+        return False
+    systems, source = await systemlist.reference(db, agent, run.baseline)
+    ignore = IGNORED_SERVICES | {str(x) for x in ((run.settings or {}).get("verify") or {}).get("ignore_services") or []}
+    problems = await systemlist.check(db, agent, health, systems, ignore)
+    await systemlist.record_check(db, agent, problems, f"vor dem Löschen der Sicherung von Lauf #{run.id}",
+                                  len(systems))
+    snap["final_check"] = {**fc, "at": now.isoformat(timespec="seconds") + "Z", "ok": not problems,
+                           "problems": problems[:20], "total": len(systems), "source": source}
+    if problems:
+        snap["keep"] = True
+        run.snapshot = snap
+        text = "; ".join(problems[:4])
+        _log(run, f"Sicherung bleibt: nicht alle Systeme laufen ({text}).", "error")
+        await notify.push(db, category="patch", level="critical",
+                          title=f"{agent.hostname}: Sicherung von Lauf #{run.id} bleibt – nicht alle Systeme laufen",
+                          body=text + " Die Sicherung wird nicht gelöscht; ein Klick rollt zurück, "
+                                      "„Löschen“ gibt sie nach einer neuen Prüfung frei.",
+                          link=f"/rmm/patches?tab=runs&run={run.id}",
+                          action="rollback" if snap.get("mode") == "snapshot" and snap.get("name") else "",
+                          data={"run_id": run.id, "agent_uid": agent.agent_uid},
+                          event="patch_failed", key=f"patch:finalcheck:{run.id}", commit=False)
+        return False
+    run.snapshot = snap
+    _log(run, f"Alle {len(systems)} System(e) laufen ({source}) — Sicherung darf gelöscht werden."
+         if systems else "Keine Systeme zu prüfen — Sicherung darf gelöscht werden.")
+    return True
 
 
 async def keep_snapshot(db: AsyncSession, run_id: int, user: str, keep: bool = True) -> PatchRun:
@@ -1477,6 +1580,8 @@ async def keep_snapshot(db: AsyncSession, run_id: int, user: str, keep: bool = T
         raise ValueError("Unbekannter Lauf.")
     snap = dict(run.snapshot or {})
     snap["keep"] = keep
+    if not keep:
+        snap.pop("final_check", None)       # vor dem Loeschen neu pruefen
     run.snapshot = snap
     _log(run, f"{user}: Sicherung {'behalten' if keep else 'wieder zum Löschen freigegeben'}.")
     await db.commit()
@@ -1682,6 +1787,17 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
                                        (run.verify or {}).get("updated_containers"))
         elif run.baseline and not run.after:
             problems.append("Kein Gesundheitsbild nach dem Update.")
+        # Alle Systeme des Rechners (bestaetigte Systemliste) muessen laufen.
+        if run.after is not None:
+            systems, source = await systemlist.reference(db, agent, run.baseline)
+            ignore = IGNORED_SERVICES | {str(x) for x in s["verify"].get("ignore_services") or []}
+            sys_problems = await systemlist.check(db, agent, run.after, systems, ignore)
+            await systemlist.record_check(db, agent, sys_problems, f"nach Patch-Lauf #{run.id}", len(systems))
+            if systems:
+                _log(run, f"Systeme geprüft ({source}): {len(systems)} – "
+                     + ("alle laufen." if not sys_problems else "; ".join(sys_problems)),
+                     "info" if not sys_problems else "error")
+            problems += [p for p in sys_problems if p not in problems]
         if s["verify"].get("require_checks", True):
             since = run.stage_since - timedelta(minutes=int(s["verify"].get("settle_minutes", 5)))
             failing = (await db.execute(select(CheckResult).where(
@@ -1780,6 +1896,8 @@ async def _window_run(db: AsyncSession, agent: Agent, policy: PatchPolicy, setti
     items = await _installable(db, agent, settings, now)
     if not items:
         return False
+    if await systemlist.gate(db, agent, settings):
+        return False                        # Systemliste noch nicht bestaetigt
     from . import dbmigrate
     items = await dbmigrate.from_patch_items(db, agent, items, "system")
     if not items:
@@ -1809,6 +1927,8 @@ async def _urgent_run(db: AsyncSession, agent: Agent, policy: PatchPolicy, setti
         items.append(it)
     if not items:
         return False
+    if await systemlist.gate(db, agent, settings):
+        return False                        # Systemliste noch nicht bestaetigt
     stamp = {"at": now.isoformat(timespec="seconds")}
     for it in items:
         it.data = {**(it.data or {}), "urgent_attempt": {**stamp, "version": it.version_to}}
@@ -1870,6 +1990,13 @@ async def tick() -> None:
                 _log(run, f"Interner Fehler: {exc}", "error")
             await db.commit()
 
+        # 1b. Erkannte Systeme uebernehmen (Systemliste)
+        try:
+            await systemlist.tick(db)
+        except Exception as exc:                                    # defensiv
+            logger.warning("Systemliste: %s", exc)
+            await db.rollback()
+
         # 2. KI-Einschaetzungen
         try:
             await assess_pending(db)
@@ -1898,6 +2025,10 @@ async def tick() -> None:
                 continue
             if scan_due(settings, agent.patch_scan_queued_at, now):
                 await queue_scan(db, agent, settings)
+                # Systeme gleich mit erkennen, damit die Liste zur Bestaetigung
+                # bereitliegt, bevor das erste Update ansteht.
+                if systemlist.required(settings) and await systemlist.get(db, agent) is None:
+                    await systemlist.detect(db, agent)
             if agent.id in active_agents:
                 continue
             try:
@@ -1912,8 +2043,9 @@ async def tick() -> None:
             await db.commit()
         await db.commit()
 
-        # 4. Sicherungen nach Frist loeschen
-        done = (await db.execute(select(PatchRun).where(PatchRun.status == "succeeded"))).scalars().all()
+        # 4. Sicherungen nach Frist loeschen - erst nach der Pruefung aller Systeme
+        done = (await db.execute(select(PatchRun).where(PatchRun.status.in_(
+            ("succeeded", "failed", "rolled_back"))))).scalars().all()
         for run in done:
             snap = run.snapshot or {}
             if not snap.get("delete_after") or snap.get("deleted_at") or snap.get("keep"):
@@ -1925,7 +2057,12 @@ async def tick() -> None:
             if due > now:
                 continue
             try:
-                await _delete_snapshot(db, run, "system")
+                if _systems_check_wanted(run):
+                    verdict = await _final_check(db, run, now)
+                    if verdict is not True:
+                        await db.commit()
+                        continue
+                await _delete_snapshot(db, run, (run.snapshot or {}).get("delete_requested_by") or "system")
             except Exception as exc:
                 snap = dict(run.snapshot or {})
                 snap["delete_error"] = str(exc)[:300]

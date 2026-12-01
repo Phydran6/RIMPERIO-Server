@@ -80,6 +80,7 @@ CAPABILITIES = [
     "rdp-tunnel",        # RDP-App des Handys durch den Agent-Tunnel (POST /remote/{uid}/rdp/tunnel, WS .../tcp)
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
+    "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
     "backup-jobs",       # /api/backups - Backup-Bereich: Auftraege, Laeufe, jetzt sichern

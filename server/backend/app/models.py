@@ -605,9 +605,31 @@ class Notification(Base):
     resolved_at = Column(DateTime, nullable=True)
 
 
+class SystemList(Base):
+    """Welche Systeme laufen auf einem Gerät (Dienste, Container, Proxmox-Gäste)?
+
+    Der Agent erkennt sie, ein Mensch bestätigt die Liste einmal. Erst dann
+    darf das Gerät Updates bekommen, und vor dem Löschen der Sicherung eines
+    Patch-Laufs wird jedes bestätigte System geprüft (app/systemlist.py)."""
+    __tablename__ = "system_lists"
+    id = Column(Integer, primary_key=True)
+    agent_id = Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), unique=True, nullable=False)
+    status = Column(String(16), default="detecting")    # detecting | pending | confirmed
+    detected = Column(JSON, default=list)               # [{kind, name, label}] zuletzt erkannt
+    confirmed = Column(JSON, default=list)              # [{kind, name, label}] bestätigt
+    detect_command_id = Column(Integer, nullable=True)
+    detect_error = Column(Text, nullable=True)
+    detected_at = Column(DateTime, nullable=True)
+    confirmed_at = Column(DateTime, nullable=True)
+    confirmed_by = Column(String(64), default="")
+    last_check = Column(JSON, nullable=True)            # {at, ok, problems, context}
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 PATCH_TABLES = [PatchPolicy.__table__, PatchItem.__table__, PatchRun.__table__,
                 PatchKnowledge.__table__, PveHost.__table__, PveLink.__table__,
-                UpdateSource.__table__, Advisory.__table__, Notification.__table__]
+                UpdateSource.__table__, Advisory.__table__, Notification.__table__,
+                SystemList.__table__]
 
 
 # ==============================================================================

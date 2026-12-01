@@ -13,6 +13,7 @@ Die Standardrichtlinie gilt für alle Rechner mit RIMPERIO-Agent:
 
 | Schritt | Standard |
 |---|---|
+| Systemliste | der Agent erkennt Dienste, Container und Proxmox-Gäste; **erst nach einmaliger Bestätigung gibt es Updates** |
 | Suche | täglich 12:00 (Windows Update, apt/dnf/yum, Docker-Images) |
 | Einstufung | Stufe und Dringlichkeit nach Regeln, siehe unten |
 | KI-Prüfung | an, entscheidet mit (bei „Wichtig“ und „Normal“; kann die Dringlichkeit anheben) |
@@ -21,7 +22,7 @@ Die Standardrichtlinie gilt für alle Rechner mit RIMPERIO-Agent:
 | Sicherung | Proxmox-Snapshot vor dem Lauf, sofern die VM zugeordnet ist |
 | Neustart | wenn nötig |
 | Prüfung | 5 Minuten nach dem Update (bzw. nach dem Neustart): Dienste, Container, Checks |
-| Aufräumen | Snapshot nach 3 Tagen löschen, wenn die Prüfung bestanden ist |
+| Aufräumen | Snapshot nach 3 Tagen löschen, wenn die Prüfung bestanden ist **und alle bestätigten Systeme laufen** |
 
 Alles davon lässt sich unter **Patch-Richtlinien** ändern. Eigene Richtlinien gelten je
 Standort oder je Rechner und gehen der Standardrichtlinie vor.
@@ -163,6 +164,39 @@ Snapshots); Arbeitsspeicher mitsichern; „ohne Sicherung nicht installieren“;
 
 Snapshots heißen `rimperio_JJJJMMTT_hhmmss`. Gelöscht werden nur die, die RIMPERIO selbst
 angelegt hat, und nur nach bestandener Prüfung. „Behalten“ hält eine Sicherung fest.
+
+## Systemliste: erst bestätigen, dann Updates – und prüfen, bevor die Sicherung geht
+
+Bevor ein Rechner Updates bekommt, muss klar sein, **was auf ihm alles läuft**:
+
+1. **Erkennen:** Der Agent meldet die laufenden Dienste und Container. Ist der Rechner ein
+   Proxmox-Knoten (Agent auf dem Knoten, Host unter *Proxmox* angebunden), kommen die laufenden
+   VMs und LXC-Container dieses Knotens dazu. Das passiert mit der ersten Patch-Suche von selbst,
+   jederzeit auch per *Patch-Center → Systeme → Neu erkennen*.
+2. **Einmal bestätigen:** Unter *Patch-Center → Systeme* steht die Liste je Rechner (dazu eine
+   Meldung an Glocke und App). Was nicht immer laufen muss, abhaken, dann **Bestätigen**. Bis
+   dahin startet auf dem Rechner kein Lauf – weder im Wartungsfenster noch „sofort“ noch von Hand
+   (Weboberfläche und App bekommen einen Hinweis).
+3. **Nach dem Update:** Zur Prüfung nach dem Update gehört, dass jedes bestätigte System läuft.
+4. **Vor dem Löschen der Sicherung:** Wenn die Löschfrist um ist (oder jemand „Sicherung jetzt
+   löschen“ drückt), nimmt der Agent ein frisches Gesundheitsbild auf. **Gelöscht wird nur, wenn
+   alle bestätigten Systeme laufen.** Fehlt eines, bleibt die Sicherung („behalten“), es kommt
+   eine kritische Meldung mit „Zurückrollen“. Antwortet der Rechner nicht, wird nichts gelöscht
+   und in 6 Stunden neu geprüft. „Ohne Prüfung löschen“ gibt es nur nach einer fehlgeschlagenen
+   Prüfung, ausdrücklich.
+
+Neu hinzugekommene oder verschwundene Systeme zeigt die Liste an; erneut bestätigen übernimmt
+sie. *Bestätigung zurücknehmen* sperrt Updates wieder. Windows-Dienste mit manuellem Start
+zählen – wie beim Vorher-Nachher-Vergleich – nur, wenn sie automatisch starten sollen.
+Gibt es (z. B. bei Läufen von vor dieser Version) keine bestätigte Liste, prüft RIMPERIO
+gegen das Gesundheitsbild vor dem Update.
+
+Je Richtlinie abschaltbar (*Patch-Richtlinien → Systemliste*): „Updates erst nach bestätigter
+Systemliste“ und „Sicherung erst löschen, wenn alle Systeme laufen“ (beide Standard: an).
+
+API: `GET /api/patching/systems`, `GET /api/patching/agents/{uid}/systems`,
+`POST …/systems/detect`, `POST …/systems/confirm` (`{"exclude": [{"kind", "name"}]}`),
+`POST …/systems/revoke`; `POST /api/patching/runs/{id}/snapshot/delete?force=true` löscht ohne Prüfung.
 
 ## Prüfung nach dem Update
 
