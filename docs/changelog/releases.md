@@ -13,7 +13,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ## v0.10.0 (2026-12-01) – Agent per Active Directory, RDP ohne VPN, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 
-Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste, Live-Shell und Update-Erinnerung kamen schon mit 0.9.0, 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.5.0.
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste, Live-Shell und Update-Erinnerung kamen schon mit 0.9.0, 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.6.0.
 
 ### Agent per Active Directory (GPO)
 
@@ -39,7 +39,7 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste,
 
 ### RDP mit der Windows App aus der Handy-App, ohne VPN
 
-- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.5.0)
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
   *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
   Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
   Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
@@ -53,7 +53,7 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste,
 - **Health-Check auf einen Blick:** Neue Seite *RIMPERIO-Server → Dienste & Endpunkte*. Ampel und Antwortzeit für
   Backend-API, Datenbank, Log-Eingang, Hintergrundaufgaben, Server-Ressourcen, Caddy, Weboberfläche, Syslog,
   guacd und Agents. Je Dienst die zugehörigen Endpunkte (im Browser ausführbar, curl zum Kopieren), Links in die
-  Oberfläche und Prüfschritte zum Selbermachen. Auch in der App (ab App 0.5.0) unter *Mehr → Dienste-Status*.
+  Oberfläche und Prüfschritte zum Selbermachen. Auch in der App (ab App 0.6.0) unter *Mehr → Dienste-Status*.
 - **API-Referenz:** *Hilfe → API-Referenz* listet alle Endpunkte aus dem OpenAPI-Schema – durchsuchbar, mit
   Parametern, Beispiel-Rumpf, curl und „Ausprobieren“. Dazu Swagger UI und neu ReDoc.
 - **Sicherheit, behoben:** `/api/docs` und `/api/openapi.json` waren seit einer Zusammenführung wieder ohne
