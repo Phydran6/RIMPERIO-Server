@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.2 (2026-12-01) – Sicherheitsdurchsicht
+## v0.8.3 (2026-12-01) – Sicherheitsdurchsicht
 
 - **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
   und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
@@ -28,6 +28,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
 - **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
   [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
+
+## v0.8.2 (2026-12-01) – Live-Shell in der App
+
+- **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
+  Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
+  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
+  Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
+- Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
 
 ## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
 

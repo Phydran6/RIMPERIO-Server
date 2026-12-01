@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.2 — Sicherheitsdurchsicht
+## 0.8.3 — Sicherheitsdurchsicht
 
 ### Security
 - **Branding nur durch den Betreiber** (`app/branding.py`, `app/tenancy.py`): `PUT /api/branding/config`, `POST /api/branding/upload/*` und `POST /api/branding/reset` verlangen jetzt `auth.get_operator_admin` (Admin ohne Mandant). Vorher reichte jeder Admin – auch der eines Mandanten, der so das Branding (samt Custom-CSS) für Betreiber und alle anderen Mandanten ändern oder löschen konnte. `/api/branding` steht für Mandanten zusätzlich nur noch lesend in der Positivliste.
@@ -10,6 +10,12 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Einmal-Tickets** (`app/auth.py`): Tickets tragen eine `jti`; `admin_from_token` löst jede nur einmal ein (Merkliste im Speicher bis zum Ablauf). Ein abgelehntes Ticket (falscher Zweck/Benutzer) wird dabei nicht verbraucht.
 - **Tests:** `tests/test_security_hardening.py`.
 - **Server-Installer** (`install.sh`): die `.env` (Datenbank-Passwort, JWT-Secret, Startpasswort) entsteht mit Rechten 600 – vorher kurz mit den Vorgaberechten (meist 644) geschrieben und erst danach eingeschränkt.
+
+## 0.8.2 — Live-Shell in der App
+
+### Added
+- **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
+- **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
 
 ## 0.8.1 — Tägliche Erinnerung an Server-Updates
 

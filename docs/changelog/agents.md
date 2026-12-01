@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.2 — Prüfsummen beim Installieren
+## 0.8.3 — Prüfsummen beim Installieren
 
 ### Security
 - **Release mit Prüfsummen** (`.github/workflows/agent-release.yml`): zu jedem Linux-Programm, zu `rimperio-agent.exe` und `rimperio-agent.msi` liegt `<datei>.sha256` im Release (Windows nach dem Signieren erzeugt).
