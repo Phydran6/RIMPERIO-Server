@@ -1,0 +1,44 @@
+# Hinweise für Claude-Sessions
+
+## Vor jedem Push prüfen
+
+Jeder fehlgeschlagene CI-Lauf schickt dem Besitzer eine Mail. Darum **vor jedem
+`git push`** lokal prüfen und erst pushen, wenn alles grün ist:
+
+```bash
+bash scripts/check.sh            # Version, Backend, Agent, Frontend
+bash scripts/check.sh version    # nur die Versionsprüfung (schnell)
+```
+
+Das sind dieselben Prüfungen wie in `.github/workflows/ci.yml`, ohne MSI
+(braucht Windows) und ohne Smoke (kompletter Stack, läuft nur in der CI).
+
+Lieber Zwischenstände lokal committen und **einmal** pushen, wenn die Arbeit
+fertig und geprüft ist, statt viele halbfertige Stände nacheinander.
+
+## Version (Semantic Versioning)
+
+Maßstab ist die Datei `VERSION`. Nie einzelne Stellen von Hand ändern, sondern:
+
+```bash
+bash scripts/version.sh bump patch|minor|major
+bash scripts/version.sh set 0.8.0
+```
+
+Dazu gehört ein Eintrag `## v<VERSION> (Datum) – Titel` in
+`docs/changelog/releases.md`, sonst schlägt `scripts/version.sh check` fehl.
+Wird `main` in den Branch übernommen und hat sich dort die Version geändert,
+danach erneut `scripts/version.sh check` laufen lassen.
+
+## Wann die CI läuft
+
+- `CI` und `Smoke` laufen bei jedem Pull Request und bei jedem Push auf `main`.
+- Ein neuer Commit im selben PR bricht den laufenden Lauf ab.
+- Ein Branch ohne PR wird nicht automatisch geprüft (von Hand über
+  „Run workflow“ möglich).
+
+## Dateiköpfe
+
+Skripte und Workflows tragen einen Kopf (`Datei`, `Projekt`, `Autor`,
+`Version`, `Beschreibung`). Bei Änderungen `Version` auf den aktuellen
+Zeitstempel `JJJJ.MM.TT.HH.MM.SS` setzen und die Beschreibung mitpflegen.

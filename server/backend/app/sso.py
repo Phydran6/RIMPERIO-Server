@@ -275,14 +275,23 @@ class _Flows:
     def __init__(self) -> None:
         self._items: Dict[str, dict] = {}
 
-    def start(self, verifier: str, nonce: str, next_url: str = "") -> str:
+    def start(self, verifier: str, nonce: str, next_url: str = "",
+              app_challenge: str = "") -> str:
         self._expire()
         state = secrets.token_urlsafe(32)
         self._items[state] = {
             "verifier": verifier, "nonce": nonce,
             "next": next_url, "at": time.time(),
+            # Gesetzt, wenn die Anmeldung aus der App kommt: dann geht der
+            # Rueckweg in die App statt auf die Anmeldeseite (siehe routes/sso.py).
+            "app_challenge": app_challenge,
         }
         return state
+
+    def peek(self, state: str) -> Optional[dict]:
+        """Liest den Merkzettel, ohne ihn zu verbrauchen."""
+        self._expire()
+        return self._items.get(state or "")
 
     def take(self, state: str) -> Optional[dict]:
         """Holt den Merkzettel - genau einmal."""
@@ -323,7 +332,8 @@ def effective_redirect(config: dict, request_base: str) -> str:
 # =============================================================================
 # Schritt 1: Adresse beim Anbieter besorgen
 # =============================================================================
-async def begin(config: dict, request_base: str, next_url: str = "") -> dict:
+async def begin(config: dict, request_base: str, next_url: str = "",
+                app_challenge: str = "") -> dict:
     if not config.get("enabled"):
         raise ValueError("Single Sign-on ist nicht eingeschaltet.")
 
@@ -335,7 +345,7 @@ async def begin(config: dict, request_base: str, next_url: str = "") -> dict:
 
     verifier, challenge = _pkce()
     nonce = secrets.token_urlsafe(24)
-    state = flows.start(verifier, nonce, next_url)
+    state = flows.start(verifier, nonce, next_url, app_challenge)
 
     params = {
         "client_id": config["client_id"],
@@ -395,6 +405,7 @@ async def exchange(config: dict, code: str, state: str, request_base: str) -> di
 
     claims = await verify_id_token(config, id_token, flow["nonce"])
     claims["_next"] = flow.get("next") or ""
+    claims["_app_challenge"] = flow.get("app_challenge") or ""
     return claims
 
 

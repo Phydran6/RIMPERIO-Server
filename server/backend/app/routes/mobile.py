@@ -74,9 +74,12 @@ CAPABILITIES = [
     "pve-patching",      # /api/pve/patching, /api/pve/hosts/{id}/patch - rollierend, Zeitplan
     "pve-console",       # /api/pve/console/ws - Konsole Knoten/LXC/VM
     "remote-console",    # Befehle auf Rechnern (Linux als rimperio, Windows PowerShell)
+    "live-shell",        # Live-Shell ueber den Agent-Tunnel: POST /api/remote/{uid}/sessions
+                         # (kind=shell), dann WS /api/remote/sessions/{id}/shell (Ticket "console")
     "rdp",               # RDP-Verbindung zu Windows-Rechnern
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
+    "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
@@ -192,6 +195,8 @@ async def bootstrap(db: AsyncSession = Depends(get_db), user=Depends(get_current
             "role": user.role,
             "is_admin": user.role == "admin",
             "mfa_enabled": bool(user.mfa_enabled),
+            # "sso": Zweitfaktor kommt vom Anbieter (Microsoft), nicht von RIMPERIO.
+            "auth_source": user.auth_source or "local",
         },
         "theme": {
             "primary_color": branding.primary_color,

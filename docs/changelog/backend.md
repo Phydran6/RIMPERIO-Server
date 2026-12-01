@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.0 — Analyse-Chat
+## 0.10.0 — Analyse-Chat
 
 ### Added
 - **Analyse-Chat** (`app/chat.py`): Frage in Alltagssprache, RIMPERIO stellt den Lagebericht selbst zusammen – in der Frage genannte Geräte (Name, Kurzname, IP), Logzeilen (Gerät, Stichworte, Warnungen/Fehler; höchstens `max_logs`), Häufungen über alle Zeilen im Zeitraum, aktive Alarme, fehlgeschlagene Prüfungen, offline Rechner, NAS mit Problemen, fehlgeschlagene Patch-Läufe, offene Meldungen, für Betreiber das Systemtagebuch. Zeitraum 24 h oder aus der Frage. Antwort „Das hier könnte es sein: …“ mit Belegen `[#ID]`; die belegten Zeilen kommen als `evidence` zurück. Mandanten-Trennung wie überall.
@@ -14,6 +14,44 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Security
 - `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
+
+## 0.9.0 — Systemliste vor Updates
+
+### Added
+- **Systemliste je Rechner** (`app/systemlist.py`, Tabelle `system_lists`): Der Agent erkennt über `health_snapshot` laufende Dienste und Container; auf Proxmox-Knoten kommen die laufenden VMs/LXC des Knotens dazu. Die Liste wird einmal bestätigt (einzelne Einträge herausnehmbar), Meldung `confirm_systems` an Glocke und App, Einträge im Systemtagebuch (`systems.detect|confirm|revoke`).
+- **API:** `GET /api/patching/systems`, `GET /api/patching/agents/{uid}/systems`, `POST …/systems/detect`, `POST …/systems/confirm`, `POST …/systems/revoke`; `POST /api/patching/runs/{id}/snapshot/delete?force=true`.
+- **Richtlinie `systems`:** `require_confirmation`, `check_before_delete` (Standard beide an).
+- **Tests:** `tests/test_systemlist.py`.
+
+### Changed
+- **Updates erst nach bestätigter Systemliste** (`app/patchmgmt.py`): `install_now` (Weboberfläche, App, RMM) antwortet mit Hinweis statt Lauf; Wartungsfenster- und Sofort-Läufe starten nicht. Die erste Erkennung läuft mit der Patch-Suche von selbst an.
+- **Prüfung nach dem Update** schließt die bestätigten Systeme ein (ohne Liste: Gesundheitsbild vorher).
+- **Sicherung löschen erst nach Prüfung aller Systeme:** nach Ablauf der Frist und bei „jetzt löschen“ ein frisches Gesundheitsbild; fehlt ein System, bleibt die Sicherung (`keep`) mit kritischer Meldung, antwortet der Rechner nicht, neuer Versuch in 6 h. Ergebnis in `snapshot.final_check`.
+
+## 0.8.2 — Live-Shell in der App
+
+### Added
+- **Fähigkeit `live-shell`** in `/api/app/bootstrap` (`app/routes/mobile.py`): Die App öffnet die Shell auf Rechnern mit Agent jetzt live über denselben Tunnel wie die Weboberfläche (`POST /api/remote/{uid}/sessions` mit `kind=shell`, dann `WS /api/remote/sessions/{id}/shell` mit Ticket `console`). Ohne die Fähigkeit bleibt die App bei den Einzelbefehlen (`/api/app/remote/{uid}/exec`), die weiter bestehen.
+- **Smoke-Test:** Live-Shell über den Agent-Tunnel (`.github/scripts/live_shell.py`) – Sitzung anlegen, WebSocket öffnen, tippen, Antwort als Dienstkonto `rimperio` binnen 30 s.
+
+## 0.8.1 — Tägliche Erinnerung an Server-Updates
+
+### Added
+- **Tägliche Update-Erinnerung per App-Push** (`app/selfupdate.py`): Liegt auf GitHub ein neuerer Server-Stand (`updater.version_check`, jeder Kanal), legt der Autopilot einmal am Tag ab `reminder_time` (Standard 09:00, Zeitzone des Wartungsfensters) eine Meldung im Eingang an – die App holt sie über `/api/app/push` und zeigt sie als Benachrichtigung. Gilt auch bei ausgeschaltetem Autopilot. Keine Erinnerung, solange das Update läuft oder gleich startet, und nicht für übersprungene Versionen. Die Erinnerung vom Vortag wird als gelesen markiert. Wartet die Version auf eine Freigabe, trägt die Erinnerung `action = rimperio_update` (Freigeben direkt in der App). Nur Eingang/App, keine tägliche Mail.
+- **Einstellungen:** `daily_reminder` (Standard: an) und `reminder_time` (HH:MM) in `GET|PUT /api/updates/auto`; Zustand `last_reminder`.
+- **Tests:** `tests/test_selfupdate.py` (`reminder_due`).
+
+## 0.8.0 — Single Sign-on für die App
+
+### Added
+- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
+- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
+- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
+- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
+- **Tests:** `tests/test_sso_app.py`.
+
+### Changed
+- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
 ## 0.7.1 — Logs über den Agent
 
