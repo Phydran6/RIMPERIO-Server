@@ -7,6 +7,8 @@
 
 import hashlib
 import hmac
+import secrets
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
@@ -101,8 +103,54 @@ def create_ticket(user: User, purpose: str) -> str:
         raise ValueError(f"Unbekannter Zweck '{purpose}'.")
     return create_access_token(
         {"sub": user.username, "scope": SCOPE_TICKET, "purpose": purpose,
-         "pv": password_fingerprint(user)},
+         "pv": password_fingerprint(user), "jti": secrets.token_urlsafe(16)},
         expires_delta=timedelta(seconds=TICKET_SECONDS),
+    )
+
+
+# Verbrauchte Tickets (jti -> Ablauf als Unix-Zeit). Ein Ticket gilt genau
+# einmal: wer es aus einem Proxy-Protokoll oder dem Browserverlauf fischt,
+# kommt damit nicht mehr hinein, auch nicht innerhalb der 60 Sekunden. Der
+# Speicher reicht, weil das Backend als ein Prozess laeuft und Tickets nach
+# spaetestens 60 s ohnehin verfallen.
+_USED_TICKETS: dict = {}
+
+
+def _consume_ticket(payload: dict) -> bool:
+    """True beim ersten Einloesen, False bei jeder Wiederholung."""
+    jti = payload.get("jti")
+    if not jti:
+        # Ticket ohne Kennung (aelter als diese Fassung): hoechstens 60 s alt,
+        # wird nach dem Update nicht mehr ausgestellt.
+        return True
+    now = time.time()
+    if len(_USED_TICKETS) > 5000:
+        for key, exp in list(_USED_TICKETS.items()):
+            if exp < now:
+                _USED_TICKETS.pop(key, None)
+    if jti in _USED_TICKETS:
+        return False
+    try:
+        exp = float(payload.get("exp") or 0)
+    except (TypeError, ValueError):
+        exp = 0.0
+    _USED_TICKETS[jti] = max(exp, now + TICKET_SECONDS)
+    return True
+
+
+# Sitzung fuer die API-Dokumentation (/api/docs): ein Ticket wird beim Oeffnen
+# gegen dieses Cookie getauscht, damit Swagger danach /api/openapi.json laden
+# kann. Nur fuer die Doku, nur unter /api, eine Stunde gueltig.
+DOCS_COOKIE = "rimperio_docs"
+DOCS_SESSION_PURPOSE = "api-docs-session"
+DOCS_SESSION_SECONDS = 3600
+
+
+def create_docs_session(user: User) -> str:
+    return create_access_token(
+        {"sub": user.username, "scope": SCOPE_TICKET, "purpose": DOCS_SESSION_PURPOSE,
+         "pv": password_fingerprint(user)},
+        expires_delta=timedelta(seconds=DOCS_SESSION_SECONDS),
     )
 
 
@@ -218,6 +266,19 @@ async def get_current_admin(current_user: User = Depends(get_current_user)) -> U
     return current_user
 
 
+async def get_operator_admin(current_user: User = Depends(get_current_admin)) -> User:
+    """Admin des Betreibers (ohne Mandant).
+
+    Fuer Einstellungen, die fuer die ganze Instanz gelten (z. B. das Branding,
+    das jeder Besucher samt Betreiber ausgeliefert bekommt). Ein Admin eines
+    Mandanten darf sie lesen, aber nicht aendern.
+    """
+    if getattr(current_user, "tenant_id", None) is not None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Diese Funktion steht nur dem Betreiber zur Verfügung.")
+    return current_user
+
+
 async def admin_from_token(token: str, purpose: Optional[str] = None) -> Optional[User]:
     """Prueft einen Token von Hand und gibt den Admin zurueck - sonst None.
 
@@ -259,6 +320,14 @@ async def admin_from_token(token: str, purpose: Optional[str] = None) -> Optiona
     if not user or not user.is_active or user.role != "admin":
         return None
     if not _fingerprint_ok(payload, user):
+        return None
+    if user.tenant_id is not None:
+        if purpose not in tenancy.TENANT_TICKETS:
+            return None
+    # Erst ganz zum Schluss verbrauchen: ein abgelehntes Ticket (falscher
+    # Zweck, falscher Benutzer) soll ein gueltiges nicht entwerten. Die
+    # Doku-Sitzung ist kein Einmal-Ticket - Swagger laedt mehrfach nach.
+    if purpose is not None and purpose != DOCS_SESSION_PURPOSE and not _consume_ticket(payload):
         return None
     if user.tenant_id is not None:
         # Mandanten-Admins: nur die Wege, die ihren Mandanten betreffen (die

@@ -46,7 +46,7 @@
             <div class="flex gap-2">
               <dt class="w-28 shrink-0" style="color: var(--color-text-muted)">Repository</dt>
               <dd>
-                <a :href="about.repository.url" target="_blank" rel="noopener noreferrer" class="link">
+                <a :href="$safeUrl(about.repository.url)" target="_blank" rel="noopener noreferrer" class="link">
                   {{ about.repository.slug }}
                 </a>
               </dd>
@@ -61,7 +61,7 @@
         <div class="card-body">
           <p class="text-sm mb-2" style="color: var(--color-text-secondary)">{{ about.license.summary }}</p>
           <p class="hint mb-3">{{ about.license.note }}</p>
-          <a :href="about.license.url" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+          <a :href="$safeUrl(about.license.url)" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
             Lizenztext lesen
           </a>
         </div>
@@ -76,7 +76,7 @@
           <a
             v-for="link in about.links"
             :key="link.key"
-            :href="link.url"
+            :href="$safeUrl(link.url)"
             target="_blank"
             rel="noopener noreferrer"
             class="link-card"

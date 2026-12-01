@@ -2,6 +2,14 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.8.1 — Prüfsummen beim Installieren
+
+### Security
+- **Release mit Prüfsummen** (`.github/workflows/agent-release.yml`): zu jedem Linux-Programm, zu `rimperio-agent.exe` und `rimperio-agent.msi` liegt `<datei>.sha256` im Release (Windows nach dem Signieren erzeugt).
+- **`installer/linux/install-agent.sh`:** prüft den Download gegen `<url>.sha256`, **bevor** das Programm als root zum ersten Mal startet (`version`-Abfrage). Passt sie nicht: Abbruch, Datei gelöscht. Fehlt sie (ältere Releases, eigener Spiegel über `RIMPERIO_BASE_URL`): Hinweis und weiter.
+- **`installer/windows/install-agent.ps1`:** lädt erst in eine Zwischendatei, prüft dort die Prüfsumme und ersetzt erst dann das Programm des Dienstes.
+- Durchgesehen ohne Befund: Weiterleitung (`relay.go`, nur LAN-Ziele, je Verbindung geprüft), Tunnel (nur Ports 3389/5900), DSM-Seite (`dsmui.go`, html/template, Token gegen DSM-Sitzung), Rechte der Konfiguration (0600/0700 bzw. ACL nur SYSTEM/Administratoren).
+
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 
 ### Fixed

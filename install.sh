@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.11.27.22.00.00
+# Version:      2026.12.01.10.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -50,7 +50,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.8.0"
+RIMPERIO_VERSION="0.8.1"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -776,6 +776,10 @@ ensure_env() {
     webhook_secret="$(generate_password)"
     admin_password="$(generate_password | head -c 20)"
 
+    # Von Anfang an nur fuer root lesbar: erst schreiben und dann chmod liesse
+    # die Geheimnisse einen Moment lang fuer alle Benutzer offen.
+    ( umask 077; : > "$env_file" )
+    chmod 600 "$env_file"
     cat > "$env_file" << EOF
 # RIMPERIO v${RIMPERIO_VERSION} Konfiguration
 # Automatisch generiert am $(date)

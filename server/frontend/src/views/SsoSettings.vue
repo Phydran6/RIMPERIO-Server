@@ -269,6 +269,7 @@
 </template>
 
 <script setup>
+import { safeUrl } from '../utils/safeUrl'
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
@@ -303,7 +304,7 @@ let flowTimer = null
 let msWindow = null
 
 function openMicrosoft() {
-  const url = flow.value?.verification_uri || 'https://microsoft.com/devicelogin'
+  const url = safeUrl(flow.value?.verification_uri) || 'https://microsoft.com/devicelogin'
   msWindow = window.open(url, 'rimperio-m365', 'width=520,height=720')
 }
 
@@ -314,7 +315,9 @@ async function startAuto() {
   msWindow = window.open('about:blank', 'rimperio-m365', 'width=520,height=720')
   try {
     flow.value = await auth.api('/api/sso/m365/start', { method: 'POST' })
-    if (msWindow && !msWindow.closed) msWindow.location.href = flow.value.verification_uri
+    // about:blank erbt die Herkunft dieser Seite - nur http(s) hineinladen.
+    const target = safeUrl(flow.value.verification_uri) || 'https://microsoft.com/devicelogin'
+    if (msWindow && !msWindow.closed) msWindow.location.href = target
     try { await navigator.clipboard.writeText(flow.value.user_code) } catch { /* Knopf zum Kopieren ist da */ }
     pollAuto()
   } catch (e) {
