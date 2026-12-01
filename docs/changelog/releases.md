@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.3 (2026-12-01) – Sicherheitsdurchsicht
+## v0.9.1 (2026-12-01) – Sicherheitsdurchsicht
 
 - **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
   und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
@@ -28,6 +28,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
 - **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
   [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
+
+## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
+
+- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
+  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
+  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
+  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
+  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
 
 ## v0.8.2 (2026-12-01) – Live-Shell in der App
 

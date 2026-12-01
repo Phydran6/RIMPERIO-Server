@@ -3,7 +3,7 @@
 Syslog-Empfang & Parsing (`syslog/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
 
-## 0.8.3 — Grenzen für TCP
+## 0.9.1 — Grenzen für TCP
 
 ### Security
 - **Verbindungsgrenzen** (`syslog_server.py`): TCP-Syslog nimmt höchstens `SYSLOG_TCP_MAX_CONNECTIONS` (Standard 1000) Verbindungen an, je Absender `SYSLOG_TCP_MAX_PER_SOURCE` (50). Eine Verbindung ohne Zeile in `SYSLOG_TCP_IDLE_TIMEOUT` Sekunden (900) wird geschlossen. Vorher konnte jeder im Netz mit vielen still gehaltenen Verbindungen (Slowloris) die Dateideskriptoren des Empfängers aufbrauchen – dann konnten auch echte Geräte nicht mehr liefern. Abgewiesene Verbindungen stehen höchstens einmal pro Minute im Protokoll.
