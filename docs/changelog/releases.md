@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.9.1 (2026-12-01) – Live-Sitzung: Einrichtung repariert
+
+- **„Einrichten bzw. reparieren“ der Live-Sitzung (TightVNC)** blieb auf manchen Windows-Rechnern ohne Rückmeldung
+  stehen: Das Skript stoppte den VNC-Dienst über `tvnserver -controlservice`, das bei Problemen ein Meldungsfenster
+  öffnet – als SYSTEM sieht und schließt das niemand, der Auftrag hing. Jetzt über den Windows-Dienst selbst.
+- **Fehler immer mit Grund:** Jeder Schritt (Download, Installation, Dienst, Port 5900) meldet sich; schlägt etwas fehl,
+  zeigt die Oberfläche Exitcode und Ursache (bei der Installation auch die Zeilen aus dem MSI-Protokoll, z. B.
+  „andere Installation läuft gerade“). Gewartet wird bis zum Zeitlimit des Auftrags statt nur 6 Minuten.
+
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
 - **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
