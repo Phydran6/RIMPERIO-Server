@@ -49,6 +49,17 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - **Automatik & Wartungsfenster:** Container-Updates (aus/melden/im Fenster), Container nie automatisch, einzelne Container neu erzeugen.
 - **NAS-Liste:** Anzahl Container mit neuem Image.
 
+## 0.8.0 — Windows per WinRM einbinden
+
+### Added
+- **Systeme im Netz → Windows:** „Automatisch einbinden (WinRM)“ – Weg wählen (HTTPS empfohlen, HTTP nur mit Haken), Zertifikat mit Fingerabdruck bestätigen, Administratorkonto, Standort; Fortschritt Schritt für Schritt. Ist WinRM nicht erreichbar, steht dabei, wie man es einschaltet.
+
+### Fixed
+- **Windows-Einzeiler** in der Netzwerksuche: installierte noch den früheren Log-Agent (`agent/logship/install-windows.ps1`); jetzt der RIMPERIO-Agent (`agent/installer/windows/install-agent.ps1`), mit Hinweis auf das MSI für GPO/Intune.
+
+### Changed
+- **Linux per SSH:** Der Haken heißt „Den RIMPERIO-Agent einrichten“; ohne ihn nur der frühere Log-Agent (ohne Internet).
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

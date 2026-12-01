@@ -17,6 +17,11 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 - **`Deploy-RimperioGpo.ps1`** (einmal auf dem DC): Ordner in NETLOGON mit Rechten per SID (Domänencomputer bzw. Gruppe + Domänencontroller lesen, SYSTEM/Administratoren/Domänen-Admins voll, Vererbung aus), GPO mit Startskript (`scripts.ini`, `gPCMachineExtensionNames`, Versionszähler in AD und `GPT.INI`), „immer auf das Netzwerk warten“ und 60 s Start-Wartezeit, Benutzerteil aus, Verknüpfung mit OUs (DN oder Name, sonst Auswahl), optional Sicherheitsfilter; `-Remove` nimmt alles wieder heraus. Zeigt die Signatur des MSI.
 - **CI:** beide Skripte durch den Parser von PowerShell 7 und Windows PowerShell 5.1; das Startskript installiert das frisch gebaute MSI aus einer nachgebauten Freigabe, ein zweiter Lauf ändert nichts, ein angehaltener Dienst wird wieder gestartet.
 
+## 0.8.0
+
+### Fixed
+- **`install-agent.ps1`:** Der Einzeiler im Kopf zeigte auf `main/installer/windows/…` (404), richtig ist `main/agent/installer/windows/…`; Verweis auf `agent/installer/README.md` korrigiert. Der Installer läuft jetzt auch über WinRM (Einbinden aus der Netzwerksuche).
+
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 
 ### Fixed
