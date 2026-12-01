@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.0 — Systemliste vor Updates
+## 0.9.0 — Systemliste vor Updates
 
 ### Added
 - **Systemliste je Rechner** (`app/systemlist.py`, Tabelle `system_lists`): Der Agent erkennt über `health_snapshot` laufende Dienste und Container; auf Proxmox-Knoten kommen die laufenden VMs/LXC des Knotens dazu. Die Liste wird einmal bestätigt (einzelne Einträge herausnehmbar), Meldung `confirm_systems` an Glocke und App, Einträge im Systemtagebuch (`systems.detect|confirm|revoke`).
@@ -14,6 +14,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **Updates erst nach bestätigter Systemliste** (`app/patchmgmt.py`): `install_now` (Weboberfläche, App, RMM) antwortet mit Hinweis statt Lauf; Wartungsfenster- und Sofort-Läufe starten nicht. Die erste Erkennung läuft mit der Patch-Suche von selbst an.
 - **Prüfung nach dem Update** schließt die bestätigten Systeme ein (ohne Liste: Gesundheitsbild vorher).
 - **Sicherung löschen erst nach Prüfung aller Systeme:** nach Ablauf der Frist und bei „jetzt löschen“ ein frisches Gesundheitsbild; fehlt ein System, bleibt die Sicherung (`keep`) mit kritischer Meldung, antwortet der Rechner nicht, neuer Versuch in 6 h. Ergebnis in `snapshot.final_check`.
+
+## 0.8.0 — Single Sign-on für die App
+
+### Added
+- **`GET /api/auth/sso/start?app_challenge=<…>`** (`app/routes/sso.py`): Anmeldung aus der App. `app_challenge` ist `base64url(SHA-256(Prüfwert))` wie bei PKCE; der Merkzettel (`app/sso.py`, `flows`) merkt ihn sich. Rückadresse bei Microsoft unverändert (`/api/auth/sso/callback`).
+- **Rückweg in die App:** Der Callback antwortet bei App-Anmeldungen mit einer kleinen Seite (eigene CSP ohne Skript, `no-store`), die per `meta refresh` und Knopf auf `de.phytech.rimperio://sso?code=<Einmal-Schlüssel>` bzw. `?error=<Text>` weiterleitet – auch Fehler und Abbrüche landen in der App statt auf der Web-Anmeldeseite.
+- **`POST /api/auth/sso/app/exchange`** (`{code, verifier}`, 20/min): löst den Einmal-Schlüssel (2 min, einmalig, nur im Arbeitsspeicher) gegen ein Access-Token ein – nur mit dem passenden Prüfwert. Ein abgefangener Schlüssel ist ohne ihn wertlos; über `/api/auth/app-token/exchange` ist er nicht einlösbar. Eintrag `sso.login` (`client: app`) im Systemtagebuch.
+- **`GET /api/auth/sso/status`** liefert `app: true`; **`/api/app/bootstrap`** nennt `user.auth_source` (`sso`, `ldap`, `local`).
+- **Tests:** `tests/test_sso_app.py`.
+
+### Changed
+- **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
 ## 0.7.1 — Logs über den Agent
 

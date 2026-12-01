@@ -11,14 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.8.0 (2026-11-30) – Systemliste: erst bestätigen, dann Updates
+## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
 - **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
   VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
-  **Wichtig nach dem Update auf 0.8.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
 - **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
   löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
   Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
+
+## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
+
+- **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
+  Microsoft 365 eingeschaltet, zeigt die RIMPERIO-App (ab 0.4.0) denselben Knopf wie die Weboberfläche. Die
+  Anmeldung läuft im Browser des Handys bei Microsoft – samt der dort eingerichteten MFA – und kehrt danach in die
+  App zurück. In Entra ID ist nichts zusätzlich einzutragen: die Rückadresse bleibt dieselbe wie im Web.
+- **Kein doppelter Zweitfaktor:** Wer über Microsoft kommt, hat die MFA dort schon bestanden. Der RIMPERIO-eigene
+  Zweitfaktor wird – wie bisher im Web – nicht noch einmal abgefragt. Einzelheiten: [Backend](backend.md).
 
 ## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
 

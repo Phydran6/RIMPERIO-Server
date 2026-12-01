@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.8.0 — Systemliste vor Updates
+## 0.9.0 — Systemliste vor Updates
 
 ### Added
 - **Patch-Center → Systeme:** je Rechner die erkannte Systemliste (Dienste, Container, Proxmox-Gäste) mit Häkchen, „Neu erkennen“, „Bestätigen“, „Bestätigung zurücknehmen“, letzte Prüfung; Kachel „Systemlisten unbestätigt“.

@@ -192,6 +192,8 @@ async def bootstrap(db: AsyncSession = Depends(get_db), user=Depends(get_current
             "role": user.role,
             "is_admin": user.role == "admin",
             "mfa_enabled": bool(user.mfa_enabled),
+            # "sso": Zweitfaktor kommt vom Anbieter (Microsoft), nicht von RIMPERIO.
+            "auth_source": user.auth_source or "local",
         },
         "theme": {
             "primary_color": branding.primary_color,
