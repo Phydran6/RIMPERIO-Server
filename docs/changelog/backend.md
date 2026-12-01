@@ -91,6 +91,15 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - **Zweitfaktor bei Single Sign-on:** Die SSO-Anmeldung der App verlangt – wie der Web-Weg – keinen RIMPERIO-Zweitfaktor; die MFA liegt beim Anbieter (Entra ID).
 
+## 0.8.0 — Container auf dem NAS
+
+### Added
+- **`app/nascontainers.py`:** Container auf dem NAS über dessen Web-API. Synology (`SYNO.Docker.Container|Image|Project`, Container Manager bzw. Docker-Paket): Container, Images (`upgradable`), Projekte lesen; Start/Stopp/Neustart (`name` JSON-kodiert wie die DSM-Oberfläche, sonst zweiter Versuch); Update: erst Container Manager selbst (`Image.upgrade_start`), sonst `Image.pull_start` und Neuerzeugen über das Projekt (`Project.stop_stream`/`start_stream`) bzw. – nur mit `automation.container_recreate` – Einstellungen exportieren (`Container.Profile.export`, im Vorgang aufbewahrt), löschen, neu anlegen; Compose-Datei lesen/ersetzen (`Project.get`/`update`). Ohne `upgradable` fragt RIMPERIO die Registry (`containers.remote_digest`) und vergleicht mit dem `digest` des Images. TrueNAS SCALE: `GET /app`, `/app/start|stop`, `/app/upgrade`, `/app/pull_images` (mit `redeploy`), Warten auf den Job.
+- **Zustand und Updates:** `state.containers` bei jeder Abfrage, `updates.containers` (anstehend), `updates_summary.containers`; tote/ständig neu startende Container unter *Probleme*; Prüfliste beim Einrichten nennt die Container.
+- **Automatik:** `automation.containers` (`off`/`notify`/`auto`, Standard `notify`), `container_exclude`, `container_recreate` (Standard aus). Im Wartungsfenster nach den Paketen; Hinweis auf neue Images einmal je Stand.
+- **API:** `POST /api/nas/{id}/update` mit `what: "containers"`; `GET /api/nas/{id}/containers`; `POST /api/nas/{id}/containers/{name}/action`; `POST /api/nas/{id}/projects/{pid}/action`; `GET|PUT /api/nas/{id}/projects/{pid}`. Alles als NAS-Vorgang (`container_update`, `container_action`, `project_action`, `project_save`) mit Protokoll, Systemtagebuch und Meldung.
+- **Tests:** `tests/test_nas_containers.py` (Lesen, Registry-Abgleich, Aktionen mit zweiter Schreibweise, Update über Container Manager, über das Projekt, nur Laden, Neuerzeugen mit gesichertem Profil, kein Eingriff ohne Profil, Paket-Container, TrueNAS-Apps).
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added

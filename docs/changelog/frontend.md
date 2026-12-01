@@ -42,6 +42,13 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
 
+## 0.8.0 — Container auf dem NAS
+
+### Added
+- **NAS-Seite → Container** (Synology) bzw. **Apps** (TrueNAS): Zustand, Image, Projekt, Update; Neustart, Anhalten, Starten; ausgewählte Container aktualisieren. **Projekte (Compose):** starten, anhalten, neu starten, *Compose bearbeiten* (danach auf Wunsch neu starten).
+- **Automatik & Wartungsfenster:** Container-Updates (aus/melden/im Fenster), Container nie automatisch, einzelne Container neu erzeugen.
+- **NAS-Liste:** Anzahl Container mit neuem Image.
+
 ## 0.7.1 — Logs über den Agent
 
 ### Added
