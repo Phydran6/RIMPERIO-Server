@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.11.29.12.00.00
+# Version:      2026.12.01.10.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -316,6 +316,44 @@ version_ge() { # $1 >= $2
     fi
 }
 
+# Prueft die heruntergeladene Datei gegen <url>.sha256 aus dem Release -
+# BEVOR sie als root zum ersten Mal laeuft. Fehlt die Pruefsumme (aeltere
+# Releases, eigener Spiegel), geht es mit Hinweis weiter; passt sie nicht,
+# bricht die Installation ab.
+verify_download() {
+    local file="$1" url="$2" sumfile="$1.sha256" expected actual
+    rm -f "$sumfile"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 -o "$sumfile" "${url}.sha256" 2>/dev/null || rm -f "$sumfile"
+    else
+        wget -qO "$sumfile" "${url}.sha256" 2>/dev/null || rm -f "$sumfile"
+    fi
+    if [ ! -s "$sumfile" ]; then
+        rm -f "$sumfile"
+        say "Hinweis: Zu ${url##*/} gibt es keine Prüfsumme – Download nicht gegengeprüft."
+        return 0
+    fi
+    expected="$(awk 'NR==1 {print tolower($1)}' "$sumfile")"
+    rm -f "$sumfile"
+    if ! [[ "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+        rm -f "$file"
+        die "Die Prüfsumme zu ${url##*/} ist unlesbar – Installation abgebrochen."
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$file" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$file" | awk '{print $1}')"
+    else
+        say "Hinweis: kein sha256sum vorhanden – Download nicht gegengeprüft."
+        return 0
+    fi
+    if [ "$actual" != "$expected" ]; then
+        rm -f "$file"
+        die "Prüfsumme stimmt nicht (erwartet $expected, erhalten $actual) – Download beschädigt oder verändert. Installation abgebrochen."
+    fi
+    say "Prüfsumme stimmt (${expected:0:12}…)."
+}
+
 install_binary() {
     local new="$BASE/bin/.rimperio-agent.new" arch url
     rm -f "$new"
@@ -340,6 +378,7 @@ install_binary() {
         else
             die "Weder curl noch wget vorhanden."
         fi
+        verify_download "$new" "$url"
     fi
     chown root:root "$new"
     chmod 0755 "$new"

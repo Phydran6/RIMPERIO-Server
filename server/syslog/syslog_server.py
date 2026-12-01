@@ -2,7 +2,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.13.20.58.33
+# Version:     2026.12.01.10.00.00
 # Changelog:   docs/changelog/syslog.md
 # Beschreibung: RIMPERIO - Syslog Server mit erweitertem Parsing
 #               Unterstützt: RFC 5424, RFC 3164 (BSD), UniFi Netconsole,
@@ -766,12 +766,54 @@ class SyslogUDPProtocol(asyncio.DatagramProtocol):
             logger.error("UDP-Verarbeitungsfehler: %s", e)
 
 
+# TCP-Syslog ist ohne Anmeldung erreichbar. Ohne Grenzen konnte jeder im Netz
+# tausende Verbindungen oeffnen und still halten (Slowloris) - bis dem
+# Empfaenger die Dateideskriptoren ausgingen und auch echte Geraete nicht mehr
+# liefern konnten. Daher: hoechstens so viele Verbindungen insgesamt und je
+# Absender, und eine Verbindung ohne Zeile in dieser Zeit wird geschlossen
+# (Geraete mit dauerhafter Verbindung bauen sie beim naechsten Ereignis neu auf).
+TCP_MAX_CONNECTIONS = int(os.getenv('SYSLOG_TCP_MAX_CONNECTIONS', '1000'))
+TCP_MAX_PER_SOURCE = int(os.getenv('SYSLOG_TCP_MAX_PER_SOURCE', '50'))
+TCP_IDLE_TIMEOUT = float(os.getenv('SYSLOG_TCP_IDLE_TIMEOUT', '900'))
+_tcp_open: Dict[str, int] = {}
+_tcp_rejected_logged_at = 0.0
+
+
+def _tcp_admit(ip: str) -> bool:
+    """Darf diese Verbindung bleiben? Zaehlt sie bei Ja mit."""
+    global _tcp_rejected_logged_at
+    total = sum(_tcp_open.values())
+    if total >= TCP_MAX_CONNECTIONS or _tcp_open.get(ip, 0) >= TCP_MAX_PER_SOURCE:
+        now = time.monotonic()
+        if now - _tcp_rejected_logged_at > 60:
+            _tcp_rejected_logged_at = now
+            logger.warning("TCP-Verbindung von %s abgewiesen: %s offen (davon %s von diesem Absender)",
+                           ip, total, _tcp_open.get(ip, 0))
+        return False
+    _tcp_open[ip] = _tcp_open.get(ip, 0) + 1
+    return True
+
+
+def _tcp_release(ip: str) -> None:
+    left = _tcp_open.get(ip, 0) - 1
+    if left > 0:
+        _tcp_open[ip] = left
+    else:
+        _tcp_open.pop(ip, None)
+
+
 async def handle_tcp(reader, writer, parser: SyslogParser, db: DatabaseManager):
     addr = writer.get_extra_info('peername')
     ip   = addr[0] if addr else 'unknown'
+    if not _tcp_admit(ip):
+        writer.close()
+        return
     try:
         while True:
-            data = await reader.readline()
+            try:
+                data = await asyncio.wait_for(reader.readline(), timeout=TCP_IDLE_TIMEOUT)
+            except asyncio.TimeoutError:
+                break                       # still zu lange - Platz fuer andere
             if not data:
                 break
             msg = data.decode('utf-8', errors='replace').replace('\x00', '').strip()
@@ -789,6 +831,7 @@ async def handle_tcp(reader, writer, parser: SyslogParser, db: DatabaseManager):
         # z.B. eine Zeile ueber 64 KiB (readline-Grenze)
         logger.warning("TCP-Verbindung von %s beendet: %s", ip, e)
     finally:
+        _tcp_release(ip)
         writer.close()
 
 

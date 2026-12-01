@@ -9,6 +9,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **API-Doku hinter Anmeldung** (`app/main.py`): FastAPI liefert Doku und Schema nicht mehr selbst aus. Eigene Routen für `/api/docs`, `/api/redoc`, `/api/openapi.json` nehmen ein Ticket (Zweck `api-docs`, wie es die Oberfläche unter „Über“ schon schickte – geprüft wurde es bisher nicht), ein Doku-Cookie (`rimperio_docs`, HttpOnly, SameSite=Strict, Pfad `/api`, 1 h) oder einen Bearer-Token eines Betreiber-Admins. Ohne: 401.
 - **Einmal-Tickets** (`app/auth.py`): Tickets tragen eine `jti`; `admin_from_token` löst jede nur einmal ein (Merkliste im Speicher bis zum Ablauf). Ein abgelehntes Ticket (falscher Zweck/Benutzer) wird dabei nicht verbraucht.
 - **Tests:** `tests/test_security_hardening.py`.
+- **Server-Installer** (`install.sh`): die `.env` (Datenbank-Passwort, JWT-Secret, Startpasswort) entsteht mit Rechten 600 – vorher kurz mit den Vorgaberechten (meist 644) geschrieben und erst danach eingeschränkt.
 
 ## 0.8.0 — Single Sign-on für die App
 

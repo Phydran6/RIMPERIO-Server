@@ -21,7 +21,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Tickets wirklich einmalig:** Ein Ticket für Konsole, Ereignisströme oder Downloads gilt genau einmal – ein aus
   einem Proxy-Protokoll gefischtes Ticket bringt nichts mehr.
 - **Links aus fremden Quellen** (Sicherheitshinweise, KI-Quellen, Geräte-Adressen) werden nur noch als http(s)/mailto
-  verlinkt. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+  verlinkt.
+- **Syslog über TCP begrenzt:** Höchstens 1000 Verbindungen (50 je Absender), stille Verbindungen schließen nach
+  15 Minuten – vorher konnte jeder im Netz den Empfänger mit offen gehaltenen Verbindungen lahmlegen.
+- **Agent-Installer prüfen Prüfsummen:** Das Release legt zu jedem Agent-Programm eine `.sha256` ab; die Installer
+  für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
+- **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
+  [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
 
 ## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
 
