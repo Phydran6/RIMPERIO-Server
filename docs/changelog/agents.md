@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.11.0 — Windows: Tray-Programm, Startmenü, Logo überall
+## 0.12.0 — Windows: Tray-Programm, Startmenü, Logo überall
 
 ### Added
 - **Tray-Programm** (`cmd/rimperio-tray`, nur Windows, `fyne.io/systray`, ohne CGO, `-H windowsgui`): RIMPERIO-Logo im Infobereich; Menü mit Dienst-Zustand (über `OpenSCManager`/`SERVICE_QUERY_STATUS`, ohne Adminrechte), Server, letzter Meldung, *Weboberfläche öffnen* (nur http/https), *Dienst neu starten* (`rimperio-agent.exe restart` per `runas`), *Info*, *Symbol ausblenden*. Eine Instanz je Sitzung (Mutex `Local\RIMPERIO-Tray`), beendet sich in Sitzung 0. Manifest: `asInvoker`, PerMonitorV2.
@@ -16,7 +16,27 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 ### Changed
 - **Logo** nach `internal/brand/rimperio.ico` (vorher `installer/windows/rimperio.ico`), jetzt mit 16, 20, 24, 32, 40, 48, 64 und 256 px; `docs/brand/make-ico.mjs` rechnet die Größen selbst (ohne Abhängigkeiten).
 - `build-agent.ps1` baut `rimperio-agent.exe` und `rimperio-tray.exe` (beide mit Versions-Ressource und Logo), `build-msi.ps1` packt und signiert beide; das Release hängt `rimperio-tray.exe` mit an, die SignPath-Konfiguration `agent-exe` signiert beide.
-- `install-agent.ps1`: lädt zusätzlich `rimperio-tray.exe`, legt Startmenü-Eintrag und Autostart an (`-NoTray`, `-TrayUrl`); `rimperio-agent uninstall` (ohne MSI) beendet das Tray und entfernt beides wieder.
+- `install-agent.ps1`: lädt zusätzlich `rimperio-tray.exe` (gegen `rimperio-tray.exe.sha256` geprüft, gleiche Funktion wie für den Agent), legt Startmenü-Eintrag und Autostart an (`-NoTray`, `-TrayUrl`); `rimperio-agent uninstall` (ohne MSI) beendet das Tray und entfernt beides wieder.
+
+## 0.11.0 — Prüfsummen beim Installieren
+
+### Security
+- **Release mit Prüfsummen** (`.github/workflows/agent-release.yml`): zu jedem Linux-Programm, zu `rimperio-agent.exe` und `rimperio-agent.msi` liegt `<datei>.sha256` im Release (Windows nach dem Signieren erzeugt).
+- **`installer/linux/install-agent.sh`:** prüft den Download gegen `<url>.sha256`, **bevor** das Programm als root zum ersten Mal startet (`version`-Abfrage). Passt sie nicht: Abbruch, Datei gelöscht. Fehlt sie (ältere Releases, eigener Spiegel über `RIMPERIO_BASE_URL`): Hinweis und weiter.
+- **`installer/windows/install-agent.ps1`:** lädt erst in eine Zwischendatei, prüft dort die Prüfsumme und ersetzt erst dann das Programm des Dienstes.
+- Durchgesehen ohne Befund: Weiterleitung (`relay.go`, nur LAN-Ziele, je Verbindung geprüft), Tunnel (nur Ports 3389/5900), DSM-Seite (`dsmui.go`, html/template, Token gegen DSM-Sitzung), Rechte der Konfiguration (0600/0700 bzw. ACL nur SYSTEM/Administratoren).
+
+## 0.11.0 — Agent per Active Directory (GPO)
+
+### Added
+- **`Install-RimperioAgent.ps1`** (Computer-Startskript, `server/backend/app/assets/gpo/`): installiert den Agent per MSI, wenn der Dienst fehlt (MSI erst lokal kopiert), aktualisiert ihn, wenn das MSI in der Freigabe neuer ist als das installierte (danach Schlüssel aus der Registry gelöscht), startet einen angehaltenen Dienst, sonst nichts. Standort fest oder AD-Standort, Domänencontroller optional ausgelassen, Exitcode 1618 → nächster Start. Protokoll `ProgramData\RIMPERIO-GPO\gpo-install.log` (Schlüssel maskiert) und Ereignisanzeige, Quelle „RIMPERIO GPO“.
+- **`Deploy-RimperioGpo.ps1`** (einmal auf dem DC): Ordner in NETLOGON mit Rechten per SID (Domänencomputer bzw. Gruppe + Domänencontroller lesen, SYSTEM/Administratoren/Domänen-Admins voll, Vererbung aus), GPO mit Startskript (`scripts.ini`, `gPCMachineExtensionNames`, Versionszähler in AD und `GPT.INI`), „immer auf das Netzwerk warten“ und 60 s Start-Wartezeit, Benutzerteil aus, Verknüpfung mit OUs (DN oder Name, sonst Auswahl), optional Sicherheitsfilter; `-Remove` nimmt alles wieder heraus. Zeigt die Signatur des MSI.
+- **CI:** beide Skripte durch den Parser von PowerShell 7 und Windows PowerShell 5.1; das Startskript installiert das frisch gebaute MSI aus einer nachgebauten Freigabe, ein zweiter Lauf ändert nichts, ein angehaltener Dienst wird wieder gestartet.
+
+## 0.11.0
+
+### Fixed
+- **`install-agent.ps1`:** Der Einzeiler im Kopf zeigte auf `main/installer/windows/…` (404), richtig ist `main/agent/installer/windows/…`; Verweis auf `agent/installer/README.md` korrigiert. Der Installer läuft jetzt auch über WinRM (Einbinden aus der Netzwerksuche).
 
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 

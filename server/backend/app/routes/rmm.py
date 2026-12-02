@@ -21,11 +21,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, diskguard, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, diskguard, gpopackage, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -1005,3 +1006,64 @@ async def put_thresholds(data: ThresholdsIn, db: AsyncSession = Depends(get_db),
     saved = await rmm.set_thresholds(db, data.model_dump())
     rmm.record("settings.thresholds", "RMM-Schwellen geändert.", actor=user.username, **saved)
     return saved
+
+
+# -----------------------------------------------------------------------------
+# Active Directory: Agent per Gruppenrichtlinie (GPO-Paket)
+# -----------------------------------------------------------------------------
+class GpoPackageIn(BaseModel):
+    server: str = Field(default="", max_length=300, description="Leer = Adresse, unter der RIMPERIO gerade erreicht wird")
+    site: str = Field(default="Standard", max_length=100)
+    site_from_ad: bool = Field(default=False, description="Standort = AD-Standort des Rechners (Sites and Services)")
+    insecure: bool = False
+    upgrade: bool = Field(default=True, description="Ältere Agents beim Start per MSI aktualisieren")
+    skip_domain_controllers: bool = False
+    gpo_name: str = Field(default="RIMPERIO Agent", max_length=64)
+    share_folder: str = Field(default="RIMPERIO", max_length=64)
+    expires_days: int = Field(default=365, ge=1, le=5 * 365)
+    max_uses: int = Field(default=500, ge=1, le=10000)
+    allowed_cidrs: str = Field(default="", max_length=500, description="Nur aus diesen Netzen anmelden, z.B. '10.0.0.0/8'")
+
+
+@router.post("/gpo-package")
+async def gpo_package(data: GpoPackageIn, request: Request, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_admin)) -> Response:
+    """ZIP für den Domänencontroller: MSI, Startskript, Einrichtungsskript (GPO) und
+    Konfiguration mit einer eigenen Einladung. Der Agent installiert sich danach beim
+    Start jedes Rechners in den verknüpften OUs selbst."""
+    import ipaddress
+    from .. import public_url
+
+    server = (data.server or "").strip().rstrip("/") or public_url.base_url(request).rstrip("/")
+    if not server.startswith(("http://", "https://")) or any(c in server for c in (" ", '"', "'", "\\")):
+        raise HTTPException(status_code=422, detail="Server-Adresse mit http:// oder https:// angeben.")
+    gpo_name = data.gpo_name.strip() or "RIMPERIO Agent"
+    folder = data.share_folder.strip() or "RIMPERIO"
+    if not gpopackage.SAFE_NAME.match(gpo_name):
+        raise HTTPException(status_code=422, detail="GPO-Name: Buchstaben, Ziffern, Leerzeichen und . _ - ( ) – höchstens 64 Zeichen.")
+    if not gpopackage.SAFE_FOLDER.match(folder):
+        raise HTTPException(status_code=422, detail="Ordnername: Buchstaben, Ziffern und . _ - – ohne Leerzeichen.")
+    site = (data.site or "").strip().replace('"', "") or "Standard"
+    cidrs = [c.strip() for c in data.allowed_cidrs.replace(";", ",").split(",") if c.strip()]
+    for c in cidrs:
+        try:
+            ipaddress.ip_network(c, strict=False)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=f"Netzbereich '{c}' ist ungültig.") from exc
+
+    row, secret = await tokens.create(
+        db, name=f"GPO {gpo_name}"[:100], kind="enroll", allowed_cidrs=",".join(cidrs),
+        expires_in_hours=data.expires_days * 24, max_uses=data.max_uses, created_by=user.username,
+        note=f"Für die Verteilung per Active Directory (GPO '{gpo_name}', Ordner NETLOGON\\{folder}) erzeugt.")
+    await db.commit()
+    cfg = gpopackage.config(server, secret, site=site, site_from_ad=data.site_from_ad, insecure=data.insecure,
+                            upgrade=data.upgrade, skip_domain_controllers=data.skip_domain_controllers,
+                            gpo_name=gpo_name, share_folder=folder, invite_expires=row.expires_at)
+    pkg = await gpopackage.build_zip(cfg)
+    rmm.record("gpo.package", f"GPO-Paket „{gpo_name}“ erzeugt (Einladung {row.prefix}…, "
+               f"{data.max_uses} Rechner, {data.expires_days} Tage"
+               + ("" if pkg["msi"] else ", ohne MSI – lädt das Skript") + ").",
+               actor=user.username, target=gpo_name, token_prefix=row.prefix)
+    return Response(content=pkg["data"], media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{pkg["filename"]}"',
+                             "X-Rimperio-Msi": "1" if pkg["msi"] else "0", "Cache-Control": "no-store"})

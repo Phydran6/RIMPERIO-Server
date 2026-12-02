@@ -3,7 +3,9 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Ein NAS im Detail: Gesamtzustand, Speicher, Platten,
-                   Updates (DSM und Pakete) samt Automatik, Hyper Backup, SNMP,
+                   Updates (DSM und Pakete) samt Automatik, Container (Container
+                   Manager / TrueNAS-Apps: Start, Stopp, Neustart, Image-Updates,
+                   Compose-Projekte aendern), Hyper Backup, SNMP,
                    Einrichtungs-Pruefung und Vorgaenge.
      ============================================================================== -->
 <template>
@@ -18,7 +20,7 @@
         </h1>
         <p v-if="n" class="page-subtitle">{{ n.model || n.vendor_label }} · {{ n.firmware || '–' }} ·
           <span v-if="n.via_agent_id" class="rmm-code">{{ n.url }}</span>
-          <a v-else :href="n.url" target="_blank" rel="noopener" class="rmm-code">{{ n.url }}</a>
+          <a v-else :href="$safeUrl(n.url)" target="_blank" rel="noopener" class="rmm-code">{{ n.url }}</a>
           <template v-if="n.via_agent"> · über Agent <router-link :to="`/rmm/agents/${n.via_agent.agent_uid}`">{{ n.via_agent.hostname }}</router-link></template>
           · gelesen {{ fmtAgo(n.last_ok_at) }}</p>
       </div>
@@ -148,6 +150,89 @@
         </div>
       </section>
 
+      <!-- Container (Container Manager / TrueNAS-Apps) -->
+      <section v-if="['synology', 'truenas'].includes(n.vendor)" class="card">
+        <div class="card-header">
+          <h2 class="card-title">{{ n.vendor === 'truenas' ? 'Apps' : 'Container' }}
+            <span v-if="ct.supported" class="rmm-muted">{{ ct.engine }} · {{ (ct.items || []).length }}</span></h2>
+          <span v-if="ctUpdates.length" class="badge badge-warning">{{ ctUpdates.length }} mit neuem Image</span>
+        </div>
+        <div class="card-body space-y-3">
+          <p v-if="!ct.read_at" class="rmm-muted">Noch nicht gelesen – „Neu lesen“ oben.</p>
+          <p v-else-if="!ct.supported" class="rmm-muted">{{ ct.reason }}</p>
+          <template v-else>
+            <p v-for="(e, k) in ct.errors || {}" :key="k" class="rmm-note is-error">{{ k }}: {{ e }}</p>
+            <div class="rmm-table-wrap">
+              <table class="table">
+                <thead><tr>
+                  <th v-if="auth.isAdmin" style="width:2rem"><input type="checkbox" :disabled="!ctUpdates.length" :checked="ctSelected.length && ctSelected.length === ctUpdates.length"
+                    @change="ctSelected = $event.target.checked ? ctUpdates.map(c => c.name) : []" /></th>
+                  <th>{{ n.vendor === 'truenas' ? 'App' : 'Container' }}</th><th>Image</th><th>Zustand</th><th>Update</th><th></th></tr></thead>
+                <tbody>
+                  <tr v-if="!(ct.items || []).length"><td colspan="6" class="rmm-muted">Keine Container.</td></tr>
+                  <tr v-for="c in ct.items || []" :key="c.name">
+                    <td v-if="auth.isAdmin"><input v-if="c.update && !c.package" v-model="ctSelected" type="checkbox" :value="c.name" /></td>
+                    <td><strong>{{ c.title || c.name }}</strong>
+                      <div class="rmm-muted">
+                        <span v-if="c.project">Projekt {{ c.project }}</span>
+                        <span v-if="c.package">gehört zu einem DSM-Paket</span>
+                        <span v-if="c.version">Version {{ c.version }}</span>
+                        <span v-if="auto.container_exclude?.includes(c.name)" class="badge badge-neutral">nie automatisch</span>
+                      </div></td>
+                    <td class="rmm-code nd-image">{{ c.image || '–' }}</td>
+                    <td><span class="badge" :class="c.running ? 'badge-success' : BAD_CT.includes(c.status) ? 'badge-danger' : 'badge-neutral'">{{ CT_STATUS[c.status] || c.status || '–' }}</span>
+                      <div v-if="c.uptime" class="rmm-muted">{{ c.uptime }}</div></td>
+                    <td>
+                      <span v-if="c.update" class="badge badge-warning" :title="CT_SOURCE[c.update_source] || ''">
+                        {{ c.available ? '→ ' + c.available : 'neues Image' }}</span>
+                      <span v-else-if="c.update === false" class="rmm-muted">aktuell</span>
+                      <span v-else class="rmm-muted" :title="c.update_info || ''">unbekannt</span>
+                    </td>
+                    <td class="rmm-actions" style="justify-content:flex-end">
+                      <template v-if="auth.isAdmin && !c.package">
+                        <button v-if="c.running" class="btn btn-secondary btn-sm" :disabled="busy || d.busy" @click="ctAction(c, 'restart')">Neustart</button>
+                        <button v-if="c.running" class="btn btn-ghost btn-sm" :disabled="busy || d.busy" @click="ctAction(c, 'stop')">Anhalten</button>
+                        <button v-else class="btn btn-secondary btn-sm" :disabled="busy || d.busy" @click="ctAction(c, 'start')">Starten</button>
+                      </template>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div v-if="auth.isAdmin && ctUpdates.length" class="rmm-actions">
+              <button class="btn btn-primary btn-sm" :disabled="busy || d.busy || !ctSelected.length" @click="runContainers">{{ ctSelected.length }} aktualisieren</button>
+              <span class="rmm-muted">{{ n.vendor === 'truenas' ? 'Neue App-Version bzw. neue Images, dann neu bereitgestellt.'
+                : 'Neues Image laden, Container neu erzeugen (über Container Manager bzw. das Projekt).' }}</span>
+            </div>
+
+            <!-- Projekte (Compose) -->
+            <template v-if="(ct.projects || []).length">
+              <h3 class="nd-sub">Projekte (Compose)</h3>
+              <div class="rmm-table-wrap">
+                <table class="table">
+                  <thead><tr><th>Projekt</th><th>Zustand</th><th>Container</th><th></th></tr></thead>
+                  <tbody>
+                    <tr v-for="p in ct.projects" :key="p.id">
+                      <td><strong>{{ p.name }}</strong><div class="rmm-muted rmm-code">{{ p.path }}</div></td>
+                      <td><span class="badge" :class="p.status === 'running' ? 'badge-success' : 'badge-neutral'">{{ CT_STATUS[p.status] || p.status || '–' }}</span></td>
+                      <td class="rmm-muted">{{ (p.containers || []).join(', ') || '–' }}</td>
+                      <td class="rmm-actions" style="justify-content:flex-end">
+                        <template v-if="auth.isAdmin">
+                          <button v-if="p.status === 'running'" class="btn btn-secondary btn-sm" :disabled="busy || d.busy" @click="projAction(p, 'restart')">Neustart</button>
+                          <button v-if="p.status === 'running'" class="btn btn-ghost btn-sm" :disabled="busy || d.busy" @click="projAction(p, 'stop')">Anhalten</button>
+                          <button v-else class="btn btn-secondary btn-sm" :disabled="busy || d.busy" @click="projAction(p, 'start')">Starten</button>
+                          <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openProject(p)">Compose bearbeiten</button>
+                        </template>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </template>
+          </template>
+        </div>
+      </section>
+
       <!-- Automatik -->
       <section class="card">
         <div class="card-header"><h2 class="card-title">Automatik & Wartungsfenster</h2></div>
@@ -160,6 +245,10 @@
             <select v-model="autoForm.packages" class="select" :disabled="!auth.isAdmin">
               <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">im Fenster installieren</option>
             </select></label>
+          <label v-if="['synology', 'truenas'].includes(n.vendor)">Container-Updates
+            <select v-model="autoForm.containers" class="select" :disabled="!auth.isAdmin">
+              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">im Fenster installieren</option>
+            </select></label>
           <div class="is-wide nd-days">
             <span class="rmm-muted">Tage:</span>
             <label v-for="(dn, i) in DAYS" :key="i" class="pol-check"><input v-model="autoForm.days" type="checkbox" :value="i" :disabled="!auth.isAdmin" /> {{ dn }}</label>
@@ -169,7 +258,13 @@
           <label class="pol-check"><input v-model="autoForm.dsm_major" type="checkbox" :disabled="!auth.isAdmin" /> auch Hauptversionen automatisch (nicht empfohlen)</label>
           <label class="pol-check"><input v-model="autoForm.backup_config_first" type="checkbox" :disabled="!auth.isAdmin" /> vorher Konfiguration sichern (Backup-Auftrag „NAS-Konfiguration“)</label>
           <label class="is-wide">Pakete nie automatisch (IDs, Komma)<input v-model="excludeText" class="input" placeholder="z. B. Docker, SynologyDrive" :disabled="!auth.isAdmin" /></label>
-          <p class="is-wide rmm-muted">Reihenfolge im Fenster: zuerst Pakete, an einem späteren Fenster-Tag DSM. Nach einem DSM-Update wartet RIMPERIO
+          <template v-if="['synology', 'truenas'].includes(n.vendor)">
+            <label class="is-wide">Container nie automatisch (Namen, Komma)<input v-model="ctExcludeText" class="input" placeholder="z. B. plex, homeassistant" :disabled="!auth.isAdmin" /></label>
+            <label v-if="n.vendor === 'synology'" class="pol-check is-wide"><input v-model="autoForm.container_recreate" type="checkbox" :disabled="!auth.isAdmin" />
+              einzelne Container (ohne Projekt) neu erzeugen, falls Container Manager das nicht selbst kann: Einstellungen
+              exportieren, löschen, neu anlegen – Daten in eingebundenen Ordnern bleiben</label>
+          </template>
+          <p class="is-wide rmm-muted">Reihenfolge im Fenster: zuerst Pakete, dann Container, danach DSM. Nach einem DSM-Update wartet RIMPERIO
             den Neustart ab und prüft die Version. Ergebnis als Meldung (auch in der App).</p>
           <div v-if="auth.isAdmin" class="is-wide rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy" @click="saveAuto">Speichern</button></div>
         </div>
@@ -300,6 +395,26 @@
       </div>
     </div>
 
+    <!-- Compose-Projekt bearbeiten -->
+    <div v-if="proj" class="modal-backdrop" @click.self="proj = null">
+      <div class="modal max-w-4xl">
+        <div class="card-header"><h2 class="card-title">Projekt {{ proj.name }} <span class="rmm-muted rmm-code">{{ proj.path }}</span></h2>
+          <button class="btn-icon" aria-label="Schließen" @click="proj = null"><AppIcon name="close" :size="18" /></button></div>
+        <div class="card-body space-y-3">
+          <p v-if="proj.loading" class="rmm-muted">Lade Compose-Datei vom NAS …</p>
+          <template v-else>
+            <textarea v-model="proj.content" class="input nd-yaml" spellcheck="false" rows="22" />
+            <label class="pol-check"><input v-model="proj.restart" type="checkbox" /> danach Projekt neu starten (Änderungen greifen)</label>
+            <p v-if="proj.error" class="rmm-note is-error">{{ proj.error }}</p>
+            <div class="rmm-actions">
+              <button class="btn btn-primary btn-sm" :disabled="busy || d.busy || proj.content === proj.original || !proj.content.trim()" @click="saveProject">Speichern</button>
+              <button class="btn btn-ghost btn-sm" @click="proj = null">Abbrechen</button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
     <!-- Neu anmelden -->
     <div v-if="relogin" class="modal-backdrop" @click.self="relogin = null">
       <div class="modal max-w-2xl">
@@ -339,6 +454,9 @@ const relogin = ref(null)
 const autoForm = ref({})
 const relayAgents = ref([])
 const excludeText = ref('')
+const ctExcludeText = ref('')
+const ctSelected = ref([])
+const proj = ref(null)
 let timer = null
 
 const STATUS = {
@@ -346,7 +464,13 @@ const STATUS = {
   down: ['badge-danger', 'nicht erreichbar'], unknown: ['badge-neutral', 'ungeprüft'],
 }
 const CHECK = { ok: 'badge-success', warn: 'badge-warning', fail: 'badge-danger', info: 'badge-primary' }
-const JOB = { dsm_update: 'DSM-Update', package_update: 'Paket-Updates', snmp_enable: 'SNMP einschalten', config_backup: 'Konfiguration sichern' }
+const JOB = { dsm_update: 'DSM-Update', package_update: 'Paket-Updates', snmp_enable: 'SNMP einschalten', config_backup: 'Konfiguration sichern',
+  container_update: 'Container-Updates', container_action: 'Container', project_action: 'Projekt', project_save: 'Projekt ändern' }
+const CT_STATUS = { running: 'läuft', stopped: 'angehalten', exited: 'beendet', created: 'angelegt', paused: 'pausiert',
+  restarting: 'startet ständig neu', dead: 'tot', crashed: 'abgestürzt', deploying: 'wird bereitgestellt', error: 'Fehler' }
+const BAD_CT = ['dead', 'restarting', 'crashed', 'error', 'unhealthy']
+const CT_SOURCE = { container_manager: 'laut Container Manager', registry: 'laut Registry (Abdruck verglichen)',
+  catalog: 'neue Version im TrueNAS-Katalog', images: 'neue Images für die installierte Version' }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 
 const n = computed(() => d.value?.id ? d.value : null)
@@ -356,6 +480,8 @@ const load = computed(() => st.value.load || {})
 const cert = computed(() => st.value.certificate || null)
 const upd = computed(() => d.value?.updates || {})
 const auto = computed(() => d.value?.automation || {})
+const ct = computed(() => st.value.containers || {})
+const ctUpdates = computed(() => (ct.value.items || []).filter(c => c.update && !c.package))
 
 function fmtBytes(v) {
   if (v == null || isNaN(v)) return '–'
@@ -371,6 +497,8 @@ async function loadData() {
     d.value = await auth.api(`/api/nas/${route.params.id}`)
     autoForm.value = { ...d.value.automation, days: [...(d.value.automation?.days || [])] }
     excludeText.value = (d.value.automation?.exclude || []).join(', ')
+    ctExcludeText.value = (d.value.automation?.container_exclude || []).join(', ')
+    ctSelected.value = ctSelected.value.filter(name => ctUpdates.value.some(c => c.name === name))
     error.value = ''
     clearTimeout(timer)
     if (d.value.busy || (d.value.jobs || []).some(j => j.status === 'running')) timer = setTimeout(loadData, 5000)
@@ -429,12 +557,55 @@ async function runPackages() {
   if (!confirm(`${selected.value.length} Paket(e) auf „${n.value.name}“ aktualisieren? Betroffene Dienste starten dabei kurz neu.`)) return
   await guard(async () => { await auth.api(`/api/nas/${n.value.id}/update`, { method: 'POST', body: { what: 'packages', packages: selected.value } }); notice.value = 'Paket-Updates gestartet.'; selected.value = []; await loadData() })
 }
+const ACTION_TEXT = { start: 'starten', stop: 'anhalten', restart: 'neu starten' }
+async function ctAction(c, action) {
+  if (action !== 'start' && !confirm(`„${c.title || c.name}“ auf „${n.value.name}“ ${ACTION_TEXT[action]}?`)) return
+  await guard(async () => {
+    await auth.api(`/api/nas/${n.value.id}/containers/${encodeURIComponent(c.name)}/action`, { method: 'POST', body: { action } })
+    notice.value = `${c.title || c.name}: ${ACTION_TEXT[action]} – Fortschritt unter Vorgänge.`
+    await loadData()
+  })
+}
+async function runContainers() {
+  if (!confirm(`${ctSelected.value.length} Container auf „${n.value.name}“ aktualisieren? Sie starten dabei neu.`)) return
+  await guard(async () => {
+    await auth.api(`/api/nas/${n.value.id}/update`, { method: 'POST', body: { what: 'containers', containers: ctSelected.value } })
+    notice.value = 'Container-Updates gestartet – Fortschritt unter Vorgänge.'; ctSelected.value = []; await loadData()
+  })
+}
+async function projAction(p, action) {
+  if (action !== 'start' && !confirm(`Projekt „${p.name}“ ${ACTION_TEXT[action]}? Alle Container darin sind dabei kurz weg.`)) return
+  await guard(async () => {
+    await auth.api(`/api/nas/${n.value.id}/projects/${encodeURIComponent(p.id)}/action`, { method: 'POST', body: { action } })
+    notice.value = `Projekt ${p.name}: ${ACTION_TEXT[action]} – Fortschritt unter Vorgänge.`
+    await loadData()
+  })
+}
+async function openProject(p) {
+  proj.value = { ...p, loading: true, content: '', original: '', restart: true, error: '' }
+  try {
+    const r = await auth.api(`/api/nas/${n.value.id}/projects/${encodeURIComponent(p.id)}`)
+    proj.value = { ...proj.value, loading: false, content: r.content, original: r.content }
+  } catch (e) { proj.value = { ...proj.value, loading: false, error: e.message } }
+}
+async function saveProject() {
+  const p = proj.value
+  if (!confirm(`Compose-Datei von „${p.name}“ ersetzen${p.restart ? ' und das Projekt neu starten' : ''}?`)) return
+  busy.value = true
+  try {
+    await auth.api(`/api/nas/${n.value.id}/projects/${encodeURIComponent(p.id)}`, { method: 'PUT', body: { content: p.content, restart: p.restart } })
+    proj.value = null
+    notice.value = `Projekt ${p.name}: Änderung läuft – Fortschritt unter Vorgänge.`
+    await loadData()
+  } catch (e) { p.error = e.message } finally { busy.value = false }
+}
 async function runTask(t) {
   await guard(async () => { await auth.api(`/api/nas/${n.value.id}/backup-tasks/${t.id}/run`, { method: 'POST' }); notice.value = `Hyper Backup „${t.name}“ gestartet.` })
 }
 async function saveAuto() {
   await guard(async () => {
-    const automation = { ...autoForm.value, exclude: excludeText.value.split(',').map(s => s.trim()).filter(Boolean) }
+    const list = t => t.split(',').map(s => s.trim()).filter(Boolean)
+    const automation = { ...autoForm.value, exclude: list(excludeText.value), container_exclude: list(ctExcludeText.value) }
     d.value = { ...d.value, ...(await auth.api(`/api/nas/${n.value.id}`, { method: 'PUT', body: {
       name: n.value.name, site: n.value.site, verify_tls: n.value.verify_tls, enabled: n.value.enabled,
       poll_interval_sec: n.value.poll_interval_sec, automation } })) }
@@ -494,5 +665,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 .nd-way { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; padding: .75rem; border: 1px solid var(--color-border); border-radius: var(--radius); }
 .nd-days { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; }
 .nd-pkgs { display: flex; flex-wrap: wrap; gap: .35rem; }
+.nd-sub { font-size: .9rem; font-weight: 600; margin: .5rem 0 0; }
+.nd-image { max-width: 18rem; overflow-wrap: anywhere; font-size: .8rem; }
+.nd-yaml { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; line-height: 1.4; white-space: pre; }
 .nd-changelog { white-space: pre-wrap; font-size: .8rem; max-width: 36rem; max-height: 12rem; overflow: auto; }
 </style>

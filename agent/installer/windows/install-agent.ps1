@@ -2,7 +2,7 @@
   Datei:        install-agent.ps1
   Projekt:      RIMPERIO - Agent
   Autor:        Phydran6
-  Version:      2026.12.01.12.00.00
+  Version:      2026.12.02.12.30.00
 
   Beschreibung: Schnelle Einrichtung eines Windows-Agents ohne MSI: laedt die
                 (signierte) rimperio-agent.exe, legt sie nach "Program Files\RIMPERIO
@@ -23,7 +23,7 @@
       -Server https://rmm.example.de -Secret GEHEIMNIS -Site Buero
 
   Oder als Einzeiler (Platzhalter ersetzen):
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/installer/windows/install-agent.ps1))) `
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer/windows/install-agent.ps1))) `
       -Server https://rmm.example.de -Secret GEHEIMNIS
 #>
 [CmdletBinding()]
@@ -52,14 +52,46 @@ if (-not $admin) { throw "Bitte als Administrator ausfuehren." }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exe = Join-Path $InstallDir "rimperio-agent.exe"
 
+# Laedt $Url nach $Target - erst in eine Zwischendatei, die gegen die
+# Pruefsumme aus dem Release (<datei>.sha256) geprueft wird; erst danach
+# ersetzt sie das Programm. Fehlt die Pruefsumme (aeltere Releases, eigener
+# Spiegel): Hinweis. Passt sie nicht: Abbruch.
+function Get-VerifiedFile([string]$Url, [string]$Target) {
+    $download = "$Target.download"
+    Remove-Item $download -Force -ErrorAction SilentlyContinue
+    Invoke-WebRequest -Uri $Url -OutFile $download -UseBasicParsing
+
+    $expected = $null
+    try {
+        $sumText = (Invoke-WebRequest -Uri "$Url.sha256" -UseBasicParsing).Content
+        if ($sumText -is [byte[]]) { $sumText = [Text.Encoding]::ASCII.GetString($sumText) }
+        $expected = ($sumText.Trim() -split '\s+')[0].ToLower()
+    } catch {
+        Write-Warning "Zu $Url gibt es keine Pruefsumme - Download nicht gegengeprueft."
+    }
+    if ($expected) {
+        if ($expected -notmatch '^[0-9a-f]{64}$') {
+            Remove-Item $download -Force -ErrorAction SilentlyContinue
+            throw "Die Pruefsumme zu $Url ist unlesbar - Installation abgebrochen."
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 $download).Hash.ToLower()
+        if ($actual -ne $expected) {
+            Remove-Item $download -Force -ErrorAction SilentlyContinue
+            throw "Pruefsumme stimmt nicht (erwartet $expected, erhalten $actual) - Download beschaedigt oder veraendert. Installation abgebrochen."
+        }
+        Write-Host "Pruefsumme stimmt."
+    }
+    Move-Item -Force $download $Target
+}
+
 Write-Host "Lade Agent von $ExeUrl ..."
-Invoke-WebRequest -Uri $ExeUrl -OutFile $exe -UseBasicParsing
+Get-VerifiedFile $ExeUrl $exe
 
 # Hinweis zur Signatur (nur informativ).
 $sig = Get-AuthenticodeSignature $exe
 if ($sig.Status -ne "Valid") {
     Write-Warning "Die heruntergeladene Datei ist nicht gueltig signiert (Status: $($sig.Status))."
-    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe installer/README.md."
+    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe agent/installer/README.md."
 } else {
     Write-Host "Signatur gueltig: $($sig.SignerCertificate.Subject)"
 }
@@ -101,7 +133,7 @@ if (-not $NoTray) {
             $tray = Join-Path $InstallDir "rimperio-tray.exe"
             Get-Process -Name rimperio-tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Write-Host "Lade Tray-Programm von $TrayUrl ..."
-            Invoke-WebRequest -Uri $TrayUrl -OutFile $tray -UseBasicParsing
+            Get-VerifiedFile $TrayUrl $tray
             Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "RIMPERIO Agent" -Value "`"$tray`""
             $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\RIMPERIO Agent.lnk"
             $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)

@@ -215,8 +215,17 @@ async def guac_ws(websocket: WebSocket, sid: str, token: str = Query(...),
 
     async def fail(text: str) -> None:
         # Guacamole-Fehler: der Client zeigt die Meldung an.
-        await websocket.send_text(remote.encode("error", text, "519"))
-        await websocket.close()
+        try:
+            await websocket.send_text(remote.encode("error", text, "519"))
+            await websocket.close()
+        except Exception:                                           # Browser schon weg
+            pass
+
+    def release() -> None:
+        # Tunnel zum Rechner schliessen - auch wenn der Browser vorher gegangen ist.
+        s.to_agent.put_nowait(("ctl", {"type": "close"}))
+        s.to_agent.put_nowait(("eof", None))
+        s.closed.set()
 
     if not user or s is None or s.user != user.username or s.kind not in ("rdp", "vnc") or s.raw \
             or s.client_attached:
@@ -224,13 +233,41 @@ async def guac_ws(websocket: WebSocket, sid: str, token: str = Query(...),
         return
     s.used = True
     s.client_attached = True
-    try:
+
+    # Agent wecken, Tunnel, guacd-Handschlag: das kann bis zu ~40 s dauern.
+    # Guacamole-JS bricht nach 15 s Stille ab - darum solange "nop" schicken.
+    async def prepare():
         await remote.wait_agent(s)
-        g, server = await remote.open_guacd(s, width, height, dpi)
-    except RuntimeError as exc:
-        await fail(str(exc))
+        return await remote.open_guacd(s, width, height, dpi)
+
+    setup = asyncio.create_task(prepare())
+    browser_gone = False
+    while not setup.done():
+        await asyncio.wait({setup}, timeout=remote.KEEPALIVE)
+        if not setup.done():
+            try:
+                await websocket.send_text(remote.encode("nop"))
+            except Exception:                                       # Browser hat aufgegeben
+                browser_gone = True
+                break
+    if browser_gone:
+        setup.cancel()
+        try:
+            g, server = await setup                                 # schon fertig geworden?
+            g.close()
+            server.close()
+        except BaseException:                                       # Abbruch oder Fehler: egal
+            pass
+        release()
         return
-    await websocket.send_text(remote.encode("", s.id))         # Tunnel-ID (interne Anweisung)
+    try:
+        g, server = setup.result()
+    except Exception as exc:
+        if not isinstance(exc, RuntimeError):
+            logger.exception("Fernzugriff %s: Aufbau fehlgeschlagen", s.id[:6])
+        release()
+        await fail(str(exc) if isinstance(exc, RuntimeError) else "Verbindung fehlgeschlagen.")
+        return
 
     async def from_browser() -> None:
         buf = ""
@@ -258,25 +295,24 @@ async def guac_ws(websocket: WebSocket, sid: str, token: str = Query(...),
                 ins, buf, raws = remote.parse(buf)
                 if raws:
                     await websocket.send_text("".join(raws))
-            chunk = await g.reader.read(65536)
-            if not chunk:
+            text = await g.read_chunk()
+            if not text:
                 break
-            buf += chunk.decode("utf-8", errors="replace")
+            buf += text
 
-    tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser())]
+    tasks = []
     try:
+        await websocket.send_text(remote.encode("", s.id))     # Tunnel-ID (interne Anweisung)
+        tasks = [asyncio.create_task(from_browser()), asyncio.create_task(to_browser())]
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    except Exception:                                               # Browser weg
+        pass
     finally:
         for t in tasks:
             t.cancel()
-        try:
-            g.writer.close()
-        except Exception:                                           # defensiv
-            pass
+        g.close()
         server.close()
-        await s.to_agent.put(("ctl", {"type": "close"}))
-        await s.to_agent.put(("eof", None))
-        s.closed.set()
+        release()
         try:
             await websocket.close()
         except Exception:                                           # defensiv
@@ -362,12 +398,32 @@ async def tcp_ws(websocket: WebSocket, sid: str, token: str = Query(...)):
 # Vorbereitung auf dem Rechner (Windows)
 # -----------------------------------------------------------------------------
 ENABLE_RDP_PS = r"""
+$ErrorActionPreference = 'Stop'
+# Eine Gruppenrichtlinie (typisch auf Windows Server in der Domaene) schlaegt die
+# lokale Einstellung - dann hilft nur die GPO.
+$pol = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -ErrorAction SilentlyContinue
+if ($pol -and $pol.fDenyTSConnections -eq 1) {
+  throw 'Eine Gruppenrichtlinie verbietet Remotedesktop (fDenyTSConnections = 1) - bitte in der GPO erlauben.'
+}
 Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
 Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 1
 Set-Service -Name TermService -StartupType Automatic; Start-Service TermService
 # Keine Firewall-Freigabe nach aussen: RIMPERIO erreicht RDP ueber den Agent-Tunnel (127.0.0.1).
-$t = Test-NetConnection -ComputerName 127.0.0.1 -Port 3389 -WarningAction SilentlyContinue
-if ($t.TcpTestSucceeded) { 'RDP_READY' } else { throw 'Port 3389 antwortet nicht.' }
+# Der Listener braucht nach dem Einschalten ein paar Sekunden.
+$ok = $false
+for ($i = 0; $i -lt 15 -and -not $ok; $i++) {
+  try { $c = New-Object Net.Sockets.TcpClient; $c.Connect('127.0.0.1', 3389); $ok = $c.Connected; $c.Close() }
+  catch { Start-Sleep -Seconds 2 }
+}
+if ($ok) { 'RDP_READY'; return }
+$rdp = Get-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp'
+if ($rdp.LanAdapter -and $rdp.LanAdapter -ne 0) {
+  throw 'Port 3389 antwortet nicht auf 127.0.0.1: RDP ist an eine bestimmte Netzwerkkarte gebunden (LanAdapter). Bitte in der Remotedesktop-Konfiguration "Alle Netzwerkkarten" waehlen.'
+}
+if ($rdp.PortNumber -and $rdp.PortNumber -ne 3389) {
+  throw "RDP lauscht auf Port $($rdp.PortNumber) statt 3389 - der Tunnel erlaubt nur 3389."
+}
+throw 'Port 3389 antwortet nicht.'
 """
 
 

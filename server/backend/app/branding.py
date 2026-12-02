@@ -25,7 +25,7 @@ import re
 import shutil
 from datetime import datetime
 
-from .auth import get_current_admin
+from .auth import get_operator_admin
 from .models import User
 
 # =============================================================================
@@ -237,7 +237,7 @@ async def get_branding_config():
 
 
 @branding_router.put("/config", response_model=BrandingConfig)
-async def update_branding_config(config: BrandingConfig, _admin: User = Depends(get_current_admin)):
+async def update_branding_config(config: BrandingConfig, _admin: User = Depends(get_operator_admin)):
     """PUT /api/branding/config - Speichert Konfiguration (nur Admin)"""
     save_config(config)
     return config
@@ -288,7 +288,7 @@ def _remove_asset(name: Optional[str]) -> None:
 
 
 @branding_router.post("/upload/logo")
-async def upload_logo(file: UploadFile = File(...), _admin: User = Depends(get_current_admin)):
+async def upload_logo(file: UploadFile = File(...), _admin: User = Depends(get_operator_admin)):
     """POST /api/branding/upload/logo - Lädt Logo hoch (nur Admin)"""
     filename = await _store_upload(file, ['.png', '.jpg', '.jpeg', '.svg', '.webp'], "logo")
 
@@ -301,7 +301,7 @@ async def upload_logo(file: UploadFile = File(...), _admin: User = Depends(get_c
 
 
 @branding_router.post("/upload/favicon")
-async def upload_favicon(file: UploadFile = File(...), _admin: User = Depends(get_current_admin)):
+async def upload_favicon(file: UploadFile = File(...), _admin: User = Depends(get_operator_admin)):
     """POST /api/branding/upload/favicon - Lädt Favicon hoch (nur Admin)"""
     filename = await _store_upload(file, ['.ico', '.png', '.svg'], "favicon")
 
@@ -335,7 +335,7 @@ async def get_asset(filename: str):
 
 
 @branding_router.post("/reset")
-async def reset_branding(_admin: User = Depends(get_current_admin)):
+async def reset_branding(_admin: User = Depends(get_operator_admin)):
     """POST /api/branding/reset - Setzt auf Standardwerte zurück (nur Admin)"""
     if os.path.exists(ASSETS_DIR):
         for filename in os.listdir(ASSETS_DIR):

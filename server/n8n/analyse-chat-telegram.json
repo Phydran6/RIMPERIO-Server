@@ -1,0 +1,185 @@
+{
+  "name": "RIMPERIO Analyse-Chat (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -460,
+        0
+      ],
+      "id": "3f0d6a52-6a43-4c0e-9d6e-2b1f8f0c0a01",
+      "name": "Frage an den Bot",
+      "webhookId": "6c1f3a8e-2d55-4c9b-9a51-7c2e4d1b0a11",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b9e0c3a4-1f2d-4e5a-8b7c-0d1e2f3a4b5c",
+              "leftValue": "={{ String($json.message.chat.id) }}",
+              "rightValue": "REPLACE_WITH_ALLOWED_CHAT_ID",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        0
+      ],
+      "id": "3f0d6a52-6a43-4c0e-9d6e-2b1f8f0c0a02",
+      "name": "Chat freigeschaltet?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "REPLACE_WITH_YOUR_RIMPERIO_URL/api/webhook/REPLACE_WITH_WEBHOOK_ID/chat?token=REPLACE_WITH_WEBHOOK_TOKEN",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ question: $json.message.text, conversation: String($json.message.chat.id), reset: $json.message.text.trim().toLowerCase() === '/neu' }) }}",
+        "options": {
+          "timeout": 240000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -100
+      ],
+      "id": "3f0d6a52-6a43-4c0e-9d6e-2b1f8f0c0a03",
+      "name": "RIMPERIO prüft und fragt die KI"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Frage an den Bot').item.json.message.chat.id }}",
+        "text": "={{ ($json.answer ? $json.answer + '\\n\\n— ' + ($json.summary || '') : '⚠️ ' + ($json.detail || $json.message || 'Keine Antwort von RIMPERIO')).slice(0, 4000) }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        -100
+      ],
+      "id": "3f0d6a52-6a43-4c0e-9d6e-2b1f8f0c0a04",
+      "name": "Antwort zurückschicken",
+      "webhookId": "6c1f3a8e-2d55-4c9b-9a51-7c2e4d1b0a14",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.message.chat.id }}",
+        "text": "={{ 'Dieser Chat ist nicht freigeschaltet. Chat-ID: ' + $json.message.chat.id }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        120
+      ],
+      "id": "3f0d6a52-6a43-4c0e-9d6e-2b1f8f0c0a05",
+      "name": "Nicht freigeschaltet",
+      "webhookId": "6c1f3a8e-2d55-4c9b-9a51-7c2e4d1b0a15",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_TELEGRAM_CREDENTIAL_ID",
+          "name": "Telegram"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Frage an den Bot": {
+      "main": [
+        [
+          {
+            "node": "Chat freigeschaltet?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat freigeschaltet?": {
+      "main": [
+        [
+          {
+            "node": "RIMPERIO prüft und fragt die KI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nicht freigeschaltet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RIMPERIO prüft und fragt die KI": {
+      "main": [
+        [
+          {
+            "node": "Antwort zurückschicken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

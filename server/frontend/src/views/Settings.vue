@@ -364,7 +364,7 @@
         <div v-if="showHttpHint" class="mt-3 p-3 rounded" :style="warningBoxStyle">
           <p class="text-sm" :style="{ color: 'var(--color-text-primary)' }">
             HTTP-Modus aktiv. Öffne&nbsp;
-            <a :href="httpLink" target="_blank" rel="noopener" class="underline">{{ httpLink }}</a>
+            <a :href="$safeUrl(httpLink)" target="_blank" rel="noopener" class="underline">{{ httpLink }}</a>
             &nbsp;in einem neuen Tab.
           </p>
           <div class="flex items-center gap-2 mt-2">
