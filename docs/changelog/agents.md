@@ -2,6 +2,12 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.12.0 — Abmeldung vor dem Ausschalten
+
+### Added
+- **Goodbye** (`internal/core/client.go`, `runner.go`): vor dem Herunterfahren (Windows-Dienst: `Shutdown`), beim Dienst-Stopp (`stop`) und beim Einschlafen (`sleep`) ein kurzer POST an `/api/rmm/agent/goodbye` (3 s Zeitgrenze, Fehler werden nur protokolliert).
+- **Energieereignisse unter Windows** (`power_windows.go`): `PowerRegisterSuspendResumeNotification` (powrprof.dll) – erfasst Ruhezustand, Energiesparen und das Herunterfahren mit Schnellstart, bei dem Dienste kein Shutdown bekommen. Nach dem Aufwachen checkt der Agent sofort ein; zwischen Abmeldung und Einschlafen keine Check-ins mehr.
+
 ## 0.11.1 — Aufträge können den Agent nicht mehr blockieren
 
 ### Fixed

@@ -110,7 +110,7 @@
         </ul>
         <div v-else class="card-body">
           <p class="all-good"><AppIcon name="check" :size="16" />
-            {{ rmm?.agents_total ? 'Alle Rechner melden sich.' : 'Noch keine Rechner angebunden.' }}
+            {{ rmm?.agents_total ? (rmm?.agents_off ? 'Nichts fehlt – ausgeschaltete Arbeitsplätze zählen nicht.' : 'Alle Rechner melden sich.') : 'Noch keine Rechner angebunden.' }}
           </p>
         </div>
       </section>
@@ -273,7 +273,8 @@ const snmpProblems = computed(() => {
   return (by.down || 0) + (by.critical || 0) + (by.warning || 0)
 })
 
-const offlineAgents = computed(() => agents.value.filter(a => !a.online))
+// Nur, was wirklich fehlt: ausgeschaltete Arbeitsplätze & Co. gehören nicht hierher.
+const offlineAgents = computed(() => agents.value.filter(a => !a.online && !a.offline_expected))
 
 const statCards = computed(() => {
   const r = rmm.value || {}
@@ -284,7 +285,7 @@ const statCards = computed(() => {
       key: 'computers',
       label: 'Rechner online',
       value: `${fmt(r.agents_online)} / ${fmt(r.agents_total)}`,
-      hint: r.agents_offline ? `${fmt(r.agents_offline)} offline` : (r.agents_total ? 'Alle melden sich' : 'Noch keine Rechner'),
+      hint: r.agents_offline ? `${fmt(r.agents_offline)} offline` : (r.agents_off ? `${fmt(r.agents_off)} ausgeschaltet` : (r.agents_total ? 'Alle melden sich' : 'Noch keine Rechner')),
       icon: 'devices',
       color: 'var(--color-success)',
       tint: 'var(--success-soft)',
