@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.07.31.23.30.00
+# Version:     2026.12.02.10.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -134,6 +134,10 @@ class Agent(Base):
     # --- Patchmanagement (Spalten per ALTER TABLE in patchmgmt.py) -------------
     patch_scan_queued_at = Column(DateTime, nullable=True)         # letzte Patch-Suche eingereiht
     maintenance_until = Column(DateTime, nullable=True)            # Wartung: kein Offline-Alarm
+    # --- Ausschalten statt Ausfall (app/rmm.py, Spalten per ALTER TABLE) --------
+    goodbye_at = Column(DateTime, nullable=True)                   # letzte Abmeldung des Agents
+    goodbye_reason = Column(String(16), nullable=True)             # shutdown | sleep | stop
+    offline_alert = Column(String(16), nullable=True)              # auto | server | workstation | never
     docker_inventory = Column(JSON, nullable=True)                 # letzter Docker-Scan
     docker_scanned_at = Column(DateTime, nullable=True)
 
@@ -958,6 +962,44 @@ class NasJob(Base):
 
 
 NAS_TABLES = [NasDevice.__table__, NasJob.__table__]
+
+
+# ==============================================================================
+# FRITZ!Box ueber einen Agent im selben Netz als Sonde (app/fritzprobe.py)
+# ==============================================================================
+class FritzDevice(Base):
+    """Eine FRITZ!Box, die RIMPERIO ueber TR-064 und ihre Weboberflaeche anspricht -
+    in der Regel ueber einen RIMPERIO-Agent (Windows/Linux) im selben Netz."""
+    __tablename__ = "fritz_devices"
+    id = Column(Integer, primary_key=True)
+    # Mandant (app/tenancy.py). NULL = Betreiber bzw. fuer alle Mandanten.
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    name = Column(String(128), nullable=False)
+    host = Column(String(255), nullable=False, default="fritz.box")  # IP oder Name, vom Agent aus gesehen
+    web_port = Column(Integer, default=80)                    # Weboberflaeche (Ereignisprotokoll)
+    tr064_port = Column(Integer, default=49000)               # TR-064 (Zustand, Aktionen)
+    secret_id = Column(Integer, ForeignKey("stored_secrets.id", ondelete="SET NULL"), nullable=True)
+    # Die Sonde: alle Aufrufe laufen ueber diesen Agent (app/relay.py). NULL = direkt vom Server.
+    via_agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    # Geraetezeile, unter der das Ereignisprotokoll in den Logs erscheint (device_type "fritzbox")
+    log_agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    collect_logs = Column(Boolean, default=True)
+    enabled = Column(Boolean, default=True)
+    site = Column(String(128), default="Standard")
+    status = Column(String(16), default="unknown")           # ok | warning | critical | down | unknown
+    model = Column(String(128), default="")
+    serial = Column(String(128), default="")
+    firmware = Column(String(128), default="")
+    state = Column(JSON, default=dict)                       # letzter Zustand (System, Internet, WLAN, Geraete …)
+    poll_interval_sec = Column(Integer, default=300)
+    last_poll_at = Column(DateTime, nullable=True)
+    last_ok_at = Column(DateTime, nullable=True)
+    last_error = Column(Text, nullable=True)
+    last_log_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+FRITZ_TABLES = [FritzDevice.__table__]
 
 
 # ==============================================================================

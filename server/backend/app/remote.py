@@ -371,39 +371,88 @@ async def pipe_tcp_to_agent(s: Session, reader: asyncio.StreamReader, writer: as
 # VNC fuer die Live-Sitzung (Windows): TightVNC nur fuer localhost
 # -----------------------------------------------------------------------------
 LIVE_SETUP_PS = r"""
+# Jeder Schritt schreibt eine Zeile, jeder Fehler endet mit "FEHLER: ..." und
+# Exitcode 1 - die Oberflaeche zeigt so immer, wie weit es kam und warum nicht.
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'      # sonst laedt Invoke-WebRequest (PS 5.1) quaelend langsam
 $pw = '__PW__'
-$svc = Get-Service -Name tvnserver -ErrorAction SilentlyContinue
-if (-not $svc) {
-  $arch = if ([Environment]::Is64BitOperatingSystem) { '64bit' } else { '32bit' }
-  $url = "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-$arch.msi"
-  $msi = Join-Path $env:TEMP 'rimperio-tightvnc.msi'
-  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi
-  $args = "/i `"$msi`" /quiet /norestart ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=0 " +
-          "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$pw " +
-          "SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1 SET_LOOPBACKONLY=1 VALUE_OF_LOOPBACKONLY=1 " +
-          "SET_ACCEPTHTTPCONNECTIONS=1 VALUE_OF_ACCEPTHTTPCONNECTIONS=0 SET_RUNCONTROLINTERFACE=1 VALUE_OF_RUNCONTROLINTERFACE=0"
-  $p = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
-  Remove-Item $msi -Force -ErrorAction SilentlyContinue
-  if ($p.ExitCode -ne 0) { throw "TightVNC-Installation: Exitcode $($p.ExitCode)" }
-}
-# Passwort und "nur localhost" bei jeder Vorbereitung neu setzen (Registry des Dienstes).
-$key = 'HKLM:\SOFTWARE\TightVNC\Server'
-if (Test-Path $key) {
-  & "$env:ProgramFiles\TightVNC\tvnserver.exe" -controlservice -shutdown 2>$null | Out-Null
+$exe = Join-Path $env:ProgramFiles 'TightVNC\tvnserver.exe'
+$msi = Join-Path $env:TEMP 'rimperio-tightvnc.msi'
+$log = Join-Path $env:TEMP 'rimperio-tightvnc.log'
+function Step([string]$t) { Write-Output ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $t) }
+try {
+  $svc = Get-Service -Name tvnserver -ErrorAction SilentlyContinue
+  if (-not $svc -or -not (Test-Path $exe)) {
+    $arch = if ([Environment]::Is64BitOperatingSystem) { '64bit' } else { '32bit' }
+    $url = "https://www.tightvnc.com/download/2.8.85/tightvnc-2.8.85-gpl-setup-$arch.msi"
+    Step "Lade TightVNC 2.8.85 ($arch) ..."
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $msi -TimeoutSec 180 }
+    catch { throw "Download von $url fehlgeschlagen: $($_.Exception.Message)" }
+    Step ("Geladen: {0:N0} KB. Installiere (nur Server, ohne Firewall-Freigabe) ..." -f ((Get-Item $msi).Length / 1KB))
+    $msiArgs = "/i `"$msi`" /quiet /norestart /l*v `"$log`" ADDLOCAL=Server SERVER_REGISTER_AS_SERVICE=1 SERVER_ADD_FIREWALL_EXCEPTION=0 " +
+               "SET_USEVNCAUTHENTICATION=1 VALUE_OF_USEVNCAUTHENTICATION=1 SET_PASSWORD=1 VALUE_OF_PASSWORD=$pw " +
+               "SET_ALLOWLOOPBACK=1 VALUE_OF_ALLOWLOOPBACK=1 SET_LOOPBACKONLY=1 VALUE_OF_LOOPBACKONLY=1 " +
+               "SET_ACCEPTHTTPCONNECTIONS=1 VALUE_OF_ACCEPTHTTPCONNECTIONS=0 SET_RUNCONTROLINTERFACE=1 VALUE_OF_RUNCONTROLINTERFACE=0"
+    $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
+    $code = $p.ExitCode
+    if ($code -notin 0, 1641, 3010) {
+      $hint = switch ($code) {
+        1603 { 'Schwerer Fehler bei der Installation.' }
+        1618 { 'Eine andere Installation läuft gerade (z. B. Windows Update) - in ein paar Minuten erneut versuchen.' }
+        1625 { 'Installationen sind per Gruppenrichtlinie verboten.' }
+        default { '' }
+      }
+      $detail = ''
+      if (Test-Path $log) {
+        $detail = (Get-Content $log -ErrorAction SilentlyContinue |
+                   Select-String -Pattern 'Return value 3|Error \d{4}|Fehler \d{4}' |
+                   Select-Object -Last 6 | ForEach-Object { $_.Line.Trim() }) -join "`n"
+      }
+      throw "TightVNC-Installation fehlgeschlagen (msiexec Exitcode $code). $hint`n$detail"
+    }
+    Step "Installiert (msiexec Exitcode $code)."
+    if (-not (Get-Service -Name tvnserver -ErrorAction SilentlyContinue)) {
+      throw 'Nach der Installation fehlt der Dienst "tvnserver".'
+    }
+  } else {
+    Step 'TightVNC ist schon installiert.'
+  }
+
+  # Passwort und "nur localhost" bei jeder Vorbereitung neu setzen. Der Dienst
+  # liest die Registry nur beim Start - also anhalten, setzen, starten. (Nicht
+  # ueber "tvnserver -controlservice": das zeigt bei Fehlern ein Meldungsfenster,
+  # das als SYSTEM niemand sieht und wegklickt - das Skript haengt dann.)
+  Step 'Setze Passwort und "nur localhost" ...'
+  Stop-Service -Name tvnserver -Force -ErrorAction SilentlyContinue
+  $key = 'HKLM:\SOFTWARE\TightVNC\Server'
+  if (-not (Test-Path $key)) { New-Item -Path $key -Force | Out-Null }
   Set-ItemProperty -Path $key -Name LoopbackOnly -Value 1 -Type DWord
   Set-ItemProperty -Path $key -Name AllowLoopback -Value 1 -Type DWord
   Set-ItemProperty -Path $key -Name AcceptHttpConnections -Value 0 -Type DWord
   Set-ItemProperty -Path $key -Name UseVncAuthentication -Value 1 -Type DWord
   Set-ItemProperty -Path $key -Name Password -Value ([byte[]](__PWBYTES__)) -Type Binary
+  Set-Service -Name tvnserver -StartupType Automatic
+
+  Step 'Starte den VNC-Dienst ...'
+  Start-Service -Name tvnserver
+  $ok = $false
+  for ($i = 0; $i -lt 15 -and -not $ok; $i++) {
+    Start-Sleep -Seconds 1
+    $c = New-Object Net.Sockets.TcpClient
+    try { $ok = $c.ConnectAsync('127.0.0.1', 5900).Wait(1000) -and $c.Connected } catch { $ok = $false } finally { $c.Close() }
+  }
+  $state = (Get-Service -Name tvnserver).Status
+  if ($state -ne 'Running') { throw "Der VNC-Dienst läuft nicht (Status: $state)." }
+  if (-not $ok) { throw 'Der VNC-Dienst läuft, aber Port 5900 auf 127.0.0.1 antwortet nicht.' }
+  Step 'Fertig - VNC lauscht nur auf 127.0.0.1:5900.'
+  'LIVE_READY'
+} catch {
+  Write-Output "FEHLER: $($_.Exception.Message)"
+  exit 1
+} finally {
+  Remove-Item $msi, $log -Force -ErrorAction SilentlyContinue
 }
-Restart-Service tvnserver -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 2
-if ((Get-Service tvnserver).Status -ne 'Running') { throw 'Der VNC-Dienst läuft nicht.' }
-$t = Test-NetConnection -ComputerName 127.0.0.1 -Port 5900 -WarningAction SilentlyContinue
-if (-not $t.TcpTestSucceeded) { throw 'Port 5900 antwortet nicht.' }
-'LIVE_READY'
 """
 
 

@@ -3,10 +3,11 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.02.10.00.00
 //
 // Beschreibung: Der schmale HTTP-Weg zum Server. Anmeldung (enroll), Check-in
-//               mit Messwerten, Inventur, Ergebnisse und Abmeldung. Immer HTTPS mit dem
+//               mit Messwerten, Inventur, Ergebnisse, Abmeldung und der
+//               kurze Gruß vor dem Ausschalten (Goodbye). Immer HTTPS mit dem
 //               persönlichen Agent-Token im Authorization-Header; -insecure
 //               nur fürs Labor mit Selbstzertifikat.
 // ---------------------------------------------------------------------------
@@ -267,4 +268,19 @@ func (c *Client) SendLogs(events []LogEvent) error {
 // Befehle und Patch-Stand; ein Gerät ohne Logs verschwindet ganz.
 func (c *Client) Unregister() error {
 	return c.doJSON(http.MethodPost, "/api/rmm/agent/unregister", c.Token, struct{}{}, nil)
+}
+
+// Goodbye sagt dem Server, dass der Rechner gleich bewusst weg ist
+// (reason: "shutdown", "sleep" oder "stop"). Dann gilt ein Arbeitsplatz als
+// ausgeschaltet statt als ausgefallen. Kurze Zeitgrenze: Windows wartet beim
+// Herunterfahren nicht lange, und ein Fehler hier ist kein Beinbruch.
+func (c *Client) Goodbye(reason string) error {
+	short := *c
+	hc := *c.http
+	hc.Timeout = 3 * time.Second
+	short.http = &hc
+	return short.doJSON(http.MethodPost, "/api/rmm/agent/goodbye", c.Token,
+		struct {
+			Reason string `json:"reason"`
+		}{reason}, nil)
 }

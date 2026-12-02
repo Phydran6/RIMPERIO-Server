@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.12.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
+## v0.14.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
 
 - **RIMPERIO-Logo im Infobereich:** Das MSI installiert neben dem Dienst das Tray-Programm `rimperio-tray.exe`.
   Es startet für jeden Benutzer bei der Anmeldung und zeigt, ob der Agent mit dem Server verbunden ist, wann er sich
@@ -30,6 +30,42 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - Das Release enthält `rimperio-tray.exe` samt Prüfsumme; `install-agent.ps1` prüft sie wie beim Agent.
 - **Für SignPath:** Die Artefakt-Konfiguration `agent-exe` signiert jetzt zwei Dateien – den Inhalt von
   `agent/installer/signpath/agent-exe.xml` in SignPath übernehmen.
+
+## v0.13.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
+
+- **FRITZ!Box über den Agent ansprechen:** Steht im Netz ein Windows- oder Linux-Rechner mit RIMPERIO-Agent, fragt
+  RIMPERIO die FRITZ!Box dieses Netzes über ihn ab – kein offener Port, kein MyFRITZ!, kein VPN. Zustand, Internet
+  (externe IP, Leitung, Datenmenge), WLAN, Geräte im Heimnetz, FRITZ!OS-Update; **Neustart**, **Update einspielen** und
+  **Wake-on-LAN**. Das Ereignisprotokoll landet ohne n8n in den Logs. *Geräte → NAS, FRITZ!Box & Spezialsysteme →
+  FRITZ!Box*. Agent ab 0.5.0, kein Agent-Update nötig. In der App ab RIMPERIO-App 0.7.0.
+  Einzelheiten: [FRITZ!Box über den Agent](../rmm/fritzbox.md).
+
+## v0.12.0 (2026-12-02) – Ausgeschaltet ist nicht ausgefallen
+
+- **Windows-Arbeitsplätze dürfen aus sein:** Der Agent meldet sich beim Server ab, bevor der Rechner
+  herunterfährt, in den Ruhezustand geht (auch „Herunterfahren“ mit Windows-Schnellstart) oder der Dienst stoppt.
+  Ein Arbeitsplatz (Windows ohne „Server“, macOS) gilt dann als **ausgeschaltet** – grauer Punkt, kein Alarm,
+  keine Entwarnung am nächsten Morgen, nicht auf der Dashboard-Liste „Rechner offline“.
+- **Server melden weiter, aber sinnvoll:** Verstummt ein Server ohne Abmeldung (Absturz, Strom, Netz), kommt der
+  Alarm wie bisher nach „Server offline nach (s)“. Hat er sich abgemeldet (Neustart), bekommt er eine
+  Neustart-Frist (Standard 30 min) und meldet erst, wenn er danach nicht zurück ist.
+- **Arbeitsplatz ohne Abmeldung verstummt** (Stecker gezogen, Absturz): ab Werk kein Alarm; unter
+  Rechner-Alarme → Schwellen lässt sich eine Frist in Stunden einstellen.
+- **Je Rechner umstellbar** (Detailansicht → „Offline melden“): Automatisch, Arbeitsplatz, Server, Nie melden.
+- Agent ab dieser Version nötig für die Abmeldung; ältere Agents gelten bei Schweigen als „offline“
+  (Arbeitsplätze ohne Alarm, Server wie bisher).
+  Einzelheiten: [Backend](backend.md), [Agents](agents.md), [Frontend](frontend.md).
+
+## v0.11.1 (2026-12-02) – Live-Sitzung: Einrichtung repariert
+
+- **„Einrichten bzw. reparieren“ der Live-Sitzung (TightVNC)** blieb auf manchen Windows-Rechnern ohne Rückmeldung
+  stehen: Das Skript stoppte den VNC-Dienst über `tvnserver -controlservice`, das bei Problemen ein Meldungsfenster
+  öffnet – als SYSTEM sieht und schließt das niemand, der Auftrag hing. Jetzt über den Windows-Dienst selbst.
+- **Fehler immer mit Grund:** Jeder Schritt (Download, Installation, Dienst, Port 5900) meldet sich; schlägt etwas fehl,
+  zeigt die Oberfläche Exitcode und Ursache (bei der Installation auch die Zeilen aus dem MSI-Protokoll, z. B.
+  „andere Installation läuft gerade“). Gewartet wird bis zum Zeitlimit des Auftrags statt nur 6 Minuten.
+- **Agent:** Ein Auftrag, dessen Skript ein weiterlaufendes Programm hinterlässt, blockiert den Agent nicht mehr; beim
+  Zeitlimit endet unter Windows der ganze Prozessbaum. **Agent aktualisieren**, damit das greift.
 
 ## v0.11.0 (2026-12-02) – Agent per Active Directory, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 

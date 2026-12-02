@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.12.0 — Windows: Tray-Programm, Startmenü, Logo überall
+## 0.14.0 — Windows: Tray-Programm, Startmenü, Logo überall
 
 ### Added
 - **Tray-Programm** (`cmd/rimperio-tray`, nur Windows, `fyne.io/systray`, ohne CGO, `-H windowsgui`): RIMPERIO-Logo im Infobereich; Menü mit Dienst-Zustand (über `OpenSCManager`/`SERVICE_QUERY_STATUS`, ohne Adminrechte), Server, letzter Meldung, *Weboberfläche öffnen* (nur http/https), *Dienst neu starten* (`rimperio-agent.exe restart` per `runas`), *Info*, *Symbol ausblenden*. Eine Instanz je Sitzung (Mutex `Local\RIMPERIO-Tray`), beendet sich in Sitzung 0. Manifest: `asInvoker`, PerMonitorV2.
@@ -17,6 +17,19 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 - **Logo** nach `internal/brand/rimperio.ico` (vorher `installer/windows/rimperio.ico`), jetzt mit 16, 20, 24, 32, 40, 48, 64 und 256 px; `docs/brand/make-ico.mjs` rechnet die Größen selbst (ohne Abhängigkeiten).
 - `build-agent.ps1` baut `rimperio-agent.exe` und `rimperio-tray.exe` (beide mit Versions-Ressource und Logo), `build-msi.ps1` packt und signiert beide; das Release hängt `rimperio-tray.exe` mit an, die SignPath-Konfiguration `agent-exe` signiert beide.
 - `install-agent.ps1`: lädt zusätzlich `rimperio-tray.exe` (gegen `rimperio-tray.exe.sha256` geprüft, gleiche Funktion wie für den Agent), legt Startmenü-Eintrag und Autostart an (`-NoTray`, `-TrayUrl`); `rimperio-agent uninstall` (ohne MSI) beendet das Tray und entfernt beides wieder.
+
+## 0.12.0 — Abmeldung vor dem Ausschalten
+
+### Added
+- **Goodbye** (`internal/core/client.go`, `runner.go`): vor dem Herunterfahren (Windows-Dienst: `Shutdown`), beim Dienst-Stopp (`stop`) und beim Einschlafen (`sleep`) ein kurzer POST an `/api/rmm/agent/goodbye` (3 s Zeitgrenze, Fehler werden nur protokolliert).
+- **Energieereignisse unter Windows** (`power_windows.go`): `PowerRegisterSuspendResumeNotification` (powrprof.dll) – erfasst Ruhezustand, Energiesparen und das Herunterfahren mit Schnellstart, bei dem Dienste kein Shutdown bekommen. Nach dem Aufwachen checkt der Agent sofort ein; zwischen Abmeldung und Einschlafen keine Check-ins mehr.
+
+## 0.11.1 — Aufträge können den Agent nicht mehr blockieren
+
+### Fixed
+- **Hängender Auftrag blockierte den Agent** (`internal/core/exec.go`): Startete ein Skript ein Programm, das weiterlief und die geerbte Ausgabe offen hielt (z. B. `tvnserver -controlservice` mit einem Meldungsfenster, das als SYSTEM niemand sieht), wartete `Execute` darauf – auch nach dem Zeitlimit, notfalls ewig. Jetzt höchstens 10 s (`cmd.WaitDelay`); ist die Shell sauber fertig, gilt das Ergebnis mit Hinweis in stderr.
+- **Zeitlimit unter Windows** (`exec_windows.go`): beendet den ganzen Prozessbaum (`taskkill /T /F`), nicht nur die Shell – gestartete Programme bleiben nicht liegen.
+- **Tests:** `exec_unix_test.go` (Kindprozess hält die Ausgabe offen, Zeitlimit mit Kindprozess, Exitcode).
 
 ## 0.11.0 — Prüfsummen beim Installieren
 

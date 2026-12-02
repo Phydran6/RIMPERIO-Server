@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.30.23.00.00
+# Version:     2026.12.02.10.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -55,6 +55,7 @@ from .routes.loghandling import router as loghandling_router
 from .routes.pveconsole import router as pveconsole_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
+from .routes.fritzbox import router as fritzbox_router
 from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
 from .routes.vault import router as vault_router
@@ -64,7 +65,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
-from . import advisories, backupjobs, dbmigrate, licensing, loghandling, nas, patchmgmt, pvepatch, snmpmon
+from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, loghandling, nas, patchmgmt, pvepatch, snmpmon
 
 # =============================================================================
 # Security-Headers Middleware
@@ -211,6 +212,7 @@ app.include_router(loghandling_router)
 app.include_router(pveconsole_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
+app.include_router(fritzbox_router)
 app.include_router(dsmsource_router)
 app.include_router(backupjobs_router)
 app.include_router(backup_upload_router)
@@ -1213,6 +1215,10 @@ async def start_background_tasks():
     await backupjobs.ensure_schema()
     _spawn(nas.loop())
     _spawn(backupjobs.loop())
+    # FRITZ!Box ueber einen Agent im selben Netz als Sonde (app/fritzprobe.py):
+    # Zustand per TR-064, Ereignisprotokoll in die Logs.
+    await fritzprobe.ensure_schema()
+    _spawn(fritzprobe.loop())
     # Lizenz: Geraete zaehlen und lizenzieren, Lizenz pruefen, Monatsabrechnung
     # festschreiben (app/licensing.py, app/billing.py). Ohne Lizenz: Community.
     await licensing.ensure_schema()

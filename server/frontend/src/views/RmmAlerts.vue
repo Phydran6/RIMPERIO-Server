@@ -43,7 +43,15 @@
         <label>CPU ab (%)<input v-model.number="th.cpu_percent" type="number" min="1" max="100" class="input" :disabled="!auth.isAdmin" /></label>
         <label>Arbeitsspeicher ab (%)<input v-model.number="th.mem_percent" type="number" min="1" max="100" class="input" :disabled="!auth.isAdmin" /></label>
         <label>Platte ab (%)<input v-model.number="th.disk_percent" type="number" min="1" max="100" class="input" :disabled="!auth.isAdmin" /></label>
-        <label>Offline nach (s)<input v-model.number="th.offline_after" type="number" min="60" class="input" :disabled="!auth.isAdmin" /></label>
+        <label>Server offline nach (s)<input v-model.number="th.offline_after" type="number" min="60" class="input" :disabled="!auth.isAdmin" /></label>
+        <label>Server nach Abmeldung: Neustart-Frist (min)<input v-model.number="th.reboot_grace_minutes" type="number" min="1" max="1440" class="input" :disabled="!auth.isAdmin" /></label>
+        <label>Arbeitsplatz verstummt ohne Abmeldung: melden nach (h, 0 = nie)<input v-model.number="th.workstation_offline_hours" type="number" min="0" max="720" class="input" :disabled="!auth.isAdmin" /></label>
+        <p class="is-wide rmm-muted">
+          Ausgeschaltet ist nicht ausgefallen: Der Agent meldet sich ab, bevor der Rechner herunterfährt oder schläft.
+          Ein <b>Arbeitsplatz</b> (Windows ohne „Server“, macOS) gilt dann als ausgeschaltet – kein Alarm.
+          Ein <b>Server</b> bekommt die Neustart-Frist und meldet erst, wenn er danach nicht zurück ist.
+          Je Rechner umstellbar in seiner Detailansicht.
+        </p>
         <div v-if="auth.isAdmin" class="is-wide rmm-actions">
           <button class="btn btn-primary btn-sm" @click="saveThresholds">Speichern</button>
           <span v-if="saved" class="rmm-muted">Gespeichert.</span>
@@ -60,7 +68,7 @@ import { fmtAgo, fmtTime, STATUS_BADGE, STATUS_LABEL } from '../utils/rmm'
 
 const auth = useAuthStore()
 const alerts = ref([])
-const th = ref({ cpu_percent: 90, mem_percent: 90, disk_percent: 90, offline_after: 300 })
+const th = ref({ cpu_percent: 90, mem_percent: 90, disk_percent: 90, offline_after: 300, reboot_grace_minutes: 30, workstation_offline_hours: 0 })
 const showAll = ref(false)
 const saved = ref(false)
 const error = ref('')
@@ -69,7 +77,7 @@ async function load() {
   try {
     const [a, s] = await Promise.all([auth.api(`/api/rmm/alerts?active=${!showAll.value}`), auth.api('/api/rmm/settings')])
     alerts.value = a
-    th.value = s.thresholds
+    th.value = { ...th.value, ...s.thresholds }
     error.value = ''
   } catch (e) { error.value = e.message }
 }

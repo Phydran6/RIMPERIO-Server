@@ -2,6 +2,26 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.13.0 — FRITZ!Box über den Agent als Sonde
+
+### Added
+- **Geräte → NAS, FRITZ!Box & Spezialsysteme → FRITZ!Box:** Übersicht mit Status, Internet, Sonde, Heimnetz und Update; Assistent (Sonde wählen, im Netz der Sonde suchen, anmelden); Detail mit System, Internet, WLAN, Ereignisprotokoll (Link zu den Logs der Box), Geräte im Heimnetz mit „Aufwecken“, Neustart und Update mit Bestätigungswort, Einstellungen (Sonde wechseln, Abfrage, Protokoll, neu anmelden, entfernen).
+- **Netzwerksuche:** bei einer FRITZ!Box „Als FRITZ!Box anbinden“.
+
+## 0.12.0 — Ausgeschaltet ist nicht ausgefallen
+
+### Added
+- **Rechner-Detail:** „Offline melden“ (Automatisch / Arbeitsplatz / Server / Nie melden); Zustand „ausgeschaltet“, „im Ruhezustand“, „Agent gestoppt“.
+- **Rechner-Alarme → Schwellen:** Neustart-Frist für Server, Frist für Arbeitsplätze ohne Abmeldung.
+
+### Changed
+- Grauer statt roter Punkt für Rechner, deren Schweigen kein Alarm ist; das Dashboard listet unter „Rechner offline“ nur noch die, die wirklich fehlen.
+
+## 0.11.1 — Live-Sitzung: Einrichtung repariert
+
+### Fixed
+- **Fernzugriff → Live-Sitzung / Remotedesktop einschalten:** Während der Auftrag läuft, steht die letzte Zeile der Ausgabe als Fortschritt da; bei Fehlern zeigt die Meldung Status, Exitcode und das Ende der Ausgabe („keine Ausgabe vom Rechner“ statt einer leeren Meldung). Die Einrichtung der Live-Sitzung wartet bis zu 16 Minuten (Zeitlimit des Auftrags); danach Hinweis auf „Aufträge“ bzw. darauf, dass der Agent den Auftrag nicht abgeholt hat.
+
 ## 0.11.0 — Remotedesktop repariert
 
 ### Fixed
