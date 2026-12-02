@@ -77,6 +77,7 @@ CAPABILITIES = [
     "live-shell",        # Live-Shell ueber den Agent-Tunnel: POST /api/remote/{uid}/sessions
                          # (kind=shell), dann WS /api/remote/sessions/{id}/shell (Ticket "console")
     "rdp",               # RDP-Verbindung zu Windows-Rechnern
+    "rdp-tunnel",        # RDP-App des Handys durch den Agent-Tunnel (POST /remote/{uid}/rdp/tunnel, WS .../tcp)
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
     "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
@@ -1010,26 +1011,62 @@ Set-Service -Name TermService -StartupType Automatic; Start-Service TermService
 """
 
 
-@router.get("/remote/{uid}/rdp")
-async def app_remote_rdp(uid: str, username: str = Query("", max_length=120), db: AsyncSession = Depends(get_db),
-                         _=Depends(get_current_admin)):
-    """Verbindungsdaten fuer eine RDP-App (Microsoft Remote Desktop / Windows App)."""
+def rdp_uri(address: str, port: int, username: str = "") -> str:
+    """rdp://-Adresse fuer die RDP-Apps von Microsoft (Windows App / Remote Desktop
+    unter Android, iOS, macOS): ``rdp://full%20address=s:host:port&username=s:...``."""
     from urllib.parse import quote
+    attrs = [("full address", "s", f"{address}:{port}")]
+    if username:
+        attrs.append(("username", "s", username))
+    return "rdp://" + "&".join(f"{quote(k)}={t}:{quote(v, safe=':@.-_')}" for k, t, v in attrs)
+
+
+def rdp_file(address: str, port: int, username: str = "") -> str:
+    lines = [f"full address:s:{address}:{port}", "prompt for credentials:i:1", "administrative session:i:1",
+             "authentication level:i:2", "screen mode id:i:2", "smart sizing:i:1", "dynamic resolution:i:1"]
+    if username:
+        lines.append(f"username:s:{username}")
+    return "\r\n".join(lines) + "\r\n"
+
+
+async def _windows_agent(db: AsyncSession, uid: str) -> Agent:
     agent = (await db.execute(select(Agent).where(Agent.agent_uid == uid))).scalar_one_or_none()
     if agent is None:
         raise HTTPException(status_code=404, detail="Unbekannter Rechner.")
     if not (agent.platform or "").lower().startswith("win"):
         raise HTTPException(status_code=400, detail="RDP gibt es nur für Windows-Rechner – Linux über die Konsole.")
+    return agent
+
+
+@router.get("/remote/{uid}/rdp")
+async def app_remote_rdp(uid: str, username: str = Query("", max_length=120), db: AsyncSession = Depends(get_db),
+                         _=Depends(get_current_admin)):
+    """Verbindungsdaten fuer eine RDP-App (Microsoft Remote Desktop / Windows App) - direkt
+    zur Adresse des Rechners. Ohne VPN geht es ueber ``POST /remote/{uid}/rdp/tunnel``."""
+    agent = await _windows_agent(db, uid)
     address = agent.ip_address or agent.hostname
-    lines = [f"full address:s:{address}:3389", "prompt for credentials:i:1", "administrative session:i:1",
-             "authentication level:i:2", "screen mode id:i:2", "smart sizing:i:1", "dynamic resolution:i:1"]
-    if username:
-        lines.append(f"username:s:{username}")
-    uri = "rdp://" + "&".join(quote(x, safe=":") for x in lines[:1] + ([f"username:s:{username}"] if username else []))
-    return {"host": agent.hostname, "address": address, "port": 3389, "rdp_file": "\r\n".join(lines) + "\r\n",
-            "uri": uri.replace("%20", "%20"),
+    return {"host": agent.hostname, "address": address, "port": 3389,
+            "rdp_file": rdp_file(address, 3389, username), "uri": rdp_uri(address, 3389, username),
             "hint": "Das Handy muss den Rechner erreichen (gleiches Netz oder VPN). Gebraucht wird eine RDP-App, "
-                    "z. B. „Windows App“ (Microsoft Remote Desktop)."}
+                    "z. B. „Windows App“ (Microsoft Remote Desktop). Ohne VPN: RDP durch den Agent-Tunnel."}
+
+
+@router.post("/remote/{uid}/rdp/tunnel", status_code=201)
+async def app_remote_rdp_tunnel(uid: str, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Eine Verbindung der RDP-App durch den Agent-Tunnel - ohne VPN, ohne offenen Port.
+
+    Die App haelt auf dem Handy einen Port auf 127.0.0.1 offen; fuer jede Verbindung,
+    die die RDP-App dort aufbaut, holt sie hier eine Sitzung und haengt sie an
+    ``WS /api/remote/sessions/{id}/tcp`` (Ticket ``console``). Der Agent verbindet
+    sich auf dem Rechner mit 127.0.0.1:3389. Zugangsdaten sieht RIMPERIO nicht."""
+    from .. import journal, remote, rmm
+    from .remote import open_tunnel
+    agent = await _windows_agent(db, uid)
+    s = await open_tunnel(db, agent, admin.username, "rdp", raw=True, actor_suffix=" (App)")
+    journal.fire(category="shell", event="app.remote.rdp_tunnel", actor=admin.username, target=agent.hostname,
+                 message=f"{admin.username} (App): RDP-App durch den Tunnel zu {agent.hostname}.")
+    return {**remote.public(s), "ws": f"/api/remote/sessions/{s.id}/tcp", "online": rmm.is_online(agent, 300),
+            "hostname": agent.hostname}
 
 
 @router.post("/remote/{uid}/enable-rdp", status_code=201)

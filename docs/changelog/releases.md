@@ -11,14 +11,25 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.10.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
+## v0.11.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
 
 - **FRITZ!Box über den Agent ansprechen:** Steht im Netz ein Windows- oder Linux-Rechner mit RIMPERIO-Agent, fragt
   RIMPERIO die FRITZ!Box dieses Netzes über ihn ab – kein offener Port, kein MyFRITZ!, kein VPN. Zustand, Internet
   (externe IP, Leitung, Datenmenge), WLAN, Geräte im Heimnetz, FRITZ!OS-Update; **Neustart**, **Update einspielen** und
   **Wake-on-LAN**. Das Ereignisprotokoll landet ohne n8n in den Logs. *Geräte → NAS, FRITZ!Box & Spezialsysteme →
-  FRITZ!Box*. Agent ab 0.5.0, kein Agent-Update nötig. In der App ab RIMPERIO-App 0.6.0.
+  FRITZ!Box*. Agent ab 0.5.0, kein Agent-Update nötig. In der App ab RIMPERIO-App 0.7.0.
   Einzelheiten: [FRITZ!Box über den Agent](../rmm/fritzbox.md).
+
+## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
 
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
