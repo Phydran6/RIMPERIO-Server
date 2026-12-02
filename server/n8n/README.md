@@ -7,7 +7,9 @@ Fertige Abläufe für n8n. Importieren, Zugangsdaten zuweisen, aktivieren.
 | Datei | Was sie tut |
 |-------|-------------|
 | [`rimperio.json`](rimperio.json) | Grundgerüst: Logs vom Webhook holen und weiterverarbeiten |
-| [`telegram-chat-flow.json`](telegram-chat-flow.json) | Telegram-Bot mit Claude-Analyse (unten beschrieben) |
+| [`analyse-chat-telegram.json`](analyse-chat-telegram.json) | **Analyse-Chat per Telegram:** Frage an RIMPERIO, RIMPERIO prüft Logs, Alarme, Checks selbst und antwortet |
+| [`ki-backend.json`](ki-backend.json) | **KI über n8n:** RIMPERIO fragt (Analyse-Chat, Log-Auswertung), n8n antwortet mit Claude |
+| [`telegram-chat-flow.json`](telegram-chat-flow.json) | Älterer Telegram-Bot: holt Logs vom Webhook, n8n analysiert selbst (unten beschrieben) |
 
 ## n8n selbst betreiben
 
@@ -22,7 +24,46 @@ Zwei Wege:
 
 ---
 
-## Telegram-Bot mit Claude-Analyse
+## Analyse-Chat per Telegram über n8n
+
+Der Bot reicht die Frage an RIMPERIO weiter (`POST /api/webhook/{id}/chat`). RIMPERIO
+stellt den Lagebericht selbst zusammen (genannte Geräte, Logzeilen, Häufungen, Alarme,
+fehlgeschlagene Prüfungen, offline Geräte, NAS, Meldungen), fragt die unter
+*KI-Auswertung* eingestellte KI und schickt die Antwort mit Belegen zurück.
+
+> Geht auch **ohne n8n**: *Meldungen → Telegram → Analyse-Chat* einschalten. Nicht beides
+> am selben Bot – Telegram liefert entweder an n8n (Webhook) oder an RIMPERIO.
+
+1. In RIMPERIO unter *Automatisierung → Webhooks* einen Webhook anlegen (ID und Token
+   stehen dort). Ein Hostnamen-Filter grenzt die Logzeilen ein.
+2. In n8n **Import from File → `analyse-chat-telegram.json`**.
+3. Im Node **„RIMPERIO prüft und fragt die KI“** die Adresse ersetzen:
+   `REPLACE_WITH_YOUR_RIMPERIO_URL/api/webhook/REPLACE_WITH_WEBHOOK_ID/chat?token=REPLACE_WITH_WEBHOOK_TOKEN`.
+4. Im Node **„Chat freigeschaltet?“** `REPLACE_WITH_ALLOWED_CHAT_ID` durch deine Chat-ID ersetzen –
+   der Bot sieht alles, was ein Betreiber sieht. Wer nicht freigeschaltet ist, bekommt seine ID genannt.
+5. Telegram-Credential in den drei Telegram-Nodes wählen, Workflow aktivieren.
+
+`/neu` im Chat vergisst den Verlauf; sonst merkt sich RIMPERIO die letzten Runden je
+Chat eine Stunde lang.
+
+## KI über n8n
+
+Steht *KI-Auswertung* auf **n8n extern** oder **n8n als Container**, schickt RIMPERIO
+Analyse-Chat und Log-Auswertung an diesen Workflow (Webhook-Pfad `rimperio`, beim
+Container also `http://rimperio-n8n:5678/webhook/rimperio`). `ki-backend.json` nimmt
+`question` und `system`, fragt Claude und antwortet `{"answer": "…"}`.
+
+| Feld | Inhalt |
+|------|--------|
+| `kind` | `chat` (Analyse-Chat), `text` (freie Anfrage) – fehlt bei der Log-Auswertung |
+| `question` | fertige Nachricht für die KI (beim Chat: Frage + Lagebericht) |
+| `system` | Anweisung aus *KI-Auswertung → Anweisungen* |
+| `messages` | Chat: Verlauf `[{role, content}]`, letzte = `question` |
+| `user_question`, `report`, `stats`, `logs`, `channel` | Chat: Frage ohne Bericht, Bericht als Text, Zahlen, Logzeilen, `app`/`telegram`/`n8n` |
+
+---
+
+## Telegram-Bot mit Claude-Analyse (älter)
 
 Telegram-Bot, der auf Anfrage Logs von einem RIMPERIO-Webhook abholt und sie von Claude (Anthropic) analysieren lässt. Antwort kommt zurück in den Telegram-Chat.
 

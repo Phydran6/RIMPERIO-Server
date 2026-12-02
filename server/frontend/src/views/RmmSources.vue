@@ -90,7 +90,7 @@
           <button class="btn btn-secondary btn-sm" :disabled="busy || !testQuery" @click="testSearch">Testen</button>
         </div>
         <ul v-if="testResults.length" class="is-wide src-list">
-          <li v-for="r in testResults" :key="r.url"><a :href="r.url" target="_blank" rel="noopener">{{ r.title }}</a> <span class="rmm-muted">{{ r.snippet }}</span></li>
+          <li v-for="r in testResults" :key="r.url"><a :href="$safeUrl(r.url)" target="_blank" rel="noopener">{{ r.title }}</a> <span class="rmm-muted">{{ r.snippet }}</span></li>
         </ul>
       </div>
     </section>
@@ -104,7 +104,7 @@
             <tr v-for="src in sources" :key="src.id" :style="src.enabled ? '' : 'opacity:.55'">
               <td><input type="checkbox" :checked="src.enabled" :disabled="!auth.isAdmin" @change="toggle(src)" /></td>
               <td><strong>{{ src.name }}</strong><span v-if="src.builtin" class="badge badge-neutral" style="margin-left:.35rem">mitgeliefert</span>
-                <div class="rmm-muted"><a :href="src.url" target="_blank" rel="noopener">{{ src.url }}</a></div>
+                <div class="rmm-muted"><a :href="$safeUrl(src.url)" target="_blank" rel="noopener">{{ src.url }}</a></div>
                 <div v-if="src.note" class="rmm-muted">{{ src.note }}</div></td>
               <td>{{ src.platforms.join(', ') }}</td>
               <td>{{ src.interval_minutes }} min</td>
@@ -138,7 +138,7 @@
       </div>
       <ul class="src-list card-body">
         <li v-for="a in advisories" :key="a.id">
-          <a :href="a.link" target="_blank" rel="noopener"><strong>{{ a.title }}</strong></a>
+          <a :href="$safeUrl(a.link)" target="_blank" rel="noopener"><strong>{{ a.title }}</strong></a>
           <span class="rmm-muted"> — {{ a.source }}, {{ fmtTime(a.published_at) }}</span>
           <div class="rmm-muted">{{ a.summary }}</div>
         </li>

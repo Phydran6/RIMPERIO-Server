@@ -192,7 +192,10 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "channels": {
         # Empfaenger leer = die Standard-Empfaenger aus Einstellungen -> E-Mail.
         "mail": {"enabled": False, "recipients": []},
-        "telegram": {"enabled": False, "bot_token": "", "chat_id": ""},
+        # chat_enabled: derselbe Bot beantwortet Fragen (Analyse-Chat, app/telegram_chat.py);
+        # chat_ids: wer fragen darf (leer = chat_id).
+        "telegram": {"enabled": False, "bot_token": "", "chat_id": "",
+                     "chat_enabled": False, "chat_ids": ""},
         "webhook": {"enabled": False, "url": "", "secret": ""},
     },
     "events": {key: spec["default"] for key, spec in EVENTS.items()},
@@ -348,10 +351,11 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     for name in ("mail", "telegram", "webhook"):
         part = channels.get(name) or {}
         target = config["channels"][name]
-        if "enabled" in part:
-            target["enabled"] = bool(part["enabled"])
+        for flag in ("enabled", "chat_enabled"):
+            if flag in part and flag in target:
+                target[flag] = bool(part[flag])
         for field, value in part.items():
-            if field in ("enabled",) or field.endswith("_set") or field.startswith("clear_"):
+            if field in ("enabled", "chat_enabled") or field.endswith("_set") or field.startswith("clear_"):
                 continue
             if field not in target:
                 continue
@@ -393,6 +397,10 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     telegram = config["channels"]["telegram"]
     if telegram["enabled"] and not (telegram["bot_token"] and telegram["chat_id"]):
         raise ValueError("Für Telegram fehlen Bot-Token oder Chat-ID.")
+    if telegram.get("chat_enabled") and not telegram["bot_token"]:
+        raise ValueError("Für den Analyse-Chat per Telegram fehlt der Bot-Token.")
+    if telegram.get("chat_enabled") and not (telegram.get("chat_ids") or telegram["chat_id"]):
+        raise ValueError("Für den Analyse-Chat per Telegram fehlt die Chat-ID (wer fragen darf).")
     webhook = config["channels"]["webhook"]
     if webhook["enabled"] and not webhook["url"].startswith(("http://", "https://")):
         raise ValueError("Die Webhook-Adresse muss mit http:// oder https:// beginnen.")

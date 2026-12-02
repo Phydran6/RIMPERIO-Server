@@ -132,6 +132,29 @@
           <button class="btn btn-secondary btn-sm" :disabled="testing === 'telegram'" @click="test('telegram')">
             {{ testing === 'telegram' ? 'Sende…' : 'Probemeldung' }}
           </button>
+          <div class="pt-3 border-t border-gray-200 dark:border-gray-700 space-y-3">
+            <label class="toggle">
+              <input v-model="config.channels.telegram.chat_enabled" type="checkbox">
+              Analyse-Chat: der Bot beantwortet Fragen („Was ist los?“)
+            </label>
+            <p class="hint">
+              RIMPERIO prüft dazu selbst Logs, Alarme, Prüfungen, offline Geräte und Meldungen und fragt die
+              unter <em>Automatisierung → KI-Auswertung</em> eingestellte KI. Der Bot holt Nachrichten selbst ab
+              (kein offener Port). Nicht zusammen mit einem Telegram-Trigger in n8n am selben Bot.
+              Der Bot sieht alles, was ein Betreiber sieht – nur passende Chats freigeben.
+            </p>
+            <div v-if="config.channels.telegram.chat_enabled">
+              <label class="label">Erlaubte Chats (Chat-IDs, mit Komma getrennt)</label>
+              <input v-model="config.channels.telegram.chat_ids" type="text" class="input"
+                     :placeholder="config.channels.telegram.chat_id ? `leer = ${config.channels.telegram.chat_id}` : '123456789, -1001234567890'">
+              <p class="hint">Eigene Chat-ID: dem Bot <code>/id</code> schreiben.</p>
+            </div>
+            <p v-if="telegramChat.status && telegramChat.status !== 'aus'" class="hint">
+              Status: <strong>{{ telegramChat.status }}</strong>
+              <span v-if="telegramChat.bot"> · @{{ telegramChat.bot }}</span>
+              <span v-if="telegramChat.error"> – {{ telegramChat.error }}</span>
+            </p>
+          </div>
         </div>
       </section>
 
@@ -239,7 +262,7 @@ const auth = useAuthStore()
 const config = ref({
   channels: {
     mail: { enabled: false, recipients: [] },
-    telegram: { enabled: false, chat_id: '', bot_token_set: false },
+    telegram: { enabled: false, chat_id: '', bot_token_set: false, chat_enabled: false, chat_ids: '' },
     webhook: { enabled: false, url: '', secret_set: false },
   },
   events: {},
@@ -255,6 +278,7 @@ const disk = ref({})
 const mailDefault = ref('')
 
 const telegramToken = ref('')
+const telegramChat = ref({})
 const webhookSecret = ref('')
 
 const saving = ref(false)
@@ -300,6 +324,7 @@ function apply(data) {
   if (data.events) events.value = data.events
   if (data.state) state.value = data.state
   if (data.disk) disk.value = data.disk
+  if (data.telegram_chat) telegramChat.value = data.telegram_chat
   if (data.mail_recipients) mailDefault.value = data.mail_recipients.join(', ')
 }
 

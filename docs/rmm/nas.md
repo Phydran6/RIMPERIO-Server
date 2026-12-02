@@ -16,8 +16,8 @@ dem NAS installiert, nichts geöffnet, was nicht ohnehin offen ist.
 
 | Hersteller | Was geht |
 |---|---|
-| **Synology DSM** (6.2, 7.x) | voll: Zustand, Speicher, Platten, Pakete, DSM- und Paket-Updates (von Hand und im Wartungsfenster), SNMP einschalten, Hyper Backup, Konfigurationssicherung |
-| **TrueNAS** (REST v2.0) | Systeminfo, Pools, Alarme, Update prüfen und einspielen (mit API-Schlüssel) |
+| **Synology DSM** (6.2, 7.x) | voll: Zustand, Speicher, Platten, Pakete, DSM- und Paket-Updates (von Hand und im Wartungsfenster), SNMP einschalten, Hyper Backup, Konfigurationssicherung, **[Container](#container-auf-dem-nas)** (Container Manager) |
+| **TrueNAS** (REST v2.0) | Systeminfo, Pools, Alarme, Update prüfen und einspielen (mit API-Schlüssel), **[Apps](#container-auf-dem-nas)** (SCALE ab 24.10) |
 | andere mit Weboberfläche | Erreichbarkeit und Ablauf des Zertifikats |
 
 ## Einrichten
@@ -197,6 +197,47 @@ gemeldet (*NAS: Updates verfügbar*), Ergebnis und Fehlschlag ebenso.
 > Anstoßen der DSM-Installation in einer DSM-Version nicht, steht dort genau, woran es lag; das Update ist
 > dann bereits heruntergeladen und lässt sich in DSM mit einem Klick fertigstellen.
 
+## Container auf dem NAS
+
+*(ab 0.8.0)* Auf der NAS-Seite steht der Bereich **Container** (Synology: *Container Manager*, unter DSM 6.2–7.1
+das Paket *Docker*) bzw. **Apps** (TrueNAS SCALE ab 24.10). Auch das läuft über die Web-API des NAS – der
+Docker-Socket ist dort root vorbehalten, auch der RIMPERIO-Agent als Paket kommt nicht heran.
+
+| | Synology (Container Manager) | TrueNAS (Apps) |
+|---|---|---|
+| **Zustand** | jeder Container mit Image, Zustand, Laufzeit, Projekt; Container, die ständig neu starten oder tot sind, stehen unter *Probleme* | jede App mit Version und Zustand; abgestürzte unter *Probleme* |
+| **Neustart / Anhalten / Starten** | je Container, je Projekt (Compose) | je App |
+| **Update erkannt** | Container Manager meldet selbst „Update verfügbar“ am Image; sonst fragt RIMPERIO die Registry (nur den Abdruck, nichts wird geladen) | neue Version im Katalog bzw. neue Images für die installierte Version |
+| **Update einspielen** | siehe unten | neue Version bzw. neue Images laden und neu bereitstellen |
+| **Compose ändern** | *Compose bearbeiten* am Projekt, danach auf Wunsch Projekt neu starten | – |
+
+**So aktualisiert RIMPERIO einen Container auf Synology:**
+
+1. Bietet Container Manager *Image → Aktualisieren* an, macht er es selbst (lädt das Image und erzeugt alle
+   Container damit neu).
+2. Sonst lädt RIMPERIO das Image (wie *Registrierung → Herunterladen*) und erzeugt den Container neu:
+   - **Container aus einem Projekt:** über das Projekt (anhalten, starten – Compose erzeugt Container mit neuem
+     Image neu).
+   - **Einzelner Container:** nur, wenn unter *Automatik* „einzelne Container neu erzeugen“ eingeschaltet ist
+     (Standard: aus). Dann: Einstellungen exportieren (bleiben im Vorgang zum Import in Container Manager),
+     anhalten, löschen, mit denselben Einstellungen neu anlegen. Daten in eingebundenen Ordnern bleiben.
+     Ist es aus, ist das Image geladen und der Vorgang sagt, dass der Container in Container Manager unter
+     *Aktion → Zurücksetzen* neu erzeugt werden muss.
+
+Container, die ein DSM-Paket selbst mitbringt, fasst RIMPERIO nicht an (Update über das Paket).
+
+**Automatisch:** unter *Automatik & Wartungsfenster* „Container-Updates“ – `aus` · `nur melden` (Standard) ·
+`im Fenster installieren`, dazu „Container nie automatisch“ (Namen). Reihenfolge im Fenster: Pakete, Container, DSM.
+
+**Jeder Eingriff ist ein Vorgang** mit Protokoll (*Vorgänge*) und Eintrag im Systemtagebuch; Updates und
+Fehlschläge kommen als Meldung (auch in der App). In der App: *Mehr → NAS → (NAS)* – Neustart, Anhalten,
+Starten, Aktualisieren; Projekte starten/anhalten.
+
+> **Wichtig:** Die Container-Schnittstelle von Synology (`SYNO.Docker.*`) ist nicht dokumentiert. RIMPERIO
+> benutzt die Aufrufe der DSM-Oberfläche und versucht bei abweichenden Angaben eine zweite Schreibweise; das
+> Protokoll des Vorgangs nennt jeden Aufruf. Neue Wege (Projekt neu starten, einzelne Container neu erzeugen)
+> zuerst an einem unwichtigen Container ausprobieren.
+
 ## Raspberry Pi und andere Einplatinenrechner
 
 Ein Raspberry Pi ist ein Linux-Rechner und bekommt den **normalen Agent** – damit gehen Shell,
@@ -226,7 +267,11 @@ MAC-Adresse erkannt hat, die aber noch keinen Agent haben (Einbinden per SSH aus
 | POST | `/api/nas/connect` | `{host, port?, username, password, otp?, totp_secret?, enable_snmp, via_agent_id?}` – 409 `need_otp: …`, wenn der Code fehlt |
 | GET/PUT/DELETE | `/api/nas/{id}` | Detail (Zustand, Prüfliste, Updates, Vorgänge, `via_agent`) / Name, Intervall, Automatik, `via_agent_id` (null = direkt) / entfernen |
 | POST | `/api/nas/{id}/refresh?updates=true` | neu lesen |
-| POST | `/api/nas/{id}/update` | `{what: "packages", packages?}` oder `{what: "dsm", confirm: "UPDATE"}` |
+| POST | `/api/nas/{id}/update` | `{what: "packages", packages?}`, `{what: "containers", containers?}` (leer = alle mit Update) oder `{what: "dsm", confirm: "UPDATE"}` |
+| GET | `/api/nas/{id}/containers` | Container/Apps, Projekte, anstehende Updates (Stand der letzten Abfrage) |
+| POST | `/api/nas/{id}/containers/{name}/action` | `{action: "start" \| "stop" \| "restart"}` – als Vorgang |
+| POST | `/api/nas/{id}/projects/{projekt}/action` | Compose-Projekt (Synology) starten/anhalten/neu starten |
+| GET/PUT | `/api/nas/{id}/projects/{projekt}` | Compose-Datei lesen / `{content, restart}` ersetzen und neu starten |
 | POST | `/api/nas/{id}/snmp` | SNMP v2c einschalten und als SNMP-Gerät anlegen |
 | POST | `/api/nas/{id}/backup-tasks/{task}/run` | Hyper-Backup-Aufgabe starten |
 | GET | `/api/nas/special` | Raspberry Pi & Co. |
