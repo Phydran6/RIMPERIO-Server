@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.1 — Live-Sitzung: Einrichtung repariert
+## 0.11.1 — Live-Sitzung: Einrichtung repariert
 
 ### Fixed
 - **`POST /api/remote/{uid}/live/prepare`** (`app/remote.py`, `LIVE_SETUP_PS`): kein `tvnserver -controlservice -shutdown` mehr (Meldungsfenster in Sitzung 0 ließ das Skript hängen) – stattdessen `Stop-Service`/`Start-Service`; Starttyp „Automatisch“.
@@ -10,6 +10,77 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - Reparieren installiert neu, wenn der Dienst da ist, `tvnserver.exe` aber fehlt; legt den Registry-Schlüssel an, falls er fehlt.
 - Jeder Schritt schreibt eine Zeile; Fehler enden mit `FEHLER: …` und Exitcode 1. Portprüfung per `TcpClient` mit Wiederholung statt `Test-NetConnection`.
 - Test `tests/test_live_setup.py`.
+
+## 0.11.0 — Remotedesktop repariert
+
+### Fixed
+- **RDP/Live-Sitzung brach nach 15 s ab** (`app/routes/remote.py`): Guacamole-JS gibt nach 15 s ohne Nachricht auf („Server timeout.“), der Server wartet aber bis zu 40 s auf den Tunnel des Agents und danach auf guacd. Bis die Verbindung steht, bekommt der Browser jetzt alle 5 s ein `nop` – und am Ende die echte Fehlermeldung statt eines Zeitlimits.
+- **Verwaiste RDP-Verbindungen:** Hatte der Browser schon aufgegeben, baute das Backend die Verbindung trotzdem auf (guacd meldete sich mit den Zugangsdaten am Rechner an) und ließ Port und guacd-Verbindung offen. Jetzt wird abgebrochen und der Tunnel zum Rechner geschlossen; auch ein fehlgeschlagener guacd-Handschlag lässt nichts mehr offen.
+- **Umlaute im Datenstrom** (`app/remote.py`): Daten von guacd werden schrittweise als UTF-8 dekodiert – ein auf zwei Pakete verteiltes Zeichen (Zwischenablage, Fenstertitel) zerbrach vorher die Längenangaben und beendete die Sitzung.
+- **„Remotedesktop einschalten“** (`POST /api/remote/{uid}/rdp/enable`): wartet bis zu 30 s auf Port 3389 (der Listener braucht nach dem Einschalten ein paar Sekunden), Test über `TcpClient` statt `Test-NetConnection`. Klare Meldung, wenn eine Gruppenrichtlinie RDP verbietet, RDP an eine einzelne Netzwerkkarte gebunden ist oder auf einem anderen Port lauscht (typisch auf Windows Server).
+- **RDP-Link für die App** (`GET /api/app/remote/{uid}/rdp`): `uri` im Schema von Microsoft (`rdp://full%20address=s:host:3389&username=s:…`); vorher `Name:Typ:Wert` wie in der .rdp-Datei, das die Windows App nicht auswertet.
+- **Tests:** `tests/test_remote_guac.py`.
+
+## 0.11.0 — Sicherheitsdurchsicht
+
+### Security
+- **Branding nur durch den Betreiber** (`app/branding.py`, `app/tenancy.py`): `PUT /api/branding/config`, `POST /api/branding/upload/*` und `POST /api/branding/reset` verlangen jetzt `auth.get_operator_admin` (Admin ohne Mandant). Vorher reichte jeder Admin – auch der eines Mandanten, der so das Branding (samt Custom-CSS) für Betreiber und alle anderen Mandanten ändern oder löschen konnte. `/api/branding` steht für Mandanten zusätzlich nur noch lesend in der Positivliste.
+- **API-Doku hinter Anmeldung** (`app/main.py`): FastAPI liefert Doku und Schema nicht mehr selbst aus. Eigene Routen für `/api/docs`, `/api/redoc`, `/api/openapi.json` nehmen ein Ticket (Zweck `api-docs`, wie es die Oberfläche unter „Über“ schon schickte – geprüft wurde es bisher nicht), ein Doku-Cookie (`rimperio_docs`, HttpOnly, SameSite=Strict, Pfad `/api`, 1 h) oder einen Bearer-Token eines Betreiber-Admins. Ohne: 401.
+- **Einmal-Tickets** (`app/auth.py`): Tickets tragen eine `jti`; `admin_from_token` löst jede nur einmal ein (Merkliste im Speicher bis zum Ablauf). Ein abgelehntes Ticket (falscher Zweck/Benutzer) wird dabei nicht verbraucht.
+- **Tests:** `tests/test_security_hardening.py`.
+- **Server-Installer** (`install.sh`): die `.env` (Datenbank-Passwort, JWT-Secret, Startpasswort) entsteht mit Rechten 600 – vorher kurz mit den Vorgaberechten (meist 644) geschrieben und erst danach eingeschränkt.
+
+## 0.11.0 — Dienste-Status, API-Doku
+
+### Added
+- **`GET /api/health/services`** (`app/status.py`, angemeldet): Dienste-Status mit `overall` (ok/warn/fail), je Dienst `status`, `summary`, `detail`, `latency_ms`. Proben: API, Datenbank (`SELECT 1`), Log-Eingang und Hintergrundaufgaben (Wachhund), Server-Ressourcen, Caddy (Admin-Socket), Weboberfläche, Syslog (TCP 514), guacd (TCP 4822), Agents (Schwelle „offline nach“ der RMM-Einstellungen). Alle gleichzeitig, je 3 s Zeitlimit (`STATUS_PROBE_TIMEOUT`), 10 s zwischengespeichert (`STATUS_CACHE_SECONDS`), `?force=true` misst sofort. Ausfall von guacd oder fehlende Agents färben nur gelb.
+- **ReDoc** unter `/api/redoc` (Admin-Ticket wie Swagger); `GET /api/openapi.json` nimmt auch den Admin-Login im `Authorization`-Kopf (für die API-Referenz der Oberfläche). Titel „RIMPERIO API“ mit Beschreibung der Anmeldung; `/api/docs-mode` für die Oberfläche.
+- **App-Fähigkeit `service-status`** in `/api/app/bootstrap`.
+- **Tests:** `tests/test_api_docs.py`, `tests/test_service_status.py`.
+
+### Fixed
+- **API-Doku wieder nur für Administratoren:** Der Schutz aus „Angriffsfläche Teil 2“ (`RIMPERIO_API_DOCS`) war bei einer Zusammenführung verloren gegangen – `/api/docs` und `/api/openapi.json` waren seitdem ohne Anmeldung offen.
+
+## 0.11.0 — Agent per Active Directory (GPO)
+
+### Added
+- **`POST /api/rmm/gpo-package`** (`app/routes/rmm.py`, nur Administratoren): ZIP für den Domänencontroller mit `rimperio-agent.msi` (aus dem Release, 12 h zwischengespeichert; fehlt es, lädt das Einrichtungsskript es), `Install-RimperioAgent.ps1`, `Deploy-RimperioGpo.ps1`, `rimperio-gpo.json` und `LIESMICH.txt`. Legt eine eigene Einladung an („GPO <Name>“, Standard 365 Tage / 500 Rechner, optional nur aus bestimmten Netzen); GPO- und Ordnername werden auf harmlose Zeichen geprüft, Server-Adresse ohne Leerzeichen/Anführungszeichen. Eintrag im Systemtagebuch (`gpo.package`), Kopf `X-Rimperio-Msi`.
+- **`app/gpopackage.py`** baut das Paket; die Skripte liegen unverändert unter `app/assets/gpo/` (UTF-8 mit BOM für Windows PowerShell 5.1), Eingaben nur in der JSON-Datei.
+- **Tests:** `tests/test_gpopackage.py` (Inhalt, Konfiguration, BOM, kein Schlüssel in den Skripten, Paket ohne MSI, Namensprüfung).
+
+## 0.11.0 — Container auf dem NAS
+
+### Added
+- **`app/nascontainers.py`:** Container auf dem NAS über dessen Web-API. Synology (`SYNO.Docker.Container|Image|Project`, Container Manager bzw. Docker-Paket): Container, Images (`upgradable`), Projekte lesen; Start/Stopp/Neustart (`name` JSON-kodiert wie die DSM-Oberfläche, sonst zweiter Versuch); Update: erst Container Manager selbst (`Image.upgrade_start`), sonst `Image.pull_start` und Neuerzeugen über das Projekt (`Project.stop_stream`/`start_stream`) bzw. – nur mit `automation.container_recreate` – Einstellungen exportieren (`Container.Profile.export`, im Vorgang aufbewahrt), löschen, neu anlegen; Compose-Datei lesen/ersetzen (`Project.get`/`update`). Ohne `upgradable` fragt RIMPERIO die Registry (`containers.remote_digest`) und vergleicht mit dem `digest` des Images. TrueNAS SCALE: `GET /app`, `/app/start|stop`, `/app/upgrade`, `/app/pull_images` (mit `redeploy`), Warten auf den Job.
+- **Zustand und Updates:** `state.containers` bei jeder Abfrage, `updates.containers` (anstehend), `updates_summary.containers`; tote/ständig neu startende Container unter *Probleme*; Prüfliste beim Einrichten nennt die Container.
+- **Automatik:** `automation.containers` (`off`/`notify`/`auto`, Standard `notify`), `container_exclude`, `container_recreate` (Standard aus). Im Wartungsfenster nach den Paketen; Hinweis auf neue Images einmal je Stand.
+- **API:** `POST /api/nas/{id}/update` mit `what: "containers"`; `GET /api/nas/{id}/containers`; `POST /api/nas/{id}/containers/{name}/action`; `POST /api/nas/{id}/projects/{pid}/action`; `GET|PUT /api/nas/{id}/projects/{pid}`. Alles als NAS-Vorgang (`container_update`, `container_action`, `project_action`, `project_save`) mit Protokoll, Systemtagebuch und Meldung.
+- **Tests:** `tests/test_nas_containers.py` (Lesen, Registry-Abgleich, Aktionen mit zweiter Schreibweise, Update über Container Manager, über das Projekt, nur Laden, Neuerzeugen mit gesichertem Profil, kein Eingriff ohne Profil, Paket-Container, TrueNAS-Apps).
+
+## 0.11.0 — Windows per WinRM einbinden
+
+### Added
+- **Windows-Rechner per IP einbinden** (`app/onboard_win.py`): PowerShell Remoting über WinRM (`pypsrp`, Negotiate/NTLM). Ablauf wie beim Linux-Weg: Erreichbarkeit und Zertifikat ohne Anmeldung prüfen, Administratorrechte, PowerShell ≥ 4 und 64 Bit prüfen, `install-agent.ps1` vom Server (nicht aus dem Netz) nach `%TEMP%` schreiben, mit einer Einladung (1 h, einmalig, `windows_agent`) in einem eigenen `powershell.exe` ausführen und wieder löschen, Dienst `rimperio-agent` prüfen, auf Anmeldung und erste Logs warten. Einladung und Standort gehen als Parameter, nie in den Skripttext; in Meldungen ist die Einladung geschwärzt. Zugangsdaten nur für den Vorgang (`Credentials.wipe()`), Tagebuch `onboard.ok`/`onboard.failed`.
+- **Zertifikatsbindung:** Bei HTTPS (5986) bestätigt der Administrator das Zertifikat (SHA-1-Fingerabdruck wie in `winrm enumerate winrm/config/listener`, dazu SHA-256); die Verbindung erwartet danach genau dieses Zertifikat (urllib3 `assert_fingerprint`) – ein anderes bricht ab, bevor Zugangsdaten fließen. Selbstsignierte Zertifikate gehen damit. HTTP (5985) nur mit `accept_http` (Inhalt per NTLM verschlüsselt, Gegenstelle nicht nachweisbar).
+- **API:** `GET /api/discovery/devices/{id}/winrm` (offene WinRM-Wege, Zertifikat), `POST /api/discovery/devices/{id}/onboard-windows` (`username`, `password`, `transport`, `cert_sha256`, `accept_http`, `site`); Fortschritt wie bisher über `GET …/onboard`. Verbindungsfehler mit Abhilfe (Anmeldung abgelehnt, kein Admin/`LocalAccountTokenFilterPolicy`, WinRM aus, Firewall, Zertifikat abweichend).
+- **Abhängigkeit:** `pypsrp==0.8.1`.
+- **Tests:** `tests/test_onboard.py` (Linux: welcher Installer mit welcher Einladung; Windows: Ablauf mit nachgebauter Sitzung, kein Admin, alte PowerShell, 32 Bit, fehlgeschlagener Installer ohne Einladung in der Meldung, Dienst steht; Zertifikat lesen und Bindung gegen einen echten TLS-Server, passend und abweichend).
+
+### Changed
+- **Linux per SSH** (`app/onboard.py`): Mit RMM-Agent wird nur noch der RIMPERIO-Agent (`install-agent.sh`) eingerichtet und nur eine Einladung erzeugt. Vorher lief zuerst der frühere Log-Agent, den `install-agent.sh` seit 0.7.1 gleich wieder ablöste. Ohne RMM-Agent wie bisher nur der Log-Agent; python3 wird nur dafür verlangt.
+
+## 0.11.0 — Analyse-Chat
+
+### Added
+- **Analyse-Chat** (`app/chat.py`): Frage in Alltagssprache, RIMPERIO stellt den Lagebericht selbst zusammen – in der Frage genannte Geräte (Name, Kurzname, IP), Logzeilen (Gerät, Stichworte, Warnungen/Fehler; höchstens `max_logs`), Häufungen über alle Zeilen im Zeitraum, aktive Alarme, fehlgeschlagene Prüfungen, offline Rechner, NAS mit Problemen, fehlgeschlagene Patch-Läufe, offene Meldungen, für Betreiber das Systemtagebuch. Zeitraum 24 h oder aus der Frage. Antwort „Das hier könnte es sein: …“ mit Belegen `[#ID]`; die belegten Zeilen kommen als `evidence` zurück. Mandanten-Trennung wie überall.
+- **`POST /api/app/chat`**, **`GET /api/app/chat/status`** (`app/routes/chat.py`): für App (und Kunden-Konten); Verlauf schickt die App mit. Fähigkeit `ai-chat`.
+- **`POST /api/webhook/{id}/chat?token=…`**: Analyse-Chat für n8n mit dem Token eines Webhooks; Verlauf je `conversation` eine Stunde im Speicher, `reset`; Hostnamen-Filter des Webhooks gilt; 20/min.
+- **Telegram nativ** (`app/telegram_chat.py`): derselbe Bot wie für Meldungen beantwortet Fragen (Long-Polling, kein offener Port). Einstellung `channels.telegram.chat_enabled`/`chat_ids` (leer = `chat_id`); nicht freigeschaltete Chats bekommen nur ihre ID. `/neu`, `/stunden N`, `/id`, `/hilfe`. Liegengebliebene Nachrichten älter als 15 min werden übersprungen. Ein Webhook am Bot (n8n) wird nicht gelöscht – der Konflikt steht in `GET /api/alerts/config` → `telegram_chat`. Jede Frage im Systemtagebuch (`ai`/`chat.telegram`).
+- **`ai.chat()`**: Gespräch mit mehreren Runden für alle Wege (Claude, OpenAI, Open WebUI, Ollama, OpenAI-kompatibel, n8n mit `kind: "chat"`). Neuer Anweisungsbereich `chat` mit Vorlagen.
+- **Tests:** `tests/test_chat.py` (Stichworte, Zeitraum, Geräte, Verlauf, Telegram-Aufteilung, n8n-Payload; Lagebericht gegen SQLite, wenn `aiosqlite` da ist).
+
+### Security
+- `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
 
 ## 0.10.0 — RDP-App des Handys durch den Agent-Tunnel
 

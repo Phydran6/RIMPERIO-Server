@@ -2,12 +2,32 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.1 — Aufträge können den Agent nicht mehr blockieren
+## 0.11.1 — Aufträge können den Agent nicht mehr blockieren
 
 ### Fixed
 - **Hängender Auftrag blockierte den Agent** (`internal/core/exec.go`): Startete ein Skript ein Programm, das weiterlief und die geerbte Ausgabe offen hielt (z. B. `tvnserver -controlservice` mit einem Meldungsfenster, das als SYSTEM niemand sieht), wartete `Execute` darauf – auch nach dem Zeitlimit, notfalls ewig. Jetzt höchstens 10 s (`cmd.WaitDelay`); ist die Shell sauber fertig, gilt das Ergebnis mit Hinweis in stderr.
 - **Zeitlimit unter Windows** (`exec_windows.go`): beendet den ganzen Prozessbaum (`taskkill /T /F`), nicht nur die Shell – gestartete Programme bleiben nicht liegen.
 - **Tests:** `exec_unix_test.go` (Kindprozess hält die Ausgabe offen, Zeitlimit mit Kindprozess, Exitcode).
+
+## 0.11.0 — Prüfsummen beim Installieren
+
+### Security
+- **Release mit Prüfsummen** (`.github/workflows/agent-release.yml`): zu jedem Linux-Programm, zu `rimperio-agent.exe` und `rimperio-agent.msi` liegt `<datei>.sha256` im Release (Windows nach dem Signieren erzeugt).
+- **`installer/linux/install-agent.sh`:** prüft den Download gegen `<url>.sha256`, **bevor** das Programm als root zum ersten Mal startet (`version`-Abfrage). Passt sie nicht: Abbruch, Datei gelöscht. Fehlt sie (ältere Releases, eigener Spiegel über `RIMPERIO_BASE_URL`): Hinweis und weiter.
+- **`installer/windows/install-agent.ps1`:** lädt erst in eine Zwischendatei, prüft dort die Prüfsumme und ersetzt erst dann das Programm des Dienstes.
+- Durchgesehen ohne Befund: Weiterleitung (`relay.go`, nur LAN-Ziele, je Verbindung geprüft), Tunnel (nur Ports 3389/5900), DSM-Seite (`dsmui.go`, html/template, Token gegen DSM-Sitzung), Rechte der Konfiguration (0600/0700 bzw. ACL nur SYSTEM/Administratoren).
+
+## 0.11.0 — Agent per Active Directory (GPO)
+
+### Added
+- **`Install-RimperioAgent.ps1`** (Computer-Startskript, `server/backend/app/assets/gpo/`): installiert den Agent per MSI, wenn der Dienst fehlt (MSI erst lokal kopiert), aktualisiert ihn, wenn das MSI in der Freigabe neuer ist als das installierte (danach Schlüssel aus der Registry gelöscht), startet einen angehaltenen Dienst, sonst nichts. Standort fest oder AD-Standort, Domänencontroller optional ausgelassen, Exitcode 1618 → nächster Start. Protokoll `ProgramData\RIMPERIO-GPO\gpo-install.log` (Schlüssel maskiert) und Ereignisanzeige, Quelle „RIMPERIO GPO“.
+- **`Deploy-RimperioGpo.ps1`** (einmal auf dem DC): Ordner in NETLOGON mit Rechten per SID (Domänencomputer bzw. Gruppe + Domänencontroller lesen, SYSTEM/Administratoren/Domänen-Admins voll, Vererbung aus), GPO mit Startskript (`scripts.ini`, `gPCMachineExtensionNames`, Versionszähler in AD und `GPT.INI`), „immer auf das Netzwerk warten“ und 60 s Start-Wartezeit, Benutzerteil aus, Verknüpfung mit OUs (DN oder Name, sonst Auswahl), optional Sicherheitsfilter; `-Remove` nimmt alles wieder heraus. Zeigt die Signatur des MSI.
+- **CI:** beide Skripte durch den Parser von PowerShell 7 und Windows PowerShell 5.1; das Startskript installiert das frisch gebaute MSI aus einer nachgebauten Freigabe, ein zweiter Lauf ändert nichts, ein angehaltener Dienst wird wieder gestartet.
+
+## 0.11.0
+
+### Fixed
+- **`install-agent.ps1`:** Der Einzeiler im Kopf zeigte auf `main/installer/windows/…` (404), richtig ist `main/agent/installer/windows/…`; Verweis auf `agent/installer/README.md` korrigiert. Der Installer läuft jetzt auch über WinRM (Einbinden aus der Netzwerksuche).
 
 ## 0.7.1 — Logs über den Agent, DSM-Seite am echten NAS
 

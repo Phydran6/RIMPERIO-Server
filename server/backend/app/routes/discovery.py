@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.20.22.00.00
+# Version:     0.8.0
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Netzwerksuche API ("Systeme im Netz")
 # ==============================================================================
@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import discovery, journal, onboard, public_url
+from .. import discovery, journal, onboard, onboard_win, public_url
 from ..auth import get_current_admin
 from ..config import settings
 from ..database import get_db
@@ -256,6 +256,70 @@ async def onboard_device(device_id: int, data: OnboardRequest, request: Request,
         device_id, creds, data.fingerprint.strip(),
         actor=admin.username, source_ip=real_client_ip(request),
         service_user=data.service_user, with_rmm=data.with_rmm)
+    if not started:
+        raise HTTPException(status_code=409, detail="Für dieses System läuft bereits ein Einbinden.")
+    return {"started": True, "state": onboard.state_for(device_id)}
+
+
+class WindowsOnboardRequest(BaseModel):
+    """Windows per WinRM einbinden. Zugangsdaten nur für diesen Vorgang."""
+    # Domänenkonto als DOMÄNE\benutzer oder benutzer@domäne, lokal nur der Name.
+    username: str = Field(..., min_length=1, max_length=128)
+    password: str = Field(..., min_length=1, max_length=256)
+    transport: str = Field("https", pattern="^(https|http)$")
+    # Bei HTTPS: der SHA-256-Fingerabdruck, den der Administrator bestätigt hat.
+    cert_sha256: str = Field("", max_length=120)
+    # Bei HTTP: ausdrücklich zugestimmt, dass die Gegenstelle nicht nachweisbar ist.
+    accept_http: bool = False
+    site: str = Field("Standard", max_length=64)
+
+    @field_validator("site")
+    @classmethod
+    def _check_site(cls, value: str) -> str:
+        value = (value or "").strip() or "Standard"
+        if not onboard_win.valid_site(value):
+            raise ValueError("Standort: Buchstaben, Ziffern, Leerzeichen und . , ( ) + - (höchstens 64 Zeichen).")
+        return value
+
+
+@router.get("/devices/{device_id}/winrm")
+async def device_winrm(device_id: int, db: AsyncSession = Depends(get_db),
+                       _=Depends(get_current_admin)):
+    """Prüft WinRM (5986/5985) und holt das HTTPS-Zertifikat — noch ohne Anmeldung."""
+    device = await db.get(DiscoveredDevice, device_id)
+    if not device:
+        raise HTTPException(status_code=404, detail="System nicht gefunden")
+    loop = asyncio.get_running_loop()
+    info = await loop.run_in_executor(None, onboard_win.probe, device.ip_address)
+    if not info["https"] and not info["http"]:
+        raise HTTPException(
+            status_code=502,
+            detail=(f"WinRM auf {device.ip_address} nicht erreichbar (weder 5986 noch 5985). "
+                    "Auf dem Server „Enable-PSRemoting -Force“ ausführen und die Firewall für "
+                    "den RIMPERIO-Server öffnen." + (f" {info['https_error']}" if info["https_error"] else "")))
+    return info
+
+
+@router.post("/devices/{device_id}/onboard-windows", status_code=202)
+async def onboard_windows(device_id: int, data: WindowsOnboardRequest, request: Request,
+                          db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Bindet einen Windows-Rechner per WinRM ein und richtet den RIMPERIO-Agent ein."""
+    device = await db.get(DiscoveredDevice, device_id)
+    if not device:
+        raise HTTPException(status_code=404, detail="System nicht gefunden")
+    use_tls = data.transport == "https"
+    fingerprint = onboard_win.normalize_fingerprint(data.cert_sha256)
+    if use_tls and not fingerprint:
+        raise HTTPException(status_code=422, detail="Für HTTPS bitte zuerst das Zertifikat bestätigen.")
+    if not use_tls and not data.accept_http:
+        raise HTTPException(status_code=422,
+                            detail="WinRM über HTTP nur mit ausdrücklicher Zustimmung (Gegenstelle nicht nachweisbar).")
+
+    creds = onboard.Credentials(username=data.username.strip(), password=data.password)
+    started = await onboard_win.start(
+        device_id, creds, port=onboard_win.WINRM_HTTPS if use_tls else onboard_win.WINRM_HTTP,
+        use_tls=use_tls, cert_sha256=fingerprint, site=data.site,
+        actor=admin.username, source_ip=real_client_ip(request))
     if not started:
         raise HTTPException(status_code=409, detail="Für dieses System läuft bereits ein Einbinden.")
     return {"started": True, "state": onboard.state_for(device_id)}

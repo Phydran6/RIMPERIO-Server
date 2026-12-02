@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.20.22.00.00
+# Version:     0.8.0
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Linux-Systeme selbst einbinden (ueber SSH).
 # ==============================================================================
@@ -22,20 +22,19 @@ Was passiert
 2. **Anmelden** mit einem *normalen* Benutzer und dessen Passwort. Root ueber
    SSH ist auf den meisten Systemen ohnehin gesperrt und waere die schlechtere
    Wahl. Fuer die Installation wird `sudo` benutzt.
-3. **Pruefen**, ob das System passt: Linux, systemd, python3 vorhanden, und ob
-   der Benutzer `sudo` darf.
+3. **Pruefen**, ob das System passt: Linux, systemd, und ob der Benutzer
+   `sudo` darf (python3 nur fuer den frueheren Log-Agent).
 4. **Installer uebertragen** - direkt ueber die bestehende SSH-Verbindung
-   (SFTP). Das Zielsystem muss dafuer weder ins Internet noch den RIMPERIO-Server
-   erreichen; der kurze Agent-Dienst ist im Installer selbst enthalten.
-5. **Installer ausfuehren** mit einer Einladung, die der Server vorher erzeugt
-   hat, und dem gewaehlten Dienstkonto. Der Installer tauscht die Einladung in
-   einen eigenen Geraeteschluessel - wie beim Einzeiler von Hand.
-6. **RMM-Agent einrichten** (Patchen, Checks, Inventur, Befehle) mit
-   ``install-agent.sh`` und einer zweiten Einladung, unter demselben
-   Dienstkonto. Das Programm laedt das Zielsystem selbst aus dem GitHub-Release
-   (curl oder wget). Ohne diesen Schritt erschien das Geraet nur als
-   Log-Quelle.
-7. **Nachsehen**, unter welchem Konto die Dienste laufen - root waere ein Fehler.
+   (SFTP), vom Server und nicht aus dem Netz.
+5. **RIMPERIO-Agent einrichten** (Logs aus journald, Patchen, Checks,
+   Inventur, Befehle) mit ``install-agent.sh``, einer Einladung, die der
+   Server vorher erzeugt hat, und dem gewaehlten Dienstkonto. Das Programm
+   laedt das Zielsystem selbst aus dem GitHub-Release (curl oder wget).
+6. **Ohne RMM-Agent** ("nur Logs") stattdessen der fruehere Log-Agent
+   (``install-linux.sh``): Er braucht weder Internet noch curl, der kurze
+   Dienst steckt im Installer. Frueher liefen hier beide nacheinander - und
+   ``install-agent.sh`` loeste den eben installierten Log-Agent gleich wieder ab.
+7. **Nachsehen**, unter welchem Konto der Dienst laeuft - root waere ein Fehler.
 8. **Warten**, bis wirklich Logs ankommen. Erst dann gilt das Geraet als
    eingebunden.
 
@@ -371,7 +370,8 @@ def _run_ssh(device: dict, creds: Credentials, fingerprint: str, enroll_token: s
     """Verbindet, prueft, installiert. Gibt den Hostnamen des Ziels zurueck.
 
     Laeuft im Thread-Executor (paramiko blockiert). Wirft OnboardError mit einer
-    Meldung fuer die Oberflaeche. Ohne ``rmm_token`` nur der Log-Agent.
+    Meldung fuer die Oberflaeche. Mit ``rmm_token`` der RIMPERIO-Agent (der auch
+    die Logs schickt), sonst nur der fruehere Log-Agent mit ``enroll_token``.
     """
     host = device["ip_address"]
     is_root = creds.username == "root"
@@ -393,7 +393,8 @@ def _run_ssh(device: dict, creds: Credentials, fingerprint: str, enroll_token: s
 
         if session.run("command -v systemctl", timeout=20).ok is False:
             raise OnboardError("Kein systemd gefunden - der HTTPS-Agent braucht systemd.")
-        if session.run("command -v python3", timeout=20).ok is False:
+        # python3 braucht nur der fruehere Log-Agent; der RIMPERIO-Agent ist ein Go-Programm.
+        if not rmm_token and session.run("command -v python3", timeout=20).ok is False:
             raise OnboardError("python3 fehlt auf dem Zielsystem. Bitte zuerst installieren.")
 
         # sudo-Recht pruefen (ausser als root).
@@ -416,32 +417,33 @@ def _run_ssh(device: dict, creds: Credentials, fingerprint: str, enroll_token: s
         hostname = session.run("hostname -f 2>/dev/null || hostname", timeout=20).text or host
         state.agent_hostname = hostname
 
-        # Beide Installer kommen vom Server, nicht aus dem Netz - so laeuft genau
-        # der Stand, zu dem dieser Server passt. Gelesen wird vorab: fehlt einer,
+        # Der Installer kommt vom Server, nicht aus dem Netz - so laeuft genau
+        # der Stand, zu dem dieser Server passt. Gelesen wird vorab: fehlt er,
         # bricht das Einbinden ab, bevor auf dem Ziel etwas geaendert ist.
-        log_installer = _installer_source(*LOG_INSTALLER)
-        rmm_installer = _installer_source(*RMM_INSTALLER) if rmm_token else ""
-
-        # 1) Log-Agent
-        _run_installer(
-            session, state, log_installer, is_root, creds,
-            lambda path: build_install_command(
-                path, fqdn=server["fqdn"], token=enroll_token,
-                ip_fallback=server["ip_fallback"], insecure=server["insecure"],
-                service_user=service_user),
-            what="Log-Agent", timeout=180)
-        _check_account(session, state, LOG_AGENT_SERVICE, "Log-Agent")
-
-        # 2) RMM-Agent (Patchen, Checks, Inventur, Befehle)
         if rmm_token:
+            # Ein Agent fuer alles: Der RIMPERIO-Agent liest seit 0.7.1 auch
+            # journald. Den frueheren Log-Agent erst zu installieren, damit
+            # install-agent.sh ihn gleich wieder abloest, war doppelte Arbeit.
+            rmm_installer = _installer_source(*RMM_INSTALLER)
             _run_installer(
                 session, state, rmm_installer, is_root, creds,
                 lambda path: build_rmm_install_command(
                     path, fqdn=server["fqdn"], token=rmm_token,
                     insecure=server["insecure"], service_user=service_user),
-                what="RMM-Agent", timeout=300,
-                failed_hint="Der Log-Agent läuft bereits; nur der RMM-Agent fehlt. ")
-            _check_account(session, state, RMM_AGENT_SERVICE, "RMM-Agent")
+                what="RIMPERIO-Agent", timeout=300)
+            _check_account(session, state, RMM_AGENT_SERVICE, "RIMPERIO-Agent")
+        else:
+            # Nur Logs, ohne Programm aus dem GitHub-Release: der fruehere
+            # Log-Agent - er braucht kein curl/wget und keinen Zugang nach draussen.
+            log_installer = _installer_source(*LOG_INSTALLER)
+            _run_installer(
+                session, state, log_installer, is_root, creds,
+                lambda path: build_install_command(
+                    path, fqdn=server["fqdn"], token=enroll_token,
+                    ip_fallback=server["ip_fallback"], insecure=server["insecure"],
+                    service_user=service_user),
+                what="Log-Agent", timeout=180)
+            _check_account(session, state, LOG_AGENT_SERVICE, "Log-Agent")
         return hostname
     finally:
         if session is not None:
@@ -558,7 +560,7 @@ async def _orchestrate(device_id: int, creds: Credentials, fingerprint: str,
             state.phase = "Warte auf die erste Logzeile…"
             delivering = await _await_delivery(hostname, device["ip_address"])
             state.step("Logs kommen an" if delivering
-                       else "Log-Agent läuft. Es kam noch keine Logzeile an — das kann einen Moment dauern.",
+                       else "Der Agent läuft. Es kam noch keine Logzeile an — das kann einen Moment dauern.",
                        ok=delivering)
             rmm_ok = None
             if with_rmm:
@@ -573,7 +575,7 @@ async def _orchestrate(device_id: int, creds: Credentials, fingerprint: str,
                 await journal.record(
                     session, category="discovery", event="onboard.ok",
                     message=f"{hostname} ({device['ip_address']}) per SSH eingebunden"
-                            + (" (Log- und RMM-Agent)." if with_rmm else " (nur Log-Agent)."),
+                            + (" (RIMPERIO-Agent)." if with_rmm else " (nur Log-Agent)."),
                     actor=actor, source_ip=source_ip, target=hostname, ok=True,
                     duration_ms=int((time.monotonic() - started) * 1000),
                     detail={"delivering": delivering, "rmm": rmm_ok, "has_name": server["has_name"],
@@ -591,17 +593,26 @@ async def _orchestrate(device_id: int, creds: Credentials, fingerprint: str,
             state.finished_at = datetime.utcnow().isoformat()
 
 
-async def _prepare(session: AsyncSession, device_id: int, actor: str, *, with_rmm: bool = True):
-    """Geraet laden, Einladungen erzeugen, Serveradresse bestimmen.
+async def _prepare(session: AsyncSession, device_id: int, actor: str, *, with_rmm: bool = True,
+                   platform: str = "linux"):
+    """Geraet laden, Einladung erzeugen, Serveradresse bestimmen.
 
-    Je Agent eine eigene Einladung fuer genau eine Anmeldung: Log-Agent und
-    RMM-Agent tauschen sie jeweils gegen ihren eigenen Schluessel.
+    Genau eine Einladung fuer genau eine Anmeldung - fuer den RIMPERIO-Agent
+    (``with_rmm``) oder sonst den frueheren Log-Agent. Rueckgabe:
+    ``(device, log_einladung, rmm_einladung, server)``, eine davon leer.
+    ``platform="windows"`` fuer das Einbinden ueber WinRM (app/onboard_win.py):
+    dort gibt es nur den RIMPERIO-Agent.
     """
     device_row = await session.get(DiscoveredDevice, device_id)
     if not device_row:
         raise OnboardError("System nicht gefunden — vermutlich aus der Liste entfernt.")
-    if device_row.kind not in ("linux", "appliance", "unknown"):
+    if platform == "windows":
+        with_rmm = True
+        if device_row.kind not in ("windows", "unknown"):
+            raise OnboardError(f"Einbinden über WinRM ist für Windows gedacht (erkannt: {device_row.kind}).")
+    elif device_row.kind not in ("linux", "appliance", "unknown"):
         raise OnboardError(f"Automatisches Einbinden ist nur für Linux gedacht (erkannt: {device_row.kind}).")
+    device_type = "windows_agent" if platform == "windows" else "linux_agent"
 
     nets = await discovery.host_networks()
     devices = await discovery.list_devices(session, nets)
@@ -616,16 +627,17 @@ async def _prepare(session: AsyncSession, device_id: int, actor: str, *, with_rm
             "Es ließ sich keine Serveradresse bestimmen, unter der der Agent RIMPERIO erreicht. "
             "Bitte unter Einstellungen → HTTPS & Adresse die öffentliche Adresse hinterlegen.")
 
-    row, plain = await tokens.create(
-        session, name=f"onboard:{device['ip_address']}"[:100], kind="enroll",
-        device_type="linux_agent", expires_in_hours=ENROLL_HOURS, max_uses=1,
-        created_by=f"onboard:{actor}"[:50],
-        note=f"Automatisch beim Einbinden von {device['ip_address']} erzeugt.")
-    rmm_plain = ""
-    if with_rmm:
+    plain = rmm_plain = ""
+    if not with_rmm:
+        _, plain = await tokens.create(
+            session, name=f"onboard:{device['ip_address']}"[:100], kind="enroll",
+            device_type="linux_agent", expires_in_hours=ENROLL_HOURS, max_uses=1,
+            created_by=f"onboard:{actor}"[:50],
+            note=f"Automatisch beim Einbinden von {device['ip_address']} erzeugt.")
+    else:
         _, rmm_plain = await tokens.create(
             session, name=f"onboard-rmm:{device['ip_address']}"[:100], kind="enroll",
-            device_type="linux_agent", expires_in_hours=ENROLL_HOURS, max_uses=1,
+            device_type=device_type, expires_in_hours=ENROLL_HOURS, max_uses=1,
             created_by=f"onboard:{actor}"[:50],
             note=f"Automatisch beim Einbinden von {device['ip_address']} erzeugt (RMM-Agent).")
     await session.commit()

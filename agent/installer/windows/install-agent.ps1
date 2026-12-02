@@ -2,7 +2,7 @@
   Datei:        install-agent.ps1
   Projekt:      RIMPERIO - Agent
   Autor:        Phydran6
-  Version:      2026.11.29.12.00.00
+  Version:      2026.12.01.10.00.00
 
   Beschreibung: Schnelle Einrichtung eines Windows-Agents ohne MSI: laedt die
                 (signierte) rimperio-agent.exe, legt sie nach "Program Files\RIMPERIO
@@ -19,7 +19,7 @@
       -Server https://rmm.example.de -Secret GEHEIMNIS -Site Buero
 
   Oder als Einzeiler (Platzhalter ersetzen):
-    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/installer/windows/install-agent.ps1))) `
+    & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer/windows/install-agent.ps1))) `
       -Server https://rmm.example.de -Secret GEHEIMNIS
 #>
 [CmdletBinding()]
@@ -46,13 +46,41 @@ New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exe = Join-Path $InstallDir "rimperio-agent.exe"
 
 Write-Host "Lade Agent von $ExeUrl ..."
-Invoke-WebRequest -Uri $ExeUrl -OutFile $exe -UseBasicParsing
+# Erst in eine Zwischendatei laden und pruefen - erst danach ersetzt sie das
+# Programm, das als SYSTEM laeuft.
+$download = "$exe.download"
+Remove-Item $download -Force -ErrorAction SilentlyContinue
+Invoke-WebRequest -Uri $ExeUrl -OutFile $download -UseBasicParsing
+
+# Pruefsumme aus dem Release (<datei>.sha256). Fehlt sie (aeltere Releases,
+# eigener Spiegel): Hinweis. Passt sie nicht: Abbruch.
+$expected = $null
+try {
+    $sumText = (Invoke-WebRequest -Uri "$ExeUrl.sha256" -UseBasicParsing).Content
+    if ($sumText -is [byte[]]) { $sumText = [Text.Encoding]::ASCII.GetString($sumText) }
+    $expected = ($sumText.Trim() -split '\s+')[0].ToLower()
+} catch {
+    Write-Warning "Zu $ExeUrl gibt es keine Pruefsumme - Download nicht gegengeprueft."
+}
+if ($expected) {
+    if ($expected -notmatch '^[0-9a-f]{64}$') {
+        Remove-Item $download -Force -ErrorAction SilentlyContinue
+        throw "Die Pruefsumme zu $ExeUrl ist unlesbar - Installation abgebrochen."
+    }
+    $actual = (Get-FileHash -Algorithm SHA256 $download).Hash.ToLower()
+    if ($actual -ne $expected) {
+        Remove-Item $download -Force -ErrorAction SilentlyContinue
+        throw "Pruefsumme stimmt nicht (erwartet $expected, erhalten $actual) - Download beschaedigt oder veraendert. Installation abgebrochen."
+    }
+    Write-Host "Pruefsumme stimmt."
+}
+Move-Item -Force $download $exe
 
 # Hinweis zur Signatur (nur informativ).
 $sig = Get-AuthenticodeSignature $exe
 if ($sig.Status -ne "Valid") {
     Write-Warning "Die heruntergeladene Datei ist nicht gueltig signiert (Status: $($sig.Status))."
-    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe installer/README.md."
+    Write-Warning "Das kann von SmartScreen/Defender beanstandet werden - siehe agent/installer/README.md."
 } else {
     Write-Host "Signatur gueltig: $($sig.SignerCertificate.Subject)"
 }

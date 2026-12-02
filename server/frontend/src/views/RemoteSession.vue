@@ -131,6 +131,12 @@ async function loadAgent() {
 async function start() {
   error.value = ''
   info.value = ''
+  if (kind.value === 'rdp' && !rdp.value.username.trim()) {
+    // Windows (Server) verlangt mit NLA die Anmeldung schon beim Verbindungsaufbau.
+    error.value = 'Bitte Benutzer und Kennwort angeben – Windows prüft die Anmeldung schon beim Verbinden (NLA).'
+    state.value = 'idle'
+    return
+  }
   cleanup()
   state.value = 'connecting'
   try {
@@ -204,10 +210,13 @@ function openDisplay(session, ticket) {
   }
   client.onerror = st => {
     error.value = st.message || 'Verbindung fehlgeschlagen.'
+    // guacd meldet eine abgelehnte Windows-Anmeldung als 769 bzw. 771
+    if (kind.value === 'rdp' && st.code === 769) error.value = 'Anmeldung abgelehnt – Benutzer, Kennwort und Domäne prüfen.'
+    if (kind.value === 'rdp' && st.code === 771) error.value = 'Anmeldung nicht erlaubt – darf dieses Konto sich per Remotedesktop anmelden (Gruppe „Remotedesktopbenutzer“ bzw. Administratoren)?'
     if (kind.value === 'vnc' && /5900|VNC|antwortet nicht/.test(error.value)) error.value += ' – „Einrichten bzw. reparieren“ ausführen.'
     if (kind.value === 'rdp' && /3389/.test(error.value)) error.value += ' – „Remotedesktop auf dem Rechner einschalten“ ausführen.'
   }
-  tunnel.onerror = st => { error.value = st.message || error.value || 'Tunnel unterbrochen.' }
+  tunnel.onerror = st => { error.value = error.value || st.message || 'Tunnel unterbrochen.' }
   client.onclipboard = (stream, mimetype) => {
     if (!/^text\//.test(mimetype)) return
     const reader = new Guacamole.StringReader(stream)

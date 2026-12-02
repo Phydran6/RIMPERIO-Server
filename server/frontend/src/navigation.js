@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.11.26.22.00.00
+// Version:     2026.11.30.23.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -187,6 +187,7 @@ export const NAV_SECTIONS = [
     icon: 'health',
     items: [
       { key: 'health', to: '/health', name: 'Health', icon: 'health', label: 'health' },
+      { key: 'status', to: '/status', name: 'ServiceStatus', icon: 'network', label: 'serviceStatus' },
       { key: 'updates', to: '/updates', name: 'Updates', icon: 'download', label: 'updates', admin: true },
       { key: 'containers', to: '/containers', name: 'Containers', icon: 'container', label: 'containers', admin: true },
       { key: 'stacks', to: '/stacks', name: 'Stacks', icon: 'stacks', label: 'stacks', admin: true },
@@ -215,6 +216,7 @@ export const NAV_SECTIONS = [
     icon: 'help',
     items: [
       { key: 'about', to: '/about', name: 'About', icon: 'help', label: 'about' },
+      { key: 'api-reference', to: '/help/api', name: 'ApiReference', icon: 'code', label: 'apiReference', admin: true },
     ],
   },
 ]

@@ -115,6 +115,7 @@ export default {
     security: 'Anmeldesicherheit',
     app: 'App verbinden',
     health: 'Systemzustand',
+    serviceStatus: 'Dienste & Endpunkte',
     updates: 'Updates',
     backup: 'Sicherung',
     containers: 'Container',
@@ -135,6 +136,7 @@ export default {
     archiving: 'Archivierung',
     database: 'Datenbank',
     about: 'Über RIMPERIO & FAQ',
+    apiReference: 'API-Referenz',
     // Ältere Schlüssel, die einzelne Seiten noch benutzen
     devices: 'Geräte',
     settings: 'Einstellungen',
