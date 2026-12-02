@@ -113,6 +113,19 @@ const ICONS = {
   chevronLeft: [{ d: 'M15 18 9 12l6-6' }],
   chevronRight: [{ d: 'M9 18l6-6-6-6' }],
   chevronDown: [{ d: 'M6 9l6 6 6-6' }],
+  // Quelltext / API
+  code: [
+    { d: 'M16 18l6-6-6-6' },
+    { d: 'M8 6l-6 6 6 6' },
+  ],
+  // Link oeffnet einen neuen Tab
+  external: [
+    { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' },
+    { d: 'M15 3h6v6' },
+    { line: [10, 14, 21, 3] },
+  ],
+  // Ausfuehren
+  play: [{ d: 'M6 4l14 8-14 8z' }],
   logout: [
     { d: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4' },
     { d: 'M16 17l5-5-5-5' },

@@ -5,6 +5,7 @@ Rechner mit RIMPERIO-Agent aus der Ferne überwachen und steuern. In der Oberfl�
 
 ← [Dokumentation](../README.md) · [Agent](../../agent/README.md) · [Installer & Signatur](../../agent/installer/README.md)
 · [Patchmanagement](patching.md) · [SNMP](snmp.md) · [NAS & Raspberry Pi](nas.md)
+· [Agent per Active Directory (GPO)](active-directory.md)
 
 ## Ein Gerät, eine Zeile
 
@@ -20,6 +21,10 @@ verlinkt dann zur Fernwartung, die Rechner-Ansicht zu den Logs.
 2. *Geräte → Rechner → Agent hinzufügen*: Schlüssel eintragen, Befehl kopieren
    (PowerShell, MSI oder Linux).
 3. Der Rechner erscheint nach dem ersten Check-in (≤ 1 Minute).
+
+**Viele Windows-Rechner in einer Domäne:** *Agent hinzufügen → Windows per Active Directory
+(GPO)* baut ein Paket für den Domänencontroller – danach installiert sich der Agent beim Start
+jedes Rechners in den gewählten OUs selbst. Siehe [Agent per Active Directory](active-directory.md).
 
 Der Agent bekommt bei der Anmeldung ein eigenes Token; der Server speichert nur dessen
 SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.

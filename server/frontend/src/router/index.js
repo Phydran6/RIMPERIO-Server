@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.11.07.23.00.00
+ * Version:        2026.11.30.23.00.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -177,6 +177,19 @@ const routes = [
         path: 'health',
         name: 'Health',
         component: () => import('../views/Health.vue')
+      },
+      // Health-Check aller Dienste mit Endpunkten und Pruefschritten.
+      {
+        path: 'status',
+        name: 'ServiceStatus',
+        component: () => import('../views/ServiceStatus.vue')
+      },
+      // Alle Endpunkte aus dem OpenAPI-Schema (wie Swagger, in der Oberflaeche).
+      {
+        path: 'help/api',
+        name: 'ApiReference',
+        component: () => import('../views/ApiReference.vue'),
+        meta: { admin: true }
       },
       {
         path: 'updates',

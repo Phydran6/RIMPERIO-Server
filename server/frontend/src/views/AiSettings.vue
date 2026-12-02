@@ -65,7 +65,7 @@
           <p class="hint">
             {{ config.api_key_set ? t('ai.apiKeySet') : '' }}
             {{ current.key_hint || '' }}
-            <a v-if="current.key_url" class="link" :href="current.key_url" target="_blank" rel="noopener">
+            <a v-if="current.key_url" class="link" :href="$safeUrl(current.key_url)" target="_blank" rel="noopener">
               {{ current.key_url }}
             </a>
           </p>

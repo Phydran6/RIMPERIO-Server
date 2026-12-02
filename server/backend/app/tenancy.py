@@ -237,6 +237,9 @@ TENANT_DENY = [
 # Nur lesen: Verbindungen, die der Server selbst aufbaut (Proxmox), legt der
 # Betreiber an und ordnet sie dem Mandanten zu. Der Mandant nutzt sie.
 _READ_ONLY_PATHS = [
+    # Branding gilt fuer die ganze Instanz (Anmeldeseite, Betreiber, alle
+    # Mandanten) - Mandanten duerfen es sehen, aber nicht aendern.
+    r"/api/branding(/.*)?",
     r"/api/patching/sources",
     r"/api/patching/pve/hosts",
     r"/api/patching/pve/hosts/connect",

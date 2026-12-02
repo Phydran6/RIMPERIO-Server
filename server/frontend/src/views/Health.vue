@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.08.14.12.00.00
+     Version:     2026.11.30.23.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systemzustand: Systemcheck, Auslastung, Logs, Geräte, DB.
      ============================================================================== -->
@@ -15,10 +15,16 @@
           Version {{ health?.version || '–' }} · Laufzeit {{ formatUptime(health?.uptime_seconds) }}
         </p>
       </div>
-      <button class="btn btn-secondary btn-sm" :disabled="loading" @click="loadAll(true)">
-        <AppIcon name="refresh" :size="16" />
-        Aktualisieren
-      </button>
+      <div class="flex items-center gap-2">
+        <router-link to="/status" class="btn btn-secondary btn-sm">
+          <AppIcon name="network" :size="16" />
+          Dienste &amp; Endpunkte
+        </router-link>
+        <button class="btn btn-secondary btn-sm" :disabled="loading" @click="loadAll(true)">
+          <AppIcon name="refresh" :size="16" />
+          Aktualisieren
+        </button>
+      </div>
     </div>
 
     <!-- Vollständige Prüfung des Systems (nur Admin) -->

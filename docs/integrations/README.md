@@ -123,6 +123,66 @@ Webhook holt, von Claude auswerten lässt und die Antwort in den Chat schickt.
 
 ---
 
+## Analyse-Chat
+
+„Was ist los?“ fragen – und RIMPERIO sucht **selbst** zusammen, was dazugehört,
+statt dass man vorher Logzeilen markiert. Die KI antwortet mit *„Das hier könnte
+es sein: …“*, belegt mit den passenden Logzeilen (`[#ID]`) und sagt, was zu tun ist.
+
+**Was RIMPERIO zu jeder Frage prüft** (`server/backend/app/chat.py`):
+
+| Teil | Was |
+|------|-----|
+| Geräte | in der Frage genannte (Name, Kurzname, IP) mit letzter Meldung, CPU/RAM/Platte, Wartung; alle offline Rechner |
+| Logzeilen | vom genannten Gerät (Fehler zuerst, dann das Neueste), Zeilen mit den Stichworten der Frage, Warnungen und Fehler im Zeitraum – höchstens `max_logs` aus der KI-Einstellung |
+| Häufungen | über **alle** Zeilen im Zeitraum: Fehler je Gerät, häufigste Meldungen |
+| Zustände | aktive Alarme, fehlgeschlagene Prüfungen, NAS mit Problemen, fehlgeschlagene Patch-Läufe, offene Meldungen; für Betreiber das Systemtagebuch |
+
+Der Zeitraum ist 24 h – oder steht in der Frage („letzte 3 Stunden“, „seit 2 Tagen“,
+„heute Nacht“, „diese Woche“). Die KI ist die oben eingestellte (Claude, ChatGPT,
+Open WebUI, Ollama … oder ein n8n-Workflow); die Anweisung lässt sich unter
+*KI-Auswertung → Anweisungen → Analyse-Chat* anpassen. Wer fragen darf: wie bei der
+KI-Auswertung (Admins, oder alle, wenn freigegeben). Kunden-Konten bekommen nur
+ihren eigenen Lagebericht.
+
+> **Was den Server verlässt:** der Lagebericht (Gerätenamen, Alarme, ausgewählte
+> Logzeilen) geht an die eingestellte KI – mit Open WebUI/Ollama im eigenen Netz
+> bleibt alles im Haus.
+
+### Drei Wege
+
+| Weg | Einrichten | Endpunkt |
+|-----|-----------|----------|
+| **App** | nichts – *Übersicht → „Was ist los?“* bzw. *Mehr → Analyse-Chat*, auch *Gerät → Fragen* | `POST /api/app/chat` |
+| **Telegram, nativ** | *Meldungen → Telegram*: Bot-Token, **Analyse-Chat** einschalten, erlaubte Chat-IDs (leer = Chat-ID der Meldungen). Eigene ID: dem Bot `/id` schreiben | Long-Polling, kein offener Port |
+| **n8n** | Webhook anlegen (*Automatisierung → Webhooks*), Workflow [`analyse-chat-telegram.json`](../../server/n8n/README.md#analyse-chat-per-telegram-über-n8n) importieren – oder eigenen Bot (Teams, Slack, Signal …) bauen | `POST /api/webhook/{id}/chat?token=…` |
+
+Telegram-Befehle: `/neu` (Verlauf vergessen), `/stunden 6` (Zeitraum), `/id`, `/hilfe`.
+Nativ und n8n **nicht am selben Bot**: Telegram liefert entweder an einen Webhook
+(n8n) oder an den Abholer (RIMPERIO). Den Konflikt zeigt *Meldungen → Telegram* an.
+
+**n8n-Endpunkt** – Anfrage und Antwort:
+
+```http
+POST /api/webhook/3/chat?token=…
+{"question": "Warum ist nas2 offline?", "conversation": "123456789"}
+
+→ {"answer": "Das hier könnte es sein: …", "text": "…", "summary": "Geprüft: 96 Logzeilen (von 8.412) · 1 Alarm · 24 h",
+   "evidence": [{"id": 4711, "ts": "…", "host": "nas2", "level": "error", "text": "…"}],
+   "checked": {…}, "focus_hosts": ["nas2"], "hours": 24, "model": "…", "provider": "anthropic"}
+```
+
+Ohne `history` merkt sich RIMPERIO den Verlauf je `conversation` eine Stunde lang,
+`"reset": true` vergisst ihn. Ein Hostnamen-Filter des Webhooks grenzt die Logzeilen
+ein. 20 Aufrufe je Minute.
+
+**n8n als KI dahinter:** Steht die KI-Auswertung auf *n8n*, bekommt der Workflow
+`{"kind": "chat", "system", "question" (Frage + Lagebericht, fertig für die KI),
+"messages" (Verlauf), "user_question", "report", "stats", "logs"}` und antwortet mit
+`{"answer": "…"}`. Vorlage: [`ki-backend.json`](../../server/n8n/README.md#ki-über-n8n).
+
+---
+
 ## Mail
 
 *Einstellungen → E-Mail* — nur für Administratoren.
