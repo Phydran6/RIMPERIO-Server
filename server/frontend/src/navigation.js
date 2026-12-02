@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.11.30.23.00.00
+// Version:     2026.12.01.12.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -16,7 +16,8 @@
 //   Uebersicht         Wie steht es um alles?
 //   Geraete            Was verwalte ich?            Rechner, SNMP-Geraete, Netzwerksuche,
 //                                                   Proxmox VE (anbinden, Knoten patchen),
-//                                                   NAS (Synology per HTTPS) & Raspberry Pi
+//                                                   NAS (Synology per HTTPS), FRITZ!Box (ueber
+//                                                   einen Agent als Sonde) & Raspberry Pi
 //   Logs               Was protokollieren sie?      Ansicht, Quellen, Aufbewahrung
 //   Ueberwachung       Was ist kaputt?              Alarme, Checks
 //   Patchmanagement    Was muss aktualisiert werden?
@@ -66,6 +67,7 @@ export const NAV_SECTIONS = [
       { key: 'proxmox', group: 'grpProxmox', to: '/devices/proxmox', name: 'RmmProxmox', icon: 'backup', label: 'proxmox' },
       { key: 'pve-patching', group: 'grpProxmox', to: '/devices/proxmox/patching', name: 'PveUpdates', icon: 'download', label: 'pveUpdates' },
       { key: 'nas', group: 'grpNas', to: '/devices/nas', name: 'NasDevices', match: ['NasDetail'], icon: 'archive', label: 'nas' },
+      { key: 'fritzbox', group: 'grpNas', to: '/devices/fritzbox', name: 'FritzBoxes', match: ['FritzBoxDetail'], icon: 'router', label: 'fritzbox' },
       { key: 'special', group: 'grpNas', to: '/devices/special', name: 'SpecialSystems', icon: 'devices', label: 'special' },
       { key: 'docker-stacks', to: '/devices/docker', name: 'DockerStacks', icon: 'container', label: 'dockerStacks', admin: true },
       { key: 'discovery', to: '/discovery', name: 'Discovery', icon: 'network', label: 'discovery', admin: true },
@@ -228,7 +230,7 @@ export const TENANT_KEYS = new Set([
   'dashboard', 'computers', 'snmp', 'agent-tokens', 'proxmox', 'pve-patching',
   'logs', 'log-sources', 'alarms', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about',
-  'nas', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
+  'nas', 'fritzbox', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
 
 // Routen, die ein Mandanten-Konto aufrufen darf (fuer den Router-Waechter):

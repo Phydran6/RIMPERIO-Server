@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     0.8.0
+     Version:     2026.12.02.10.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systeme im Netz. Zeigt, was die Netzwerksuche
                    gefunden hat, ob es schon Logs liefert und wie man es
@@ -553,9 +553,11 @@
 
             <template v-else-if="selected.method === 'collector'">
               <p class="text-sm">
-                Die FRITZ!Box spricht kein Syslog. Ihr Ereignisprotokoll holt der <strong>n8n-Sammler</strong> ab
-                und liefert es im Namen der Box ein — Vorlage: <code>server/n8n/rimperio.json</code>.
+                Die FRITZ!Box spricht kein Syslog. RIMPERIO fragt sie <strong>über einen Agent im selben Netz als Sonde</strong>
+                ab – Zustand, Internet, WLAN, Heimnetz und das Ereignisprotokoll (landet in den Logs).
               </p>
+              <router-link class="btn btn-primary btn-sm" to="/devices/fritzbox">Als FRITZ!Box anbinden</router-link>
+              <p class="hint">Ohne Agent im Netz geht weiterhin der n8n-Sammler (Vorlage <code>server/n8n/rimperio.json</code>).</p>
             </template>
 
             <template v-else-if="selected.method === 'unsupported'">

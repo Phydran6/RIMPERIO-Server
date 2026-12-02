@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.13.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
+
+- **FRITZ!Box über den Agent ansprechen:** Steht im Netz ein Windows- oder Linux-Rechner mit RIMPERIO-Agent, fragt
+  RIMPERIO die FRITZ!Box dieses Netzes über ihn ab – kein offener Port, kein MyFRITZ!, kein VPN. Zustand, Internet
+  (externe IP, Leitung, Datenmenge), WLAN, Geräte im Heimnetz, FRITZ!OS-Update; **Neustart**, **Update einspielen** und
+  **Wake-on-LAN**. Das Ereignisprotokoll landet ohne n8n in den Logs. *Geräte → NAS, FRITZ!Box & Spezialsysteme →
+  FRITZ!Box*. Agent ab 0.5.0, kein Agent-Update nötig. In der App ab RIMPERIO-App 0.7.0.
+  Einzelheiten: [FRITZ!Box über den Agent](../rmm/fritzbox.md).
+
 ## v0.12.0 (2026-12-02) – Ausgeschaltet ist nicht ausgefallen
 
 - **Windows-Arbeitsplätze dürfen aus sein:** Der Agent meldet sich beim Server ab, bevor der Rechner

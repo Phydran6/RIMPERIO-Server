@@ -85,6 +85,8 @@ CAPABILITIES = [
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
+    "fritzbox",          # /api/fritzbox - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
+                         # Zustand, Internet, WLAN, Heimnetz, Neustart, Update, Wake-on-LAN
     "backup-jobs",       # /api/backups - Backup-Bereich: Auftraege, Laeufe, jetzt sichern
     "vault",             # /api/vault - Zugangsdaten in Vaultwarden
 ]

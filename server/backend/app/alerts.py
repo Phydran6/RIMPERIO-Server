@@ -146,6 +146,16 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Ein DSM- oder Paket-Update ist nicht durchgelaufen.",
         "default": True,
     },
+    "fritzbox_problem": {
+        "label": "FRITZ!Box meldet ein Problem",
+        "hint": "FRITZ!Box (über den Agent im selben Netz) nicht erreichbar oder Internetverbindung getrennt.",
+        "default": True,
+    },
+    "fritzbox_update_available": {
+        "label": "FRITZ!Box: FRITZ!OS-Update verfügbar",
+        "hint": "Die Box meldet eine neue FRITZ!OS-Version (einmal je Version).",
+        "default": False,
+    },
     "backup_failed": {
         "label": "Sicherung fehlgeschlagen",
         "hint": "Ein Backup-Auftrag ist schiefgegangen.",
@@ -548,6 +558,7 @@ _APP_CATEGORY = {
     "update_available": "system", "db_down": "system", "disk": "system", "silence": "system",
     "flood": "logs", "recovered": "system", "license": "system",
     "nas_problem": "nas", "nas_update_available": "nas", "nas_update": "nas", "nas_update_failed": "nas",
+    "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
 }
 

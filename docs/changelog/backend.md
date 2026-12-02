@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.13.0 — FRITZ!Box über den Agent als Sonde
+
+### Added
+- **FRITZ!Box über einen Agent im selben Netz** (`app/fritzprobe.py`, Tabelle `fritz_devices`): TR-064 mit Digest-Anmeldung (Steueradressen aus `/tr64desc.xml`) für System, FRITZ!OS-Update, Internet, WLAN und Heimnetz; Weboberfläche (`login_sid.lua`, PBKDF2 bzw. MD5) für das Ereignisprotokoll mit Ereignis-ID, Ersatz `GetDeviceLog`. Alles über `app/relay.py` – dieselbe Weiterleitung wie beim NAS, Agent ab 0.5.0.
+- **Ereignisprotokoll in die Logs** über `logingest.store_events` unter einer eigenen Gerätezeile (`device_type = "fritzbox"`), Einstufung `app/fritzbox.py`, Duplikate über den Duplikatschlüssel.
+- **Takt** (60 s, je Box `poll_interval_sec`, Standard 300 s); ohne verbundene Sonde keine Abfrage, nach 15 min *nicht erreichbar*.
+- **API** `/api/fritzbox`: Liste, `probes`, `search`, `connect`, Detail, `PUT`, `DELETE`, `refresh`, `action` (`reboot` mit `NEUSTART`, `update` mit `UPDATE`, `wake`).
+- **Meldungen** `fritzbox_problem` (Standard an) und `fritzbox_update_available`; App-Kategorie `fritzbox`; App-Fähigkeit `fritzbox`.
+- **Mandanten:** `fritz_devices` gehört einem Mandanten (der der Sonde), `/api/fritzbox` für Mandanten-Konten freigegeben.
+- **Tests:** `tests/test_fritzprobe.py` (Anmeldeverfahren mit den AVM-Testwerten, Parser, kompletter Durchlauf über einen nachgebauten Agent mit Digest-Box).
+
+### Changed
+- Netzwerksuche: Hinweis zur FRITZ!Box zeigt auf die Sonde statt nur auf den n8n-Sammler.
+
 ## 0.12.0 — Ausgeschaltet ist nicht ausgefallen
 
 ### Added
