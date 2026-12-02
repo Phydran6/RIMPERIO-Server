@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.10.0 — FRITZ!Box über den Agent als Sonde
+
+### Added
+- **Geräte → NAS, FRITZ!Box & Spezialsysteme → FRITZ!Box:** Übersicht mit Status, Internet, Sonde, Heimnetz und Update; Assistent (Sonde wählen, im Netz der Sonde suchen, anmelden); Detail mit System, Internet, WLAN, Ereignisprotokoll (Link zu den Logs der Box), Geräte im Heimnetz mit „Aufwecken“, Neustart und Update mit Bestätigungswort, Einstellungen (Sonde wechseln, Abfrage, Protokoll, neu anmelden, entfernen).
+- **Netzwerksuche:** bei einer FRITZ!Box „Als FRITZ!Box anbinden“.
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added

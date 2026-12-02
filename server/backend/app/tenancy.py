@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.26.22.00.00
+# Version:     2026.12.02.10.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -218,6 +218,7 @@ TENANT_PATHS = [
     r"/api/about",                          # Herkunft, Lizenz (statisch)
     r"/api/log-handling/explain/\d+",       # Klartext zu einer (eigenen) Logzeile
     r"/api/nas(/.*)?",                       # eigene NAS (anlegen: Betreiber)
+    r"/api/fritzbox(/.*)?",                  # eigene FRITZ!Boxen (ueber den Agent am Standort)
     r"/api/backups(/.*)?",                   # eigene Sicherungen (Ziele/Auftraege: Betreiber)
 ]
 # Ausnahmen innerhalb der erlaubten Bereiche: Einstellungen, die fuer die
@@ -394,7 +395,7 @@ def install() -> None:
     _via_user[:] = [m.AppDevice, m.AppLoginToken, m.WebAuthnCredential, m.MFABackupCode]
     # NAS und Sicherungen (seit 0.0.1): Geraet, Ziel und Auftrag gehoeren einem
     # Mandanten; Vorgaenge und Laeufe haengen daran.
-    _strict.extend([m.NasDevice, m.BackupTarget, m.BackupJob])
+    _strict.extend([m.NasDevice, m.BackupTarget, m.BackupJob, m.FritzDevice])
     _via_parent[:] = [(m.NasJob, "nas_id", m.NasDevice), (m.BackupRun, "job_id", m.BackupJob)]
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
@@ -407,7 +408,7 @@ def install() -> None:
 # ------------------------------------------------------------------------------
 OWNED_TABLES = ("users", "agents", "agent_tokens", "scripts", "checks", "patch_policies",
                 "pve_hosts", "notifications", "snmp_credentials", "snmp_templates", "snmp_devices",
-                "nas_devices", "backup_targets", "backup_jobs")
+                "nas_devices", "backup_targets", "backup_jobs", "fritz_devices")
 
 
 async def ensure_schema(engine) -> None:

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.07.20.00.00
+# Version:     2026.12.02.10.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Netzwerksuche: findet Systeme im Netz und sagt, ob sie
 #               schon Logs liefern und wie man sie einbindet.
@@ -1380,8 +1380,9 @@ async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = Non
 def _method(status: str, kind: str, os_guess: Optional[str]) -> str:
     if status in ("self", "delivering"):
         return "none"
-    # Die FRITZ!Box spricht kein Syslog - ihr Ereignisprotokoll holt der
-    # n8n-Sammler ab (server/n8n/rimperio.json) und liefert es im Namen der Box ein.
+    # Die FRITZ!Box spricht kein Syslog - RIMPERIO fragt sie ueber einen Agent
+    # im selben Netz als Sonde ab (app/fritzprobe.py); ohne Agent bleibt der
+    # n8n-Sammler (server/n8n/rimperio.json).
     if kind == "network" and (os_guess or "").startswith("FRITZ!"):
         return "collector"
     return METHOD_BY_KIND.get(kind, "check")

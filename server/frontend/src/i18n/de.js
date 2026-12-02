@@ -77,7 +77,7 @@ export default {
     grpSignOn: 'Anmeldung & Verzeichnisdienste',
     grpMail: 'E-Mail',
     grpServices: 'KI',
-    grpNas: 'NAS & Spezialsysteme',
+    grpNas: 'NAS, FRITZ!Box & Spezialsysteme',
     grpSecrets: 'Zugangsdaten',
     // Menüpunkte
     overview: 'Übersicht',
@@ -97,6 +97,7 @@ export default {
     sources: 'Update-Quellen',
     proxmox: 'Hosts & Gäste',
     nas: 'NAS (Synology …)',
+    fritzbox: 'FRITZ!Box (über Agent)',
     special: 'Raspberry Pi & Spezialsysteme',
     dockerStacks: 'Docker-Stacks',
     backupJobs: 'Aufträge (was & wann)',

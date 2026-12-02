@@ -29,6 +29,7 @@ app/
   diagnostics.py   Systemcheck (24 Prüfungen)
   branding.py      Whitelabel
   fritzbox.py      FRITZ!Box-Ereignisse einstufen
+  fritzprobe.py    FRITZ!Box über einen Agent als Sonde (TR-064, Ereignisprotokoll)
   ldap_auth.py     Anmeldung gegen Verzeichnis
   limiter.py       Rate-Limits
 

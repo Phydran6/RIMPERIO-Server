@@ -281,7 +281,7 @@ Art geraten: Linux, Windows, Netzwerkgerät, Drucker, NAS, IoT, Smartphone.
 |---|---|
 | Linux, Windows | HTTPS-Agent — verschlüsselt, mit eigenem Schlüssel |
 | Switch, Firewall, Drucker, NAS, Appliance | Syslog — dort läuft kein Agent |
-| FRITZ!Box | n8n-Sammler (`server/n8n/rimperio.json`) — sie spricht kein Syslog |
+| FRITZ!Box | über einen Agent im selben Netz als Sonde ([FRITZ!Box](../rmm/fritzbox.md)), sonst n8n-Sammler (`server/n8n/rimperio.json`) — sie spricht kein Syslog |
 | Smartphone, Tablet | nicht einbindbar |
 
 Die Regel dahinter: **HTTPS-Agent überall dort, wo einer läuft; Syslog nur, wo
