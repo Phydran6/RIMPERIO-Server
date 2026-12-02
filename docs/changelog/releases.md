@@ -11,9 +11,9 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.10.0 (2026-12-01) – Agent per Active Directory, RDP ohne VPN, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
+## v0.11.0 (2026-12-02) – Agent per Active Directory, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 
-Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste, Live-Shell und Update-Erinnerung kamen schon mit 0.9.0, 0.8.2 und 0.8.1). Passende App: RIMPERIO-App 0.6.0.
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Update-Erinnerung, Live-Shell, Systemliste und RDP ohne VPN kamen schon mit 0.8.1, 0.8.2, 0.9.0 und 0.10.0). Passende App: RIMPERIO-App 0.6.0.
 
 ### Agent per Active Directory (GPO)
 
@@ -36,17 +36,6 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste,
   früheren Log-Agent, den der Agent gleich wieder ablöste.
 - **Behoben:** Der Windows-Einzeiler in der Netzwerksuche installierte noch den früheren Log-Agent; der Einzeiler im
   Kopf von `install-agent.ps1` zeigte auf einen falschen Pfad (404).
-
-### RDP mit der Windows App aus der Handy-App, ohne VPN
-
-- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
-  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
-  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
-  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
-  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
-- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
-  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
-  Einzelheiten: [Backend](backend.md).
 
 ### Dienste & Endpunkte, API-Referenz
 
@@ -101,6 +90,17 @@ Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Systemliste,
   (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
 - Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
 - Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
 
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
