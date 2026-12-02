@@ -25,6 +25,8 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - Auch `install-agent.ps1` (ohne MSI) richtet Tray, Startmenü und Autostart ein (`-NoTray` lässt es weg); die
   Deinstallation räumt alles wieder ab. Einzelheiten: [Agents](agents.md),
   [Installer](../../agent/installer/README.md#was-auf-dem-rechner-zu-sehen-ist).
+- **Behoben:** Das MSI war ein 32-Bit-Paket und legte den (64-Bit-)Agent nach `C:\Program Files (x86)`. Jetzt
+  64-Bit-Paket nach `C:\Program Files\RIMPERIO Agent`; ein Update zieht eine bestehende Installation dorthin um.
 - **Für SignPath:** Die Artefakt-Konfiguration `agent-exe` signiert jetzt zwei Dateien – den Inhalt von
   `agent/installer/signpath/agent-exe.xml` in SignPath übernehmen.
 

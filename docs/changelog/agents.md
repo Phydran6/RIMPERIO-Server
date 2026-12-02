@@ -10,6 +10,9 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 - **MSI** (`rimperio-agent.wxs`): `rimperio-tray.exe`, Startmenü-Verknüpfung *RIMPERIO Agent* mit Logo, Autostart `HKLM\…\Run`, Start nach der Installation (`LaunchTray`), Beenden in allen Sitzungen vor Update/Deinstallation (`CloseTray`, `taskkill` als SYSTEM); „Apps & Features“ mit `ARPHELPLINK`, `ARPURLUPDATEINFO`, `ARPCOMMENTS`, `ARPCONTACT`, `ARPINSTALLLOCATION`.
 - **CI** (`msi`-Job): prüft Tray-Datei, Startmenü-Eintrag, Autostart, Eintrag unter „Apps & Features“ mit Symbol und Installationsordner, Status-Schlüssel sowie das Entfernen von allem.
 
+### Fixed
+- **MSI als 64-Bit-Paket** (`build-msi.ps1`: `wix build -arch x64`): Ohne den Schalter baute WiX ein x86-Paket, `ProgramFiles64Folder` zeigte auf `C:\Program Files (x86)`. Ein Update ersetzt das alte Paket (gleicher UpgradeCode) und zieht den Dienst nach `C:\Program Files\RIMPERIO Agent` um. Die CI-Probe „Programm entfernt“ prüfte dadurch bisher den falschen Ordner.
+
 ### Changed
 - **Logo** nach `internal/brand/rimperio.ico` (vorher `installer/windows/rimperio.ico`), jetzt mit 16, 20, 24, 32, 40, 48, 64 und 256 px; `docs/brand/make-ico.mjs` rechnet die Größen selbst (ohne Abhängigkeiten).
 - `build-agent.ps1` baut `rimperio-agent.exe` und `rimperio-tray.exe` (beide mit Versions-Ressource und Logo), `build-msi.ps1` packt und signiert beide; das Release hängt `rimperio-tray.exe` mit an, die SignPath-Konfiguration `agent-exe` signiert beide.

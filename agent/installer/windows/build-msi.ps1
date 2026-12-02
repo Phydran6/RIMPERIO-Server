@@ -2,12 +2,13 @@
   Datei:        build-msi.ps1
   Projekt:      RIMPERIO — Agent-Installer
   Autor:        Phydran6
-  Version:      2026.12.01.12.00.00
+  Version:      2026.12.02.12.10.00
 
   Beschreibung: Packt Agent (rimperio-agent.exe) und Tray-Programm
                 (rimperio-tray.exe) in ein MSI (WiX v4). Reihenfolge beim
                 Signieren: erst die .exe signieren, dann einpacken, dann das MSI
-                signieren — so trägt alles eine gültige Signatur.
+                signieren — so trägt alles eine gültige Signatur. Gebaut wird
+                ein 64-Bit-Paket (-arch x64) nach "C:\Program Files\RIMPERIO Agent".
 
   Voraussetzung: WiX v4  ->  dotnet tool install --global wix
                  (und gebaute agent\bin\rimperio-agent.exe + rimperio-tray.exe,
@@ -64,7 +65,10 @@ foreach ($n in $exeNames) {
 # 2) MSI bauen.
 Push-Location $here
 try {
-    wix build rimperio-agent.wxs -d Version=$Version -o rimperio-agent.msi
+    # -arch x64: Der Agent ist ein 64-Bit-Programm. Ohne den Schalter baut WiX ein
+    # 32-Bit-Paket, und ProgramFiles64Folder landet in "Program Files (x86)".
+    # Ein Update ersetzt ein früheres 32-Bit-Paket trotzdem (gleicher UpgradeCode).
+    wix build rimperio-agent.wxs -arch x64 -d Version=$Version -o rimperio-agent.msi
     if ($LASTEXITCODE -ne 0) { throw "wix build schlug fehl." }
 }
 finally { Pop-Location }

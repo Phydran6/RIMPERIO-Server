@@ -3,7 +3,7 @@
   Datei:        rimperio-agent.wxs
   Projekt:      RIMPERIO — Agent-Installer (MSI)
   Autor:        Phydran6
-  Version:      2026.12.01.12.00.00
+  Version:      2026.12.02.12.10.00
 
   Beschreibung: WiX-v4-Quelle für das MSI-Paket des Agents. Bewusst ohne eigene
                 Custom-Action-DLL — nur Bordmittel von WiX:
@@ -30,7 +30,7 @@
                 vor jedem Update wird das Tray-Programm in allen Sitzungen
                 beendet, damit keine Datei gesperrt ist.
 
-  Bauen:        wix build rimperio-agent.wxs -d Version=0.0.1 -o rimperio-agent.msi
+  Bauen:        wix build rimperio-agent.wxs -arch x64 -d Version=0.0.1 -o rimperio-agent.msi
   Verteilen:    msiexec /i rimperio-agent.msi SERVER=https://rmm.example.de SECRET=... SITE=Buero /qn
   Entfernen:    msiexec /x rimperio-agent.msi /qn /norestart [KEEP_RECORD=1]
 -->

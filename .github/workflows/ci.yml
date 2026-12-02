@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.01.12.00.00
+# Version:      2026.12.02.12.10.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Branches ohne PR: von Hand über "Run workflow" starten.
@@ -137,7 +137,14 @@ jobs:
           Check "Tray-Programm installiert" (Test-Path "$dir\rimperio-tray.exe")
           Check "Startmenü-Eintrag"         (Test-Path $lnk)
           Check "Autostart (Run)"           ((Get-ItemProperty $run -ErrorAction SilentlyContinue).'RIMPERIO Agent' -like '*rimperio-tray.exe*')
-          Check "Apps & Features mit Logo"  ($arp -and $arp.DisplayIcon -and $arp.InstallLocation)
+          # Das Logo steht je nach Windows-Version als DisplayIcon im Uninstall-Schlüssel
+          # oder als ProductIcon beim Produkt des Windows Installers.
+          $prod = Get-ItemProperty 'HKLM:\SOFTWARE\Classes\Installer\Products\*' -ErrorAction SilentlyContinue |
+                  Where-Object ProductName -eq 'RIMPERIO Agent' | Select-Object -First 1
+          Write-Host "     ARP: InstallLocation=$($arp.InstallLocation) DisplayIcon=$($arp.DisplayIcon) ProductIcon=$($prod.ProductIcon)"
+          Check "Apps & Features-Eintrag"   ($null -ne $arp)
+          Check "Apps & Features: Ordner"   ($arp.InstallLocation -like '*\RIMPERIO Agent*')
+          Check "Apps & Features: Logo"     ($arp.DisplayIcon -or $prod.ProductIcon)
           # Der Dienst legt seinen Zustand für das Tray-Programm ab (Anmeldung
           # scheitert hier absichtlich -> "enrolling").
           $st = $null
