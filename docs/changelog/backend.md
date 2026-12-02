@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.12.0 — FRITZ!Box über den Agent als Sonde
+## 0.13.0 — FRITZ!Box über den Agent als Sonde
 
 ### Added
 - **FRITZ!Box über einen Agent im selben Netz** (`app/fritzprobe.py`, Tabelle `fritz_devices`): TR-064 mit Digest-Anmeldung (Steueradressen aus `/tr64desc.xml`) für System, FRITZ!OS-Update, Internet, WLAN und Heimnetz; Weboberfläche (`login_sid.lua`, PBKDF2 bzw. MD5) für das Ereignisprotokoll mit Ereignis-ID, Ersatz `GetDeviceLog`. Alles über `app/relay.py` – dieselbe Weiterleitung wie beim NAS, Agent ab 0.5.0.
@@ -15,6 +15,28 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - Netzwerksuche: Hinweis zur FRITZ!Box zeigt auf die Sonde statt nur auf den n8n-Sammler.
+
+## 0.12.0 — Ausgeschaltet ist nicht ausgefallen
+
+### Added
+- **`POST /api/rmm/agent/goodbye`** (`app/routes/rmm.py`, Agent-Token): `{"reason": "shutdown"|"sleep"|"stop"}` setzt `agents.goodbye_at`/`goodbye_reason`. Ein Check-in danach hebt die Abmeldung auf (30 s Überschneidung erlaubt).
+- **Rolle je Rechner** (`app/rmm.py`): `device_role()` (Windows ohne „Server“ und macOS = Arbeitsplatz, sonst Server), `offline_mode()` mit Übersteuerung `agents.offline_alert` (`auto|server|workstation|never`, `PATCH /api/rmm/agents/{uid}`), `power_state()` (`online|off|offline`), `offline_alarm()`.
+- **Schwellen:** `reboot_grace_minutes` (Standard 30) und `workstation_offline_hours` (Standard 0 = nie).
+- **Ausgabe:** `power_state`, `role`, `offline_alert`, `offline_mode`, `goodbye_at`, `goodbye_reason`, `offline_expected` in `/api/rmm/agents`; `agents_off` in `/api/rmm/summary`; `power_state` in `/api/app/devices`.
+- **Tests:** `tests/test_offline_power.py`.
+
+### Changed
+- **Offline-Wächter** (`sweep_once`): Arbeitsplätze, die sich abgemeldet haben, nie; Server nach Abmeldung erst nach der Neustart-Frist; Alarme, die keine mehr sind, werden still beendet (`resolve_alert(quiet=True)`, keine Entwarnung). Meldetexte sagen, ob sich der Rechner abgemeldet hat.
+- `agents_offline` in `/api/rmm/summary` zählt nur noch Rechner, deren Schweigen ein Alarm ist.
+
+## 0.11.1 — Live-Sitzung: Einrichtung repariert
+
+### Fixed
+- **`POST /api/remote/{uid}/live/prepare`** (`app/remote.py`, `LIVE_SETUP_PS`): kein `tvnserver -controlservice -shutdown` mehr (Meldungsfenster in Sitzung 0 ließ das Skript hängen) – stattdessen `Stop-Service`/`Start-Service`; Starttyp „Automatisch“.
+- Download ohne Fortschrittsbalken (`$ProgressPreference`, sonst unter PowerShell 5.1 sehr langsam), Zeitlimit 180 s; `msiexec` mit Protokoll (`/l*v`), Exitcodes 3010/1641 gelten als Erfolg, bei Fehlern kommen Code, Hinweis und die Fehlerzeilen des Protokolls in die Ausgabe.
+- Reparieren installiert neu, wenn der Dienst da ist, `tvnserver.exe` aber fehlt; legt den Registry-Schlüssel an, falls er fehlt.
+- Jeder Schritt schreibt eine Zeile; Fehler enden mit `FEHLER: …` und Exitcode 1. Portprüfung per `TcpClient` mit Wiederholung statt `Test-NetConnection`.
+- Test `tests/test_live_setup.py`.
 
 ## 0.11.0 — Remotedesktop repariert
 

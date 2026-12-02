@@ -244,17 +244,32 @@ function ctrlAltDel() {
 }
 
 // ---------------------------------------------------------------- Helfer
-async function waitCommand(id, okText) {
-  for (let i = 0; i < 120; i++) {
+// Wartet auf einen Auftrag an den Agent. Solange er laeuft, steht die letzte
+// Zeile seiner Ausgabe als Fortschritt da; schlaegt er fehl, kommen Exitcode und
+// das Ende der Ausgabe in die Meldung - nie nur ein nacktes "error".
+async function waitCommand(id, okText, maxSeconds = 360) {
+  const base = info.value
+  let st = null
+  for (let waited = 0; waited < maxSeconds; waited += 3) {
     await new Promise(r => setTimeout(r, 3000))
-    const st = await auth.api(`/api/remote/commands/${id}`)
-    if (!['pending', 'running'].includes(st.status)) {
-      if (st.ready) { info.value = okText; return true }
-      error.value = 'Auf dem Rechner fehlgeschlagen: ' + (st.output || st.status).slice(-600)
-      return false
+    st = await auth.api(`/api/remote/commands/${id}`)
+    if (['pending', 'running'].includes(st.status)) {
+      const last = (st.output || '').trim().split(/\r?\n/).pop()
+      info.value = st.status === 'pending' ? `${base} (wartet, bis der Agent den Auftrag abholt)` : (last ? `${base} – ${last}` : base)
+      continue
     }
+    if (st.ready) { info.value = okText; return true }
+    info.value = ''
+    const code = st.exit_code ?? '–'
+    const what = { timeout: 'Zeitlimit überschritten', error: `Exitcode ${code}`, done: `Exitcode ${code}, aber ohne Erfolgsmeldung` }[st.status] || `Status ${st.status}, Exitcode ${code}`
+    const out = (st.output || '').trim()
+    error.value = `Auf dem Rechner fehlgeschlagen (${what}): ` + (out ? out.slice(-800) : 'keine Ausgabe vom Rechner.')
+    return false
   }
-  error.value = 'Keine Rückmeldung vom Rechner.'
+  info.value = ''
+  error.value = st?.status === 'pending'
+    ? 'Der Agent hat den Auftrag nicht abgeholt – ist der Rechner online?'
+    : `Der Auftrag läuft nach ${Math.round(maxSeconds / 60)} Minuten noch (Auftrag #${id}); Ergebnis später auf der Seite des Rechners unter „Aufträge“.`
   return false
 }
 async function enableRdp() {
@@ -264,7 +279,7 @@ async function enableRdp() {
 }
 async function prepareLive() {
   busy.value = true; error.value = ''; info.value = 'Richte die Live-Sitzung ein (lädt TightVNC, bis zu 2 Minuten) …'
-  try { const r = await auth.api(`/api/remote/${uid.value}/live/prepare`, { method: 'POST' }); await waitCommand(r.command_id, 'Live-Sitzung bereit – jetzt verbinden.') }
+  try { const r = await auth.api(`/api/remote/${uid.value}/live/prepare`, { method: 'POST' }); await waitCommand(r.command_id, 'Live-Sitzung bereit – jetzt verbinden.', 960) }
   catch (e) { error.value = e.message } finally { busy.value = false }
 }
 function toggleFull() {

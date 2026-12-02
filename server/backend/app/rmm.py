@@ -11,6 +11,19 @@ Ein Gerät ist eine Zeile in `agents` — dieselbe, in der auch seine Logs häng
 Meldet sich der RMM-Agent an, wird ein Gerät mit gleichem Hostnamen
 weiterverwendet statt ein zweites anzulegen.
 
+**Ausgeschaltet ist nicht ausgefallen.** Ein Arbeitsplatz wird abends
+ausgeschaltet oder legt sich schlafen – das ist kein Alarm wert. Der Agent
+meldet sich davor ab (`/api/rmm/agent/goodbye`). Je Gerät gilt eine Rolle
+(automatisch aus dem Betriebssystem, je Gerät umstellbar):
+
+* **server**       – meldet, wenn er ohne Abmeldung verstummt (nach
+                     `offline_after`), und wenn er sich abgemeldet hat, aber
+                     nach `reboot_grace_minutes` nicht zurück ist.
+* **workstation**  – Ausschalten/Ruhezustand ist normal: nie ein Alarm.
+                     Verstummt er ohne Abmeldung (Absturz, Strom, Netz),
+                     nur nach `workstation_offline_hours` (0 = nie).
+* **never**        – meldet nie.
+
 Alarme landen in `rmm_alerts` (sichtbar in der Oberfläche) und gehen
 zusätzlich über das allgemeine Meldesystem (alerts.py: Mail, Telegram,
 Webhook/n8n) hinaus — dort lässt sich je Ereignisart ein- und ausschalten,
@@ -38,7 +51,17 @@ TELEMETRY_RETENTION_DAYS = 14
 SWEEP_SECONDS = 60
 THRESHOLD_KEY = "rmm_thresholds"
 DEFAULT_THRESHOLDS = {"cpu_percent": 90.0, "mem_percent": 90.0,
-                      "disk_percent": 90.0, "offline_after": 300}
+                      "disk_percent": 90.0, "offline_after": 300,
+                      # Server nach Abmeldung (Neustart, Updates): so lange Ruhe
+                      "reboot_grace_minutes": 30,
+                      # Arbeitsplatz ohne Abmeldung verstummt: erst dann melden (0 = nie)
+                      "workstation_offline_hours": 0}
+
+OFFLINE_MODES = ("auto", "server", "workstation", "never")
+GOODBYE_REASONS = {"shutdown": "heruntergefahren", "sleep": "Ruhezustand",
+                   "stop": "Agent-Dienst gestoppt"}
+# Ein Check-in, der sich mit der Abmeldung überkreuzt, hebt sie nicht auf.
+GOODBYE_SLACK = timedelta(seconds=30)
 
 # Neue Spalten an `agents` — idempotent, für bestehende Installationen.
 _AGENT_COLUMNS = [
@@ -51,6 +74,8 @@ _AGENT_COLUMNS = [
     # Patchmanagement (app/patchmgmt.py)
     "patch_scan_queued_at TIMESTAMP", "maintenance_until TIMESTAMP",
     "docker_inventory JSON", "docker_scanned_at TIMESTAMP",
+    # Ausschalten statt Ausfall
+    "goodbye_at TIMESTAMP", "goodbye_reason VARCHAR(16)", "offline_alert VARCHAR(16)",
 ]
 
 
@@ -168,7 +193,82 @@ def is_online(agent: Agent, offline_after: int) -> bool:
     return bool(seen) and (datetime.utcnow() - seen) <= timedelta(seconds=offline_after)
 
 
-def agent_public(agent: Agent, offline_after: int, detail: bool = False) -> dict:
+def device_role(agent: Agent) -> str:
+    """Arbeitsplatz oder Server - aus dem Betriebssystem geraten."""
+    platform = (agent.platform or "").lower()
+    os_name = (agent.os or "").lower()
+    if platform == "windows":
+        return "server" if "server" in os_name else "workstation"
+    if platform == "darwin":
+        return "workstation"
+    return "server"
+
+
+def offline_mode(agent: Agent) -> str:
+    """Was beim Verstummen gilt: server | workstation | never."""
+    mode = (agent.offline_alert or "auto").lower()
+    return device_role(agent) if mode not in OFFLINE_MODES or mode == "auto" else mode
+
+
+def said_goodbye(agent: Agent) -> bool:
+    """Hat sich der Agent abgemeldet und seitdem nicht wieder eingecheckt?"""
+    bye, seen = agent.goodbye_at, agent.rmm_last_seen
+    return bool(bye) and (seen is None or bye >= seen - GOODBYE_SLACK)
+
+
+def power_state(agent: Agent, offline_after: int) -> str:
+    """online | off (abgemeldet: ausgeschaltet/schläft) | offline (verstummt)."""
+    if is_online(agent, offline_after):
+        return "online"
+    return "off" if said_goodbye(agent) else "offline"
+
+
+def _span(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds >= 7200 and seconds % 3600 == 0:
+        return f"{seconds // 3600} h"
+    if seconds >= 120:
+        return f"{seconds // 60} min"
+    return f"{seconds} s"
+
+
+def offline_alarm(agent: Agent, th: dict, now: Optional[datetime] = None) -> Optional[tuple]:
+    """(Schwere, Text), wenn das Schweigen dieses Geräts ein Alarm ist - sonst None."""
+    now = now or datetime.utcnow()
+    offline_after = int(th["offline_after"])
+    if is_online(agent, offline_after):
+        return None
+    mode = offline_mode(agent)
+    if mode == "never":
+        return None
+    seen = agent.rmm_last_seen or agent.enrolled_at
+    if seen is None:
+        return None
+    if said_goodbye(agent):
+        if mode == "workstation":
+            return None                  # ausgeschaltet oder schläft: ganz normal
+        grace = max(int(th.get("reboot_grace_minutes") or 0) * 60, offline_after)
+        if now - agent.goodbye_at <= timedelta(seconds=grace):
+            return None                  # Neustart läuft noch
+        why = GOODBYE_REASONS.get(agent.goodbye_reason or "", "abgemeldet")
+        return ("critical", f"{agent.hostname}: hat sich abgemeldet ({why}) und ist seit "
+                            f"über {_span(grace)} nicht zurück.")
+    if mode == "workstation":
+        hours = int(th.get("workstation_offline_hours") or 0)
+        if hours <= 0 or now - seen <= timedelta(hours=hours):
+            return None
+        return ("warning", f"{agent.hostname}: seit über {hours} h kein Lebenszeichen, ohne sich "
+                           f"abzumelden (Absturz, Stromausfall oder Netz weg?).")
+    return ("critical", f"{agent.hostname}: seit über {_span(offline_after)} kein Lebenszeichen, "
+                        f"ohne sich abzumelden (Absturz, Stromausfall oder Netz weg?).")
+
+
+def agent_public(agent: Agent, th, detail: bool = False) -> dict:
+    """Für die Oberfläche. `th` sind die Schwellen (oder nur offline_after)."""
+    if not isinstance(th, dict):
+        th = {**DEFAULT_THRESHOLDS, "offline_after": int(th)}
+    offline_after = int(th["offline_after"])
+    state = power_state(agent, offline_after)
     out = {
         "id": agent.id, "agent_uid": agent.agent_uid, "hostname": agent.hostname,
         "site": agent.site or "Standard", "description": agent.description or "",
@@ -177,7 +277,14 @@ def agent_public(agent: Agent, offline_after: int, detail: bool = False) -> dict
         "local_ip": agent.ip_address, "enrolled_at": iso(agent.enrolled_at),
         "last_seen": iso(agent.rmm_last_seen), "last_cpu": agent.last_cpu,
         "last_mem": agent.last_mem, "last_disk": agent.last_disk,
-        "online": is_online(agent, offline_after),
+        "online": state == "online",
+        # Ausgeschaltet ist nicht ausgefallen
+        "power_state": state, "role": device_role(agent),
+        "offline_alert": agent.offline_alert or "auto", "offline_mode": offline_mode(agent),
+        "goodbye_at": iso(agent.goodbye_at) if state == "off" else None,
+        "goodbye_reason": agent.goodbye_reason if state == "off" else None,
+        # Weg, aber so gewollt (kein Alarm): gehört nicht auf die To-do-Liste
+        "offline_expected": state != "online" and offline_alarm(agent, th) is None,
     }
     if detail:
         out["boot_time"] = iso(agent.boot_time)
@@ -214,13 +321,17 @@ async def raise_alert(db: AsyncSession, agent: Agent, kind: str, severity: str, 
                                   "kind": kind, "severity": severity})
 
 
-async def resolve_alert(db: AsyncSession, agent: Agent, kind: str) -> None:
+async def resolve_alert(db: AsyncSession, agent: Agent, kind: str, quiet: bool = False) -> None:
+    """Alarm beenden. `quiet`: ohne Entwarnung (der Zustand ist nicht behoben,
+    er ist nur kein Alarm mehr - etwa ein Arbeitsplatz, der aus sein darf)."""
     existing = await _active(db, agent.id, kind)
     if existing is None:
         return
     existing.active = False
     existing.resolved_at = datetime.utcnow()
     alerts.forget(f"rmm:{agent.id}:{kind}")
+    if quiet:
+        return
     await alerts.dispatch("recovered", f"RIMPERIO: {agent.hostname}",
                           f"Behoben: {existing.message}", level="info",
                           key=f"rmm:{agent.id}:{kind}:ok")
@@ -253,8 +364,12 @@ async def sweep_once() -> None:
             elif agent.maintenance_until and agent.maintenance_until > now:
                 continue                     # Patch-Lauf mit Neustart: kein Offline-Alarm
             else:
-                await raise_alert(db, agent, "offline", "critical",
-                                  f"{agent.hostname}: seit über {th['offline_after']} s kein Lebenszeichen.")
+                due = offline_alarm(agent, th, now)
+                if due is not None:
+                    await raise_alert(db, agent, "offline", *due)
+                else:
+                    # Ausgeschaltet oder (nicht mehr) überwacht: still beenden
+                    await resolve_alert(db, agent, "offline", quiet=True)
         cutoff = datetime.utcnow() - timedelta(days=TELEMETRY_RETENTION_DAYS)
         await db.execute(delete(Telemetry).where(Telemetry.ts < cutoff))
         await db.commit()

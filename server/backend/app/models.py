@@ -134,6 +134,10 @@ class Agent(Base):
     # --- Patchmanagement (Spalten per ALTER TABLE in patchmgmt.py) -------------
     patch_scan_queued_at = Column(DateTime, nullable=True)         # letzte Patch-Suche eingereiht
     maintenance_until = Column(DateTime, nullable=True)            # Wartung: kein Offline-Alarm
+    # --- Ausschalten statt Ausfall (app/rmm.py, Spalten per ALTER TABLE) --------
+    goodbye_at = Column(DateTime, nullable=True)                   # letzte Abmeldung des Agents
+    goodbye_reason = Column(String(16), nullable=True)             # shutdown | sleep | stop
+    offline_alert = Column(String(16), nullable=True)              # auto | server | workstation | never
     docker_inventory = Column(JSON, nullable=True)                 # letzter Docker-Scan
     docker_scanned_at = Column(DateTime, nullable=True)
 
