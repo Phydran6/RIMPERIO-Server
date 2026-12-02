@@ -92,7 +92,7 @@
     },
     {
       "parameters": {
-        "url": "https://rimperio.phytech.de/api/webhook/1/call?token=32c729b223eea0681a9827a4558963fd1d0cf89fc72b2738bee1ebb9efaba193",
+        "url": "REPLACE_WITH_YOUR_RIMPERIO_WEBHOOK_URL",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",

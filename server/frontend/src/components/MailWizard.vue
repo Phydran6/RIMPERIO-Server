@@ -41,7 +41,7 @@
             <ol class="prep-list">
               <li v-for="(item, index) in provider.prep" :key="index">
                 <span>{{ item.text }}</span>
-                <a v-if="item.link" :href="item.link" target="_blank" rel="noopener noreferrer"
+                <a v-if="item.link" :href="$safeUrl(item.link)" target="_blank" rel="noopener noreferrer"
                    class="btn btn-secondary btn-sm">{{ item.link_label || 'Öffnen' }} ↗</a>
               </li>
             </ol>
@@ -202,7 +202,7 @@
             <template v-if="flow?.status === 'waiting'">
               <div class="device-box">
                 <p class="text-sm">1. Diese Seite bei Microsoft öffnen:</p>
-                <a :href="flow.verification_uri" target="_blank" rel="noopener noreferrer"
+                <a :href="$safeUrl(flow.verification_uri)" target="_blank" rel="noopener noreferrer"
                    class="btn btn-primary">{{ flow.verification_uri }} ↗</a>
                 <p class="text-sm mt-3">2. Diesen Code eingeben:</p>
                 <div class="device-code">

@@ -14,7 +14,7 @@
       Diese Seite wurde über <code>http://{{ host }}</code> geladen – Passwörter und Logs gehen
       im Klartext über das Netz. Bitte nach Möglichkeit HTTPS verwenden.
     </span>
-    <a v-if="httpsUrl" :href="httpsUrl" class="banner-link">Zu HTTPS wechseln</a>
+    <a v-if="httpsUrl" :href="$safeUrl(httpsUrl)" class="banner-link">Zu HTTPS wechseln</a>
     <button class="banner-close" title="Hinweis ausblenden" @click="dismiss">✕</button>
   </div>
 </template>

@@ -59,6 +59,7 @@ from .routes.fritzbox import router as fritzbox_router
 from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
 from .routes.vault import router as vault_router
+from .routes.chat import router as chat_router
 from .routes.compose import router as compose_router
 from .routes.remote import router as remote_router, agent_router as remote_agent_router
 from .routes.licensing import router as licensing_router
@@ -111,14 +112,38 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 # =============================================================================
 # App-Instanz
 # =============================================================================
+# API-Dokumentation: Offen fuer jeden im Netz waere sie ein vollstaendiger
+# Lageplan aller Endpunkte samt Parametern, noch bevor sich jemand anmeldet.
+# Deshalb nur fuer Administratoren (Ticket aus der Oberflaeche oder normaler
+# Admin-Login, siehe "API-Dokumentation" unten). RIMPERIO_API_DOCS=public
+# stellt das offene Verhalten her, =off schaltet die Doku ganz ab.
+#
+# Der Schutz stand schon einmal hier (Angriffsflaeche Teil 2) und ist bei einer
+# spaeteren Zusammenfuehrung verloren gegangen - /api/docs war seitdem wieder
+# fuer jeden offen. Die Tests in tests/test_api_docs.py halten ihn jetzt fest.
+API_DOCS_MODE = (os.getenv("RIMPERIO_API_DOCS", "admin").strip().lower() or "admin")
+if API_DOCS_MODE not in ("admin", "public", "off"):
+    API_DOCS_MODE = "admin"
+
+API_DESCRIPTION = (
+    "Schnittstelle des RIMPERIO-Servers: Logs, Geraete, Fernwartung (RMM), Backup, "
+    "Patchmanagement und Serververwaltung.\n\n"
+    "**Anmelden:** `POST /api/auth/login` (Formular `username`, `password`) liefert "
+    "`access_token`. Danach bei jeder Anfrage `Authorization: Bearer <access_token>`. "
+    "In dieser Oberflaeche: oben rechts **Authorize**.\n\n"
+    "**Ohne Anmeldung:** `GET /api/health` (Lebenszeichen) und `GET /api/health/ready` "
+    "(200/503 fuer externe Monitore)."
+)
+
 app = FastAPI(
-    title="RIMPERIO",
-    description="Zentraler Log-Server",
+    title="RIMPERIO API",
+    description=API_DESCRIPTION,
     version=settings.app_version,
-    docs_url="/api/docs",
-    openapi_url="/api/openapi.json",
-    # Swagger/ReDoc nur mit Auth erreichbar machen würde redoc_url/docs_url=None erfordern
-    # Für interne Tools lassen wir es offen, aber per Caddy-Auth absicherbar
+    # Doku und Schema nicht oeffentlich (Landkarte fuer Angreifer): im Modus
+    # "admin" liefern eigene Routen unten sie nur an angemeldete Betreiber-Admins.
+    docs_url="/api/docs" if API_DOCS_MODE == "public" else None,
+    redoc_url="/api/redoc" if API_DOCS_MODE == "public" else None,
+    openapi_url="/api/openapi.json" if API_DOCS_MODE == "public" else None,
 )
 
 # Rate-Limiter am App registrieren
@@ -166,6 +191,7 @@ app.include_router(passkey_router)
 app.include_router(diagnostics_router)
 app.include_router(updates_router)
 app.include_router(backup_router)
+app.include_router(chat_router)          # vor mobile: /api/app/chat
 app.include_router(mobile_router)
 app.include_router(ai_router)
 app.include_router(stacks_router)
@@ -897,9 +923,90 @@ async def ingest_logs(
                              agent_id=agent.id)
 
 
-@app.get("/api")
+# =============================================================================
+# API-Dokumentation (nur fuer Admins des Betreibers)
+# =============================================================================
+# Swagger/ReDoc: die Oberflaeche holt ein Ticket (Zweck api-docs, einmalig) und
+# oeffnet /api/docs?token=... - das Ticket wird dort gegen ein Doku-Cookie
+# getauscht, mit dem die Seite das Schema nachlaedt. Die API-Referenz in der
+# Oberflaeche (/help/api) holt das Schema mit dem normalen Admin-Login (Bearer).
+# RIMPERIO_API_DOCS=public macht die Doku offen, =off schaltet sie ganz ab.
+if API_DOCS_MODE == "admin":
+    async def _docs_admin(request: Request, token: str = ""):
+        """Admin fuer die Doku: Ticket (Zweck api-docs), Doku-Cookie oder Bearer."""
+        from .auth import DOCS_COOKIE, DOCS_SESSION_PURPOSE, admin_from_token
+
+        if token:
+            return await admin_from_token(token.strip(), purpose="api-docs")
+        cookie = request.cookies.get(DOCS_COOKIE, "")
+        if cookie:
+            user = await admin_from_token(cookie, purpose=DOCS_SESSION_PURPOSE)
+            if user is not None:
+                return user
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            return await admin_from_token(auth_header[7:].strip())
+        return None
+
+
+    def _docs_denied() -> Response:
+        return Response(
+            content="API-Dokumentation nur nach Anmeldung: in RIMPERIO unter „Über“ öffnen.",
+            status_code=401, media_type="text/plain; charset=utf-8")
+
+
+    def _with_docs_cookie(response: Response, request: Request, user) -> Response:
+        from .auth import DOCS_COOKIE, DOCS_SESSION_SECONDS, create_docs_session
+
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+        response.set_cookie(DOCS_COOKIE, create_docs_session(user), max_age=DOCS_SESSION_SECONDS,
+                            path="/api", httponly=True, samesite="strict",
+                            secure=(proto == "https"))
+        return response
+
+
+    @app.get("/api/openapi.json", include_in_schema=False)
+    @limiter.limit("60/minute")
+    async def openapi_schema(request: Request):
+        if await _docs_admin(request) is None:
+            return _docs_denied()
+        from fastapi.responses import JSONResponse
+        return JSONResponse(app.openapi(), headers={"Cache-Control": "no-store"})
+
+
+    @app.get("/api/docs", include_in_schema=False)
+    @limiter.limit("30/minute")
+    async def swagger_docs(request: Request, token: str = Query("", max_length=2000)):
+        from fastapi.openapi.docs import get_swagger_ui_html
+        user = await _docs_admin(request, token)
+        if user is None:
+            return _docs_denied()
+        page = get_swagger_ui_html(openapi_url="/api/openapi.json", title="RIMPERIO – API")
+        page.headers["Referrer-Policy"] = "no-referrer"
+        return _with_docs_cookie(page, request, user)
+
+
+    @app.get("/api/redoc", include_in_schema=False)
+    @limiter.limit("30/minute")
+    async def redoc_docs(request: Request, token: str = Query("", max_length=2000)):
+        from fastapi.openapi.docs import get_redoc_html
+        user = await _docs_admin(request, token)
+        if user is None:
+            return _docs_denied()
+        page = get_redoc_html(openapi_url="/api/openapi.json", title="RIMPERIO – API")
+        page.headers["Referrer-Policy"] = "no-referrer"
+        return _with_docs_cookie(page, request, user)
+
+
+@app.get("/api/docs-mode", include_in_schema=False)
+async def api_docs_mode():
+    """Fuer die Oberflaeche: ist die Doku an, offen oder nur fuer Admins?"""
+    return {"mode": API_DOCS_MODE}
+
+
+@app.get("/api", include_in_schema=False)
 async def root():
-    return {"name": "RIMPERIO", "version": settings.app_version, "docs": "/api/docs"}
+    return {"name": "RIMPERIO", "version": settings.app_version}
 
 
 # =============================================================================
@@ -1121,6 +1228,10 @@ async def start_background_tasks():
     # Merkt, wenn RIMPERIO selbst nicht mehr sammelt, und meldet es nach aussen
     # (app/watchdog.py + app/alerts.py).
     _spawn(watchdog.watch_task())
+    # Analyse-Chat per Telegram: derselbe Bot wie fuer die Meldungen beantwortet
+    # Fragen, wenn eingeschaltet (app/telegram_chat.py, app/chat.py).
+    from . import telegram_chat
+    _spawn(telegram_chat.loop())
     _spawn(agent_retention_task())
     _spawn(archiving_task())
     _spawn(housekeeping_task())

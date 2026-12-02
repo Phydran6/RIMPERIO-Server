@@ -23,11 +23,11 @@ alles im Browser.
 | Bereich | Funktionen |
 |---|---|
 | **Logs** | Syslog UDP/TCP 514, HTTPS-Agents für Linux/Windows, Parser (RFC 5424/3164, UniFi, Cisco, Fortinet, JSON, Netfilter), **Klartext je Zeile** (was ist passiert, was tun), Themenbereiche, **Rausch-Erkennung und Sperrregeln**, Dubletten zusammenfassen, Aufbewahrung nach Stufen und je Gerät, Suche, Export, Archivierung |
-| **Fernwartung** | RIMPERIO-Agent (Windows `.exe`/`.msi`, Linux): Live-Werte, Inventur, Befehle und Skript-Bibliothek, Patchmanagement mit **Stufen (Normal/Wichtig/Kritisch) und Dringlichkeit (sofort/zeitnah/irgendwann)**, **DB-Updates mit Probelauf**, Checks (Dienst, Port, Ping, Platte, Skript …), Alarme; Proxmox: Snapshots vor dem Patchen, **Knoten patchen – rollierend, mit Zeitplan**, **Konsole für Knoten/LXC/VM**; **Live-Shell (Linux/Windows), Remotedesktop und Live-Sitzung im Browser** über einen verschlüsselten Agent-Tunnel (kein offener Port), **RDP mit der Microsoft „Windows App“ aus der Handy-App** durch denselben Tunnel (ohne VPN); **Docker-Stacks** (Compose-YAML im Browser bearbeiten); **Raspberry Pi** (arm64/armv7/armv6) mit Temperatur und Drosselung |
-| **NAS** | **Synology DSM per HTTPS** ohne Agent: Einrichten aus der Netzwerksuche, Login mit TOTP, Prüfliste, Zustand (Speicher, Platten, Temperatur), **DSM- und Paket-Updates** von Hand oder im Wartungsfenster, **SNMP automatisch einschalten**, Hyper Backup, **Paket „RIMPERIO Agent“ für das DSM-Paketzentrum**; TrueNAS mit API-Schlüssel |
+| **Fernwartung** | RIMPERIO-Agent (Windows `.exe`/`.msi`, Linux), **Verteilung per Active Directory: GPO-Paket für den DC, Agent installiert und aktualisiert sich beim Rechnerstart selbst**: Live-Werte, Inventur, Befehle und Skript-Bibliothek, Patchmanagement mit **Stufen (Normal/Wichtig/Kritisch) und Dringlichkeit (sofort/zeitnah/irgendwann)**, **DB-Updates mit Probelauf**, Checks (Dienst, Port, Ping, Platte, Skript …), Alarme; Proxmox: Snapshots vor dem Patchen, **Knoten patchen – rollierend, mit Zeitplan**, **Konsole für Knoten/LXC/VM**; **Live-Shell (Linux/Windows), Remotedesktop und Live-Sitzung im Browser** über einen verschlüsselten Agent-Tunnel (kein offener Port), **RDP mit der Microsoft „Windows App“ aus der Handy-App** durch denselben Tunnel (ohne VPN); **Docker-Stacks** (Compose-YAML im Browser bearbeiten); **Raspberry Pi** (arm64/armv7/armv6) mit Temperatur und Drosselung |
+| **NAS** | **Synology DSM per HTTPS** ohne Agent: Einrichten aus der Netzwerksuche, Login mit TOTP, Prüfliste, Zustand (Speicher, Platten, Temperatur), **DSM- und Paket-Updates** von Hand oder im Wartungsfenster, **Container (Container Manager): Neustart, Image-Updates, Compose ändern**, **SNMP automatisch einschalten**, Hyper Backup, **Paket „RIMPERIO Agent“ für das DSM-Paketzentrum**; TrueNAS mit API-Schlüssel (auch Apps) |
 | **Backup** | eigener Bereich: **Aufträge** (RIMPERIO, Ordner auf Rechnern und Raspberry Pis, NAS-Konfiguration, Hyper Backup, Proxmox-VMs), **Orte** außerhalb des Servers (NAS per SMB, SFTP, FTP(S), **Cloud-Speicher S3**), Zeitplan, Aufbewahrung, **AES-256-GCM-verschlüsselt**, Verlauf mit Probe-Wiederherstellung |
 | **Netz** | Netzwerk-Discovery (Subnetze, SNMP), Einbindung von Linux-Rechnern per SSH; **FRITZ!Box über den Agent im selben Netz als Sonde** (Internet, WLAN, Heimnetz, Ereignisprotokoll, Neustart, FRITZ!OS-Update, Wake-on-LAN – [mehr](docs/rmm/fritzbox.md)) |
-| **Melden & Auswerten** | Mail, Telegram, Webhook/n8n; KI-Auswertung (Claude, ChatGPT, Open WebUI, Ollama, OpenAI-kompatibel – mit Modellauswahl und Vorlagen je Bereich); Handy-App |
+| **Melden & Auswerten** | Mail, Telegram, Webhook/n8n; KI-Auswertung (Claude, ChatGPT, Open WebUI, Ollama, OpenAI-kompatibel – mit Modellauswahl und Vorlagen je Bereich); **Analyse-Chat** – „Was ist los?“ in der App, per Telegram oder n8n fragen, RIMPERIO prüft Logs, Alarme und Checks selbst ([mehr](docs/integrations/README.md#analyse-chat)); Handy-App |
 | **Zugang** | Benutzer und Rollen, MFA, Passkeys, LDAP, Microsoft 365 (SSO), Zugangsschlüssel und Einladungen; **Zugangsdaten in Vaultwarden** (per HTTPS, Ende-zu-Ende verschlüsselt) |
 | **Lizenz & Abrechnung** | Server lizenzfrei (Community); Lizenz je Gerät, Instanz oder Mandant – gesteuert über ein GitHub-Lizenz-Repository oder eigenen Lizenz-Endpunkt; Geräte lizenzieren sich selbst; **Abrechnung je Gerät** mit eigenen Preisen (Klasse, Mandant, Gerät), Monatsabrechnung, CSV, Abrechnungs-API – [mehr](docs/license/README.md) |
 | **Mandanten** | Auf Wunsch **mandantenfähig**: eine Instanz, mehrere Kunden, sauber getrennt (eigene Konten, Geräte, Logs, Updates, Meldungen; Betreiber schaltet um) – beim Installieren (`--multi-tenant`) oder jederzeit später. Oder **eine Instanz je Kunde** auf demselben Server (`--instance kunde1`) – [Mandanten](docs/tenants/README.md) |
@@ -50,10 +50,11 @@ curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/instal
 ```
 
 Danach: Oberfläche unter `https://DOMAIN` bzw. `http://SERVER-IP` (Anmeldung `admin` mit dem
-Startpasswort, das der Installer am Ende anzeigt, **sofort ändern**), API-Doku für Administratoren unter *Über RIMPERIO*, Syslog auf Port 514.
+Startpasswort, das der Installer am Ende anzeigt, **sofort ändern**), API-Referenz für Administratoren unter *Hilfe → API-Referenz*, Health-Check unter *RIMPERIO-Server → Dienste & Endpunkte*, Syslog auf Port 514.
 
 **Rechner anbinden** – in der Oberfläche unter *Geräte → Rechner → Agent hinzufügen*
-stehen die fertigen Befehle (PowerShell, MSI, Linux) samt Server-Adresse.
+stehen die fertigen Befehle (PowerShell, MSI, Linux) samt Server-Adresse – und für eine
+Windows-Domäne das [GPO-Paket](docs/rmm/active-directory.md) für den Domänencontroller.
 Für reine Log-Lieferung gibt es die Log-Agents: [agent/logship](agent/logship/README.md).
 Unter Linux laufen beide Agents unter einem eigenen Dienstkonto (Standard `rimperio`),
 nicht als root, und liegen unter `/opt/RMM/rimperio`
@@ -67,6 +68,7 @@ nicht als root, und liegen unter `/opt/RMM/rimperio`
 | mehrere Kunden betreuen | [docs/tenants](docs/tenants/README.md) |
 | den Betrieb verstehen (Platte, Aufbewahrung, Wächter) | [docs/operate](docs/operate/README.md) · [docs/backup](docs/backup/README.md) |
 | Rechner fernwarten, Agent bauen und signieren | [agent](agent/README.md) · [agent/installer](agent/installer/README.md) |
+| den Agent per Active Directory (GPO) verteilen | [docs/rmm/active-directory](docs/rmm/active-directory.md) |
 | Logs von Geräten einsammeln | [agent/logship](agent/logship/README.md) · [docs/integrations](docs/integrations/README.md) |
 | die API ansprechen | [docs/api](docs/api/README.md) |
 | wissen, was sich geändert hat | [docs/changelog](docs/changelog/README.md) |

@@ -114,6 +114,40 @@ Auffälligkeiten.
 
 ---
 
+## Dienste & Endpunkte (Health-Check)
+
+*RIMPERIO-Server → **Dienste & Endpunkte***
+
+Auf einen Blick, ob alle Teile des Servers online sind: Backend-API, Datenbank,
+Log-Eingang, Hintergrundaufgaben, Server-Ressourcen, Caddy, Weboberfläche,
+Syslog-Empfänger, guacd (RDP/Live-Sitzung) und die Agents – jeweils mit Ampel
+und Antwortzeit. Die Seite fragt alle 30 Sekunden neu (abschaltbar), **Jetzt
+prüfen** misst sofort.
+
+Ein Dienst aufgeklappt zeigt:
+
+- **Befund** – woran gemessen wurde (Adresse, Fehlertext).
+- **Endpunkte** – die zugehörigen API-Adressen. **Ausführen** schickt die
+  Anfrage mit der eigenen Anmeldung ab und zeigt Statuscode, Dauer und Antwort;
+  **curl** kopiert den Befehl für die Shell.
+- **Selbst prüfen** – Schritt für Schritt: Anfragen zum Ausführen und Befehle
+  für den Server oder einen Rechner (`docker compose ps`, `logger`,
+  `openssl s_client`, `pg_isready` …) mit der erwarteten Antwort.
+
+Darunter die Adressen für **externe Monitore** (Uptime Kuma, Zabbix, PRTG):
+`/api/health` (immer 200, Zustand im Rumpf) und `/api/health/ready` (200 oder
+503). Beide ohne Anmeldung.
+
+Der Unterschied zum Systemcheck: der Dienste-Status ist eine schnelle Ampel
+(jede Probe ein kurzer Griff, alle gleichzeitig), der Systemcheck eine
+gründliche Durchsicht samt Sicherheit und Einstellungen. Auch in der App unter
+*Mehr → Dienste-Status*.
+
+API dazu: `GET /api/health/services` (angemeldet, `?force=true` am
+Zwischenspeicher vorbei).
+
+---
+
 ## Konsole im Browser
 
 *RIMPERIO-Server → Konsole* — nur für Administratoren.

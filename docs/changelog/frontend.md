@@ -2,11 +2,63 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.11.0 — FRITZ!Box über den Agent als Sonde
+## 0.12.0 — FRITZ!Box über den Agent als Sonde
 
 ### Added
 - **Geräte → NAS, FRITZ!Box & Spezialsysteme → FRITZ!Box:** Übersicht mit Status, Internet, Sonde, Heimnetz und Update; Assistent (Sonde wählen, im Netz der Sonde suchen, anmelden); Detail mit System, Internet, WLAN, Ereignisprotokoll (Link zu den Logs der Box), Geräte im Heimnetz mit „Aufwecken“, Neustart und Update mit Bestätigungswort, Einstellungen (Sonde wechseln, Abfrage, Protokoll, neu anmelden, entfernen).
 - **Netzwerksuche:** bei einer FRITZ!Box „Als FRITZ!Box anbinden“.
+
+## 0.11.0 — Remotedesktop repariert
+
+### Fixed
+- **Remotedesktop** (`RemoteSession.vue`): ohne Benutzer wird nicht mehr verbunden (Windows prüft die Anmeldung mit NLA schon beim Verbindungsaufbau); abgelehnte Anmeldung (769) und fehlendes RDP-Recht (771) mit verständlicher Meldung; ein späterer Tunnel-Fehler überschreibt die eigentliche Ursache nicht mehr.
+
+## 0.11.0 — Sicherheitsdurchsicht
+
+### Security
+- **`src/utils/safeUrl.js`** (global als `$safeUrl`): Links, deren Ziel nicht aus der Oberfläche selbst stammt, nur noch mit `http:`, `https:` oder `mailto:`. Vue filtert `javascript:` in `:href` nicht. Betroffen: Sicherheitshinweise und KI-Quellen (Patches, Quellen), NAS-Adresse, Docker-Stacks, Mail-Assistent, KI-Einstellungen, „Über“, HTTPS-Hinweis, Einstellungen. Das Microsoft-Anmeldefenster (SSO) wird nur noch auf http(s)-Adressen geschickt.
+
+## 0.11.0 — Dienste & Endpunkte, API-Referenz
+
+### Added
+- **RIMPERIO-Server → Dienste & Endpunkte** (`views/ServiceStatus.vue`, `/status`): Gesamtzustand, Kacheln je Dienst, aufgeklappt Befund, Endpunkte (`components/RequestRunner.vue`: Ausführen mit der eigenen Anmeldung, Antwort roh mit Statuscode und Dauer, curl kopieren), Links in die Oberfläche und Prüfschritte (`components/CheckStep.vue`, Inhalte in `utils/serviceCatalog.js`). Alle 30 s neu (abschaltbar), Adressen für externe Monitore, Anleitung „Zugangstoken holen“ für curl.
+- **Hilfe → API-Referenz** (`views/ApiReference.vue`, `/help/api`, nur Admins): alle Endpunkte aus `openapi.json` nach Bereichen, Suche, Filter nach Methode, je Endpunkt Parameter mit Eingabefeldern, Beispiel-Rumpf aus dem Schema, Antworten, „Ausprobieren“, curl; Knöpfe für Swagger UI, ReDoc und `openapi.json`.
+- Icons `code`, `external`, `play`; Link „Dienste & Endpunkte“ auf *Systemzustand*; *Über RIMPERIO* verweist auf API-Referenz und Dienste-Status.
+
+### Notes
+- Die Referenz liegt bewusst unter `/help/api` und nicht unter `/api-…`: nginx und der Vite-Proxy schicken alles, was mit `/api` beginnt, ans Backend.
+
+## 0.11.0 — Agent per Active Directory (GPO)
+
+### Added
+- **Geräte → Rechner → Agent hinzufügen:** neuer Abschnitt „Windows per Active Directory (GPO) – automatisch“: Standort (fest oder AD-Standort), Name der GPO, Ordner in NETLOGON, Gültigkeit und Anzahl der Rechner; unter *Erweitert* Netzbereiche, Aktualisieren per MSI, Domänencontroller auslassen, Zertifikatsprüfung. „GPO-Paket herunterladen“ und der Befehl für den DC zum Kopieren.
+
+### Changed
+- Der MSI-Befehl heißt jetzt „Windows per MSI (Intune, Softwareverteilung)“ – für GPO gibt es den eigenen Weg.
+
+## 0.11.0 — Container auf dem NAS
+
+### Added
+- **NAS-Seite → Container** (Synology) bzw. **Apps** (TrueNAS): Zustand, Image, Projekt, Update; Neustart, Anhalten, Starten; ausgewählte Container aktualisieren. **Projekte (Compose):** starten, anhalten, neu starten, *Compose bearbeiten* (danach auf Wunsch neu starten).
+- **Automatik & Wartungsfenster:** Container-Updates (aus/melden/im Fenster), Container nie automatisch, einzelne Container neu erzeugen.
+- **NAS-Liste:** Anzahl Container mit neuem Image.
+
+## 0.11.0 — Windows per WinRM einbinden
+
+### Added
+- **Systeme im Netz → Windows:** „Automatisch einbinden (WinRM)“ – Weg wählen (HTTPS empfohlen, HTTP nur mit Haken), Zertifikat mit Fingerabdruck bestätigen, Administratorkonto, Standort; Fortschritt Schritt für Schritt. Ist WinRM nicht erreichbar, steht dabei, wie man es einschaltet.
+
+### Fixed
+- **Windows-Einzeiler** in der Netzwerksuche: installierte noch den früheren Log-Agent (`agent/logship/install-windows.ps1`); jetzt der RIMPERIO-Agent (`agent/installer/windows/install-agent.ps1`), mit Hinweis auf das MSI für GPO/Intune.
+
+### Changed
+- **Linux per SSH:** Der Haken heißt „Den RIMPERIO-Agent einrichten“; ohne ihn nur der frühere Log-Agent (ohne Internet).
+
+## 0.11.0 — Analyse-Chat
+
+### Added
+- **Meldungen → Telegram:** „Analyse-Chat: der Bot beantwortet Fragen“, erlaubte Chat-IDs, Zustand des Bots (läuft, Konflikt mit n8n-Webhook, Fehler).
+- **KI-Auswertung → Anweisungen:** Bereich „Analyse-Chat“ mit Vorlagen.
 
 ## 0.9.0 — Systemliste vor Updates
 

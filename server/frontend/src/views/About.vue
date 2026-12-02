@@ -46,7 +46,7 @@
             <div class="flex gap-2">
               <dt class="w-28 shrink-0" style="color: var(--color-text-muted)">Repository</dt>
               <dd>
-                <a :href="about.repository.url" target="_blank" rel="noopener noreferrer" class="link">
+                <a :href="$safeUrl(about.repository.url)" target="_blank" rel="noopener noreferrer" class="link">
                   {{ about.repository.slug }}
                 </a>
               </dd>
@@ -61,7 +61,7 @@
         <div class="card-body">
           <p class="text-sm mb-2" style="color: var(--color-text-secondary)">{{ about.license.summary }}</p>
           <p class="hint mb-3">{{ about.license.note }}</p>
-          <a :href="about.license.url" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
+          <a :href="$safeUrl(about.license.url)" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">
             Lizenztext lesen
           </a>
         </div>
@@ -76,7 +76,7 @@
           <a
             v-for="link in about.links"
             :key="link.key"
-            :href="link.url"
+            :href="$safeUrl(link.url)"
             target="_blank"
             rel="noopener noreferrer"
             class="link-card"
@@ -84,13 +84,19 @@
             <span class="font-medium" style="color: var(--color-primary)">{{ link.label }}</span>
             <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">{{ link.hint }}</span>
           </a>
-          <!-- API-Doku: nur fuer Admins, mit Ticket (gilt eine Minute) -->
-          <button v-if="auth.isAdmin" type="button" class="link-card text-left" @click="openApiDocs">
-            <span class="font-medium" style="color: var(--color-primary)">API-Dokumentation</span>
+          <!-- API-Referenz: nur fuer Admins (Swagger/ReDoc von dort per Ticket) -->
+          <router-link v-if="auth.isAdmin" to="/help/api" class="link-card text-left">
+            <span class="font-medium" style="color: var(--color-primary)">API-Referenz</span>
             <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">
-              Alle Endpunkte zum Ausprobieren (Swagger). Nur für Administratoren.
+              Alle Endpunkte zum Ausprobieren, dazu Swagger UI und ReDoc. Nur für Administratoren.
             </span>
-          </button>
+          </router-link>
+          <router-link to="/status" class="link-card text-left">
+            <span class="font-medium" style="color: var(--color-primary)">Dienste &amp; Endpunkte</span>
+            <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">
+              Health-Check aller Server-Dienste mit Prüfschritten zum Selbermachen.
+            </span>
+          </router-link>
         </div>
       </div>
 
@@ -150,25 +156,6 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 
 const auth = useAuthStore()
-
-// Die API-Doku ist nicht mehr offen im Netz. Ein Ticket (60 s) oeffnet sie in
-// einem neuen Tab; danach einfach hier noch einmal klicken.
-async function openApiDocs() {
-  const tab = window.open('', '_blank')
-  try {
-    const ticket = await auth.ticket('api-docs')
-    const url = `/api/docs?token=${encodeURIComponent(ticket)}`
-    if (tab) {
-      tab.opener = null
-      tab.location.href = url
-    } else {
-      window.location.href = url
-    }
-  } catch (err) {
-    tab?.close()
-    error.value = err.message
-  }
-}
 
 const about = ref(null)
 const error = ref('')

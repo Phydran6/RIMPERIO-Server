@@ -124,12 +124,12 @@
             <span class="badge" :class="RISK[it.ai.risk]?.[0] || 'badge-neutral'">{{ RISK[it.ai.risk]?.[1] || 'KI' }}</span>
             <span>{{ it.ai.summary }}</span>
             <ul v-if="it.ai.known_issues?.length"><li v-for="k in it.ai.known_issues" :key="k">{{ k }}</li></ul>
-            <div v-if="it.ai.sources?.length" class="rmm-muted">Quellen: <a v-for="(s, i) in it.ai.sources" :key="s" :href="s" target="_blank" rel="noopener">[{{ i + 1 }}] </a></div>
+            <div v-if="it.ai.sources?.length" class="rmm-muted">Quellen: <a v-for="(s, i) in it.ai.sources" :key="s" :href="$safeUrl(s)" target="_blank" rel="noopener">[{{ i + 1 }}] </a></div>
           </div>
           <p v-else-if="it.ai?.error" class="rmm-muted">KI: {{ it.ai.error }}</p>
           <details v-if="it.advisories?.length">
             <summary class="rmm-muted">{{ it.advisories.length }} Meldung(en) aus den Quellen</summary>
-            <ul class="patch-adv"><li v-for="a in it.advisories" :key="a.id"><a :href="a.link" target="_blank" rel="noopener">{{ a.title }}</a> <span class="rmm-muted">— {{ a.source }}</span></li></ul>
+            <ul class="patch-adv"><li v-for="a in it.advisories" :key="a.id"><a :href="$safeUrl(a.link)" target="_blank" rel="noopener">{{ a.title }}</a> <span class="rmm-muted">— {{ a.source }}</span></li></ul>
           </details>
           <footer v-if="auth.isAdmin" class="rmm-actions">
             <button class="btn btn-primary btn-sm" :disabled="busy" @click="decide('approve', [it.id])">Freigeben</button>

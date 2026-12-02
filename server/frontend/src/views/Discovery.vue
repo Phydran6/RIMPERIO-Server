@@ -339,11 +339,12 @@
                   <p v-if="serviceUserError" class="text-sm" style="color: var(--color-danger)">{{ serviceUserError }}</p>
                   <label class="toggle">
                     <input v-model="onboard.withRmm" type="checkbox">
-                    <span>Auch den <strong>RMM-Agent</strong> einrichten (Patchen, Checks, Inventur, Befehle)</span>
+                    <span>Den <strong>RIMPERIO-Agent</strong> einrichten (Logs, Patchen, Checks, Inventur, Befehle)</span>
                   </label>
                   <p class="hint">
-                    Ohne ihn erscheint das System nur als Log-Quelle. Das Programm lädt das Zielsystem
-                    selbst aus dem GitHub-Release (braucht curl oder wget und Zugang zu github.com).
+                    Das Programm lädt das Zielsystem selbst aus dem GitHub-Release (braucht curl oder wget
+                    und Zugang zu github.com). Ohne Haken nur der frühere Log-Agent — er kommt ohne Internet
+                    aus, das System erscheint dann aber nur als Log-Quelle.
                   </p>
                   <p class="hint">
                     Die Agents laufen unter diesem Konto, <strong>nicht als root</strong> — fehlt es, wird es
@@ -393,14 +394,133 @@
 
             <template v-else-if="selected.method === 'agent_windows'">
               <p class="text-sm">
-                Empfohlen: der <strong>HTTPS-Agent für Windows</strong>. In einer PowerShell
-                <strong>als Administrator</strong> auf dem Rechner ausführen:
+                Empfohlen: der <strong>RIMPERIO-Agent für Windows</strong> — Ereignisprotokoll, Patchen,
+                Checks, Inventur und Befehle, verschlüsselt über HTTPS.
               </p>
-              <CopyBlock :text="windowsCommand" @copy="copy" />
-              <p class="hint">
-                <code>EINLADUNG</code> durch eine Einladung ersetzen (Agent-Token, Art „Einladung“).
-                Automatisches Einbinden aus der Ferne ist für Windows vorerst nicht vorgesehen.
-              </p>
+
+              <!-- Automatisch über WinRM -->
+              <div v-if="!onboard.open && !onboard.state" class="flex flex-wrap gap-2">
+                <button class="btn btn-primary btn-sm" @click="beginWinOnboard">
+                  <AppIcon name="terminal" :size="16" /> Automatisch einbinden (WinRM)
+                </button>
+                <button class="btn btn-secondary btn-sm" @click="onboard.manual = !onboard.manual">
+                  Einzeiler anzeigen
+                </button>
+              </div>
+
+              <!-- Schritt 1: Weg und Zertifikat bestätigen + Zugangsdaten -->
+              <div v-if="onboard.open" class="onboard-panel space-y-3">
+                <div v-if="onboard.fpLoading" class="text-sm" style="color: var(--color-text-muted)">
+                  WinRM wird geprüft…
+                </div>
+                <template v-else-if="onboard.win">
+                  <div v-if="onboard.win.https && onboard.win.http" class="flex flex-wrap gap-3">
+                    <label class="toggle"><input v-model="onboard.transport" type="radio" value="https">
+                      <span><strong>HTTPS</strong> (Port 5986) — empfohlen</span></label>
+                    <label class="toggle"><input v-model="onboard.transport" type="radio" value="http">
+                      <span>HTTP (Port 5985)</span></label>
+                  </div>
+
+                  <div v-if="onboard.transport === 'https'">
+                    <p class="label">Zertifikat von {{ selected.ip_address }} (WinRM, Port 5986)</p>
+                    <dl class="facts">
+                      <div><dt>Fingerabdruck</dt><dd class="font-mono text-xs" style="overflow-wrap: anywhere">{{ onboard.win.https.thumbprint }}</dd></div>
+                      <div><dt>SHA-256</dt><dd class="font-mono text-xs" style="overflow-wrap: anywhere">{{ onboard.win.https.sha256 }}</dd></div>
+                      <div v-if="onboard.win.https.subject"><dt>Ausgestellt für</dt><dd class="text-xs" style="overflow-wrap: anywhere">{{ onboard.win.https.subject }}<template v-if="onboard.win.https.self_signed"> (selbstsigniert)</template></dd></div>
+                      <div v-if="onboard.win.https.not_after"><dt>Gültig bis</dt><dd class="text-xs">{{ onboard.win.https.not_after }}</dd></div>
+                    </dl>
+                    <p class="hint">
+                      Vergleichen mit <code>winrm enumerate winrm/config/listener</code> auf dem Server
+                      (<code>CertificateThumbprint</code>). Nur fortfahren, wenn er passt — danach wird genau
+                      dieses Zertifikat erwartet, ein anderes bricht ab, bevor das Passwort gesendet wird.
+                    </p>
+                  </div>
+                  <div v-else class="space-y-1">
+                    <p v-if="!onboard.win.https" class="text-sm">
+                      Nur WinRM über <strong>HTTP</strong> (Port 5985) ist offen.
+                    </p>
+                    <label class="toggle">
+                      <input v-model="onboard.acceptHttp" type="checkbox">
+                      <span>Trotzdem über HTTP verbinden</span>
+                    </label>
+                    <p class="hint" style="color: var(--color-warning)">
+                      Der Inhalt ist per NTLM verschlüsselt, aber es lässt sich nicht nachweisen, wer antwortet.
+                      Nur im eigenen Netz — besser auf dem Server einen HTTPS-Listener einrichten
+                      (<code>winrm quickconfig -transport:https</code>).
+                    </p>
+                  </div>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="label">Benutzer (Administrator)</label>
+                      <input v-model="onboard.username" type="text" class="input" autocomplete="off"
+                             spellcheck="false" placeholder="DOMÄNE\admin oder Administrator">
+                    </div>
+                    <div>
+                      <label class="label">Passwort</label>
+                      <input v-model="onboard.password" type="password" class="input" autocomplete="off">
+                    </div>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label class="label">Standort</label>
+                      <input v-model="onboard.site" type="text" class="input" autocomplete="off" placeholder="Standard">
+                    </div>
+                  </div>
+                  <p v-if="siteError" class="text-sm" style="color: var(--color-danger)">{{ siteError }}</p>
+                  <p class="hint">
+                    Domänenkonto als <code>DOMÄNE\benutzer</code>, lokal nur der Name. Lokale Administratoren außer
+                    dem eingebauten „Administrator“ dürfen über das Netz nur mit
+                    <code>LocalAccountTokenFilterPolicy = 1</code>.
+                  </p>
+                  <p class="hint">
+                    Der Server lädt den Agent selbst aus dem GitHub-Release (braucht Zugang zu github.com) und richtet
+                    ihn als Dienst <code>rimperio-agent</code> ein. Die Zugangsdaten gelten nur für diesen Vorgang
+                    und werden danach verworfen — nichts davon landet in der Datenbank oder im Tagebuch.
+                  </p>
+                </template>
+                <template v-else-if="onboard.error">
+                  <p class="text-sm" style="color: var(--color-danger)">{{ onboard.error }}</p>
+                  <p class="hint">
+                    WinRM einschalten (PowerShell als Administrator): <code>Enable-PSRemoting -Force</code>.
+                    Auf Windows Server ab 2012 ist es meist schon an; die Firewall muss 5986 bzw. 5985 vom
+                    RIMPERIO-Server durchlassen.
+                  </p>
+                </template>
+                <p v-if="onboard.win && onboard.error" class="text-sm" style="color: var(--color-danger)">{{ onboard.error }}</p>
+                <div class="flex gap-2">
+                  <button class="btn btn-ghost btn-sm" @click="cancelOnboard">Abbrechen</button>
+                  <button class="btn btn-primary btn-sm" :disabled="!winReady" @click="runWinOnboard">Einbinden starten</button>
+                </div>
+              </div>
+
+              <!-- Schritt 2: Fortschritt -->
+              <div v-if="onboard.state" class="onboard-panel space-y-2">
+                <ol class="onboard-steps">
+                  <li v-for="(s, i) in onboard.state.steps" :key="i" :class="{ bad: !s.ok }">
+                    <AppIcon :name="s.ok ? 'check' : 'warning'" :size="14" /> <span>{{ s.text }}</span>
+                  </li>
+                  <li v-if="onboard.state.running" class="pending">
+                    <span class="spinner" /> <span>{{ onboard.state.phase || 'Läuft…' }}</span>
+                  </li>
+                </ol>
+                <p v-if="onboard.state.error" class="text-sm" style="color: var(--color-danger); white-space: pre-line">{{ onboard.state.error }}</p>
+                <div v-if="!onboard.state.running" class="flex gap-2">
+                  <button class="btn btn-secondary btn-sm" @click="onboard.state = null">Schließen</button>
+                  <button v-if="!onboard.state.ok" class="btn btn-primary btn-sm" @click="beginWinOnboard">Erneut versuchen</button>
+                </div>
+              </div>
+
+              <template v-if="onboard.manual && !onboard.open && !onboard.state">
+                <p class="text-sm">Oder in einer PowerShell <strong>als Administrator</strong> auf dem Rechner ausführen:</p>
+                <CopyBlock :text="windowsCommand" @copy="copy" />
+                <p class="hint">
+                  <code>EINLADUNG</code> durch eine Einladung ersetzen: Geräte →
+                  <router-link class="link" to="/agent-tokens">Zugangsschlüssel</router-link>, Art „Einladung“.
+                  Für Verteilung per GPO oder Intune gibt es das MSI unter
+                  <router-link class="link" to="/rmm">RMM-Agents</router-link>.
+                </p>
+              </template>
             </template>
 
             <template v-else-if="selected.method === 'syslog'">
@@ -669,9 +789,14 @@ const error = ref('')
 
 // Unter diesem Konto läuft der Agent auf dem Ziel — nie root.
 const DEFAULT_SERVICE_USER = 'rimperio'
-const onboard = ref({ open: false, manual: false, fpLoading: false, fingerprint: '',
-  username: '', password: '', sudoPassword: '', serviceUser: DEFAULT_SERVICE_USER, withRmm: true,
-  error: '', state: null })
+function freshOnboard() {
+  return { open: false, manual: false, fpLoading: false, fingerprint: '',
+    username: '', password: '', sudoPassword: '', serviceUser: DEFAULT_SERVICE_USER, withRmm: true,
+    // Windows (WinRM)
+    win: null, transport: 'https', acceptHttp: false, site: 'Standard',
+    error: '', state: null }
+}
+const onboard = ref(freshOnboard())
 let onboardTimer = null
 
 const serviceUserError = computed(() => {
@@ -680,6 +805,22 @@ const serviceUserError = computed(() => {
   if (u === 'root') return 'Der Agent läuft absichtlich nicht als root — bitte ein eigenes Konto nennen.'
   if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(u)) return 'Dienstkonto: nur Kleinbuchstaben, Ziffern, _ und - (höchstens 32 Zeichen).'
   return ''
+})
+
+// Standort fuer den Windows-Agent: geht als Argument an powershell.exe.
+const siteError = computed(() => {
+  const s = onboard.value.site || ''
+  if (!s.trim()) return ''
+  if (s !== s.trim() || !/^[\p{L}\p{N}_ .,()+-]{1,64}$/u.test(s)) {
+    return 'Standort: Buchstaben, Ziffern, Leerzeichen und . , ( ) + - (höchstens 64 Zeichen).'
+  }
+  return ''
+})
+
+const winReady = computed(() => {
+  const o = onboard.value
+  if (!o.win || !o.username || !o.password || siteError.value) return false
+  return o.transport === 'https' ? !!o.win.https : (!!o.win.http && o.acceptHttp)
 })
 
 const settingsOpen = ref(false)
@@ -750,8 +891,11 @@ const linuxCommand = computed(() =>
   `sh -c 'curl -fsSL ${RAW}/install-linux.sh -o /tmp/lb.sh || ` +
   `curl -fsSLk https://${serverHost.value}/api/agents/installer/linux -o /tmp/lb.sh' && ` +
   `sudo bash /tmp/lb.sh --fqdn ${serverHost.value} --token EINLADUNG --user ${DEFAULT_SERVICE_USER} --yes`)
+// Windows: der RIMPERIO-Agent selbst (Patchen, Checks, Inventur, Befehle und seit 0.7.1
+// auch das Ereignisprotokoll) - nicht mehr der fruehere Log-Agent aus agent/logship.
+const RMM_RAW = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
 const windowsCommand = computed(() =>
-  `& ([scriptblock]::Create((irm ${RAW}/install-windows.ps1))) -Action install -Fqdn ${serverHost.value} -Token EINLADUNG -Yes`)
+  `& ([scriptblock]::Create((irm ${RMM_RAW}/windows/install-agent.ps1))) -Server https://${serverHost.value} -Secret EINLADUNG -Site Standard`)
 
 onMounted(async () => {
   await loadStatus()
@@ -827,9 +971,7 @@ function openDevice(d) {
 
 function resetOnboard() {
   stopOnboardPoll()
-  onboard.value = { open: false, manual: false, fpLoading: false, fingerprint: '',
-    username: '', password: '', sudoPassword: '', serviceUser: DEFAULT_SERVICE_USER, withRmm: true,
-  error: '', state: null }
+  onboard.value = freshOnboard()
 }
 
 async function beginOnboard() {
@@ -847,6 +989,44 @@ async function beginOnboard() {
   } finally {
     onboard.value.fpLoading = false
   }
+}
+
+async function beginWinOnboard() {
+  const keep = { username: onboard.value.username, site: onboard.value.site }
+  onboard.value = { ...freshOnboard(), ...keep, open: true, fpLoading: true }
+  try {
+    const data = await auth.api(`/api/discovery/devices/${selected.value.id}/winrm`)
+    onboard.value.win = data
+    onboard.value.transport = data.https ? 'https' : 'http'
+  } catch (e) {
+    onboard.value.error = e.message
+  } finally {
+    onboard.value.fpLoading = false
+  }
+}
+
+async function runWinOnboard() {
+  const o = onboard.value
+  o.error = ''
+  try {
+    await auth.api(`/api/discovery/devices/${selected.value.id}/onboard-windows`, {
+      method: 'POST',
+      body: {
+        username: o.username, password: o.password, transport: o.transport,
+        cert_sha256: o.transport === 'https' ? o.win.https.sha256 : '',
+        accept_http: o.transport === 'http' && o.acceptHttp,
+        site: (o.site || '').trim() || 'Standard',
+      },
+    })
+  } catch (e) {
+    o.error = e.message
+    return
+  }
+  // Passwort nicht länger als nötig in der Seite halten.
+  o.password = ''
+  o.open = false
+  o.state = { running: true, steps: [], phase: 'Startet…' }
+  startOnboardPoll()
 }
 
 function cancelOnboard() {
