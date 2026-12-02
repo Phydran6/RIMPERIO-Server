@@ -8,6 +8,13 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 - **Goodbye** (`internal/core/client.go`, `runner.go`): vor dem Herunterfahren (Windows-Dienst: `Shutdown`), beim Dienst-Stopp (`stop`) und beim Einschlafen (`sleep`) ein kurzer POST an `/api/rmm/agent/goodbye` (3 s Zeitgrenze, Fehler werden nur protokolliert).
 - **Energieereignisse unter Windows** (`power_windows.go`): `PowerRegisterSuspendResumeNotification` (powrprof.dll) – erfasst Ruhezustand, Energiesparen und das Herunterfahren mit Schnellstart, bei dem Dienste kein Shutdown bekommen. Nach dem Aufwachen checkt der Agent sofort ein; zwischen Abmeldung und Einschlafen keine Check-ins mehr.
 
+## 0.11.1 — Aufträge können den Agent nicht mehr blockieren
+
+### Fixed
+- **Hängender Auftrag blockierte den Agent** (`internal/core/exec.go`): Startete ein Skript ein Programm, das weiterlief und die geerbte Ausgabe offen hielt (z. B. `tvnserver -controlservice` mit einem Meldungsfenster, das als SYSTEM niemand sieht), wartete `Execute` darauf – auch nach dem Zeitlimit, notfalls ewig. Jetzt höchstens 10 s (`cmd.WaitDelay`); ist die Shell sauber fertig, gilt das Ergebnis mit Hinweis in stderr.
+- **Zeitlimit unter Windows** (`exec_windows.go`): beendet den ganzen Prozessbaum (`taskkill /T /F`), nicht nur die Shell – gestartete Programme bleiben nicht liegen.
+- **Tests:** `exec_unix_test.go` (Kindprozess hält die Ausgabe offen, Zeitlimit mit Kindprozess, Exitcode).
+
 ## 0.11.0 — Prüfsummen beim Installieren
 
 ### Security
