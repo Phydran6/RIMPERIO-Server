@@ -2,11 +2,15 @@
   Datei:        install-agent.ps1
   Projekt:      RIMPERIO - Agent
   Autor:        Phydran6
-  Version:      2026.12.01.10.00.00
+  Version:      2026.12.02.12.30.00
 
   Beschreibung: Schnelle Einrichtung eines Windows-Agents ohne MSI: laedt die
                 (signierte) rimperio-agent.exe, legt sie nach "Program Files\RIMPERIO
                 Agent" und richtet den Dienst ein. Muss als Administrator laufen.
+
+                Dazu kommt das Tray-Programm rimperio-tray.exe (RIMPERIO-Logo im
+                Infobereich, Startmenue-Eintrag "RIMPERIO Agent", Autostart fuer
+                alle Benutzer) - wie beim MSI. -NoTray laesst es weg.
 
                 Logs: Der Agent liest das Windows-Ereignisprotokoll selbst und
                 schickt es an den Server - ein Agent fuer alles. Ein frueherer
@@ -29,9 +33,12 @@ param(
     [string]$Site = "Standard",
     [string]$Description = "",
     [string]$ExeUrl = "https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download/rimperio-agent.exe",
+    # Leer: aus -ExeUrl abgeleitet (rimperio-agent.exe -> rimperio-tray.exe).
+    [string]$TrayUrl = "",
     [string]$InstallDir = "$env:ProgramFiles\RIMPERIO Agent",
     [switch]$Insecure,
-    [switch]$KeepLogAgent
+    [switch]$KeepLogAgent,
+    [switch]$NoTray
 )
 
 $ErrorActionPreference = "Stop"
@@ -45,36 +52,40 @@ if (-not $admin) { throw "Bitte als Administrator ausfuehren." }
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $exe = Join-Path $InstallDir "rimperio-agent.exe"
 
-Write-Host "Lade Agent von $ExeUrl ..."
-# Erst in eine Zwischendatei laden und pruefen - erst danach ersetzt sie das
-# Programm, das als SYSTEM laeuft.
-$download = "$exe.download"
-Remove-Item $download -Force -ErrorAction SilentlyContinue
-Invoke-WebRequest -Uri $ExeUrl -OutFile $download -UseBasicParsing
+# Laedt $Url nach $Target - erst in eine Zwischendatei, die gegen die
+# Pruefsumme aus dem Release (<datei>.sha256) geprueft wird; erst danach
+# ersetzt sie das Programm. Fehlt die Pruefsumme (aeltere Releases, eigener
+# Spiegel): Hinweis. Passt sie nicht: Abbruch.
+function Get-VerifiedFile([string]$Url, [string]$Target) {
+    $download = "$Target.download"
+    Remove-Item $download -Force -ErrorAction SilentlyContinue
+    Invoke-WebRequest -Uri $Url -OutFile $download -UseBasicParsing
 
-# Pruefsumme aus dem Release (<datei>.sha256). Fehlt sie (aeltere Releases,
-# eigener Spiegel): Hinweis. Passt sie nicht: Abbruch.
-$expected = $null
-try {
-    $sumText = (Invoke-WebRequest -Uri "$ExeUrl.sha256" -UseBasicParsing).Content
-    if ($sumText -is [byte[]]) { $sumText = [Text.Encoding]::ASCII.GetString($sumText) }
-    $expected = ($sumText.Trim() -split '\s+')[0].ToLower()
-} catch {
-    Write-Warning "Zu $ExeUrl gibt es keine Pruefsumme - Download nicht gegengeprueft."
-}
-if ($expected) {
-    if ($expected -notmatch '^[0-9a-f]{64}$') {
-        Remove-Item $download -Force -ErrorAction SilentlyContinue
-        throw "Die Pruefsumme zu $ExeUrl ist unlesbar - Installation abgebrochen."
+    $expected = $null
+    try {
+        $sumText = (Invoke-WebRequest -Uri "$Url.sha256" -UseBasicParsing).Content
+        if ($sumText -is [byte[]]) { $sumText = [Text.Encoding]::ASCII.GetString($sumText) }
+        $expected = ($sumText.Trim() -split '\s+')[0].ToLower()
+    } catch {
+        Write-Warning "Zu $Url gibt es keine Pruefsumme - Download nicht gegengeprueft."
     }
-    $actual = (Get-FileHash -Algorithm SHA256 $download).Hash.ToLower()
-    if ($actual -ne $expected) {
-        Remove-Item $download -Force -ErrorAction SilentlyContinue
-        throw "Pruefsumme stimmt nicht (erwartet $expected, erhalten $actual) - Download beschaedigt oder veraendert. Installation abgebrochen."
+    if ($expected) {
+        if ($expected -notmatch '^[0-9a-f]{64}$') {
+            Remove-Item $download -Force -ErrorAction SilentlyContinue
+            throw "Die Pruefsumme zu $Url ist unlesbar - Installation abgebrochen."
+        }
+        $actual = (Get-FileHash -Algorithm SHA256 $download).Hash.ToLower()
+        if ($actual -ne $expected) {
+            Remove-Item $download -Force -ErrorAction SilentlyContinue
+            throw "Pruefsumme stimmt nicht (erwartet $expected, erhalten $actual) - Download beschaedigt oder veraendert. Installation abgebrochen."
+        }
+        Write-Host "Pruefsumme stimmt."
     }
-    Write-Host "Pruefsumme stimmt."
+    Move-Item -Force $download $Target
 }
-Move-Item -Force $download $exe
+
+Write-Host "Lade Agent von $ExeUrl ..."
+Get-VerifiedFile $ExeUrl $exe
 
 # Hinweis zur Signatur (nur informativ).
 $sig = Get-AuthenticodeSignature $exe
@@ -111,5 +122,32 @@ if (($legacyTask -or (Test-Path (Join-Path $legacyDir "RIMPERIOAgent.ps1"))) -an
 Write-Host "Richte Dienst ein ..."
 & $exe @arguments
 if ($LASTEXITCODE -ne 0) { throw "Einrichtung schlug fehl ($LASTEXITCODE)." }
+
+# Tray-Programm: Logo im Infobereich, Startmenue-Eintrag, Autostart (wie im MSI).
+if (-not $NoTray) {
+    if (-not $TrayUrl) { $TrayUrl = $ExeUrl -replace 'rimperio-agent\.exe$', 'rimperio-tray.exe' }
+    if ($TrayUrl -eq $ExeUrl) {
+        Write-Warning "Adresse des Tray-Programms unbekannt (-TrayUrl angeben) - es bleibt weg."
+    } else {
+        try {
+            $tray = Join-Path $InstallDir "rimperio-tray.exe"
+            Get-Process -Name rimperio-tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Write-Host "Lade Tray-Programm von $TrayUrl ..."
+            Get-VerifiedFile $TrayUrl $tray
+            Set-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name "RIMPERIO Agent" -Value "`"$tray`""
+            $lnk = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\RIMPERIO Agent.lnk"
+            $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            $sc.TargetPath = $tray
+            $sc.WorkingDirectory = $InstallDir
+            $sc.IconLocation = "$tray,0"
+            $sc.Description = "RIMPERIO Agent"
+            $sc.Save()
+            Start-Process -FilePath $tray
+            Write-Host "Tray-Programm eingerichtet (Startmenue: RIMPERIO Agent)."
+        } catch {
+            Write-Warning "Tray-Programm nicht eingerichtet: $_"
+        }
+    }
+}
 
 Write-Host "Fertig. Der RIMPERIO-Agent laeuft als Dienst 'rimperio-agent'."

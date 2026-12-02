@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.02.10.00.00
+// Version:      2026.12.02.13.30.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -14,6 +14,8 @@
 //               Vor dem Herunterfahren, Ruhezustand oder Dienst-Stopp sagt
 //               der Agent dem Server kurz Bescheid (Goodbye) — so gilt ein
 //               ausgeschalteter Arbeitsplatz nicht als ausgefallen.
+//               Unter Windows legt er nach jedem Check-in seinen Zustand für
+//               das Tray-Programm ab (internal/status).
 // ---------------------------------------------------------------------------
 
 package core
@@ -30,6 +32,8 @@ import (
 	"time"
 
 	"github.com/kardianos/service"
+
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/status"
 )
 
 var logger service.Logger
@@ -52,12 +56,30 @@ type program struct {
 	snmp      *snmpScheduler
 	logs      logShipper // Logs über den Agent (logship.go)
 	checkedIn bool       // nach dem ersten erfolgreichen Check-in seit dem Start
+	lastOK    time.Time  // letzter erfolgreicher Check-in (für das Tray-Programm)
 
 	client      atomic.Pointer[Client] // für den Abschiedsgruß aus Stop/Shutdown
 	suspended   atomic.Bool            // Rechner schläft gleich: kein Check-in mehr
 	uninstalled atomic.Bool            // Token ist weg: kein Abschiedsgruß
 	wake        chan struct{}          // nach dem Aufwachen sofort einchecken
 	byeOnce     sync.Once
+}
+
+// publish legt den Zustand für das Tray-Programm ab (nur Windows, siehe
+// internal/status). Fehler dabei sind unwichtig: Der Dienst läuft weiter.
+func (p *program) publish(state, msg string) {
+	if p.cfg == nil {
+		return
+	}
+	_ = status.Write(status.Status{
+		State:       state,
+		Message:     msg,
+		Server:      p.cfg.ServerURL,
+		AgentID:     p.cfg.AgentUID,
+		Site:        p.cfg.Site,
+		Version:     Version,
+		LastCheckin: p.lastOK,
+	})
 }
 
 // goodbye meldet dem Server, dass der Rechner bewusst geht ("shutdown",
@@ -219,6 +241,7 @@ func (p *program) halt() error {
 	case <-time.After(15 * time.Second):
 		logf("Laufender Befehl blockiert den Stopp — beende trotzdem.")
 	}
+	p.publish(status.StateStopped, "")
 	return nil
 }
 
@@ -231,6 +254,7 @@ func (p *program) run() {
 	for p.cfg.AgentToken == "" {
 		if err := p.selfEnroll(); err != nil {
 			logf("Selbst-Anmeldung fehlgeschlagen: %v — neuer Versuch in 30s.", err)
+			p.publish(status.StateEnrolling, err.Error())
 			select {
 			case <-p.stop:
 				return
@@ -315,9 +339,12 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
+		p.publish(status.StateError, err.Error())
 		return false
 	}
 	p.checkedIn = true
+	p.lastOK = time.Now()
+	p.publish(status.StateOK, "")
 
 	// Befehle ausführen (gewöhnliche Shell oder eingebaute Aktionen wie Patch).
 	// Lange Aufträge gehen an den Hintergrund-Arbeiter.

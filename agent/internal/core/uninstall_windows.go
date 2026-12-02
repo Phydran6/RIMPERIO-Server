@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.02.30.00
+// Version:      2026.12.01.12.00.00
 //
 // Beschreibung: Deinstallation unter Windows. Per MSI installiert (ProductCode
 //               in der Registry)? Dann übernimmt der Windows Installer — sonst
@@ -13,6 +13,8 @@
 //               mehr sauber entfernen. Ohne MSI: Dienst austragen, Konfiguration
 //               löschen; den Programmordner löscht ein kurzer cmd-Lauf nach dem
 //               Ende des Prozesses (eine laufende exe kann sich nicht löschen).
+//               Das Tray-Programm wird beendet, Autostart, Startmenü-Eintrag
+//               und Status-Schlüssel verschwinden mit.
 // ---------------------------------------------------------------------------
 
 package core
@@ -25,6 +27,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/status"
 )
 
 const (
@@ -86,6 +90,30 @@ func removeLater(stopService bool, dir string) error {
 	return cmd.Start()
 }
 
+// Autostart und Startmenü-Eintrag des Tray-Programms (wie im MSI und in
+// install-agent.ps1).
+const (
+	trayExe      = "rimperio-tray.exe"
+	trayRunKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Run`
+	trayRunValue = "RIMPERIO Agent"
+)
+
+// removeTray beendet das Tray-Programm in allen Sitzungen und entfernt
+// Autostart, Startmenü-Eintrag und den Status-Schlüssel.
+func removeTray() {
+	cmd := exec.Command("taskkill.exe")
+	detached(cmd, "taskkill.exe /f /im "+trayExe)
+	_ = cmd.Run()
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, trayRunKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue(trayRunValue)
+		k.Close()
+	}
+	if pd := os.Getenv("ProgramData"); pd != "" {
+		_ = os.Remove(filepath.Join(pd, `Microsoft\Windows\Start Menu\Programs`, trayRunValue+".lnk"))
+	}
+	status.Remove()
+}
+
 func platformUninstall(fromService bool) []string {
 	if pc := msiProductCode(); pc != "" {
 		// Der Eintrag auf dem Server ist an dieser Stelle schon erledigt.
@@ -108,6 +136,7 @@ func platformUninstall(fromService bool) []string {
 	if err := RemoveConfig(); err != nil {
 		notes = append(notes, err.Error())
 	}
+	removeTray()
 	dir := ownInstallDir()
 	if fromService || dir != "" {
 		if err := removeLater(fromService, dir); err != nil {

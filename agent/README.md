@@ -19,6 +19,7 @@ ausführt.
 | **Konfiguration** | `C:\ProgramData\RIMPERIO\agent.json` bzw. `/opt/RMM/rimperio/etc/agent.json` (0600, gehört dem Dienstkonto) |
 | **Läuft als** | Windows: `SYSTEM` · Linux: eigenes Dienstkonto (Standard `rimperio`), **nicht root** — siehe [Linux: Dienstkonto statt root](#linux-dienstkonto-statt-root) |
 | **Plattformen** | Windows (amd64), Linux (amd64/arm64/armv7/armv6 – auch Raspberry Pi mit 32-Bit-System bis Pi Zero), Synology DSM 7 als Paket (baut der Server, siehe [NAS](../docs/rmm/nas.md#nas-an-einem-anderen-standort)); baubar auch für macOS |
+| **Windows-Oberfläche** | Tray-Programm `rimperio-tray.exe` mit RIMPERIO-Logo im Infobereich, Startmenü-Eintrag und Autostart; zeigt Verbindung, letzte Meldung, öffnet die Weboberfläche — siehe [Was auf dem Rechner zu sehen ist](installer/README.md#was-auf-dem-rechner-zu-sehen-ist) |
 | **Weiterleitung** | stellt für den Server HTTP-Anfragen an Geräte im eigenen Netz, z. B. ein [NAS an einem anderen Standort](../docs/rmm/nas.md#nas-an-einem-anderen-standort) – siehe [unten](#weiterleitung-für-geräte-am-standort) |
 
 ---
@@ -219,6 +220,7 @@ go build -o bin/rimperio-agent ./cmd/rimperio-agent
 
 # Release-artig (klein, getrimmt)
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o bin/rimperio-agent.exe ./cmd/rimperio-agent
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w -H windowsgui" -o bin/rimperio-tray.exe ./cmd/rimperio-tray
 CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o bin/rimperio-agent-linux-arm64 ./cmd/rimperio-agent
 CGO_ENABLED=0 GOOS=linux   GOARCH=arm GOARM=7 go build -trimpath -ldflags "-s -w" -o bin/rimperio-agent-linux-armv7 ./cmd/rimperio-agent
 CGO_ENABLED=0 GOOS=linux   GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w" -o bin/rimperio-agent-linux-armv6 ./cmd/rimperio-agent
@@ -234,6 +236,9 @@ Mit Versions-Ressource und Signatur fürs .exe/.msi: siehe
 | Datei | Wofür |
 |---|---|
 | [`cmd/rimperio-agent/main.go`](cmd/rimperio-agent/main.go) | Kommandozeile und Unterbefehle |
+| [`cmd/rimperio-tray/main_windows.go`](cmd/rimperio-tray/main_windows.go) | Windows: Tray-Programm (Logo im Infobereich, Menü) |
+| [`internal/status/`](internal/status/) | Windows: Zustand des Dienstes für das Tray-Programm (Registry) |
+| [`internal/brand/rimperio.ico`](internal/brand/rimperio.ico) | Logo als Windows-Symbol (16–256 px) für exe, Tray, Startmenü, MSI |
 | [`internal/core/runner.go`](internal/core/runner.go) | Dienstschleife, Anmeldung, Dienststeuerung |
 | [`internal/core/collect.go`](internal/core/collect.go) | Inventur und Messwerte (gopsutil) |
 | [`internal/core/client.go`](internal/core/client.go) | HTTP-Weg zum Server |

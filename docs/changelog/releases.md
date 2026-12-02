@@ -11,6 +11,26 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.14.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
+
+- **RIMPERIO-Logo im Infobereich:** Das MSI installiert neben dem Dienst das Tray-Programm `rimperio-tray.exe`.
+  Es startet für jeden Benutzer bei der Anmeldung und zeigt, ob der Agent mit dem Server verbunden ist, wann er sich
+  zuletzt gemeldet hat und den letzten Fehler; aus dem Menü heraus lassen sich die Weboberfläche öffnen und der
+  Dienst neu starten (mit UAC-Abfrage).
+- **Startmenü und „Apps & Features“:** Eintrag *RIMPERIO Agent* im Startmenü; unter *Apps & Features* mit Logo,
+  Hersteller, Installationsordner und Links zu Hilfe und Releases.
+- **Logo überall scharf:** Das Windows-Symbol enthält jetzt alle Größen von 16 bis 256 px (vorher nur 256 px, im
+  Infobereich und Startmenü verwaschen) und liegt einmal unter `agent/internal/brand/rimperio.ico` für exe, Tray,
+  Startmenü und MSI.
+- Auch `install-agent.ps1` (ohne MSI) richtet Tray, Startmenü und Autostart ein (`-NoTray` lässt es weg); die
+  Deinstallation räumt alles wieder ab. Einzelheiten: [Agents](agents.md),
+  [Installer](../../agent/installer/README.md#was-auf-dem-rechner-zu-sehen-ist).
+- **Behoben:** Das MSI war ein 32-Bit-Paket und legte den (64-Bit-)Agent nach `C:\Program Files (x86)`. Jetzt
+  64-Bit-Paket nach `C:\Program Files\RIMPERIO Agent`; ein Update zieht eine bestehende Installation dorthin um.
+- Das Release enthält `rimperio-tray.exe` samt Prüfsumme; `install-agent.ps1` prüft sie wie beim Agent.
+- **Für SignPath:** Die Artefakt-Konfiguration `agent-exe` signiert jetzt zwei Dateien – den Inhalt von
+  `agent/installer/signpath/agent-exe.xml` in SignPath übernehmen.
+
 ## v0.13.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
 
 - **FRITZ!Box über den Agent ansprechen:** Steht im Netz ein Windows- oder Linux-Rechner mit RIMPERIO-Agent, fragt

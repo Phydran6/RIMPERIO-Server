@@ -60,7 +60,8 @@ Die CI ist fertig vorbereitet; es fehlen nur die Zugangsdaten. Ablauf:
 2. **Nach der Freigabe** in SignPath:
    - den *Trusted Build System* „GitHub.com" mit dem Projekt verknüpfen,
    - zwei Artefakt-Konfigurationen anlegen, Inhalt aus
-     [`signpath/agent-exe.xml`](signpath/agent-exe.xml) (Slug `agent-exe`) und
+     [`signpath/agent-exe.xml`](signpath/agent-exe.xml) (Slug `agent-exe`, signiert
+     `rimperio-agent.exe` **und** `rimperio-tray.exe`) und
      [`signpath/agent-msi.xml`](signpath/agent-msi.xml) (Slug `agent-msi`),
    - einen API-Token für einen Benutzer mit *Submitter*-Rolle erzeugen.
 3. **Im GitHub-Repo** unter *Settings → Secrets and variables → Actions*:
@@ -109,7 +110,7 @@ Voraussetzungen: **Go** (für die .exe), **WiX v4** (für die .msi,
 Versions-Ressource (`go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest`).
 
 ```powershell
-# 1) Agent-.exe bauen (und signieren)
+# 1) Agent- und Tray-.exe bauen (und signieren)
 cd installer\windows
 pwsh .\build-agent.ps1 -Sign
 
@@ -117,7 +118,9 @@ pwsh .\build-agent.ps1 -Sign
 pwsh .\build-msi.ps1 -Sign
 ```
 
-Ergebnis: `agent\bin\rimperio-agent.exe` und `installer\windows\rimperio-agent.msi`.
+Ergebnis: `agent\bin\rimperio-agent.exe`, `agent\bin\rimperio-tray.exe` und
+`installer\windows\rimperio-agent.msi`. Alle drei tragen das RIMPERIO-Logo aus
+[`agent/internal/brand/rimperio.ico`](../internal/brand/rimperio.ico).
 
 In der CI übernimmt das [`.github/workflows/agent-release.yml`](../../.github/workflows/agent-release.yml)
 — bauen, signieren, als Release-Artefakte anhängen.
@@ -153,6 +156,28 @@ msiexec /i rimperio-agent.msi SERVER=https://rmm.example.de SECRET=SCHLÜSSEL SI
 Das MSI schreibt die Eckdaten nach `HKLM\SOFTWARE\RIMPERIO\Agent`, registriert den
 Dienst `rimperio-agent` und startet ihn. Beim **ersten Start** meldet der Dienst sich
 selbst am Server an — die Installation selbst braucht also kein Netz.
+
+### Was auf dem Rechner zu sehen ist
+
+Der Agent ist nicht nur ein Dienst, sondern ein vollwertiges Programm mit dem
+RIMPERIO-Logo überall:
+
+| Wo | Was |
+|---|---|
+| **Infobereich (Tray)** | `rimperio-tray.exe` zeigt das Logo neben der Uhr. Tooltip: *verbunden*, *keine Verbindung zum Server*, *Dienst angehalten* … Ein Klick öffnet das Menü: Dienst-Zustand, Server, letzte Meldung, **Weboberfläche öffnen**, **Dienst neu starten** (fragt per UAC), **Info** (Version, Agent-ID, Standort, letzter Fehler), **Symbol ausblenden**. |
+| **Startmenü** | Eintrag **RIMPERIO Agent** mit Logo — holt das Tray-Symbol zurück, falls es ausgeblendet wurde. |
+| **Autostart** | Für jeden Benutzer bei der Anmeldung (`HKLM\…\CurrentVersion\Run`, Wert `RIMPERIO Agent`). Direkt nach der Installation startet das Symbol für den installierenden Benutzer; wird als SYSTEM verteilt (GPO, Intune), erscheint es bei der nächsten Anmeldung. |
+| **Apps & Features** | **RIMPERIO Agent** mit Logo, Hersteller, Version, Installationsordner und Links zu Hilfe und Releases. Deinstallieren geht dort. |
+| **Programmdateien** | `rimperio-agent.exe` (Dienst) und `rimperio-tray.exe`, beide mit Logo und Versionsangaben. |
+
+Das Tray-Programm läuft als angemeldeter Benutzer ohne besondere Rechte und spricht
+nicht selbst mit dem Server. Den Zustand legt der Dienst nach jedem Check-in unter
+`HKLM\SOFTWARE\RIMPERIO\Agent\Status` ab (nur Lesen für Benutzer; nichts
+Geheimes — der Token bleibt in `agent.json`, die nur SYSTEM lesen darf). Beim
+Update und beim Deinstallieren beendet das MSI das Tray-Programm in allen Sitzungen.
+
+Auch `install-agent.ps1` (ohne MSI) richtet Tray, Startmenü und Autostart ein;
+`-NoTray` lässt das weg.
 
 **Linux** — der Agent läuft danach als eigenes Dienstkonto, **nicht als root**, und alles
 liegt unter `/opt/RMM/rimperio`:
@@ -209,7 +234,8 @@ MSI drüber installieren) meldet nichts ab.
 & "C:\Program Files\RIMPERIO Agent\rimperio-agent.exe" uninstall -keep-record    # Eintrag bleibt
 ```
 
-Den Programmordner löscht der Agent wenige Sekunden nach dem Beenden selbst.
+Den Programmordner löscht der Agent wenige Sekunden nach dem Beenden selbst;
+Tray-Programm, Startmenü-Eintrag und Autostart verschwinden mit.
 
 **Linux:**
 

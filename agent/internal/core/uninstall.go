@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.02.30.00
+// Version:      2026.12.01.12.00.00
 //
 // Beschreibung: Deinstallation — plattformunabhängiger Teil. Drei Wege, ein Ziel
 //               (Agent vom Rechner, Eintrag vom Server):
@@ -22,6 +22,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/status"
 )
 
 // unregister meldet den Agent ab und versucht es bei Netzproblemen zweimal
@@ -77,7 +79,9 @@ func Uninstall(keepRecord bool) []string {
 }
 
 // Cleanup ist der Teil, den das MSI beim Deinstallieren ruft: abmelden (außer
-// keepRecord) und die Konfiguration löschen.
+// keepRecord) und die Konfiguration löschen. Dazu der Status für das
+// Tray-Programm (Windows), sonst bliebe unter HKLM\SOFTWARE\RIMPERIO\Agent
+// ein Unterschlüssel stehen.
 func Cleanup(keepRecord bool) []string {
 	var notes []string
 	cfg, _ := Load()
@@ -87,6 +91,7 @@ func Cleanup(keepRecord bool) []string {
 	if err := RemoveConfig(); err != nil {
 		notes = append(notes, err.Error())
 	}
+	status.Remove()
 	return notes
 }
 

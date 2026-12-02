@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.01.10.00.00
+# Version:      2026.12.02.12.10.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Branches ohne PR: von Hand über "Run workflow" starten.
@@ -88,6 +88,8 @@ jobs:
   msi:
     # Baut das MSI bei jedem Push mit und spielt Installation und Deinstallation
     # einmal echt durch — so fällt ein Fehler in der .wxs vor dem Release auf.
+    # Geprüft werden Dienst, Registry, Tray-Programm, Startmenü, Autostart und
+    # der Eintrag unter „Apps & Features“.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -125,13 +127,48 @@ jobs:
           Check "ProductCode in Registry"   ((Get-ItemProperty HKLM:\SOFTWARE\RIMPERIO\Agent -ErrorAction SilentlyContinue).ProductCode -like '{*}')
           Check "Ereignisquelle angemeldet" (Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\EventLog\Application\rimperio-agent)
           Check "Konfiguration angelegt"    (Test-Path C:\ProgramData\RIMPERIO\agent.json)
+          # Vollwertiges Programm: Tray, Startmenü, Autostart, Apps & Features.
+          $dir  = "$env:ProgramFiles\RIMPERIO Agent"
+          $lnk  = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RIMPERIO Agent.lnk"
+          $run  = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
+          $arp  = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                                   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+                  Where-Object DisplayName -eq 'RIMPERIO Agent' | Select-Object -First 1
+          Check "Tray-Programm installiert" (Test-Path "$dir\rimperio-tray.exe")
+          Check "Startmenü-Eintrag"         (Test-Path $lnk)
+          Check "Autostart (Run)"           ((Get-ItemProperty $run -ErrorAction SilentlyContinue).'RIMPERIO Agent' -like '*rimperio-tray.exe*')
+          # Das Logo steht je nach Windows-Version als DisplayIcon im Uninstall-Schlüssel
+          # oder als ProductIcon beim Produkt des Windows Installers.
+          $prod = Get-ItemProperty 'HKLM:\SOFTWARE\Classes\Installer\Products\*' -ErrorAction SilentlyContinue |
+                  Where-Object ProductName -eq 'RIMPERIO Agent' | Select-Object -First 1
+          Write-Host "     ARP: InstallLocation=$($arp.InstallLocation) DisplayIcon=$($arp.DisplayIcon) ProductIcon=$($prod.ProductIcon)"
+          Check "Apps & Features-Eintrag"   ($null -ne $arp)
+          Check "Apps & Features: Ordner"   ($arp.InstallLocation -like '*\RIMPERIO Agent*')
+          Check "Apps & Features: Logo"     ($arp.DisplayIcon -or $prod.ProductIcon)
+          # Der Dienst legt seinen Zustand für das Tray-Programm ab (Anmeldung
+          # scheitert hier absichtlich -> "enrolling").
+          $st = $null
+          foreach ($i in 1..10) {
+            $st = (Get-ItemProperty HKLM:\SOFTWARE\RIMPERIO\Agent\Status -ErrorAction SilentlyContinue).State
+            if ($st) { break }
+            Start-Sleep -Seconds 2
+          }
+          Check "Status für das Tray ($st)" ($st -in 'enrolling', 'error', 'ok')
+          # Ob das Tray-Programm sichtbar startet, hängt von der Sitzung des
+          # Runners ab (Sitzung 0: beendet es sich absichtlich) — nur Hinweis.
+          if (Get-Process rimperio-tray -ErrorAction SilentlyContinue) { Write-Host "ok   Tray-Programm läuft" }
+          else { Write-Host "::notice title=MSI-Probe::Tray-Programm läuft nicht (Sitzung $((Get-Process -Id $PID).SessionId))" }
 
           $p = Start-Process msiexec -Wait -PassThru -ArgumentList "/x `"$msi`" /qn /norestart /l*v `"$env:RUNNER_TEMP\uninstall.log`""
           Check "Deinstallation (Exitcode $($p.ExitCode))" ($p.ExitCode -eq 0)
           Check "Dienst entfernt"           (-not (Get-Service rimperio-agent -ErrorAction SilentlyContinue))
           Check "Registry entfernt"         (-not (Test-Path HKLM:\SOFTWARE\RIMPERIO\Agent))
           Check "Konfiguration gelöscht"    (-not (Test-Path C:\ProgramData\RIMPERIO\agent.json))
-          Check "Programm entfernt"         (-not (Test-Path "$env:ProgramFiles\RIMPERIO Agent\rimperio-agent.exe"))
+          Check "Programm entfernt"         (-not (Test-Path "$dir\rimperio-agent.exe"))
+          Check "Tray-Programm entfernt"    (-not (Test-Path "$dir\rimperio-tray.exe"))
+          Check "Tray-Programm beendet"     (-not (Get-Process rimperio-tray -ErrorAction SilentlyContinue))
+          Check "Startmenü-Eintrag entfernt" (-not (Test-Path $lnk))
+          Check "Autostart entfernt"        (-not (Get-ItemProperty $run -ErrorAction SilentlyContinue).'RIMPERIO Agent')
           if ($script:fail) {
             foreach ($f in 'install.log', 'uninstall.log') {
               Select-String -Path "$env:RUNNER_TEMP\$f" -Pattern 'AgentCleanup|Return value 3|error|Fehler' |
