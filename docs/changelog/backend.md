@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.11.1 — Live-Sitzung: Einrichtung repariert
+
+### Fixed
+- **`POST /api/remote/{uid}/live/prepare`** (`app/remote.py`, `LIVE_SETUP_PS`): kein `tvnserver -controlservice -shutdown` mehr (Meldungsfenster in Sitzung 0 ließ das Skript hängen) – stattdessen `Stop-Service`/`Start-Service`; Starttyp „Automatisch“.
+- Download ohne Fortschrittsbalken (`$ProgressPreference`, sonst unter PowerShell 5.1 sehr langsam), Zeitlimit 180 s; `msiexec` mit Protokoll (`/l*v`), Exitcodes 3010/1641 gelten als Erfolg, bei Fehlern kommen Code, Hinweis und die Fehlerzeilen des Protokolls in die Ausgabe.
+- Reparieren installiert neu, wenn der Dienst da ist, `tvnserver.exe` aber fehlt; legt den Registry-Schlüssel an, falls er fehlt.
+- Jeder Schritt schreibt eine Zeile; Fehler enden mit `FEHLER: …` und Exitcode 1. Portprüfung per `TcpClient` mit Wiederholung statt `Test-NetConnection`.
+- Test `tests/test_live_setup.py`.
+
 ## 0.11.0 — Remotedesktop repariert
 
 ### Fixed

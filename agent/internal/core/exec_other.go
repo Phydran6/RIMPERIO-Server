@@ -5,9 +5,10 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.10.31.15.40.00
+// Version:      2026.12.01.20.00.00
 //
-// Beschreibung: Nicht-Windows — kein Fenster zu verstecken, also Leerfunktion.
+// Beschreibung: Nicht-Windows — kein Fenster zu verstecken, Abbruch wie üblich
+//               (Kill der Shell); offene Pipes begrenzt execWaitDelay.
 // ---------------------------------------------------------------------------
 
 package core
@@ -15,3 +16,5 @@ package core
 import "os/exec"
 
 func hideWindow(cmd *exec.Cmd) {}
+
+func killTree(cmd *exec.Cmd) {}

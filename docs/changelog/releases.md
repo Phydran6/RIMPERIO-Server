@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.11.1 (2026-12-02) – Live-Sitzung: Einrichtung repariert
+
+- **„Einrichten bzw. reparieren“ der Live-Sitzung (TightVNC)** blieb auf manchen Windows-Rechnern ohne Rückmeldung
+  stehen: Das Skript stoppte den VNC-Dienst über `tvnserver -controlservice`, das bei Problemen ein Meldungsfenster
+  öffnet – als SYSTEM sieht und schließt das niemand, der Auftrag hing. Jetzt über den Windows-Dienst selbst.
+- **Fehler immer mit Grund:** Jeder Schritt (Download, Installation, Dienst, Port 5900) meldet sich; schlägt etwas fehl,
+  zeigt die Oberfläche Exitcode und Ursache (bei der Installation auch die Zeilen aus dem MSI-Protokoll, z. B.
+  „andere Installation läuft gerade“). Gewartet wird bis zum Zeitlimit des Auftrags statt nur 6 Minuten.
+- **Agent:** Ein Auftrag, dessen Skript ein weiterlaufendes Programm hinterlässt, blockiert den Agent nicht mehr; beim
+  Zeitlimit endet unter Windows der ganze Prozessbaum. **Agent aktualisieren**, damit das greift.
+
 ## v0.11.0 (2026-12-02) – Agent per Active Directory, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
 
 Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Update-Erinnerung, Live-Shell, Systemliste und RDP ohne VPN kamen schon mit 0.8.1, 0.8.2, 0.9.0 und 0.10.0). Passende App: RIMPERIO-App 0.6.0.

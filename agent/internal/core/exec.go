@@ -3,12 +3,16 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.10.31.15.40.00
+// Version:      2026.12.01.20.00.00
 //
 // Beschreibung: Führt die Befehle aus, die der Server im Check-in mitgibt — in
 //               der gewünschten Shell, mit Zeitlimit, und meldet Rückgabecode,
 //               stdout und stderr zurück. Nichts wird vom Agent selbst erdacht;
 //               er führt nur aus, was ein angemeldeter Benutzer veranlasst hat.
+//               Hält ein Kindprozess (etwa ein Programm, das ein Skript
+//               gestartet hat) die Ausgabe offen, wartet der Agent höchstens
+//               execWaitDelay darauf - ein Auftrag kann ihn nicht blockieren.
+//               Beim Zeitlimit endet unter Windows der ganze Prozessbaum.
 // ---------------------------------------------------------------------------
 
 package core
@@ -16,12 +20,19 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
 	"time"
 )
+
+// execWaitDelay: so lange wartet Execute nach dem Ende der Shell (bzw. nach dem
+// Abbruch beim Zeitlimit) noch auf offene Ausgabe-Pipes. Ohne Grenze hing der
+// Agent, solange ein vom Skript gestartetes Programm lief - z. B. ein
+// Meldungsfenster, das als SYSTEM niemand sieht.
+var execWaitDelay = 10 * time.Second
 
 // shellInvocation übersetzt (Shell, Befehl) in Programm + Argumente.
 func shellInvocation(shell, command string) (string, []string, error) {
@@ -62,6 +73,8 @@ func Execute(pc PendingCommand) CommandResult {
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	hideWindow(cmd) // auf Windows: kein aufblitzendes Konsolenfenster
+	killTree(cmd)   // auf Windows: beim Zeitlimit den ganzen Prozessbaum beenden
+	cmd.WaitDelay = execWaitDelay
 
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
@@ -79,6 +92,12 @@ func Execute(pc PendingCommand) CommandResult {
 			res.Stderr = fmt.Sprintf("Zeitlimit von %ds überschritten.", timeout)
 		}
 		return res
+	}
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		// Die Shell selbst ist sauber fertig, nur ein Kindprozess hielt die
+		// Ausgabe noch offen. Ergebnis gilt, mit Hinweis.
+		res.Stderr = strings.TrimSpace(res.Stderr + "\nHinweis: Ein vom Befehl gestartetes Programm läuft weiter; seine Ausgabe fehlt.")
+		runErr = nil
 	}
 	if runErr != nil {
 		res.Status = "error"
