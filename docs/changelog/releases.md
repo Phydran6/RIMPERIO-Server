@@ -19,6 +19,8 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fehler immer mit Grund:** Jeder Schritt (Download, Installation, Dienst, Port 5900) meldet sich; schlägt etwas fehl,
   zeigt die Oberfläche Exitcode und Ursache (bei der Installation auch die Zeilen aus dem MSI-Protokoll, z. B.
   „andere Installation läuft gerade“). Gewartet wird bis zum Zeitlimit des Auftrags statt nur 6 Minuten.
+- **Agent:** Ein Auftrag, dessen Skript ein weiterlaufendes Programm hinterlässt, blockiert den Agent nicht mehr; beim
+  Zeitlimit endet unter Windows der ganze Prozessbaum. **Agent aktualisieren**, damit das greift.
 
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 
