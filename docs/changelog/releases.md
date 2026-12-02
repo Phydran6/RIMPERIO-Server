@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.10.0 (2026-12-01) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
+## v0.11.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
 
 - **RIMPERIO-Logo im Infobereich:** Das MSI installiert neben dem Dienst das Tray-Programm `rimperio-tray.exe`.
   Es startet für jeden Benutzer bei der Anmeldung und zeigt, ob der Agent mit dem Server verbunden ist, wann er sich
@@ -27,6 +27,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   [Installer](../../agent/installer/README.md#was-auf-dem-rechner-zu-sehen-ist).
 - **Für SignPath:** Die Artefakt-Konfiguration `agent-exe` signiert jetzt zwei Dateien – den Inhalt von
   `agent/installer/signpath/agent-exe.xml` in SignPath übernehmen.
+
+## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
 
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 

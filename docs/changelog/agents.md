@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.10.0 — Windows: Tray-Programm, Startmenü, Logo überall
+## 0.11.0 — Windows: Tray-Programm, Startmenü, Logo überall
 
 ### Added
 - **Tray-Programm** (`cmd/rimperio-tray`, nur Windows, `fyne.io/systray`, ohne CGO, `-H windowsgui`): RIMPERIO-Logo im Infobereich; Menü mit Dienst-Zustand (über `OpenSCManager`/`SERVICE_QUERY_STATUS`, ohne Adminrechte), Server, letzter Meldung, *Weboberfläche öffnen* (nur http/https), *Dienst neu starten* (`rimperio-agent.exe restart` per `runas`), *Info*, *Symbol ausblenden*. Eine Instanz je Sitzung (Mutex `Local\RIMPERIO-Tray`), beendet sich in Sitzung 0. Manifest: `asInvoker`, PerMonitorV2.
