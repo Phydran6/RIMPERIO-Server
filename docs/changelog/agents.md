@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.1 — Aufträge können den Agent nicht mehr blockieren
+## 0.10.1 — Aufträge können den Agent nicht mehr blockieren
 
 ### Fixed
 - **Hängender Auftrag blockierte den Agent** (`internal/core/exec.go`): Startete ein Skript ein Programm, das weiterlief und die geerbte Ausgabe offen hielt (z. B. `tvnserver -controlservice` mit einem Meldungsfenster, das als SYSTEM niemand sieht), wartete `Execute` darauf – auch nach dem Zeitlimit, notfalls ewig. Jetzt höchstens 10 s (`cmd.WaitDelay`); ist die Shell sauber fertig, gilt das Ergebnis mit Hinweis in stderr.

@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.9.1 — Live-Sitzung: Einrichtung repariert
+## 0.10.1 — Live-Sitzung: Einrichtung repariert
 
 ### Fixed
 - **`POST /api/remote/{uid}/live/prepare`** (`app/remote.py`, `LIVE_SETUP_PS`): kein `tvnserver -controlservice -shutdown` mehr (Meldungsfenster in Sitzung 0 ließ das Skript hängen) – stattdessen `Stop-Service`/`Start-Service`; Starttyp „Automatisch“.
@@ -10,6 +10,20 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - Reparieren installiert neu, wenn der Dienst da ist, `tvnserver.exe` aber fehlt; legt den Registry-Schlüssel an, falls er fehlt.
 - Jeder Schritt schreibt eine Zeile; Fehler enden mit `FEHLER: …` und Exitcode 1. Portprüfung per `TcpClient` mit Wiederholung statt `Test-NetConnection`.
 - Test `tests/test_live_setup.py`.
+
+## 0.10.0 — RDP-App des Handys durch den Agent-Tunnel
+
+### Added
+- **`POST /api/app/remote/{uid}/rdp/tunnel`** (`app/routes/mobile.py`, Admin): legt eine rohe Tunnel-Sitzung zu `127.0.0.1:3389` an (Auftrag `tunnel`, `kind: tcp`) – ohne Zugangsdaten, ohne guacd. Antwort mit `ws`. Eintrag im Systemtagebuch (`app.remote.rdp_tunnel`). Fähigkeit `rdp-tunnel` in `/api/app/bootstrap`.
+- **`WS /api/remote/sessions/{id}/tcp`** (`app/routes/remote.py`, Ticket `console`): binäre Nachrichten = Bytes der RDP-Verbindung in beide Richtungen; Text nur zur Steuerung (`ready`, `error`, `closed` an die App, `close` von ihr). Was die App vor `ready` schickt, wartet in der Warteschlange zum Agent. Nur für rohe Sitzungen des eigenen Kontos, je Sitzung genau eine Verbindung.
+- **`open_tunnel()`** (`app/routes/remote.py`): Sitzung + Tunnel-Auftrag an einer Stelle, für Browser und App.
+- **Tests:** `tests/test_remote_tunnel.py` (App ⇄ Server ⇄ Agent über beide WebSockets, Bytes vor dem Agent, Fehler des Agents, falsches Ticket, fremdes Konto, Guacamole-Sitzung nicht roh abgreifbar und umgekehrt, nur eine Verbindung je Sitzung, Auftrag an den Agent, `rdp://`-Format).
+
+### Changed
+- **`Session.raw` / `client_attached`** (`app/remote.py`): rohe Sitzungen gehen nicht über `/guac`, Guacamole-Sitzungen (mit RDP-Kennwort) nicht über `/tcp`; eine zweite Verbindung auf dieselbe Sitzung wird abgelehnt.
+
+### Fixed
+- **`GET /api/app/remote/{uid}/rdp`:** `uri` im Format der Microsoft-RDP-Apps (`rdp://full%20address=s:host:3389&username=s:…`); vorher fehlte das `=`.
 
 ## 0.9.0 — Systemliste vor Updates
 
