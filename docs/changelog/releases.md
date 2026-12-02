@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.10.0 (2026-12-01) – Installer je Mandant
+## v0.11.0 (2026-12-02) – Installer je Mandant
 
 - **„Agent hinzufügen“ ist mandantenfähig:** Der Betreiber wählt oben, für welchen Mandanten die Installer gelten.
   Die Einladung gehört dann diesem Mandanten – Rechner, die sich damit anmelden, landen direkt bei ihm, ohne vorher
@@ -21,6 +21,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   kommt und welche sudo-Stufe der Linux-Agent bekommt. Ohne Einstellung gibt es wie bisher alle.
 - **Synology-Paket direkt aus „Agent hinzufügen“**, mit Einladung für den gewählten Mandanten. Beim Einspielen auf ein
   NAS gehört die Einladung jetzt dem Mandanten des NAS. Einzelheiten: [Mandanten](../tenants/README.md#installer-je-mandant).
+
+## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
 
 ## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
 

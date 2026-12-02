@@ -422,7 +422,7 @@ async def ensure_schema(engine) -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=TENANT_TABLES))
-            # Seit 0.10.0: Installer je Mandant (app/installers.py).
+            # Seit 0.11.0: Installer je Mandant (app/installers.py).
             await conn.exec_driver_sql("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS installers JSON")
             for table in OWNED_TABLES:
                 await conn.exec_driver_sql(
