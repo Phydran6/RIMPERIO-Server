@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.11.0 — Ausgeschaltet ist nicht ausgefallen
+
+### Added
+- **Rechner-Detail:** „Offline melden“ (Automatisch / Arbeitsplatz / Server / Nie melden); Zustand „ausgeschaltet“, „im Ruhezustand“, „Agent gestoppt“.
+- **Rechner-Alarme → Schwellen:** Neustart-Frist für Server, Frist für Arbeitsplätze ohne Abmeldung.
+
+### Changed
+- Grauer statt roter Punkt für Rechner, deren Schweigen kein Alarm ist; das Dashboard listet unter „Rechner offline“ nur noch die, die wirklich fehlen.
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added

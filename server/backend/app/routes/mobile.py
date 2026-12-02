@@ -415,6 +415,7 @@ async def devices(
     _=Depends(get_current_user),
 ):
     """Kompakte Geräteliste mit Online-Zustand."""
+    from ..rmm import power_state as rmm_power_state
     offline_timeout = 300
     setting = (await db.execute(
         select(Setting).where(Setting.key == "agent_offline_timeout")
@@ -445,6 +446,8 @@ async def devices(
             "platform": agent.platform,
             "os": agent.os,
             "rmm_online": rmm_online if agent.agent_uid else None,
+            # online | off (abgemeldet: ausgeschaltet/schläft) | offline (verstummt)
+            "power_state": rmm_power_state(agent, offline_timeout) if agent.agent_uid else None,
         })
     return {"items": items, "offline_after_seconds": offline_timeout}
 

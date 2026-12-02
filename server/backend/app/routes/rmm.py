@@ -122,6 +122,12 @@ class CheckResultIn(BaseModel):
 class AgentUpdate(BaseModel):
     site: Optional[str] = None
     description: Optional[str] = None
+    # Offline-Meldung: auto (aus dem Betriebssystem) | server | workstation | never
+    offline_alert: Optional[str] = Field(default=None, pattern="^(auto|server|workstation|never)$")
+
+
+class GoodbyeIn(BaseModel):
+    reason: str = "stop"
 
 
 class CommandIn(BaseModel):
@@ -156,6 +162,8 @@ class ThresholdsIn(BaseModel):
     mem_percent: float = Field(default=90, ge=1, le=100)
     disk_percent: float = Field(default=90, ge=1, le=100)
     offline_after: int = Field(default=300, ge=60, le=86400)
+    reboot_grace_minutes: int = Field(default=30, ge=1, le=1440)
+    workstation_offline_hours: int = Field(default=0, ge=0, le=720)
 
 
 # ==============================================================================
@@ -452,6 +460,20 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
             "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
 
 
+@agent_router.post("/goodbye")
+async def goodbye(data: Optional[GoodbyeIn] = Body(None), agent: Agent = Depends(current_agent),
+                  db: AsyncSession = Depends(get_db)) -> dict:
+    """Der Agent meldet sich ab, bevor der Rechner herunterfährt, schläft oder
+    der Dienst stoppt. Dann ist das folgende Schweigen kein Ausfall: ein
+    Arbeitsplatz gilt als ausgeschaltet, ein Server bekommt Zeit für den
+    Neustart (app/rmm.py: offline_alarm)."""
+    reason = (data.reason if data else "stop").lower()
+    agent.goodbye_at = _now()
+    agent.goodbye_reason = reason if reason in rmm.GOODBYE_REASONS else "stop"
+    await db.commit()
+    return {"status": "ok"}
+
+
 class AgentLogsIn(BaseModel):
     events: List[LogIngestEntry] = Field(..., max_length=5000)
 
@@ -622,7 +644,7 @@ async def list_agents(site: Optional[str] = None, db: AsyncSession = Depends(get
     if site:
         q = q.where(Agent.site == site)
     pending = await _uninstall_pending(db)
-    return [{**rmm.agent_public(a, th["offline_after"]), "uninstall_pending": a.id in pending,
+    return [{**rmm.agent_public(a, th), "uninstall_pending": a.id in pending,
              "live": agentwake.is_live(a.id)}
             for a in (await db.execute(q)).scalars()]
 
@@ -632,7 +654,7 @@ async def get_agent(uid: str, db: AsyncSession = Depends(get_db),
                     _: User = Depends(get_current_user)) -> dict:
     th = await rmm.get_thresholds(db)
     agent = await _agent(db, uid)
-    return {**rmm.agent_public(agent, th["offline_after"], detail=True),
+    return {**rmm.agent_public(agent, th, detail=True),
             "uninstall_pending": agent.id in await _uninstall_pending(db),
             "live": agentwake.is_live(agent.id)}
 
@@ -645,9 +667,13 @@ async def update_agent(uid: str, data: AgentUpdate, db: AsyncSession = Depends(g
         agent.site = data.site.strip() or "Standard"
     if data.description is not None:
         agent.description = data.description.strip()
+    if data.offline_alert is not None and data.offline_alert != (agent.offline_alert or "auto"):
+        agent.offline_alert = None if data.offline_alert == "auto" else data.offline_alert
+        rmm.record("agent.offline_alert", f"{user.username}: Offline-Meldung für {agent.hostname} "
+                   f"auf „{data.offline_alert}“ gestellt.", actor=user.username, target=agent.hostname)
     await db.commit()
     th = await rmm.get_thresholds(db)
-    return rmm.agent_public(agent, th["offline_after"], detail=True)
+    return rmm.agent_public(agent, th, detail=True)
 
 
 @router.delete("/agents/{uid}")
@@ -959,6 +985,9 @@ async def summary(db: AsyncSession = Depends(get_db),
     th = await rmm.get_thresholds(db)
     agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
     online = sum(1 for a in agents if rmm.is_online(a, th["offline_after"]))
+    # Ausgeschaltete Arbeitsplätze & Co.: weg, aber kein Problem
+    expected = sum(1 for a in agents
+                   if not rmm.is_online(a, th["offline_after"]) and rmm.offline_alarm(a, th) is None)
     by_platform: Dict[str, int] = {}
     by_site: Dict[str, int] = {}
     for a in agents:
@@ -970,7 +999,8 @@ async def summary(db: AsyncSession = Depends(get_db),
                                 .where(Command.status.in_(("pending", "running"))))).scalar_one()
     patches = (await db.execute(select(func.coalesce(func.sum(PatchReport.count), 0)))).scalar_one()
     return {"agents_total": len(agents), "agents_online": online,
-            "agents_offline": len(agents) - online, "alerts_active": alerts_active,
+            "agents_offline": len(agents) - online - expected, "agents_off": expected,
+            "alerts_active": alerts_active,
             "commands_pending": pending, "patches_pending": int(patches or 0),
             "by_platform": by_platform, "by_site": by_site}
 

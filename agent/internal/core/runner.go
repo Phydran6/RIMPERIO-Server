@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.02.10.00.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -11,6 +11,9 @@
 //               zurückmelden, ab und zu die Inventur erneuern. Dazu Anmeldung,
 //               das Ein-/Ausrichten des Dienstes und die vom Server verlangte
 //               Deinstallation (Befehl "uninstall", siehe uninstall.go).
+//               Vor dem Herunterfahren, Ruhezustand oder Dienst-Stopp sagt
+//               der Agent dem Server kurz Bescheid (Goodbye) — so gilt ein
+//               ausgeschalteter Arbeitsplatz nicht als ausgefallen.
 // ---------------------------------------------------------------------------
 
 package core
@@ -22,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -48,6 +52,26 @@ type program struct {
 	snmp      *snmpScheduler
 	logs      logShipper // Logs über den Agent (logship.go)
 	checkedIn bool       // nach dem ersten erfolgreichen Check-in seit dem Start
+
+	client      atomic.Pointer[Client] // für den Abschiedsgruß aus Stop/Shutdown
+	suspended   atomic.Bool            // Rechner schläft gleich: kein Check-in mehr
+	uninstalled atomic.Bool            // Token ist weg: kein Abschiedsgruß
+	wake        chan struct{}          // nach dem Aufwachen sofort einchecken
+	byeOnce     sync.Once
+}
+
+// goodbye meldet dem Server, dass der Rechner bewusst geht ("shutdown",
+// "sleep", "stop"). Höchstens einmal je Stopp; beim Ruhezustand jedes Mal.
+func (p *program) goodbye(reason string) {
+	c := p.client.Load()
+	if c == nil || p.uninstalled.Load() {
+		return
+	}
+	if err := c.Goodbye(reason); err != nil {
+		logf("Abmeldung (%s) nicht zugestellt: %v", reason, err)
+		return
+	}
+	logf("Beim Server abgemeldet (%s).", reason)
 }
 
 // liveLoop hält die Warte-Verbindung zum Server offen und führt Aufträge aus,
@@ -163,12 +187,26 @@ func (p *program) Start(s service.Service) error {
 	p.cfg = cfg
 	p.stop = make(chan struct{})
 	p.checkLast = map[int]time.Time{}
+	p.wake = make(chan struct{}, 1)
 	p.wg.Add(1)
 	go p.run()
 	return nil
 }
 
 func (p *program) Stop(s service.Service) error {
+	p.byeOnce.Do(func() { p.goodbye("stop") })
+	return p.halt()
+}
+
+// Shutdown ruft der Dienstmanager unter Windows beim Herunterfahren oder
+// Neustart des Rechners (statt Stop). Mit Schnellstart kommt das nicht an —
+// dafür gibt es das Energieereignis (power_windows.go).
+func (p *program) Shutdown(s service.Service) error {
+	p.byeOnce.Do(func() { p.goodbye("shutdown") })
+	return p.halt()
+}
+
+func (p *program) halt() error {
 	if p.stop != nil {
 		close(p.stop)
 	}
@@ -203,6 +241,18 @@ func (p *program) run() {
 	}
 
 	client := NewClient(p.cfg.ServerURL, p.cfg.AgentToken, p.cfg.Insecure)
+	p.client.Store(client)
+	stopPower := watchPower(func() {
+		p.suspended.Store(true)
+		p.goodbye("sleep")
+	}, func() {
+		p.suspended.Store(false)
+		select {
+		case p.wake <- struct{}{}:
+		default:
+		}
+	})
+	defer stopPower()
 	logf("RIMPERIO-Agent %s startet. Server: %s, Takt: %ds", Version, p.cfg.ServerURL, p.cfg.Interval)
 	p.jobs = make(chan PendingCommand, 32)
 	p.snmp = newSnmpScheduler()
@@ -232,6 +282,11 @@ func (p *program) run() {
 		case <-p.stop:
 			logf("RIMPERIO-Agent hält an.")
 			return
+		case <-p.wake:
+			logf("Rechner ist aufgewacht — checke sofort ein.")
+			if p.cycle(client) {
+				return
+			}
 		case <-ticker.C:
 			if p.cycle(client) {
 				return
@@ -248,6 +303,9 @@ func (p *program) run() {
 // cycle ist ein einzelner Takt: Messwerte, Check-in, Befehle, Checks. Liefert
 // true, wenn der Server die Deinstallation verlangt hat und sie läuft.
 func (p *program) cycle(client *Client) (uninstalled bool) {
+	if p.suspended.Load() {
+		return false // gleich im Ruhezustand: der Server hat das Goodbye schon
+	}
 	tel := CollectTelemetry()
 	resp, err := client.Checkin(CheckinRequest{
 		Version:   Version,
@@ -269,6 +327,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 			if c.Kind == "uninstall" {
 				// Was schon lief, noch melden — danach gibt es kein Token mehr.
 				_ = client.SendResults(results)
+				p.uninstalled.Store(true)
 				uninstallRequested(client, true)
 				return true
 			}

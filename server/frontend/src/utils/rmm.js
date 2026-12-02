@@ -173,3 +173,27 @@ export const SNMP_STATUS = {
   down: ['badge-danger', 'nicht erreichbar'], unknown: ['badge-neutral', 'unbekannt'],
   ok: ['badge-success', 'OK'],
 }
+
+// Ausgeschaltet ist nicht ausgefallen: Zustand eines Rechners für Punkt und Text.
+// power_state: online | off (hat sich abgemeldet) | offline (verstummt).
+const GOODBYE_LABEL = { shutdown: 'ausgeschaltet', sleep: 'im Ruhezustand', stop: 'Agent gestoppt' }
+
+export function powerLabel(a) {
+  if (!a || a.online) return 'online'
+  if (a.power_state === 'off') return GOODBYE_LABEL[a.goodbye_reason] || 'ausgeschaltet'
+  return 'offline'
+}
+
+// Rot nur, wenn das Schweigen ein Alarm ist; ausgeschaltet/gewollt bleibt grau.
+export function powerDot(a) {
+  if (!a) return ''
+  if (a.online) return 'is-online'
+  return a.offline_expected === false || a.offline_expected === undefined ? 'is-offline' : ''
+}
+
+export const OFFLINE_ALERT_OPTIONS = [
+  { value: 'auto', label: 'Automatisch (aus dem Betriebssystem)' },
+  { value: 'workstation', label: 'Arbeitsplatz – Ausschalten ist normal' },
+  { value: 'server', label: 'Server – soll immer laufen' },
+  { value: 'never', label: 'Nie melden' },
+]

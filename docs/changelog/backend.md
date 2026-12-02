@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.11.0 — Ausgeschaltet ist nicht ausgefallen
+
+### Added
+- **`POST /api/rmm/agent/goodbye`** (`app/routes/rmm.py`, Agent-Token): `{"reason": "shutdown"|"sleep"|"stop"}` setzt `agents.goodbye_at`/`goodbye_reason`. Ein Check-in danach hebt die Abmeldung auf (30 s Überschneidung erlaubt).
+- **Rolle je Rechner** (`app/rmm.py`): `device_role()` (Windows ohne „Server“ und macOS = Arbeitsplatz, sonst Server), `offline_mode()` mit Übersteuerung `agents.offline_alert` (`auto|server|workstation|never`, `PATCH /api/rmm/agents/{uid}`), `power_state()` (`online|off|offline`), `offline_alarm()`.
+- **Schwellen:** `reboot_grace_minutes` (Standard 30) und `workstation_offline_hours` (Standard 0 = nie).
+- **Ausgabe:** `power_state`, `role`, `offline_alert`, `offline_mode`, `goodbye_at`, `goodbye_reason`, `offline_expected` in `/api/rmm/agents`; `agents_off` in `/api/rmm/summary`; `power_state` in `/api/app/devices`.
+- **Tests:** `tests/test_offline_power.py`.
+
+### Changed
+- **Offline-Wächter** (`sweep_once`): Arbeitsplätze, die sich abgemeldet haben, nie; Server nach Abmeldung erst nach der Neustart-Frist; Alarme, die keine mehr sind, werden still beendet (`resolve_alert(quiet=True)`, keine Entwarnung). Meldetexte sagen, ob sich der Rechner abgemeldet hat.
+- `agents_offline` in `/api/rmm/summary` zählt nur noch Rechner, deren Schweigen ein Alarm ist.
+
 ## 0.10.0 — RDP-App des Handys durch den Agent-Tunnel
 
 ### Added

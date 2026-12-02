@@ -83,7 +83,7 @@
               </td>
             </tr>
             <tr v-for="a in shown" :key="a.agent_uid" @click="$router.push(`/rmm/agents/${a.agent_uid}`)">
-              <td><span class="rmm-dot" :class="a.online ? 'is-online' : 'is-offline'" :title="a.online ? 'online' : 'offline'"></span></td>
+              <td><span class="rmm-dot" :class="powerDot(a)" :title="powerLabel(a)"></span></td>
               <td>
                 <strong>{{ a.hostname }}</strong>
                 <span v-if="a.uninstall_pending" class="badge badge-warning rmm-badge-removing">wird deinstalliert</span>
@@ -107,7 +107,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
-import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL } from '../utils/rmm'
+import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL, powerDot, powerLabel } from '../utils/rmm'
 
 const auth = useAuthStore()
 const agents = ref([])

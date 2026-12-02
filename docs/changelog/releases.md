@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.11.0 (2026-12-02) – Ausgeschaltet ist nicht ausgefallen
+
+- **Windows-Arbeitsplätze dürfen aus sein:** Der Agent meldet sich beim Server ab, bevor der Rechner
+  herunterfährt, in den Ruhezustand geht (auch „Herunterfahren“ mit Windows-Schnellstart) oder der Dienst stoppt.
+  Ein Arbeitsplatz (Windows ohne „Server“, macOS) gilt dann als **ausgeschaltet** – grauer Punkt, kein Alarm,
+  keine Entwarnung am nächsten Morgen, nicht auf der Dashboard-Liste „Rechner offline“.
+- **Server melden weiter, aber sinnvoll:** Verstummt ein Server ohne Abmeldung (Absturz, Strom, Netz), kommt der
+  Alarm wie bisher nach „Server offline nach (s)“. Hat er sich abgemeldet (Neustart), bekommt er eine
+  Neustart-Frist (Standard 30 min) und meldet erst, wenn er danach nicht zurück ist.
+- **Arbeitsplatz ohne Abmeldung verstummt** (Stecker gezogen, Absturz): ab Werk kein Alarm; unter
+  Rechner-Alarme → Schwellen lässt sich eine Frist in Stunden einstellen.
+- **Je Rechner umstellbar** (Detailansicht → „Offline melden“): Automatisch, Arbeitsplatz, Server, Nie melden.
+- Agent ab dieser Version nötig für die Abmeldung; ältere Agents gelten bei Schweigen als „offline“
+  (Arbeitsplätze ohne Alarm, Server wie bisher).
+  Einzelheiten: [Backend](backend.md), [Agents](agents.md), [Frontend](frontend.md).
+
 ## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
 
 - **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)

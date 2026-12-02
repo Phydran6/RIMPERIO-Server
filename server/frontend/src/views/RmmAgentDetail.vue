@@ -11,11 +11,11 @@
       <div>
         <router-link to="/rmm" class="rmm-muted">← Rechner</router-link>
         <h1 class="page-title">
-          <span class="rmm-dot" :class="agent.online ? 'is-online' : 'is-offline'"></span>
+          <span class="rmm-dot" :class="powerDot(agent)"></span>
           {{ agent.hostname || '…' }}
         </h1>
         <p class="page-subtitle">
-          {{ agent.online ? 'online' : 'offline' }} · zuletzt {{ fmtAgo(agent.last_seen) }} ·
+          {{ powerLabel(agent) }} · zuletzt {{ fmtAgo(agent.last_seen) }} ·
           {{ agent.os || PLATFORM_LABEL[agent.platform] || '' }} · Agent {{ agent.version || '–' }}
         </p>
       </div>
@@ -92,6 +92,13 @@
             <dt>Beschreibung</dt>
             <dd v-if="!auth.isAdmin">{{ agent.description || '–' }}</dd>
             <input v-else v-model="edit.description" class="input" @change="save" />
+          </div>
+          <div>
+            <dt>Offline melden</dt>
+            <dd v-if="!auth.isAdmin">{{ offlineAlertLabel }}</dd>
+            <select v-else v-model="edit.offline_alert" class="input" @change="save">
+              <option v-for="o in offlineAlertOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+            </select>
           </div>
         </dl>
       </div>
@@ -403,6 +410,7 @@ import CommandOutput from '../components/CommandOutput.vue'
 import {
   CHECK_TYPES, COMMAND_KIND_LABEL, PLATFORM_LABEL, RUN_STATUS, SHELL_PLACEHOLDER, STATUS_BADGE, STATUS_LABEL,
   checkApplies, fmtAgo, fmtDuration, fmtPct, fmtTime, fmtUptime, loadClass, normalizeCheckParams, shellsFor,
+  OFFLINE_ALERT_OPTIONS, powerDot, powerLabel,
 } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -423,7 +431,11 @@ const JOB_FILTERS = [
 const FINAL_RUN = ['succeeded', 'failed', 'rolled_back', 'cancelled']
 
 const agent = ref({})
-const edit = reactive({ site: '', description: '' })
+const edit = reactive({ site: '', description: '', offline_alert: 'auto' })
+const ROLE_LABEL = { workstation: 'Arbeitsplatz', server: 'Server' }
+const offlineAlertOptions = computed(() => OFFLINE_ALERT_OPTIONS.map(o => (o.value === 'auto' && agent.value.role
+  ? { ...o, label: `Automatisch (hier: ${ROLE_LABEL[agent.value.role] || agent.value.role})` } : o)))
+const offlineAlertLabel = computed(() => (offlineAlertOptions.value.find(o => o.value === (agent.value.offline_alert || 'auto')) || {}).label || '–')
 const commands = ref([])
 const scripts = ref([])
 const patches = ref({ count: 0, updates: [] })
@@ -540,7 +552,7 @@ async function load() {
       auth.api(`/api/patching/runs?agent_uid=${uid}&limit=10`).catch(() => []),
     ])
     agent.value = a
-    if (document.activeElement?.tagName !== 'INPUT') Object.assign(edit, { site: a.site, description: a.description })
+    if (document.activeElement?.tagName !== 'INPUT') Object.assign(edit, { site: a.site, description: a.description, offline_alert: a.offline_alert || 'auto' })
     patches.value = p
     checkResults.value = r
     last.value = t.length ? t[t.length - 1] : {}
