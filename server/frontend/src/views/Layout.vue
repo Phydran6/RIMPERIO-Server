@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.11.07.23.00.00
+     Version:     2026.12.01.18.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -17,6 +17,8 @@
      * Suchfeld oben: tippt man "dns", "patch" oder "app", bleiben nur die
        passenden Punkte stehen, Enter oeffnet den ersten.
      * Eingeklappt bleibt eine Icon-Leiste mit allen Seiten (Tooltip = Name).
+     * Mandanten-Umschalter auch links unter dem Logo (eingeklappt als Symbol);
+       Kunden-Konten sehen dort ihren Mandanten.
      ============================================================================== -->
 
 <template>
@@ -58,6 +60,28 @@
         >
           <AppIcon name="close" :size="18" />
         </button>
+      </div>
+
+      <!-- Mandant: auch links umschaltbar (wie oben rechts). Das native
+           Auswahlfeld liegt unsichtbar über der Zeile - so geht es auch in
+           der eingeklappten Icon-Leiste mit einem Klick. -->
+      <div v-if="tenantStore.enabled && tenantStore.ownTenant" class="sidebar-tenant">
+        <div class="tenant-row is-scoped" :title="t('tenants.ownTenant') + ': ' + tenantStore.ownTenant.name">
+          <AppIcon name="stacks" :size="16" class="shrink-0" />
+          <span v-if="!isCollapsed" class="tenant-name">{{ tenantStore.ownTenant.name }}</span>
+        </div>
+      </div>
+      <div v-else-if="tenantStore.enabled && tenantStore.isProvider" class="sidebar-tenant">
+        <label class="tenant-row" :class="{ 'is-scoped': !!tenantStore.scope }"
+               :title="t('tenants.switchHint') + ': ' + tenantScopeText">
+          <AppIcon name="stacks" :size="16" class="shrink-0" />
+          <span v-if="!isCollapsed" class="tenant-name">{{ tenantScopeText }}</span>
+          <AppIcon v-if="!isCollapsed" name="chevronDown" :size="14" class="shrink-0 tenant-chevron" />
+          <select class="tenant-select" :value="tenantStore.scope" :aria-label="t('tenants.switchHint')"
+                  @change="tenantStore.setScope($event.target.value)">
+            <option v-for="opt in tenantOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+          </select>
+        </label>
       </div>
 
       <!-- Suche im Menü -->
@@ -274,11 +298,7 @@
           <AppIcon name="stacks" :size="14" />
           <select :value="tenantStore.scope" :aria-label="t('tenants.switchHint')"
                   @change="tenantStore.setScope($event.target.value)">
-            <option value="">{{ t('tenants.allTenants') }}</option>
-            <option value="0">{{ t('tenants.providerOnly') }}</option>
-            <option v-for="tn in tenantStore.tenants" :key="tn.id" :value="String(tn.id)">
-              {{ tn.name }}{{ tn.is_active ? '' : ' (' + t('tenants.locked') + ')' }}
-            </option>
+            <option v-for="opt in tenantOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
           </select>
         </label>
 
@@ -317,6 +337,18 @@ const themeStore = useThemeStore()
 const brandingStore = useBrandingStore()
 const tenantStore = useTenantStore()
 const { t, locale, locales, localeInfo, setLocale } = useI18n()
+
+// Auswahl fuer den Mandanten-Umschalter - oben rechts und im linken Menue gleich.
+const tenantOptions = computed(() => [
+  { value: '', label: t('tenants.allTenants') },
+  { value: '0', label: t('tenants.providerOnly') },
+  ...tenantStore.tenants.map(tn => ({
+    value: String(tn.id),
+    label: tn.name + (tn.is_active ? '' : ' (' + t('tenants.locked') + ')'),
+  })),
+])
+const tenantScopeText = computed(() =>
+  tenantOptions.value.find(opt => opt.value === tenantStore.scope)?.label || tenantStore.scopeLabel)
 
 const appVersion = pkg.version
 
@@ -750,6 +782,76 @@ function handleLogout() {
   font-size: 0.6875rem;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* ----------------------------------------------------------- Mandant (links) */
+.sidebar-tenant {
+  padding: 0.625rem 0.625rem 0;
+}
+
+.is-collapsed .sidebar-tenant {
+  padding-inline: 0.5rem;
+}
+
+.tenant-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4375rem 0.625rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+div.tenant-row {
+  cursor: default;
+}
+
+.is-collapsed .tenant-row {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.tenant-row:hover {
+  border-color: var(--color-primary);
+}
+
+div.tenant-row:hover {
+  border-color: transparent;
+}
+
+.tenant-row:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px var(--primary-ring);
+}
+
+.tenant-row.is-scoped {
+  background-color: var(--primary-soft);
+  border-color: transparent;
+  color: var(--color-primary);
+}
+
+.tenant-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 0.8125rem;
 }
 
 /* ------------------------------------------------------------------- Suche */
