@@ -109,7 +109,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Security
 - `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
 
-## 0.11.0 — Installer je Mandant
+## 0.15.0 — Installer je Mandant
 
 ### Added
 - **Installer-Katalog** (`app/installers.py`): PowerShell, MSI, Linux, Synology-Paket. Je Mandant Auswahl, Standort und Linux-sudo-Stufe in `tenants.installers` (JSON, Spalte kommt beim Start per `ALTER TABLE`); leer = alle, „Standard“, `limited`. Der Betreiber bekommt immer alle.
@@ -135,7 +135,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - **`GET /api/app/remote/{uid}/rdp`:** `uri` im Format der Microsoft-RDP-Apps (`rdp://full%20address=s:host:3389&username=s:…`); vorher fehlte das `=`.
 
-## 0.9.1 — RDP im Browser repariert
+## 0.15.0 — RDP im Browser repariert
 
 ### Fixed
 - **Tests:** `tests/test_guacd_compose.py` prüft, dass guacd bei `read_only: true` ein beschreibbares `/home/guacd` hat (sonst scheitert jede RDP-Verbindung).
