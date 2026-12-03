@@ -97,6 +97,27 @@ beim Betreiber und wird dann zugeordnet. Kunden mit überlappenden privaten Netz
 schicken besser per Log-Agent (HTTPS, mit Schlüssel) – oder bekommen eine eigene
 Instanz.
 
+### Installer je Mandant
+
+*Fernwartung → Rechner → Agent hinzufügen* fragt als Betreiber zuerst: **Für Mandant**. Die Einladung, die RIMPERIO
+dort erzeugt, gehört diesem Mandanten – was sich damit anmeldet, landet direkt bei ihm. Umschalten der Ansicht ist
+dafür nicht nötig. Kunden-Admins sehen die Auswahl nicht; ihre Einladungen gehören immer ihrem Mandanten.
+
+Welche Installer ein Mandant angeboten bekommt, steht unter *Benutzer → Mandanten → Bearbeiten*:
+
+| Einstellung | Bedeutung |
+|---|---|
+| **Installer** | PowerShell-Einzeiler, MSI (GPO, Intune, SCCM), Linux-Einzeiler, Synology-Paket (DSM 7) – beliebig kombinierbar. Ohne Häkchen bietet „Agent hinzufügen“ für diesen Mandanten nichts an. |
+| **Standort** | kommt in alle Befehle (`-Site`, `SITE=`, `--site`) und ins Synology-Paket; in „Agent hinzufügen“ änderbar |
+| **Linux: Rechte** | `--sudo limited` (Standard), `full` oder `none` – siehe [Agent](../../agent/README.md#linux-dienstkonto-statt-root) |
+
+Ohne Einstellung gibt es alle Installer, Standort „Standard“ und `limited`. Der Betreiber selbst bekommt immer
+alle. Die Auswahl ist eine Hilfe für die Oberfläche, keine Sperre: Wem ein Rechner gehört, entscheidet die Einladung,
+nicht der Installer.
+
+Das Synology-Paket bringt eine eigene Einladung mit (30 Tage, 5 Geräte) – ebenfalls für den gewählten Mandanten.
+Wird es über *NAS → Paket installieren* direkt eingespielt, gehört die Einladung dem Mandanten des NAS.
+
 ### Patch-Richtlinien
 
 Eine Richtlinie mit Mandant gilt nur für dessen Geräte, eine ohne Mandant für alle. Bei
@@ -150,7 +171,8 @@ Ansicht um (*Mehr → Mandant*). Braucht einen Server mit der Fähigkeit `tenant
   `pve_hosts`, `notifications`, `snmp_devices`, `snmp_credentials`, `nas_devices`,
   `backup_targets`, `backup_jobs` (gehört genau einem; NAS-Vorgänge und Sicherungsläufe hängen daran)
   und `scripts`, `checks`, `patch_policies`, `snmp_templates` (leer = für alle).
-  Angelegt beim Start (`app/tenancy.py`, `ensure_schema`).
+  Angelegt beim Start (`app/tenancy.py`, `ensure_schema`). Dazu `tenants.installers` (JSON):
+  Installer-Auswahl je Mandant (`app/installers.py`, `GET /api/agent-tokens/installers`).
 - Getrennt wird zentral in der Datenbankschicht: jede ORM-Abfrage bekommt je Tabelle die
   passende Bedingung (`do_orm_execute` + `with_loader_criteria`); Logs, Messwerte,
   Befehle, Alarme, Updates hängen über `agent_id` dran. Beim Speichern bekommen neue

@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, tenancy, tokens
+from .. import installers, journal, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
@@ -59,6 +59,23 @@ async def provider_admin(admin: User = Depends(get_current_admin)) -> User:
     return admin
 
 
+class InstallersIn(BaseModel):
+    """Installer fuer „Agent hinzufuegen“ (app/installers.py)."""
+    offered: List[str] = Field(default_factory=lambda: list(installers.IDS))
+    site: str = Field(default=installers.DEFAULT_SITE, max_length=100)
+    linux_sudo: str = Field(default="limited", pattern="^(limited|full|none)$")
+
+
+def _installers(value: Optional[dict]) -> Optional[dict]:
+    """Eingabe pruefen und vollstaendig speichern. None = Vorgabe (alle)."""
+    if value is None:
+        return None
+    unknown = [x for x in value.get("offered") or [] if x not in installers.IDS]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unbekannter Installer: {', '.join(unknown)}.")
+    return installers.normalize(value)
+
+
 class TenantIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     slug: Optional[str] = Field(default=None, max_length=64)
@@ -67,6 +84,7 @@ class TenantIn(BaseModel):
     contact_email: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=4000)
     alert_emails: str = Field(default="", max_length=2000)
+    installers: Optional[InstallersIn] = None
     # Beim Anlegen: alles, was noch keinem Mandanten gehoert, uebernehmen
     # (Geraete, SNMP, Proxmox, Zugangsschluessel). Fuer "nachtraeglich
     # einschalten, der bisherige Bestand ist der erste Kunde".
@@ -81,6 +99,7 @@ class TenantUpdate(BaseModel):
     contact_email: Optional[str] = Field(default=None, max_length=200)
     note: Optional[str] = Field(default=None, max_length=4000)
     alert_emails: Optional[str] = Field(default=None, max_length=2000)
+    installers: Optional[InstallersIn] = None
 
 
 class EnableIn(BaseModel):
@@ -274,7 +293,8 @@ async def create_tenant(data: TenantIn, request: Request, db: AsyncSession = Dep
     t = Tenant(name=data.name.strip(), slug=await _unique_slug(db, data.slug or data.name),
                is_active=data.is_active, contact_name=data.contact_name.strip(),
                contact_email=data.contact_email.strip(), note=data.note,
-               alert_emails=data.alert_emails.strip())
+               alert_emails=data.alert_emails.strip(),
+               installers=_installers(data.installers.model_dump() if data.installers else None))
     db.add(t)
     await db.flush()
     adopted = {}
@@ -304,6 +324,11 @@ async def update_tenant(tenant_id: int, data: TenantUpdate, request: Request,
     if "slug" in changes and changes["slug"]:
         t.slug = await _unique_slug(db, changes.pop("slug"), skip_id=t.id)
     changes.pop("slug", None)
+    if "installers" in changes:
+        t.installers = _installers(changes.pop("installers"))
+        changed_installers = True
+    else:
+        changed_installers = False
     for key, value in changes.items():
         setattr(t, key, value.strip() if isinstance(value, str) and key != "note" else value)
     await db.commit()
@@ -312,7 +337,7 @@ async def update_tenant(tenant_id: int, data: TenantUpdate, request: Request,
         db, category="settings", event="tenant.updated",
         message=f"Mandant '{t.name}' geändert" + ("" if t.is_active else " (gesperrt)") + ".",
         actor=admin.username, source_ip=real_client_ip(request), target=t.slug,
-        detail={"changed": sorted(changes)})
+        detail={"changed": sorted(changes) + (["installers"] if changed_installers else [])})
     return tenancy.public(t)
 
 

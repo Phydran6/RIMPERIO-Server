@@ -11,6 +11,35 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.15.0 (2026-12-03) – Remotedesktop im Browser repariert, Installer je Mandant, Mandanten-Umschalter links
+
+### Remotedesktop im Browser repariert
+
+- **RDP im Browser funktioniert wieder:** Jede RDP-Verbindung zu Windows-Rechnern scheiterte, weil guacd
+  (Apache Guacamole) schreibgeschützt läuft und FreeRDP darin seinen Zertifikatsspeicher `~/.config/freerdp` nicht
+  anlegen konnte – die Verbindung brach bei der Sicherheitsaushandlung ab („Security negotiation failed“).
+  guacd bekommt jetzt ein Home-Verzeichnis im Arbeitsspeicher (tmpfs); der Schreibschutz bleibt.
+  **Nach dem Update** wird guacd automatisch neu angelegt (`install.sh update` bzw. `docker compose up -d`).
+- Die Oberfläche erklärt RDP-Fehler jetzt verständlich (gescheiterte Aushandlung, abgelehnte oder nicht erlaubte
+  Anmeldung) statt der rohen guacd-Meldung.
+
+### Installer je Mandant
+
+- **„Agent hinzufügen“ ist mandantenfähig:** Der Betreiber wählt oben, für welchen Mandanten die Installer gelten.
+  Die Einladung gehört dann diesem Mandanten – Rechner, die sich damit anmelden, landen direkt bei ihm, ohne vorher
+  die Ansicht umzuschalten. Kunden-Admins bekommen wie bisher immer ihren eigenen Mandanten.
+- **Verschiedene Installer je Mandant:** Unter *Benutzer → Mandanten → Bearbeiten* legt der Betreiber fest, welche
+  Installer ein Mandant angeboten bekommt (PowerShell, MSI, Linux, Synology-Paket), welcher Standort in die Befehle
+  kommt und welche sudo-Stufe der Linux-Agent bekommt. Ohne Einstellung gibt es wie bisher alle.
+- **Synology-Paket direkt aus „Agent hinzufügen“**, mit Einladung für den gewählten Mandanten. Beim Einspielen auf ein
+  NAS gehört die Einladung jetzt dem Mandanten des NAS. Einzelheiten: [Mandanten](../tenants/README.md#installer-je-mandant).
+
+### Mandant auch im linken Menü umschalten
+
+- **Mandanten-Ansicht links wechseln:** Der Umschalter *Alle Mandanten / Nur Betreiber / einzelner Mandant* steht
+  jetzt auch im linken Menü unter dem Logo – eingeklappt als Symbol, ein Klick öffnet die Auswahl. Kunden-Konten
+  sehen dort ihren Mandanten. Der Umschalter oben rechts bleibt.
+
 ## v0.14.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
 
 - **RIMPERIO-Logo im Infobereich:** Das MSI installiert neben dem Dienst das Tray-Programm `rimperio-tray.exe`.
