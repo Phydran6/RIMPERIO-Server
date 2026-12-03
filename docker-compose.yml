@@ -157,8 +157,13 @@ services:
       de.rimperio.component: "guacd"
       de.rimperio.role: "Fernzugriff: RDP und Live-Sitzung im Browser"
     read_only: true
+    # FreeRDP (in guacd) legt beim Verbinden ~/.config/freerdp an (Zertifikats-
+    # speicher). Ohne beschreibbares Home scheitert JEDE RDP-Verbindung mit
+    # "Security negotiation failed" (769) - darum das Home als tmpfs. Inhalt
+    # ist entbehrlich (ignore-cert), er verschwindet beim Neustart.
     tmpfs:
       - /tmp
+      - /home/guacd:uid=1000,gid=1000,mode=0700
     security_opt:
       - no-new-privileges:true
     networks:

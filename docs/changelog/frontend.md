@@ -79,6 +79,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Added
 - **Linkes Menü:** Mandanten-Umschalter unter dem Logo (eingeklappt als Symbol mit Tooltip), gleiche Auswahl wie oben rechts; Kunden-Konten sehen ihren Mandanten.
 
+## 0.9.1 — RDP-Fehler verständlich
+
+### Fixed
+- **Fernzugriff → Remotedesktop:** gescheiterte Sicherheitsaushandlung, abgelehnte Anmeldung (769) und nicht erlaubte Anmeldung (771) mit eigener Meldung samt guacd-Text; die Tunnel-Meldung überschreibt die genauere guacd-Meldung nicht mehr.
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added

@@ -209,13 +209,23 @@ function openDisplay(session, ticket) {
     if (s === 5) { if (state.value !== 'idle') state.value = 'closed' } // DISCONNECTED
   }
   client.onerror = st => {
-    error.value = st.message || 'Verbindung fehlgeschlagen.'
-    // guacd meldet eine abgelehnte Windows-Anmeldung als 769 bzw. 771
-    if (kind.value === 'rdp' && st.code === 769) error.value = 'Anmeldung abgelehnt – Benutzer, Kennwort und Domäne prüfen.'
-    if (kind.value === 'rdp' && st.code === 771) error.value = 'Anmeldung nicht erlaubt – darf dieses Konto sich per Remotedesktop anmelden (Gruppe „Remotedesktopbenutzer“ bzw. Administratoren)?'
+    const msg = st.message || 'Verbindung fehlgeschlagen.'
+    error.value = msg
+    // guacd meldet 769 sowohl fuer eine abgelehnte Anmeldung als auch fuer eine
+    // gescheiterte Sicherheitsaushandlung - die Meldung von guacd entscheidet.
+    if (kind.value === 'rdp' && /security negotiation/i.test(msg)) {
+      error.value = `RDP-Sicherheitsaushandlung mit dem Rechner gescheitert („${msg}“). Unter „Sicherheit“ NLA oder TLS ` +
+        'wählen; bleibt der Fehler, die Protokolle des Containers guacd ansehen.'
+    } else if (kind.value === 'rdp' && st.code === 769) {
+      error.value = `Anmeldung abgelehnt – Benutzer, Kennwort und Domäne prüfen („${msg}“).`
+    } else if (kind.value === 'rdp' && st.code === 771) {
+      error.value = 'Anmeldung nicht erlaubt – darf dieses Konto sich per Remotedesktop anmelden (Gruppe ' +
+        `„Remotedesktopbenutzer“ bzw. Administratoren)? („${msg}“)`
+    }
     if (kind.value === 'vnc' && /5900|VNC|antwortet nicht/.test(error.value)) error.value += ' – „Einrichten bzw. reparieren“ ausführen.'
     if (kind.value === 'rdp' && /3389/.test(error.value)) error.value += ' – „Remotedesktop auf dem Rechner einschalten“ ausführen.'
   }
+  // Die genauere Meldung von guacd (client.onerror) nicht ueberschreiben.
   tunnel.onerror = st => { error.value = error.value || st.message || 'Tunnel unterbrochen.' }
   client.onclipboard = (stream, mimetype) => {
     if (!/^text\//.test(mimetype)) return

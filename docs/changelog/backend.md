@@ -123,6 +123,11 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - **`GET /api/app/remote/{uid}/rdp`:** `uri` im Format der Microsoft-RDP-Apps (`rdp://full%20address=s:host:3389&username=s:…`); vorher fehlte das `=`.
 
+## 0.9.1 — RDP im Browser repariert
+
+### Fixed
+- **Tests:** `tests/test_guacd_compose.py` prüft, dass guacd bei `read_only: true` ein beschreibbares `/home/guacd` hat (sonst scheitert jede RDP-Verbindung).
+
 ## 0.9.0 — Systemliste vor Updates
 
 ### Added
