@@ -1,10 +1,11 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.13.20.58.33
+# Version:     2026.12.01.15.00.00
 # Beschreibung: RIMPERIO v2026.04.11.13.38.42 - Agents API Endpoints
 # ==============================================================================
 
+import contextlib
 from datetime import datetime, timedelta
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, Header, Request, status
@@ -17,7 +18,7 @@ from ..schemas import (AgentResponse, AgentListResponse, AgentDecommissionReques
                        AgentRetentionUpdate)
 from ..auth import get_current_user, get_current_admin
 from ..limiter import limiter, client_ip as real_client_ip
-from .. import journal, tenancy, tokens
+from .. import installers, journal, tenancy, tokens
 
 router = APIRouter(prefix="/api/agents", tags=["Agents"])
 
@@ -401,8 +402,9 @@ class TokenCreateRequest(BaseModel):
     max_uses: Optional[int] = Field(default=None, ge=1, le=10000)
     note: str = Field(default="", max_length=500)
     # Fuer welchen Mandanten? Nur der Betreiber waehlt; Mandanten-Admins
-    # bekommen immer Schluessel ihres eigenen Mandanten.
-    tenant_id: Optional[int] = Field(default=None, ge=1)
+    # bekommen immer Schluessel ihres eigenen Mandanten. 0 = ausdruecklich
+    # der Betreiber (auch wenn die Ansicht gerade auf einen Mandanten zeigt).
+    tenant_id: Optional[int] = Field(default=None, ge=0)
 
 
 class TokenUpdateRequest(BaseModel):
@@ -419,6 +421,55 @@ class EnrollRequest(BaseModel):
     device_type: Optional[str] = Field(default=None, pattern="^[a-z0-9_-]{1,50}$")
     ip_address: Optional[str] = Field(default=None, max_length=45)
     mac_address: Optional[str] = Field(default=None, max_length=17)
+
+
+async def token_target(db: AsyncSession, wanted: Optional[int]) -> Optional[int]:
+    """Fuer welchen Mandanten gilt ein neuer Schluessel (bzw. ein Installer)?
+
+    Mandanten-Admins: immer der eigene. Betreiber: der gewaehlte (0 =
+    ausdruecklich der Betreiber), sonst der Mandant der aktuellen Ansicht.
+    """
+    scope = tenancy.current()
+    if tenancy.forced():
+        return scope
+    if wanted == 0:
+        return None
+    if wanted:
+        if not tenancy.enabled() or await db.get(Tenant, wanted) is None:
+            raise HTTPException(status_code=400, detail="Unbekannter Mandant.")
+        return wanted
+    return scope or None
+
+
+@token_router.get("/installers")
+async def agent_installers(tenant_id: Optional[int] = Query(default=None, ge=0),
+                           db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
+    """Welche Installer „Agent hinzufügen“ für diesen Mandanten anbietet.
+
+    Betreiber waehlen den Mandanten (``tenant_id``, 0 = Betreiber; ohne
+    Angabe der Mandant der Ansicht), Mandanten-Admins bekommen immer ihren
+    eigenen. Die Einladung dazu legt ``POST /api/agent-tokens`` mit
+    derselben ``tenant_id`` an.
+    """
+    target = await token_target(db, tenant_id)
+    tenant = await db.get(Tenant, target) if target else None
+    config = installers.for_tenant(tenant)
+    choices = []
+    if tenancy.enabled() and not tenancy.forced():
+        rows = (await db.execute(select(Tenant).order_by(Tenant.name)
+                                 .execution_options(**tenancy.ALL_TENANTS))).scalars().all()
+        choices = [{"id": 0, "name": "Betreiber (ohne Mandant)", "is_active": True}] + [
+            {"id": t.id, "name": t.name, "is_active": bool(t.is_active)} for t in rows]
+    return {
+        "enabled": tenancy.enabled(),
+        "can_choose": bool(choices),
+        "tenant": {"id": tenant.id, "name": tenant.name, "slug": tenant.slug} if tenant else None,
+        "tenant_id": target or 0,
+        **config,
+        "installers": [c for c in installers.catalog() if c["id"] in config["offered"]],
+        "catalog": installers.catalog(),
+        "choices": choices,
+    }
 
 
 @token_router.get("")
@@ -441,15 +492,7 @@ async def create_agent_token(data: TokenCreateRequest, request: Request,
     Mit Mandanten gilt: jeder Mandant kann einen eigenen Generalschlüssel
     haben - der meldet nur Geräte dieses Mandanten an.
     """
-    scope = tenancy.current()
-    if tenancy.forced():
-        target = scope
-    elif data.tenant_id:
-        if not tenancy.enabled() or await db.get(Tenant, data.tenant_id) is None:
-            raise HTTPException(status_code=400, detail="Unbekannter Mandant.")
-        target = data.tenant_id
-    else:
-        target = scope or None
+    target = await token_target(db, data.tenant_id)
     if data.kind == "global":
         existing = (await db.execute(
             select(AgentToken).where(AgentToken.kind == "global",
@@ -466,14 +509,19 @@ async def create_agent_token(data: TokenCreateRequest, request: Request,
                         "Zum Austauschen: 'Neu würfeln'."))
 
     try:
-        row, plain = await tokens.create(
-            db, name=data.name, kind=data.kind, device_type=data.device_type,
-            agent_id=data.agent_id, allowed_cidrs=data.allowed_cidrs,
-            expires_in_hours=(data.expires_in_hours
-                              or (tokens.DEFAULT_ENROLL_HOURS if data.kind == "enroll" else None)),
-            max_uses=(data.max_uses
-                      or (tokens.DEFAULT_ENROLL_USES if data.kind == "enroll" else None)),
-            created_by=admin.username, note=data.note, tenant_id=target)
+        # Ohne Mandant angelegt bekommt der Schluessel beim Speichern den
+        # Mandanten der Ansicht (app/tenancy.py). Waehlt der Betreiber
+        # ausdruecklich "Betreiber", gilt fuer diesen Schritt "ohne Mandant".
+        with (tenancy.scoped(tenancy.UNASSIGNED) if target is None and not tenancy.forced()
+              else contextlib.nullcontext()):
+            row, plain = await tokens.create(
+                db, name=data.name, kind=data.kind, device_type=data.device_type,
+                agent_id=data.agent_id, allowed_cidrs=data.allowed_cidrs,
+                expires_in_hours=(data.expires_in_hours
+                                  or (tokens.DEFAULT_ENROLL_HOURS if data.kind == "enroll" else None)),
+                max_uses=(data.max_uses
+                          or (tokens.DEFAULT_ENROLL_USES if data.kind == "enroll" else None)),
+                created_by=admin.username, note=data.note, tenant_id=target)
         await db.commit()
     except ValueError as exc:
         await db.rollback()

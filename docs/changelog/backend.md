@@ -109,6 +109,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Security
 - `server/n8n/telegram-chat-flow.json` enthielt eine echte Webhook-Adresse mit Token – durch den Platzhalter ersetzt.
 
+## 0.11.0 — Installer je Mandant
+
+### Added
+- **Installer-Katalog** (`app/installers.py`): PowerShell, MSI, Linux, Synology-Paket. Je Mandant Auswahl, Standort und Linux-sudo-Stufe in `tenants.installers` (JSON, Spalte kommt beim Start per `ALTER TABLE`); leer = alle, „Standard“, `limited`. Der Betreiber bekommt immer alle.
+- **API:** `GET /api/agent-tokens/installers?tenant_id=` – angebotene Installer, Standort, sudo-Stufe und (für den Betreiber) die wählbaren Mandanten. Mandanten-Admins bekommen immer ihren eigenen.
+- **`installers`** in `POST|PUT /api/tenants` und in jeder Mandanten-Antwort.
+- **Tests:** `tests/test_installers.py`.
+
+### Changed
+- **`POST /api/agent-tokens`:** `tenant_id = 0` heißt ausdrücklich „Betreiber“, auch wenn die Ansicht auf einen Mandanten zeigt (bisher bekam der Schlüssel dann den Mandanten der Ansicht).
+- **`POST /api/nas/dsm-package`** nimmt `tenant_id` wie die Zugangsschlüssel. **`POST /api/nas/{id}/install-package`** legt die Einladung für den Mandanten des NAS an statt für den der Ansicht.
+
 ## 0.10.0 — RDP-App des Handys durch den Agent-Tunnel
 
 ### Added

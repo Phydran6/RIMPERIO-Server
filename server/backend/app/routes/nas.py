@@ -22,6 +22,7 @@ nennt die Agents, die dafuer in Frage kommen (auch den Agent als Paket auf dem
 NAS selbst).
 """
 
+import contextlib
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -31,7 +32,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import dsmpackage, journal, nas, relay, tokens, vault
+from .. import dsmpackage, journal, nas, relay, tenancy, tokens, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Agent, NasDevice, NasJob, User
@@ -181,6 +182,10 @@ class DsmPackageIn(BaseModel):
     server: str = Field(default="", max_length=300, description="Leer = Adresse, unter der RIMPERIO gerade erreicht wird")
     site: str = Field(default="Standard", max_length=100)
     insecure: bool = False
+    # Fuer welchen Mandanten gilt die Einladung im Paket? Wie bei den
+    # Zugangsschluesseln: 0 = Betreiber, leer = Mandant der Ansicht;
+    # Mandanten-Admins bekommen immer ihren eigenen.
+    tenant_id: Optional[int] = Field(default=None, ge=0)
 
 
 async def _package_for(db: AsyncSession, request: Request, data: DsmPackageIn, user: User,
@@ -189,9 +194,14 @@ async def _package_for(db: AsyncSession, request: Request, data: DsmPackageIn, u
     server = (data.server or "").strip().rstrip("/") or public_url.base_url(request).rstrip("/")
     if not server.startswith(("http://", "https://")):
         raise HTTPException(status_code=422, detail="Server-Adresse mit http:// oder https:// angeben.")
-    _, secret = await tokens.create(db, name=f"DSM-Paket {nas_name or ''}".strip()[:100], kind="enroll",
-                                    expires_in_hours=30 * 24, max_uses=5, created_by=user.username,
-                                    note="Für das RIMPERIO-Paket im Synology-Paketzentrum erzeugt.")
+    from .agents import token_target
+    target = await token_target(db, data.tenant_id)
+    with (tenancy.scoped(tenancy.UNASSIGNED) if target is None and not tenancy.forced()
+          else contextlib.nullcontext()):
+        _, secret = await tokens.create(db, name=f"DSM-Paket {nas_name or ''}".strip()[:100], kind="enroll",
+                                        expires_in_hours=30 * 24, max_uses=5, created_by=user.username,
+                                        note="Für das RIMPERIO-Paket im Synology-Paketzentrum erzeugt.",
+                                        tenant_id=target)
     await db.commit()
     return await dsmpackage.build_spk(server, secret, data.site or "Standard", data.insecure)
 
@@ -215,6 +225,9 @@ async def install_package(nas_id: int, data: DsmPackageIn, request: Request, db:
     n = await _get(db, nas_id)
     if n.vendor != "synology":
         raise HTTPException(status_code=422, detail="Das Paket gibt es für Synology DSM.")
+    if data.tenant_id is None and tenancy.enabled() and not tenancy.forced():
+        # Die Einladung gehoert dem Mandanten des NAS - nicht dem der Ansicht.
+        data = data.model_copy(update={"tenant_id": n.tenant_id or 0})
     spk = await _package_for(db, request, data, user, n.name)
     try:
         result = await nas.install_spk(db, n, spk["data"], spk["filename"])

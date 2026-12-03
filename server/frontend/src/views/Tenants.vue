@@ -109,6 +109,9 @@
               <p class="hint">Freigaben und Fehlschläge zu Geräten dieses Mandanten gehen zusätzlich per Mail hierhin
                 (über den eingerichteten Mailversand).</p>
             </div>
+            <div v-if="catalog.length" class="md:col-span-2">
+              <InstallerPicker v-model="form.installers" :catalog="catalog" />
+            </div>
           </div>
           <label v-if="unassignedTotal" class="flex items-start gap-2 text-sm" style="color: var(--color-text-secondary)">
             <input v-model="form.adopt_unassigned" type="checkbox" class="mt-1">
@@ -143,6 +146,7 @@
                     <input v-model="edit.name" class="input mb-1">
                     <input v-model="edit.contact_email" class="input mb-1 text-sm" placeholder="E-Mail Ansprechpartner">
                     <input v-model="edit.alert_emails" class="input text-sm" placeholder="Meldungen zusätzlich an">
+                    <InstallerPicker v-model="edit.installers" :catalog="catalog" class="mt-2" />
                   </template>
                   <template v-else>
                     <p style="color: var(--color-text-primary)">{{ item.name }}</p>
@@ -152,6 +156,9 @@
                     </p>
                     <p v-if="item.alert_emails" class="text-xs" style="color: var(--color-text-muted)">
                       Meldungen an: {{ item.alert_emails }}
+                    </p>
+                    <p v-if="item.installers" class="text-xs" style="color: var(--color-text-muted)">
+                      Installer: {{ installerText(item.installers) }}
                     </p>
                   </template>
                 </td>
@@ -251,6 +258,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
 import AppIcon from '../components/AppIcon.vue'
+import InstallerPicker from '../components/InstallerPicker.vue'
 
 const auth = useAuthStore()
 const tenantStore = useTenantStore()
@@ -285,9 +293,20 @@ const busy = ref(false)
 const message = ref('')
 const messageError = ref(false)
 
-const form = reactive({ name: '', slug: '', contact_name: '', contact_email: '', alert_emails: '', adopt_unassigned: false })
+// Installer, die „Agent hinzufügen“ fuer einen Mandanten anbietet (app/installers.py).
+const catalog = ref([])
+const SUDO_LABELS = { limited: 'sudo nur für Updates', full: 'sudo voll', none: 'ohne sudo' }
+function defaultInstallers() {
+  return { offered: catalog.value.map(c => c.id), site: 'Standard', linux_sudo: 'limited' }
+}
+function blankForm() {
+  return { name: '', slug: '', contact_name: '', contact_email: '', alert_emails: '', adopt_unassigned: false,
+    installers: defaultInstallers() }
+}
+
+const form = reactive(blankForm())
 const editing = ref(null)
-const edit = reactive({ name: '', contact_email: '', alert_emails: '' })
+const edit = reactive({ name: '', contact_email: '', alert_emails: '', installers: null })
 
 const assignKind = ref('agents')
 const assignFilter = ref('')
@@ -323,6 +342,26 @@ function say(text, isError = false) {
 function tenantName(id) {
   if (!id) return SHARED.has(assignKind.value) ? 'für alle' : 'Betreiber'
   return items.value.find(t => t.id === id)?.name || `#${id}`
+}
+
+function installerText(cfg) {
+  const offered = cfg.offered || []
+  if (!offered.length) return 'keine freigegeben'
+  const names = offered.map(id => catalog.value.find(c => c.id === id)?.short || id)
+  const extra = [cfg.site && cfg.site !== 'Standard' ? `Standort ${cfg.site}` : '',
+    offered.includes('linux') && cfg.linux_sudo !== 'limited' ? SUDO_LABELS[cfg.linux_sudo] : ''].filter(Boolean)
+  return [names.join(', '), ...extra].join(' · ')
+}
+
+async function loadCatalog() {
+  try {
+    const data = await auth.api('/api/agent-tokens/installers?tenant_id=0')
+    const SHORT = { windows: 'PowerShell', msi: 'MSI', linux: 'Linux', dsm: 'Synology' }
+    catalog.value = (data.catalog || []).map(c => ({ ...c, short: SHORT[c.id] || c.title }))
+    if (!editing.value) form.installers = defaultInstallers()
+  } catch {
+    catalog.value = []   // aelterer Server: ohne Installer-Auswahl
+  }
 }
 
 function countText(counts = {}, keys = Object.keys(COUNT_LABELS)) {
@@ -372,10 +411,11 @@ async function create() {
   busy.value = true
   try {
     const body = { ...form, slug: form.slug.trim() || null }
+    if (!catalog.value.length) delete body.installers
     const result = await auth.api('/api/tenants', { method: 'POST', body })
     const adopted = Object.values(result.adopted || {}).reduce((a, b) => a + b, 0)
     say(`Mandant „${result.name}“ angelegt` + (adopted ? ` – ${adopted} Einträge übernommen.` : '.'))
-    Object.assign(form, { name: '', slug: '', contact_name: '', contact_email: '', alert_emails: '', adopt_unassigned: false })
+    Object.assign(form, blankForm())
     await refreshAll()
   } catch (e) {
     say(e.message, true)
@@ -386,13 +426,16 @@ async function create() {
 
 function startEdit(item) {
   editing.value = item.id
-  Object.assign(edit, { name: item.name, contact_email: item.contact_email, alert_emails: item.alert_emails })
+  Object.assign(edit, { name: item.name, contact_email: item.contact_email, alert_emails: item.alert_emails,
+    installers: item.installers ? { ...item.installers, offered: [...(item.installers.offered || [])] } : defaultInstallers() })
 }
 
 async function save(item) {
   busy.value = true
   try {
-    await auth.api(`/api/tenants/${item.id}`, { method: 'PUT', body: { ...edit } })
+    const body = { ...edit }
+    if (!catalog.value.length) delete body.installers
+    await auth.api(`/api/tenants/${item.id}`, { method: 'PUT', body })
     editing.value = null
     say('Gespeichert.')
     await refreshAll()
@@ -459,7 +502,7 @@ async function assign() {
   }
 }
 
-onMounted(load)
+onMounted(() => { load(); loadCatalog() })
 </script>
 
 <style scoped>

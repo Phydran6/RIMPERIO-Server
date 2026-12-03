@@ -30,6 +30,9 @@ class Tenant(Base):
     note = Column(Text, default="")
     # Meldungen dieses Mandanten zusaetzlich an diese Adressen (komma-getrennt)
     alert_emails = Column(Text, default="")
+    # Installer, die „Agent hinzufuegen“ fuer diesen Mandanten anbietet, mit
+    # Standort und sudo-Stufe (app/installers.py). Leer = alle, Standard.
+    installers = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
