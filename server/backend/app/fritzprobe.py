@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.01.12.00.00
+# Version:     2026.12.06.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen
@@ -93,14 +93,25 @@ FALLBACK_CONTROL = {
     SVC_HOSTS: "/upnp/control/hosts",
 }
 
+# UPnP-/TR-064-Fehlercodes (errorCode im SOAP-Fault). Achtung: 401 ist hier
+# "Invalid Action" (die Box kennt die Aktion an dieser Adresse nicht), nicht
+# das HTTP-401 der Anmeldung - nur 606 heisst "keine Berechtigung".
 UPNP_ERRORS = {
-    "401": "Aktion nicht erlaubt (fehlt dem Benutzer das Recht „FRITZ!Box Einstellungen“?)",
+    "401": "Aktion unbekannt – die Box kennt sie an dieser Steueradresse nicht",
     "402": "ungültige Angaben",
     "501": "Aktion fehlgeschlagen",
-    "606": "Aktion nicht erlaubt (fehlt dem Benutzer das Recht „FRITZ!Box Einstellungen“?)",
+    "600": "ungültiger Wert",
+    "606": "Aktion nicht erlaubt – angemeldet, aber ohne Berechtigung; fehlt das Recht „FRITZ!Box Einstellungen“?",
+    "713": "Index außerhalb des Bereichs",
     "714": "Eintrag nicht vorhanden",
     "820": "interner Fehler der Box",
+    "866": "zusätzliche Bestätigung an der Box nötig",
+    "867": "zusätzliche Bestätigung an der Box gesperrt",
+    "868": "zusätzliche Bestätigung an der Box läuft bereits",
 }
+# Nur diese Codes heissen "Anmeldung/Berechtigung" - der Rest ist ein
+# gewoehnlicher Fehler, der z. B. nur einen Teil des Zustands betrifft.
+UPNP_AUTH_CODES = {"606", "866", "867", "868"}
 
 
 class FritzError(Exception):
@@ -324,6 +335,21 @@ def parse_hosts(text: str) -> List[dict]:
 # =============================================================================
 # Verbindung zur Box
 # =============================================================================
+def soap_error(action: str, status: int, code: str, text: str, username: str = "") -> FritzError:
+    """Fehler aus einem SOAP-Fault: unsere Deutung plus Code und Originaltext der Box.
+
+    'GetInfo: Aktion nicht erlaubt … [Box: Fehler 606 „Action Not Authorized“, Benutzer „x“]'
+    """
+    meaning = UPNP_ERRORS.get(code, "")
+    box = [f"Fehler {code}" if code else f"HTTP {status}"]
+    if text:
+        box[0] += f" „{text}“"
+    if username and code in UPNP_AUTH_CODES:
+        box.append(f"Benutzer „{username}“")
+    msg = f"{action}: " + (f"{meaning} " if meaning else "") + f"[Box: {', '.join(box)}]"
+    return FritzAuthError(msg) if code in UPNP_AUTH_CODES else FritzError(msg)
+
+
 class FritzBox:
     """Eine Verbindung zur Box - direkt oder ueber den Agent ``via_agent`` (Sonde)."""
 
@@ -375,6 +401,12 @@ class FritzBox:
                              f"({self.desc.get('friendly_name') or 'unbekanntes Gerät'}).")
         return self.desc
 
+    def who(self) -> str:
+        """Welche Box unter der Adresse antwortet: 'FRITZ!Box 6690 Cable (Version 275.08.22) unter fritz.box'."""
+        name = self.desc.get("model") or self.desc.get("friendly_name") or "ein unbekanntes Gerät"
+        ver = self.desc.get("version") or ""
+        return f"{name}" + (f" (Version {ver})" if ver else "") + f" unter {self.host}"
+
     def has(self, service: str) -> bool:
         return service in (self.desc.get("services") or {})
 
@@ -407,10 +439,9 @@ class FritzBox:
         if r.status_code != 200:
             code = _find_text(root, "errorCode") if root is not None else ""
             text = _find_text(root, "errorDescription") if root is not None else ""
-            msg = UPNP_ERRORS.get(code) or text or f"HTTP {r.status_code}"
-            if code in ("401", "606"):
-                raise FritzAuthError(f"{action}: {msg}")
-            raise FritzError(f"{action}: {msg}" + (f" (Fehler {code})" if code else ""))
+            logger.warning("FRITZ!Box %s: %s#%s an %s -> HTTP %s, UPnP-Fehler %s (%s)", self.host,
+                           service, action, ctrl, r.status_code, code or "-", text or "-")
+            raise soap_error(action, r.status_code, code, text, self.username)
         out: Dict[str, str] = {}
         if root is not None:
             for el in root.iter():
@@ -517,7 +548,12 @@ async def connect_box(box: FritzBox) -> FritzBox:
             raise
         except FritzError:
             pass
-    await box.soap(SVC_DEVICEINFO, "GetInfo")
+    try:
+        await box.soap(SVC_DEVICEINFO, "GetInfo")
+    except FritzError as exc:
+        # Wer hat geantwortet? Hilft, wenn unter der Adresse eine andere Box
+        # (Repeater, zweite FRITZ!Box davor) sitzt als gedacht.
+        raise exc.__class__(f"{exc} – geantwortet hat {box.who()}") from exc
     return box
 
 
