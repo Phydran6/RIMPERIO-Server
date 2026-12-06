@@ -156,6 +156,30 @@ class AppFlow(unittest.TestCase):
         ok = self.client.post("/api/auth/sso/app/exchange", json={"code": code, "verifier": verifier})
         self.assertEqual(ok.status_code, 200, ok.text)
 
+    def test_callback_after_tap_redirects_straight_to_app(self):
+        """Mit Fingertipp davor (Sec-Fetch-User: ?1) direkt per 302 in die App."""
+        verifier, challenge = pair()
+        state = sso.flows.start("v", "n", "", challenge)
+
+        async def exchange(_config, _code, st, _base):
+            flow = sso.flows.take(st)
+            return {"_next": "", "_app_challenge": flow["app_challenge"]}
+
+        async def upsert(_db, _config, _claims):
+            return self.user
+
+        with mock.patch.object(routes.sso, "exchange", exchange), \
+                mock.patch.object(routes.sso, "upsert_user", upsert):
+            res = self.client.get("/api/auth/sso/callback", params={"state": state, "code": "abc"},
+                                  headers={"Sec-Fetch-User": "?1"}, follow_redirects=False)
+        self.assertEqual(res.status_code, 302)
+        location = res.headers["location"]
+        self.assertTrue(location.startswith("de.phytech.rimperio://sso?code="), location)
+        self.assertEqual(res.headers["cache-control"], "no-store")
+        code = location.split("code=")[1]
+        ok = self.client.post("/api/auth/sso/app/exchange", json={"code": code, "verifier": verifier})
+        self.assertEqual(ok.status_code, 200, ok.text)
+
     def test_page_escapes_error(self):
         res = routes._back_to_app(error='<script>alert(1)</script>')
         self.assertNotIn(b"<script>", res.body)

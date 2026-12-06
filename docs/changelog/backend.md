@@ -2,6 +2,12 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.15.1 — Rückweg in die App ohne Zwischenseite
+
+### Changed
+- **`GET /api/auth/sso/callback` (App):** Mit `Sec-Fetch-User: ?1` (der Navigation ging ein Fingertipp voraus) antwortet `_back_to_app()` mit `302` direkt auf `de.phytech.rimperio://sso?code=…` (bzw. `?error=…`), `Cache-Control: no-store`. Ohne Fingertipp wie bisher die Seite mit meta refresh und Knopf *Zur App* – Browser sperren den Sprung in ein fremdes Schema ohne Tipp.
+- **Tests:** `tests/test_sso_app.py` (302 mit Fingertipp, Code danach einlösbar).
+
 ## 0.13.0 — FRITZ!Box über den Agent als Sonde
 
 ### Added

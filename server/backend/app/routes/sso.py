@@ -37,7 +37,9 @@ das dasselbe Schema beansprucht, koennte den Schluessel zwar abfangen, aber
 nicht einloesen: dafuer braucht es den Pruefwert, dessen Fingerabdruck
 (``app_challenge``, SHA-256 wie bei PKCE) die App beim Start mitgegeben hat
 und der das Telefon nie verlassen hat. Eingeloest wird ueber
-``POST /api/auth/sso/app/exchange``.
+``POST /api/auth/sso/app/exchange``. Ging dem Rueckweg ein Fingertipp voraus
+(``Sec-Fetch-User: ?1``), leitet der Server direkt per 302 in die App weiter,
+sonst ueber eine kleine Seite mit Knopf (siehe ``_back_to_app``).
 
 **Zweitfaktor.** Wer ueber Single Sign-on kommt, hat den Zweitfaktor bei
 Microsoft schon bestanden (Conditional Access / Entra-MFA). Der RIMPERIO-eigene
@@ -126,15 +128,27 @@ def _challenge_of(verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).decode().rstrip("=")
 
 
-def _back_to_app(**params: str) -> HTMLResponse:
-    """Kleine Seite, die den Browser zurueck in die App schickt.
+def _back_to_app(request: Optional[Request] = None, **params: str):
+    """Schickt den Browser zurueck in die App.
 
-    Bewusst kein 302 direkt auf das App-Schema: manche Browser sperren eine
-    Weiterleitung auf ein fremdes Schema ohne Fingertipp. Die Seite versucht es
-    selbst (meta refresh) und zeigt sonst einen Knopf - ein Tipp genuegt dann.
+    Ging der Navigation ein Fingertipp voraus (Browser sendet
+    ``Sec-Fetch-User: ?1`` - etwa "Anmelden" oder "Angemeldet bleiben?" bei
+    Microsoft, samt der Weiterleitungen danach), leitet der Server direkt per
+    302 auf das App-Schema weiter: das lassen die Browser zu, und die App ist
+    ohne weiteren Tipp wieder vorne.
+
+    Sonst (z. B. automatische Anmeldung ohne Eingabe) eine kleine Seite:
+    manche Browser sperren eine Weiterleitung auf ein fremdes Schema ohne
+    Fingertipp. Die Seite versucht es selbst (meta refresh) und zeigt sonst
+    einen Knopf - ein Tipp genuegt dann.
     """
     from urllib.parse import urlencode
     target = f"{APP_CALLBACK}?{urlencode(params)}"
+    if request is not None and request.headers.get("sec-fetch-user") == "?1":
+        return RedirectResponse(url=target, status_code=302, headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+        })
     t = html.escape(target, quote=True)
     ok = "code" in params
     title = "Angemeldet" if ok else "Anmeldung fehlgeschlagen"
@@ -225,7 +239,7 @@ async def sso_start(request: Request, next: str = Query("", max_length=200),
     config = await sso.load_config(db)
     if not config.get("enabled"):
         if app_challenge:
-            return _back_to_app(error="Single Sign-on ist auf diesem Server nicht eingeschaltet.")
+            return _back_to_app(request, error="Single Sign-on ist auf diesem Server nicht eingeschaltet.")
         raise HTTPException(status_code=404, detail="Single Sign-on ist nicht eingeschaltet.")
 
     try:
@@ -236,7 +250,7 @@ async def sso_start(request: Request, next: str = Query("", max_length=200),
                              message=f"Anmeldung über Single Sign-on nicht möglich: {exc}",
                              actor="anonymous", source_ip=real_client_ip(request), ok=False)
         if app_challenge:
-            return _back_to_app(error=str(exc))
+            return _back_to_app(request, error=str(exc))
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return RedirectResponse(url=flow["url"], status_code=302)
@@ -259,7 +273,7 @@ async def sso_callback(request: Request, code: str = Query(default=""),
 
     def fail(message: str):
         if from_app:
-            return _back_to_app(error=(message or "Unbekannter Fehler")[:300])
+            return _back_to_app(request, error=(message or "Unbekannter Fehler")[:300])
         return RedirectResponse(url=f"/login?sso_error={_short(message)}", status_code=302)
 
     if error:
@@ -299,7 +313,7 @@ async def sso_callback(request: Request, code: str = Query(default=""),
         # App: Einmal-Schluessel, gebunden an den Pruefwert der App. Die
         # Sitzung entsteht erst beim Einloesen (/api/auth/sso/app/exchange).
         handoff = app_handoffs.put(user.id, app_challenge)
-        return _back_to_app(code=handoff)
+        return _back_to_app(request, code=handoff)
 
     # Einmal-Schluessel fuer die Uebergabe an die Oberflaeche.
     handoff = secrets.token_hex(32)
