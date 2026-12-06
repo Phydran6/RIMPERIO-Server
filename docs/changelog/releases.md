@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.15.1 (2026-12-06) – App: Microsoft-Anmeldung springt von selbst zurück
+
+- **Microsoft 365 in der App:** Nach der Anmeldung im Browser leitet der Server jetzt direkt in die App zurück,
+  wenn der letzte Schritt bei Microsoft ein Fingertipp war („Anmelden“, „Angemeldet bleiben?“). Bisher blieb der
+  Browser auf der Seite „Angemeldet – Zurück zur RIMPERIO-App …“ stehen. Ohne Fingertipp (automatische Anmeldung)
+  bleibt es bei der Seite mit dem Knopf *Zur App*. Dazu gehört RIMPERIO-App 0.8.0, deren Rückweg auch dann
+  ankommt, wenn die App zwischendurch beendet wurde.
+
 ## v0.15.0 (2026-12-03) – Remotedesktop im Browser repariert, Installer je Mandant, Mandanten-Umschalter links
 
 ### Remotedesktop im Browser repariert
