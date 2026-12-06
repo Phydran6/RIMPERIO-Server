@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.15.2 (2026-12-06) – FRITZ!Box: Fehlermeldung sagt, was die Box wirklich gemeldet hat
+
+- **FRITZ!Box verbinden:** Lehnt die Box eine TR-064-Abfrage ab, zeigt RIMPERIO jetzt den Fehlercode und den
+  Originaltext der Box, den Benutzer und welche Box unter der Adresse geantwortet hat (Modell, Version, Adresse),
+  z. B. `GetInfo: Aktion nicht erlaubt … [Box: Fehler 606 „Action Not Authorized“, Benutzer „…“] – geantwortet hat
+  FRITZ!Box 6690 Cable (Version 275.08.22) unter fritz.box`. Bisher stand dort nur die Vermutung „fehlt dem Benutzer
+  das Recht FRITZ!Box Einstellungen?“ – auch dann, wenn das gar nicht die Ursache war.
+- **Fehler 401 richtig gedeutet:** Im SOAP-Fehler heißt 401 „Invalid Action“ (die Box kennt die Aktion an dieser
+  Adresse nicht) und nicht „keine Berechtigung“. Er wird nicht mehr als Rechteproblem gemeldet und bricht beim
+  Abfragen des Zustands nicht mehr alles ab, sondern betrifft nur den einen Teil. Als Rechteproblem gelten nur noch
+  606 sowie 866–868 (zusätzliche Bestätigung an der Box).
+
 ## v0.15.1 (2026-12-06) – App: Microsoft-Anmeldung springt von selbst zurück
 
 - **Microsoft 365 in der App:** Nach der Anmeldung im Browser leitet der Server jetzt direkt in die App zurück,

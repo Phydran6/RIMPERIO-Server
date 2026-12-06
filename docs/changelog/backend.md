@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.15.2 — FRITZ!Box: SOAP-Fehler mit Code und Originaltext
+
+### Fixed
+- **`app/fritzprobe.py`:** UPnP-Fehler 401 ist „Invalid Action“, nicht „keine Berechtigung“ – wird jetzt als gewöhnlicher `FritzError` gemeldet (bisher `FritzAuthError`, das in `read_state` den ganzen Zustand abbrach statt nur den einen Teil). `FritzAuthError` nur noch für 606 und 866–868.
+
+### Changed
+- **`soap_error()`:** Meldung = unsere Deutung + `[Box: Fehler <code> „<errorDescription>“, Benutzer „…“]`; Code und Originaltext gehen nicht mehr verloren. Zusätzlich Warnung im Log mit Dienst, Aktion und Steueradresse.
+- **`connect_box()`:** Scheitert `GetInfo`, hängt die Meldung an, welche Box geantwortet hat (`FritzBox.who()`: Modell, Version, Adresse) – falls unter der Adresse ein Repeater oder eine andere Box sitzt.
+- **Tests:** `tests/test_fritzprobe.py` (606 mit Code, Text, Benutzer und Box; 401 kein Anmeldefehler; unbekannter Code behält den Text der Box).
+
 ## 0.15.1 — Rückweg in die App ohne Zwischenseite
 
 ### Changed

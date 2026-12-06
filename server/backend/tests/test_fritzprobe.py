@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.01.12.00.00
+# Version:     2026.12.06.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box ueber einen Agent als Sonde
 #               (app/fritzprobe.py) - ohne Datenbank, ohne Netz
@@ -277,6 +277,54 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(box.username, USER)
         finally:
             await agent.stop()
+
+    async def test_not_authorized_shows_code_and_box(self):
+        box = FakeBox()
+        orig = box.__call__
+
+        def deny(method, url, headers, body):
+            if urlparse(url).path == "/upnp/control/deviceinfo" and headers.get("authorization", "").startswith(
+                    "Digest") and _digest_ok(method, headers["authorization"], PASSWORD):
+                return _resp(500, '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
+                                  '<s:Fault><detail><UPnPError><errorCode>606</errorCode>'
+                                  '<errorDescription>Action Not Authorized</errorDescription></UPnPError>'
+                                  '</detail></s:Fault></s:Body></s:Envelope>')
+            return orig(method, url, headers, body)
+
+        agent = FakeAgent(handler=deny, agent_id=AGENT).start()
+        try:
+            with self.assertRaises(fritzprobe.FritzAuthError) as cm:
+                async with fritzprobe.FritzBox("fritz.box", USER, PASSWORD, via_agent=AGENT) as b:
+                    await fritzprobe.connect_box(b)
+            msg = str(cm.exception)
+            self.assertIn("Fehler 606", msg)
+            self.assertIn("Action Not Authorized", msg)
+            self.assertIn(f"Benutzer „{USER}“", msg)
+            self.assertIn("FRITZ!Box 6690 Cable", msg)
+            self.assertIn("unter fritz.box", msg)
+        finally:
+            await agent.stop()
+
+
+class SoapErrorTest(unittest.TestCase):
+    def test_invalid_action_is_no_auth_error(self):
+        e = fritzprobe.soap_error("GetInfo", 500, "401", "Invalid Action")
+        self.assertNotIsInstance(e, fritzprobe.FritzAuthError)
+        self.assertIn("Aktion unbekannt", str(e))
+        self.assertIn("Fehler 401", str(e))
+        self.assertIn("Invalid Action", str(e))
+        self.assertNotIn("Recht", str(e))
+
+    def test_not_authorized_is_auth_error(self):
+        e = fritzprobe.soap_error("GetInfo", 500, "606", "Action Not Authorized", "Philipp")
+        self.assertIsInstance(e, fritzprobe.FritzAuthError)
+        self.assertIn("Fehler 606", str(e))
+        self.assertIn("Benutzer „Philipp“", str(e))
+
+    def test_unknown_code_keeps_box_text(self):
+        e = fritzprobe.soap_error("Foo", 500, "999", "Something")
+        self.assertEqual(str(e), "Foo: [Box: Fehler 999 „Something“]")
+        self.assertEqual(str(fritzprobe.soap_error("Foo", 503, "", "")), "Foo: [Box: HTTP 503]")
 
 
 if __name__ == "__main__":
