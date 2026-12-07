@@ -87,6 +87,8 @@ CAPABILITIES = [
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
     "fritzbox",          # /api/fritzbox - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
                          # Zustand, Internet, WLAN, Heimnetz, Neustart, Update, Wake-on-LAN
+    "fritzbox-full",     # ab 0.16.0: Oberflaeche der Box im Browser (POST /{id}/web), Protokolle und
+                         # Anrufliste, WLAN, Portfreigaben, alle TR-064-Aktionen, Konfigurationssicherung
     "backup-jobs",       # /api/backups - Backup-Bereich: Auftraege, Laeufe, jetzt sichern
     "vault",             # /api/vault - Zugangsdaten in Vaultwarden
 ]

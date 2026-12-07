@@ -396,7 +396,7 @@ async def run_action(fritz_id: int, data: ActionIn, db: AsyncSession = Depends(g
 # Protokolle: Ereignisprotokoll (gespeichert) und Anrufliste (live)
 # =============================================================================
 @router.get("/{fritz_id}/logs")
-async def logs(fritz_id: int, limit: int = Query(200, ge=1, le=1000), level: str = Query("", max_length=20),
+async def logs(fritz_id: int, limit: int = Query(200, ge=1, le=1000), level: str = Query("", max_length=100),
                source: str = Query("", max_length=100), q: str = Query("", max_length=200),
                before_id: Optional[int] = Query(None), db: AsyncSession = Depends(get_db),
                _: User = Depends(get_current_user)) -> dict:
