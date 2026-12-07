@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.16.0 — FRITZ!Box: Weboberfläche, Protokolle, Einstellungen, Konfigurationssicherung
+
+### Added
+- **`app/fritzweb.py` – Weboberfläche der Box im Browser:** Sitzung je Klick (`POST /api/fritzbox/{id}/web`: Anmeldung an der Box mit dem hinterlegten Benutzer, Schlüssel in der Adresse, Einmal-Code), `GET /api/fritzbox/web/{schluessel}/__rimperio/start` tauscht den Code gegen ein Cookie nur für diesen Pfad (HttpOnly, SameSite=Strict). Alles unter `/api/fritzbox/web/{schluessel}/…` geht über die Sonde an die Box; Service Worker (`__rimperio/sw.js`) und Umschreiben von HTML/CSS/JS legen Verweise mit `/` in den Sitzungspfad, `Location` ebenso, Cookies der Box bleiben am Server. Statische Dateien je Box und FRITZ!OS-Stand im Zwischenspeicher (64 MB, 1 h). 30 min ohne Anfrage bzw. 8 h, dann Abmeldung an der Box. CSP der Box-Seiten: Verbindungen und Formulare nur zu RIMPERIO.
+- **`app/fritzprobe.py`:** `parse_scpd()` und `FritzBox.catalog()` (alle Dienste und Aktionen aus den SCPD-Beschreibungen), `call()` für jede beschriebene Aktion (nur bekannte Eingaben), `export_config()` (`DeviceConfig#X_AVM-DE_GetConfigFile`, Datei über die Sonde, Ersatzadresse wenn die Box ihre eigene IP nennt), `call_list()` (`X_AVM-DE_OnTel#GetCallList`), Portfreigaben (`GetGenericPortMappingEntry`, `AddPortMapping`, `DeletePortMapping` auf dem verbundenen WAN-Dienst), WLAN (`GetInfo`, `GetChannelInfo`, `GetBeaconAdvertisement`, `GetSecurityKeys`, `SetSSID`, `SetSecurityKeys`, `SetChannel`, `SetBeaconAdvertisement`, `SetEnable`).
+- **API:** `GET /{id}/logs`, `GET /{id}/calls`, `GET|PUT /{id}/wlan[/{n}]`, `GET|POST /{id}/ports`, `POST /{id}/ports/delete`, `GET|POST /{id}/tr064`, `POST /{id}/export`, `GET /{id}/export-password`, `GET /{id}/backups`, `POST|GET|DELETE /{id}/web`.
+- **Backup-Auftrag `fritz_config`** (`app/backupjobs.py`): Konfiguration als `.export` an den Ort des Auftrags; `run_fritz_config_before_update()` vor `action("update")`.
+- **Spalte `fritz_devices.export_secret_id`** (Kennwort der .export-Dateien im Tresor, `ALTER TABLE … ADD COLUMN IF NOT EXISTS` in `fritzprobe.ensure_schema`). Bleibt beim Entfernen der Box im Tresor – alte Sicherungen brauchen es.
+- **Tests:** `tests/test_fritzweb.py` (SCPD, Anrufliste, Export mit Ersatzadresse, Portfreigaben, WLAN, Umschreiben, Sitzung mit Einmal-Code und Cookie, Zwischenspeicher, Wege im echten FastAPI).
+
+### Changed
+- **`SecurityHeadersMiddleware`:** unter `/api/fritzbox/web/` `X-Frame-Options: SAMEORIGIN` statt `DENY` und die eigene `Referrer-Policy` der Box-Seiten.
+- **`FritzBox.soap()`:** UPnP-Fehler 713/714 (Ende einer Liste) nur noch als Info im Log.
+
 ## 0.15.2 — FRITZ!Box: SOAP-Fehler mit Code und Originaltext
 
 ### Fixed

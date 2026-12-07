@@ -24,7 +24,52 @@ HTTPS-Verbindung zum Server zurück.
 | **Ereignisprotokoll** | landet in den **Logs** unter einer eigenen Gerätezeile (Art „FRITZ!Box“), eingestuft nach Ereignis-ID | Weboberfläche `data.lua` (Ersatz: TR-064 `GetDeviceLog`) |
 
 Aktionen (nur Administratoren): **Neustart** (Wort `NEUSTART`), **FRITZ!OS-Update einspielen**
-(Wort `UPDATE`), **Wake-on-LAN** für ein Gerät aus dem Heimnetz.
+(Wort `UPDATE`, vorher läuft ein vorhandener Backup-Auftrag der Box), **Wake-on-LAN** für ein Gerät aus dem Heimnetz.
+
+## Alles, was die Box kann
+
+Die Detailseite hat fünf Reiter und oben den Knopf **Oberfläche der Box öffnen**.
+
+| Wo | Was |
+|---|---|
+| **Oberfläche der Box öffnen** | die komplette Weboberfläche der Box in einem neuen Fenster – jede Einstellung, jede Seite, wie im eigenen Netz (Administratoren) |
+| **Protokolle** | Ereignisprotokoll (Filter nach Stufe, Bereich, Text; „Jetzt von der Box holen“) und **Anrufliste** live von der Box |
+| **Einstellungen** | WLAN je Funknetz (an/aus, Name, Schlüssel, Kanal, sichtbar), **Portfreigaben** (anlegen, an/aus, entfernen) |
+| **Sicherung** | Konfiguration sichern und herunterladen, Kennwort der Sicherung, Backup-Aufträge und Läufe, Wiederherstellen |
+| **Alle Funktionen** | jede Funktion, die die Box über TR-064 anbietet – aus ihrer eigenen Beschreibung, mit Formular |
+
+### Oberfläche der Box
+
+RIMPERIO meldet sich mit dem hinterlegten Benutzer an und öffnet die Startseite der Box unter
+`/api/fritzbox/web/<sitzung>/`. Alles läuft über die Sonde – es braucht keinen offenen Port, kein MyFRITZ! und
+kein VPN. Weil jede Anfrage über den Agent geht, laden Seiten etwas langsamer als im eigenen Netz; Skripte und
+Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
+
+- Die Adresse gilt nur in dem Browser, in dem sie geöffnet wurde (Cookie nur für diesen Pfad, Startcode einmalig,
+  60 Sekunden). Wer sie aus dem Verlauf kopiert, kommt nicht hinein.
+- 30 Minuten ohne Klick (spätestens nach 8 Stunden) ist die Sitzung zu, RIMPERIO meldet sich an der Box ab.
+  Entfernen der Box beendet offene Sitzungen sofort.
+- Erscheint trotzdem die Anmeldeseite der Box: Benutzer wie hinterlegt, das Kennwort steht im Tresor.
+- Eine Anfrage über die Sonde darf höchstens 32 MB groß sein. Eine FRITZ!OS-Datei von Hand hochladen
+  (*System → Update → FRITZ!OS-Datei*) geht darum nicht – dafür *FRITZ!OS-Update einspielen* in RIMPERIO nutzen.
+- Der Browser braucht HTTPS (oder `localhost`) für den Service Worker, der die Anfragen der Box-Seiten umleitet.
+  Ohne ihn schreibt RIMPERIO die Verweise selbst um – das deckt die meisten, aber nicht alle Seiten ab.
+- Die Seiten der Box laufen im Browser unter der Adresse von RIMPERIO. Darum nur für Administratoren, nur für
+  Boxen, die das Konto ohnehin sieht (Mandant), jede Sitzung im Systemtagebuch, und Verbindungen der Box-Seiten
+  nur zurück zu RIMPERIO (CSP).
+
+### Konfigurationssicherung
+
+- **Sofort:** *Sicherung → Jetzt sichern und herunterladen* – dieselbe `.export`-Datei wie *System → Sicherung*
+  an der Box (TR-064 `DeviceConfig#X_AVM-DE_GetConfigFile`).
+- **Regelmäßig:** *Backup → Aufträge → Neu → FRITZ!Box-Konfiguration* (oder *Sicherung → Backup-Auftrag anlegen*):
+  Zeitplan, Ort außerhalb von RIMPERIO (NAS, SFTP, S3), Aufbewahrung, Verschlüsselung wie jeder Backup-Auftrag.
+  Vor einem FRITZ!OS-Update aus RIMPERIO läuft er automatisch.
+- **Kennwort der Sicherung:** Zugangsdaten in der Datei sind damit verschlüsselt. RIMPERIO legt es beim ersten
+  Sichern an und verwahrt es im Tresor („FRITZ!Box … · Sicherung“); es bleibt dort, auch wenn die Box entfernt wird.
+- **Wiederherstellen:** Datei herunterladen (Backup-Läufe entschlüsseln dabei), *Oberfläche der Box öffnen →
+  System → Sicherung → Wiederherstellen*, Kennwort der Sicherung eingeben. Die Box verlangt dabei meist eine
+  Bestätigung direkt am Gerät – das geht nur vor Ort.
 
 Meldungen: *FRITZ!Box meldet ein Problem* (nicht erreichbar, Leitung nicht synchron,
 Internet getrennt – Standard an) und *FRITZ!OS-Update verfügbar* (Standard aus), unter
@@ -77,5 +122,15 @@ n8n-Sammler (`server/n8n/rimperio.json`) liefert weiterhin nur das Ereignisproto
 | `POST /api/fritzbox/{id}/refresh` | jetzt lesen (Admin) |
 | `POST /api/fritzbox/{id}/action` | `{action: reboot|update|wake, confirm, mac}` (Admin) |
 | `DELETE /api/fritzbox/{id}` | entfernen; die Logs bleiben (Admin) |
+| `GET /api/fritzbox/{id}/logs` | Ereignisprotokoll, gespeichert (`limit`, `level`, `source`, `q`, `before_id`) |
+| `GET /api/fritzbox/{id}/calls` | Anrufliste live von der Box (Admin) |
+| `GET /api/fritzbox/{id}/wlan` · `PUT …/wlan/{n}` | Funknetze lesen (`?keys=true` mit Schlüssel) bzw. `{enabled, ssid, passphrase, channel, visible}` ändern (Admin) |
+| `GET /api/fritzbox/{id}/ports` · `POST …/ports` · `POST …/ports/delete` | Portfreigaben lesen, anlegen/ändern, entfernen (Admin) |
+| `GET /api/fritzbox/{id}/tr064` · `POST …/tr064` | alle TR-064-Dienste und -Aktionen; `{service, action, args, confirm}` ausführen (Admin) |
+| `POST /api/fritzbox/{id}/export` | Konfiguration als `.export`-Datei (Admin) |
+| `GET /api/fritzbox/{id}/export-password` | Kennwort der Sicherungen (Admin, im Systemtagebuch) |
+| `GET /api/fritzbox/{id}/backups` | Backup-Aufträge der Box und ihre Läufe |
+| `POST /api/fritzbox/{id}/web` | Weboberfläche öffnen: Startadresse (60 s gültig) (Admin) |
+| `GET /api/fritzbox/{id}/web` · `DELETE …/web` | offene Sitzungen ansehen bzw. beenden (Admin) |
 
 Mandanten: Eine Box gehört dem Mandanten ihrer Sonde; Mandanten-Konten sehen nur ihre eigenen.

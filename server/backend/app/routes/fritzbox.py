@@ -1,10 +1,12 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.01.12.00.00
+# Version:     2026.12.07.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
-#               (Geraete -> FRITZ!Box)
+#               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,
+#               Portfreigaben, alle TR-064-Aktionen, Konfigurationssicherung und
+#               die Weboberflaeche der Box im Browser
 # ==============================================================================
 """
 `/api/fritzbox/…` - lesen darf jeder angemeldete Benutzer, einrichten, aendern,
@@ -18,19 +20,25 @@ Einrichten:
 2. ``POST /api/fritzbox/search`` mit ``via_agent_id`` - der Agent fragt in
    seinem Netz nach (fritz.box, Gateway, 192.168.178.1). Oder ``host`` angeben.
 3. ``POST /api/fritzbox/connect`` - anmelden, Zustand lesen, speichern.
+
+Danach (Detailseite): Ereignisprotokoll und Anrufliste, WLAN und
+Portfreigaben, jede TR-064-Aktion der Box (``/tr064``), Konfiguration als
+.export-Datei (``/export``, Backup-Auftrag "FRITZ!Box-Konfiguration") und die
+komplette Weboberflaeche der Box (``/web``, siehe app/fritzweb.py).
 """
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import fritzprobe, journal, relay, vault
+from .. import fritzprobe, fritzweb, journal, relay, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import Agent, FritzDevice, User
+from ..models import Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, Log, User
 
 router = APIRouter(prefix="/api/fritzbox", tags=["FRITZ!Box"])
 
@@ -67,6 +75,37 @@ class ActionIn(BaseModel):
     action: str = Field(pattern="^(reboot|update|wake)$")
     confirm: str = Field(default="", description="reboot: 'NEUSTART', update: 'UPDATE'")
     mac: str = Field(default="", max_length=17, description="wake: MAC-Adresse des Geräts")
+
+
+class Tr064In(BaseModel):
+    service: str = Field(min_length=1, max_length=200)
+    action: str = Field(min_length=1, max_length=120)
+    args: Dict[str, Any] = Field(default_factory=dict)
+    confirm: bool = Field(default=False, description="Pflicht bei Aktionen, die etwas ändern")
+
+
+class WlanIn(BaseModel):
+    enabled: Optional[bool] = None
+    ssid: Optional[str] = Field(default=None, min_length=1, max_length=32)
+    passphrase: Optional[str] = Field(default=None, min_length=8, max_length=63)
+    channel: Optional[int] = Field(default=None, ge=0, le=233)
+    visible: Optional[bool] = None
+
+
+class PortIn(BaseModel):
+    external_port: int = Field(ge=1, le=65535)
+    protocol: str = Field(pattern="^(TCP|UDP)$")
+    internal_client: str = Field(pattern=r"^\d{1,3}(\.\d{1,3}){3}$")
+    internal_port: int = Field(ge=1, le=65535)
+    description: str = Field(default="", max_length=64)
+    enabled: bool = True
+    remote_host: str = Field(default="", max_length=64)
+
+
+class PortDel(BaseModel):
+    external_port: int = Field(ge=1, le=65535)
+    protocol: str = Field(pattern="^(TCP|UDP)$")
+    remote_host: str = Field(default="", max_length=64)
 
 
 def _bad(exc: Exception) -> HTTPException:
@@ -179,6 +218,113 @@ async def connect(data: ConnectIn, db: AsyncSession = Depends(get_db), user: Use
     return (await _with_agents(db, [out]))[0]
 
 
+# =============================================================================
+# Weboberflaeche der Box im Browser (app/fritzweb.py)
+# =============================================================================
+def _web_session(request: Request, key: str) -> "fritzweb.WebSession":
+    try:
+        return fritzweb.get(key, request.cookies.get(fritzweb.COOKIE, ""))
+    except fritzweb.WebError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+_JS_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'"}
+
+
+@router.get("/web/{key}/__rimperio/start", include_in_schema=False)
+async def web_start(key: str, request: Request, code: str = Query("", max_length=100)) -> Response:
+    try:
+        s = fritzweb.redeem(key, code)
+    except fritzweb.WebError as exc:
+        return HTMLResponse(f"<!DOCTYPE html><meta charset=utf-8><p>{exc}</p>", status_code=403,
+                            headers={"Content-Security-Policy": "default-src 'none'"})
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    resp = HTMLResponse(fritzweb.start_page(s), headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+                                   "frame-ancestors 'self'"})
+    resp.set_cookie(fritzweb.COOKIE, s.bind, path=s.prefix, httponly=True, samesite="strict",
+                    secure=(proto == "https"), max_age=fritzweb.MAX_SECONDS)
+    return resp
+
+
+@router.get("/web/{key}/__rimperio/{name}", include_in_schema=False)
+async def web_asset(key: str, name: str, request: Request) -> Response:
+    s = _web_session(request, key)
+    if name == "boot.js":
+        return Response(fritzweb.BOOT_JS, media_type="application/javascript", headers=_JS_HEADERS)
+    if name == "shim.js":
+        return Response(fritzweb.SHIM_JS, media_type="application/javascript", headers=_JS_HEADERS)
+    if name == "sw.js":
+        # Der Service Worker reicht Anfragen weiter - dafuer braucht er connect-src.
+        return Response(fritzweb.SW_JS, media_type="application/javascript",
+                        headers={**_JS_HEADERS, "Content-Security-Policy": "default-src 'none'; connect-src 'self'",
+                                 "Service-Worker-Allowed": s.prefix})
+    raise HTTPException(status_code=404, detail="Unbekannt.")
+
+
+@router.post("/web/{key}/__rimperio/close", include_in_schema=False)
+async def web_close(key: str, request: Request) -> dict:
+    _web_session(request, key)
+    await fritzweb.close(key)
+    return {"status": "ok"}
+
+
+@router.api_route("/web/{key}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+                  include_in_schema=False)
+async def web_proxy(key: str, path: str, request: Request) -> Response:
+    s = _web_session(request, key)
+    body = await request.body()
+    try:
+        status, headers, content = await fritzweb.forward(s, request.method, path, request.url.query,
+                                                          dict(request.headers), body)
+    except fritzweb.WebError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except fritzprobe.FritzError as exc:
+        return HTMLResponse(f"<!DOCTYPE html><meta charset=utf-8><p>{str(exc).replace('<', '&lt;')}</p>",
+                            status_code=502, headers={"Content-Security-Policy": "default-src 'none'"})
+    resp = Response(content=b"" if request.method == "HEAD" else content, status_code=status)
+    for k, v in headers:
+        resp.headers.append(k, v)
+    return resp
+
+
+@router.post("/{fritz_id}/web")
+async def web_open(fritz_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Weboberflaeche der Box oeffnen: anmelden, Sitzung anlegen, Startadresse."""
+    d = await _get(db, fritz_id)
+    try:
+        u, pw = await fritzprobe._credentials(db, d)
+        s = await fritzweb.open_session(fritz_id=d.id, fritz_name=d.name, firmware=d.firmware or "", host=d.host,
+                                        web_port=d.web_port, tr064_port=d.tr064_port,
+                                        via_agent_id=d.via_agent_id, username=u, password=pw,
+                                        actor=user.username)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    journal.fire(category="rmm", event="fritzbox.web", actor=user.username,
+                 message=f"Weboberfläche der FRITZ!Box „{d.name}“ geöffnet.")
+    return {"url": f"{s.prefix}__rimperio/start?code={s.code}", "expires_in_seconds": fritzweb.CODE_SECONDS,
+            "idle_seconds": fritzweb.IDLE_SECONDS}
+
+
+@router.get("/{fritz_id}/web")
+async def web_sessions(fritz_id: int, db: AsyncSession = Depends(get_db),
+                       _: User = Depends(get_current_admin)) -> List[dict]:
+    d = await _get(db, fritz_id)
+    return fritzweb.active(d.id)
+
+
+@router.delete("/{fritz_id}/web")
+async def web_close_all(fritz_id: int, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_admin)) -> dict:
+    d = await _get(db, fritz_id)
+    n = await fritzweb.close_for(d.id)
+    if n:
+        journal.fire(category="rmm", event="fritzbox.web", actor=user.username,
+                     message=f"Weboberfläche der FRITZ!Box „{d.name}“: {n} Sitzung(en) beendet.")
+    return {"closed": n}
+
+
 @router.get("/{fritz_id}")
 async def detail(fritz_id: int, db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
     d = await _get(db, fritz_id)
@@ -213,6 +359,8 @@ async def delete(fritz_id: int, keep_secret: bool = Query(False), db: AsyncSessi
                  user: User = Depends(get_current_admin)) -> dict:
     d = await _get(db, fritz_id)
     sid, name = d.secret_id, d.name
+    await fritzweb.close_for(d.id)
+    fritzweb.clear_cache(d.id)
     await db.delete(d)
     await db.commit()
     if sid and not keep_secret:
@@ -242,3 +390,180 @@ async def run_action(fritz_id: int, data: ActionIn, db: AsyncSession = Depends(g
         return await fritzprobe.action(db, d, data.action, user.username, mac=data.mac)
     except (fritzprobe.FritzError, vault.VaultError) as exc:
         raise _bad(exc) from exc
+
+
+# =============================================================================
+# Protokolle: Ereignisprotokoll (gespeichert) und Anrufliste (live)
+# =============================================================================
+@router.get("/{fritz_id}/logs")
+async def logs(fritz_id: int, limit: int = Query(200, ge=1, le=1000), level: str = Query("", max_length=20),
+               source: str = Query("", max_length=100), q: str = Query("", max_length=200),
+               before_id: Optional[int] = Query(None), db: AsyncSession = Depends(get_db),
+               _: User = Depends(get_current_user)) -> dict:
+    """Ereignisprotokoll der Box, wie RIMPERIO es gespeichert hat (neueste zuerst)."""
+    d = await _get(db, fritz_id)
+    if not d.log_agent_id:
+        return {"items": [], "device_id": None, "more": False}
+    stmt = select(Log).where(Log.agent_id == d.log_agent_id)
+    if level:
+        stmt = stmt.where(Log.level.in_([x for x in level.split(",") if x]))
+    if source:
+        stmt = stmt.where(Log.source == source)
+    if q.strip():
+        stmt = stmt.where(Log.message.ilike(f"%{q.strip()}%"))
+    if before_id:
+        stmt = stmt.where(Log.id < before_id)
+    rows = (await db.execute(stmt.order_by(desc(Log.timestamp), desc(Log.id)).limit(limit + 1))).scalars().all()
+    items = [{"id": r.id, "timestamp": fritzprobe._iso(r.timestamp), "level": r.level, "source": r.source,
+              "message": r.message, "event_id": (r.extra_data or {}).get("event_id"),
+              "group": (r.extra_data or {}).get("group")} for r in rows[:limit]]
+    return {"items": items, "device_id": d.log_agent_id, "more": len(rows) > limit}
+
+
+@router.get("/{fritz_id}/calls")
+async def calls(fritz_id: int, limit: int = Query(200, ge=1, le=999), db: AsyncSession = Depends(get_db),
+                _: User = Depends(get_current_admin)) -> List[dict]:
+    d = await _get(db, fritz_id)
+    try:
+        return await fritzprobe.calls(db, d, limit)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+
+
+# =============================================================================
+# Einstellungen: WLAN, Portfreigaben
+# =============================================================================
+@router.get("/{fritz_id}/wlan")
+async def wlan(fritz_id: int, keys: bool = Query(False), db: AsyncSession = Depends(get_db),
+               user: User = Depends(get_current_admin)) -> List[dict]:
+    d = await _get(db, fritz_id)
+    try:
+        out = await fritzprobe.wlan(db, d, with_keys=keys)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    if keys:
+        journal.fire(category="rmm", event="fritzbox.wlan_keys", actor=user.username,
+                     message=f"FRITZ!Box „{d.name}“: WLAN-Schlüssel angezeigt.")
+    return out
+
+
+@router.put("/{fritz_id}/wlan/{n}")
+async def set_wlan(fritz_id: int, n: int, data: WlanIn, db: AsyncSession = Depends(get_db),
+                   user: User = Depends(get_current_admin)) -> dict:
+    if not 1 <= n <= 4:
+        raise HTTPException(status_code=422, detail="WLAN 1 bis 4.")
+    d = await _get(db, fritz_id)
+    changes = {k: v for k, v in data.model_dump().items() if k in data.model_fields_set and v is not None}
+    if not changes:
+        raise HTTPException(status_code=422, detail="Nichts zu ändern.")
+    try:
+        msg = await fritzprobe.set_wlan(db, d, n, user.username, **changes)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    return {"status": "ok", "message": msg}
+
+
+@router.get("/{fritz_id}/ports")
+async def ports(fritz_id: int, db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> dict:
+    d = await _get(db, fritz_id)
+    try:
+        return await fritzprobe.ports(db, d)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+
+
+@router.post("/{fritz_id}/ports")
+async def set_port(fritz_id: int, data: PortIn, db: AsyncSession = Depends(get_db),
+                   user: User = Depends(get_current_admin)) -> dict:
+    d = await _get(db, fritz_id)
+    try:
+        msg = await fritzprobe.set_port(db, d, data.model_dump(), user.username)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    return {"status": "ok", "message": msg}
+
+
+@router.post("/{fritz_id}/ports/delete")
+async def delete_port(fritz_id: int, data: PortDel, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_admin)) -> dict:
+    d = await _get(db, fritz_id)
+    try:
+        msg = await fritzprobe.delete_port(db, d, data.remote_host, data.external_port, data.protocol, user.username)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    return {"status": "ok", "message": msg}
+
+
+# =============================================================================
+# Alles, was TR-064 kann
+# =============================================================================
+@router.get("/{fritz_id}/tr064")
+async def tr064_catalog(fritz_id: int, fresh: bool = Query(False), db: AsyncSession = Depends(get_db),
+                        _: User = Depends(get_current_admin)) -> List[dict]:
+    d = await _get(db, fritz_id)
+    try:
+        return await fritzprobe.catalog(db, d, fresh=fresh)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+
+
+@router.post("/{fritz_id}/tr064")
+async def tr064_call(fritz_id: int, data: Tr064In, db: AsyncSession = Depends(get_db),
+                     user: User = Depends(get_current_admin)) -> dict:
+    d = await _get(db, fritz_id)
+    if not fritzprobe.is_readonly(data.action) and not data.confirm:
+        raise HTTPException(status_code=422, detail=f"{data.action} ändert etwas an der Box – bitte bestätigen.")
+    try:
+        res = await fritzprobe.call(db, d, data.service, data.action, data.args, user.username)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    return {"status": "ok", "result": res}
+
+
+# =============================================================================
+# Konfigurationssicherung
+# =============================================================================
+@router.post("/{fritz_id}/export")
+async def export(fritz_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> Response:
+    """Konfiguration jetzt sichern und als .export-Datei herunterladen."""
+    d = await _get(db, fritz_id)
+    try:
+        data = await fritzprobe.export_config(db, d, actor=user.username)
+    except (fritzprobe.FritzError, vault.VaultError) as exc:
+        raise _bad(exc) from exc
+    return Response(data, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{fritzprobe.export_name(d)}"',
+                             "Cache-Control": "no-store"})
+
+
+@router.get("/{fritz_id}/export-password")
+async def export_password(fritz_id: int, db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_admin)) -> dict:
+    """Kennwort der .export-Dateien (zum Wiederherstellen an der Box)."""
+    d = await _get(db, fritz_id)
+    try:
+        pw = await fritzprobe.export_password(db, d)
+    except vault.VaultError as exc:
+        raise _bad(exc) from exc
+    journal.fire(category="backup", event="fritzbox.export_password", actor=user.username,
+                 message=f"FRITZ!Box „{d.name}“: Kennwort der Sicherungen angezeigt.")
+    return {"password": pw, "secret_id": d.export_secret_id}
+
+
+@router.get("/{fritz_id}/backups")
+async def backups(fritz_id: int, db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
+    """Backup-Auftraege dieser Box und ihre letzten Laeufe."""
+    from .. import backupjobs as bj
+    d = await _get(db, fritz_id)
+    jobs = [j for j in (await db.execute(select(BackupJob).where(BackupJob.kind == "fritz_config"))).scalars().all()
+            if (j.source or {}).get("fritz_id") == d.id]
+    runs = []
+    if jobs:
+        runs = (await db.execute(select(BackupRun).where(BackupRun.job_id.in_([j.id for j in jobs]))
+                                 .order_by(desc(BackupRun.started_at)).limit(20))).scalars().all()
+    out = []
+    for j in jobs:
+        target = await db.get(BackupTarget, j.target_id) if j.target_id else None
+        out.append({**bj.public_job(j, target), "running": bj.running(j.id)})
+    return {"jobs": out,
+            "runs": [bj.public_run(r) for r in runs], "export_secret_id": d.export_secret_id}

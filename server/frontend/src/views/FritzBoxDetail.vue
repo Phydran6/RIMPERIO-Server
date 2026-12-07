@@ -1,11 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.01.12.00.00
+     Version:     2026.12.07.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
-                   Geraete im Heimnetz (Wake-on-LAN), Ereignisprotokoll,
-                   Neustart, FRITZ!OS-Update, Sonde und Einstellungen.
+                   Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
+                   Sonde und Einstellungen; Reiter Protokolle (Ereignisse,
+                   Anrufliste), Einstellungen (WLAN, Portfreigaben), Sicherung
+                   (.export) und Alle Funktionen (TR-064); dazu die komplette
+                   Weboberflaeche der Box im Browser.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -24,6 +27,8 @@
           · gelesen {{ fmtAgo(b.last_ok_at) }}</p>
       </div>
       <div v-if="b && auth.isAdmin" class="rmm-actions">
+        <button class="btn btn-primary btn-sm" :disabled="busy || webBusy" title="Die komplette Oberfläche der Box – jede Einstellung, über die Sonde" @click="openWeb">
+          {{ webBusy ? 'Melde an …' : 'Oberfläche der Box öffnen' }}</button>
         <button class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh"><AppIcon name="refresh" :size="15" /> Neu lesen</button>
         <button class="btn btn-secondary btn-sm" :disabled="busy" @click="confirmAction('reboot')"><AppIcon name="power" :size="15" /> Neustart</button>
         <button class="btn btn-ghost btn-sm" @click="openEdit">Einstellungen</button>
@@ -32,10 +37,21 @@
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
+    <p v-if="webUrl" class="rmm-note">Der Browser hat das neue Fenster blockiert.
+      <a :href="webUrl" target="_blank" rel="opener" @click="webUrl = ''">Oberfläche der Box hier öffnen</a> (gilt eine Minute).</p>
     <p v-if="b?.last_error" class="rmm-note is-error">{{ b.last_error }}
       <button v-if="auth.isAdmin" class="btn btn-secondary btn-sm" style="margin-left:.5rem" @click="openEdit(true)">Neu anmelden</button></p>
 
-    <template v-if="b">
+    <nav v-if="b" class="rmm-tabs">
+      <button v-for="t in tabs" :key="t.key" :class="{ 'is-active': tab === t.key }" @click="setTab(t.key)">{{ t.label }}</button>
+    </nav>
+
+    <FritzLogs v-if="b && tab === 'logs'" :box="b" @refreshed="b = $event" />
+    <FritzSettings v-if="b && tab === 'settings' && auth.isAdmin" :box="b" @open-web="openWeb" />
+    <FritzBackup v-if="b && tab === 'backup'" :box="b" @open-web="openWeb" />
+    <FritzTr064 v-if="b && tab === 'functions' && auth.isAdmin" :box="b" @open-web="openWeb" />
+
+    <template v-if="b && tab === 'overview'">
       <section v-if="b.problems.length" class="card">
         <div class="card-header"><h2 class="card-title">Probleme</h2></div>
         <div class="card-body"><ul class="fd-list">
@@ -97,7 +113,10 @@
             <template v-else>
               <p>Wird bei jeder Abfrage übernommen{{ st.logs ? ` – zuletzt ${st.logs.new} neue Einträge, ${st.logs.via === 'web' ? 'mit Ereignis-ID über die Weboberfläche' : 'ohne Ereignis-ID über TR-064'}` : '' }}.</p>
               <p v-if="st.errors?.logs" class="rmm-note is-error">{{ st.errors.logs }}</p>
-              <router-link class="btn btn-secondary btn-sm" :to="`/devices/${encodeURIComponent(b.name)}`">Logs der Box ansehen</router-link>
+              <div class="rmm-actions">
+                <button class="btn btn-secondary btn-sm" @click="setTab('logs')">Protokoll ansehen</button>
+                <router-link class="btn btn-ghost btn-sm" :to="`/devices/${encodeURIComponent(b.name)}`">In den Logs</router-link>
+              </div>
             </template>
           </div>
         </section>
@@ -186,6 +205,10 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import FritzBackup from '../components/fritz/FritzBackup.vue'
+import FritzLogs from '../components/fritz/FritzLogs.vue'
+import FritzSettings from '../components/fritz/FritzSettings.vue'
+import FritzTr064 from '../components/fritz/FritzTr064.vue'
 import { fmtAgo, fmtRate, fmtUptime } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -199,7 +222,37 @@ const busy = ref(false)
 const ask = ref(null)
 const edit = ref(null)
 const onlyActive = ref(true)
+const webBusy = ref(false)
+const webUrl = ref('')
 let timer = null
+
+const tabs = computed(() => [
+  { key: 'overview', label: 'Übersicht' },
+  { key: 'logs', label: 'Protokolle' },
+  ...(auth.isAdmin ? [{ key: 'settings', label: 'Einstellungen' }] : []),
+  { key: 'backup', label: 'Sicherung' },
+  ...(auth.isAdmin ? [{ key: 'functions', label: 'Alle Funktionen' }] : []),
+])
+const tab = ref(tabs.value.some(t => t.key === route.query.tab) ? String(route.query.tab) : 'overview')
+function setTab(key) {
+  tab.value = key
+  router.replace({ query: { ...route.query, tab: key === 'overview' ? undefined : key } })
+}
+
+// Komplette Weboberflaeche der Box (app/fritzweb.py): Fenster gleich beim Klick
+// oeffnen - nach dem await wuerde der Browser es als Popup blockieren.
+async function openWeb() {
+  error.value = ''; webUrl.value = ''
+  const w = window.open('', '_blank')
+  webBusy.value = true
+  try {
+    const r = await auth.api(`/api/fritzbox/${route.params.id}/web`, { method: 'POST' })
+    if (w && !w.closed) { w.location.href = r.url } else { webUrl.value = r.url }
+  } catch (e) {
+    if (w) w.close()
+    error.value = e.message
+  } finally { webBusy.value = false }
+}
 
 const STATUS = {
   ok: ['badge-success', 'in Ordnung'], warning: ['badge-warning', 'Hinweis'], critical: ['badge-danger', 'kritisch'],

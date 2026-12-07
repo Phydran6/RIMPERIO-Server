@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.02.10.00.00
+# Version:     2026.12.07.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -78,10 +78,14 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         except Exception:
             pass
         response: Response = await call_next(request)
+        # Die Weboberflaeche einer FRITZ!Box (app/fritzweb.py) ist eine Seite mit
+        # eigenen Rahmen - sie setzt ihre Kopfzeilen selbst (SAMEORIGIN, CSP).
+        boxweb = request.url.path.startswith("/api/fritzbox/web/")
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Frame-Options"] = "SAMEORIGIN" if boxweb else "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
-        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        if not (boxweb and "referrer-policy" in response.headers):
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         # API-Antworten sind Daten, keine Seiten. Eine strenge CSP sorgt dafuer,
         # dass ein direkt aufgerufener Endpunkt nie als Dokument mit Skripten

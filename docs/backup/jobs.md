@@ -32,6 +32,7 @@ Art SMB, Server = IP des NAS, Freigabe `Backup`, Unterordner `rimperio`.
 | **RIMPERIO-Server** | Sicherung der gewählten Bereiche (wie unter *Sicherung*) | ✓ |
 | **Ordner auf einem Rechner** | Linux, Windows, **Raspberry Pi**: der Agent packt die Ordner als `tar.gz` und schickt sie per HTTPS an RIMPERIO; verschlüsselt wird beim Empfang | ✓ |
 | **NAS-Konfiguration** | DSM-Konfiguration als `.dss` (Benutzer, Freigaben, Einstellungen) – klein, ideal vor Updates | ✓ |
+| **FRITZ!Box-Konfiguration** | Konfiguration der Box als `.export` (wie *System → Sicherung*), über die Sonde; läuft automatisch vor einem FRITZ!OS-Update aus RIMPERIO. Kennwort der Datei im Tresor, siehe [FRITZ!Box](../rmm/fritzbox.md#konfigurationssicherung) | ✓ |
 | **Hyper Backup auf dem NAS** | Aufgabe auf dem NAS anstoßen und das Ergebnis abwarten; Ziel und Versionen regelt Hyper Backup | (Hyper Backup) |
 | **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS | (Proxmox) |
 

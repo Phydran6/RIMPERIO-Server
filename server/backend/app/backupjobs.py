@@ -20,6 +20,7 @@ Drei Begriffe:
   files       Ordner auf einem Rechner mit Agent (Linux, Windows, Raspberry Pi)
   nas_config  Konfiguration eines Synology-NAS (.dss)
   nas_task    Hyper-Backup-Aufgabe auf dem NAS anstossen und ueberwachen
+  fritz_config Konfiguration einer FRITZ!Box (.export, ueber die Sonde)
   pve         Proxmox-VM/-Container per vzdump auf einen Proxmox-Speicher
   ==========  ===============================================================
 
@@ -70,8 +71,8 @@ from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import journal, vault
-from .models import (Agent, BackupJob, BackupRun, BackupTarget, Command, NasDevice, PveHost, PveLink,
-                     Setting, StoredSecret)
+from .models import (Agent, BackupJob, BackupRun, BackupTarget, Command, FritzDevice, NasDevice, PveHost,
+                     PveLink, Setting, StoredSecret)
 
 logger = logging.getLogger("rimperio.backupjobs")
 
@@ -88,6 +89,7 @@ KINDS = {
     "files": "Ordner auf einem Rechner",
     "nas_config": "NAS-Konfiguration",
     "nas_task": "Hyper Backup auf dem NAS",
+    "fritz_config": "FRITZ!Box-Konfiguration",
     "pve": "Proxmox-VM/-Container (vzdump)",
 }
 TARGET_KINDS = {"smb": "SMB-Freigabe (NAS, Windows)", "s3": "Cloud-Speicher (S3)",
@@ -647,6 +649,9 @@ async def describe_source(db: AsyncSession, job: BackupJob) -> str:
         n = await db.get(NasDevice, src.get("nas_id")) if src.get("nas_id") else None
         name = n.name if n else f"NAS {src.get('nas_id')}"
         return name + (f" · Aufgabe {src.get('task_name') or src.get('task_id')}" if job.kind == "nas_task" else "")
+    if job.kind == "fritz_config":
+        f = await db.get(FritzDevice, src.get("fritz_id")) if src.get("fritz_id") else None
+        return f.name if f else f"FRITZ!Box {src.get('fritz_id')}"
     if job.kind == "pve":
         h = await db.get(PveHost, src.get("host_id")) if src.get("host_id") else None
         return f"{h.name if h else 'Proxmox'} · {src.get('guest_type', 'qemu')} {src.get('vmid')} ({src.get('node')})" + \
@@ -713,7 +718,7 @@ async def _execute(job_id: int, run_id: int) -> None:
         run = await db.get(BackupRun, run_id)
         try:
             handler = {"rimperio": _run_rimperio, "files": _run_files, "nas_config": _run_nas_config,
-                       "nas_task": _run_nas_task, "pve": _run_pve}.get(job.kind)
+                       "nas_task": _run_nas_task, "pve": _run_pve, "fritz_config": _run_fritz_config}.get(job.kind)
             if handler is None:
                 raise BackupError(f"Unbekannte Art: {job.kind}")
             await handler(db, job, run)
@@ -884,6 +889,41 @@ async def run_nas_config_before_update(db: AsyncSession, nas: NasDevice) -> Opti
     if job is None:
         return None
     run_id = await start(job.id, "vor NAS-Update", trigger="schedule")
+    task = _active.get(job.id)
+    if task:
+        await asyncio.wait_for(task, timeout=600)
+    run = await db.get(BackupRun, run_id)
+    await db.refresh(run)
+    if run.status != "done":
+        raise BackupError(run.error or "Konfigurationssicherung fehlgeschlagen")
+    return run.location
+
+
+# --- FRITZ!Box-Konfiguration -------------------------------------------------
+async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
+    from . import fritzprobe
+    dev = await db.get(FritzDevice, (job.source or {}).get("fritz_id"))
+    if dev is None:
+        raise BackupError("Die FRITZ!Box gibt es nicht mehr.")
+    _log(run, f"Konfiguration von „{dev.name}“ wird geholt …")
+    try:
+        data = await fritzprobe.export_config(db, dev, actor=run.created_by or "Zeitplan")
+    except fritzprobe.FritzError as exc:
+        raise BackupError(str(exc)) from exc
+    run.detail = {"fritz_id": dev.id, "firmware": dev.firmware, "model": dev.model,
+                  "export_secret_id": dev.export_secret_id}
+    _log(run, "Das Kennwort der .export-Datei liegt im Tresor („FRITZ!Box … · Sicherung“).")
+    await _store_bytes_or_file(db, job, run, data=data, ext="export", content="fritzbox-export")
+
+
+async def run_fritz_config_before_update(db: AsyncSession, dev: FritzDevice) -> Optional[str]:
+    """Vor einem FRITZ!OS-Update: vorhandenen Konfigurations-Auftrag laufen lassen (und abwarten)."""
+    jobs = (await db.execute(select(BackupJob).where(BackupJob.kind == "fritz_config",
+                                                     BackupJob.enabled.is_(True)))).scalars().all()
+    job = next((j for j in jobs if (j.source or {}).get("fritz_id") == dev.id and j.target_id), None)
+    if job is None:
+        return None
+    run_id = await start(job.id, "vor FRITZ!OS-Update", trigger="schedule")
     task = _active.get(job.id)
     if task:
         await asyncio.wait_for(task, timeout=600)

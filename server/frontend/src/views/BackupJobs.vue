@@ -4,7 +4,7 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Auftraege: WAS gesichert wird, WANN und WOHIN.
                    RIMPERIO selbst, Ordner auf Rechnern (auch Raspberry Pi),
-                   NAS-Konfiguration, Hyper Backup, Proxmox-VMs.
+                   NAS-Konfiguration, Hyper Backup, Proxmox-VMs, FRITZ!Box-Konfiguration.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -126,6 +126,16 @@
             <p v-else class="is-wide rmm-muted">RIMPERIO startet die Aufgabe auf dem NAS und wartet auf das Ergebnis. Ziel, Versionierung und Verschlüsselung
               stellt Hyper Backup selbst ein.</p>
           </template>
+          <template v-if="form.kind === 'fritz_config'">
+            <label class="is-wide">FRITZ!Box
+              <select v-model.number="form.source.fritz_id" class="select">
+                <option :value="null">— wählen —</option>
+                <option v-for="f in fritzList" :key="f.id" :value="f.id">{{ f.name }} ({{ f.model || f.host }})</option>
+              </select></label>
+            <p class="is-wide rmm-muted">Die Konfiguration der Box (.export: Internet, WLAN, Telefonie, Heimnetz, Benutzer) – wie
+              <em>System → Sicherung</em> an der Box. RIMPERIO holt sie über die Sonde; das Kennwort der Datei liegt im Tresor.
+              Vor jedem FRITZ!OS-Update aus RIMPERIO läuft der Auftrag automatisch.</p>
+          </template>
           <template v-if="form.kind === 'pve'">
             <label>Proxmox-Host
               <select v-model.number="form.source.host_id" class="select">
@@ -197,6 +207,7 @@ const localJobs = computed(() => jobs.value.filter(j => j.target && j.target.kin
 const ov = ref({})
 const agents = ref([])
 const nasList = ref([])
+const fritzList = ref([])
 const pveHosts = ref([])
 const scopes = ref([])
 const tasks = ref([])
@@ -211,7 +222,8 @@ const guestKey = ref('')
 let timer = null
 
 const KINDS = { rimperio: 'RIMPERIO-Server (Datenbank, Einstellungen)', files: 'Ordner auf einem Rechner (Linux, Windows, Raspberry Pi)',
-  nas_config: 'NAS-Konfiguration (Synology .dss)', nas_task: 'Hyper Backup auf dem NAS anstoßen und überwachen', pve: 'Proxmox-VM/-Container (vzdump)' }
+  nas_config: 'NAS-Konfiguration (Synology .dss)', nas_task: 'Hyper Backup auf dem NAS anstoßen und überwachen', pve: 'Proxmox-VM/-Container (vzdump)',
+  fritz_config: 'FRITZ!Box-Konfiguration (.export)' }
 const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], running: ['badge-primary', 'läuft'],
   waiting: ['badge-primary', 'wartet auf Rechner'], deleted: ['badge-neutral', 'entfernt'] }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -225,6 +237,7 @@ const suggestName = computed(() => {
   const f = form.value
   if (!f) return ''
   if (f.kind === 'files') return (selectedAgent.value?.hostname || 'Rechner') + ' – Ordner'
+  if (f.kind === 'fritz_config') return (fritzList.value.find(x => x.id === f.source.fritz_id)?.name || 'FRITZ!Box') + ' – Konfiguration'
   if (f.kind === 'nas_config') return (nasList.value.find(n => n.id === f.source.nas_id)?.name || 'NAS') + ' – Konfiguration'
   if (f.kind === 'nas_task') return (nasList.value.find(n => n.id === f.source.nas_id)?.name || 'NAS') + ' – ' + (f.source.task_name || 'Hyper Backup')
   if (f.kind === 'pve') return 'Proxmox ' + (f.source.vmid || '')
@@ -261,9 +274,10 @@ async function load() {
 }
 async function loadRefs() {
   const tasksList = [auth.api('/api/rmm/agents').catch(() => []), auth.api('/api/nas').catch(() => []),
-    auth.api('/api/patching/pve/hosts').catch(() => []), auth.api('/api/backup/overview').catch(() => ({ scopes: [] }))]
-  const [a, n, p, b] = await Promise.all(tasksList)
-  agents.value = a; nasList.value = n; pveHosts.value = p; scopes.value = b.scopes || []
+    auth.api('/api/patching/pve/hosts').catch(() => []), auth.api('/api/backup/overview').catch(() => ({ scopes: [] })),
+    auth.api('/api/fritzbox').catch(() => [])]
+  const [a, n, p, b, fz] = await Promise.all(tasksList)
+  agents.value = a; nasList.value = n; pveHosts.value = p; scopes.value = b.scopes || []; fritzList.value = fz
 }
 async function loadTasks() {
   tasks.value = []
@@ -277,7 +291,7 @@ function taskName() {
 }
 
 function blank(kind = 'rimperio') {
-  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '' },
+  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null },
     target_id: usableTargets.value[0]?.id ?? null, encrypt: true, own_key: false,
     schedule: { type: 'daily', time: '02:30', days: [6], every_hours: 6, tz: 'Europe/Berlin' },
     keep_last: 14, keep_days: 0, max_age_hours: 0, enabled: true, note: '' }
@@ -292,9 +306,10 @@ async function openForm(j, preset) {
   } else {
     form.value = blank(preset?.kind)
     if (preset?.nas) form.value.source.nas_id = Number(preset.nas)
+    if (preset?.fritz) form.value.source.fritz_id = Number(preset.fritz)
     if (preset?.agent) form.value.source.agent_uid = String(preset.agent)
     if (preset?.task) { form.value.source.task_id = isNaN(Number(preset.task)) ? preset.task : Number(preset.task); form.value.source.task_name = preset.task_name || '' }
-    if (preset?.kind === 'nas_config') form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '02:00' }
+    if (['nas_config', 'fritz_config'].includes(preset?.kind)) form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '02:00' }
   }
   pathsText.value = (form.value.source.paths || []).join('\n')
   excludesText.value = (form.value.source.excludes || []).join('\n')
@@ -344,7 +359,7 @@ function onKey(e) { if (e.key === 'Escape' && form.value) form.value = null }
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   await load()
-  if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent })
+  if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz })
 })
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(timer) })
 </script>

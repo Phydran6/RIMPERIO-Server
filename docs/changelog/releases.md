@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.16.0 (2026-12-07) – FRITZ!Box: komplette Oberfläche, Protokolle, Einstellungen, Konfig-Sicherung
+
+- **Oberfläche der Box öffnen:** Auf der Detailseite einer FRITZ!Box öffnet ein Klick die komplette Weboberfläche der
+  Box in einem neuen Fenster – jede Einstellung, die die Box kennt, über die Sonde, ohne offenen Port, ohne MyFRITZ!,
+  ohne VPN. RIMPERIO meldet sich dabei selbst mit dem hinterlegten Benutzer an. Die Sitzung gilt nur in diesem
+  Browser, endet nach 30 Minuten ohne Klick (spätestens nach 8 Stunden) und steht im Systemtagebuch.
+- **Protokolle:** Reiter *Protokolle* mit dem Ereignisprotokoll der Box (Filter nach Stufe, Bereich, Text; „Jetzt von
+  der Box holen“) und der **Anrufliste** live von der Box (verpasst, eingehend, ausgehend, abgewiesen).
+- **Einstellungen direkt in RIMPERIO:** WLAN je Funknetz (an/aus, Name, Schlüssel, Kanal, sichtbar) und
+  **Portfreigaben** (anlegen, an/aus, entfernen).
+- **Alle Funktionen (TR-064):** jede Funktion, die die Box über TR-064 anbietet – aus ihrer eigenen Beschreibung, mit
+  Formular. Lesen ändert nichts; alles andere fragt nach und steht im Systemtagebuch.
+- **Konfigurationssicherung:** „Jetzt sichern und herunterladen“ (.export wie *System → Sicherung* an der Box) und
+  die neue Auftragsart **FRITZ!Box-Konfiguration** unter *Backup → Aufträge* (Zeitplan, Ort, Aufbewahrung,
+  Verschlüsselung). Das Kennwort der Sicherung legt RIMPERIO an und verwahrt es im Tresor. Vor einem FRITZ!OS-Update
+  aus RIMPERIO läuft der Auftrag automatisch.
+
 ## v0.15.2 (2026-12-06) – FRITZ!Box: Fehlermeldung sagt, was die Box wirklich gemeldet hat
 
 - **FRITZ!Box verbinden:** Lehnt die Box eine TR-064-Abfrage ab, zeigt RIMPERIO jetzt den Fehlercode und den

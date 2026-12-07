@@ -999,6 +999,9 @@ class FritzDevice(Base):
     last_ok_at = Column(DateTime, nullable=True)
     last_error = Column(Text, nullable=True)
     last_log_at = Column(DateTime, nullable=True)
+    # Kennwort der Konfigurationssicherungen (.export) im Tresor - ohne es nimmt
+    # die Box eine Sicherung nicht wieder an.
+    export_secret_id = Column(Integer, ForeignKey("stored_secrets.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

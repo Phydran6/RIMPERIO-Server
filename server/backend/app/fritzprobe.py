@@ -1,10 +1,12 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.06.23.30.00
+# Version:     2026.12.07.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
-#               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen
+#               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
+#               WLAN, Portfreigaben, Anrufliste, alle TR-064-Aktionen (Katalog),
+#               Konfigurationssicherung (.export)
 # ==============================================================================
 """
 FRITZ!Box ansprechen - ueber einen RIMPERIO-Agent als Sonde.
@@ -44,9 +46,10 @@ import hashlib
 import logging
 import re
 import xml.etree.ElementTree as ET
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 import httpx
@@ -81,6 +84,9 @@ SVC_WANIP = "urn:dslforum-org:service:WANIPConnection:1"
 SVC_WANPPP = "urn:dslforum-org:service:WANPPPConnection:1"
 SVC_HOSTS = "urn:dslforum-org:service:Hosts:1"
 SVC_WLAN = "urn:dslforum-org:service:WLANConfiguration:{n}"
+SVC_ONTEL = "urn:dslforum-org:service:X_AVM-DE_OnTel:1"
+# Kennzeichen einer Konfigurationssicherung der Box (erste Zeile der .export-Datei)
+EXPORT_MARK = b"CONFIGURATION EXPORT"
 
 # Feste Steueradressen der FRITZ!Box - falls /tr64desc.xml etwas nicht nennt.
 FALLBACK_CONTROL = {
@@ -91,6 +97,7 @@ FALLBACK_CONTROL = {
     SVC_WANIP: "/upnp/control/wanipconnection1",
     SVC_WANPPP: "/upnp/control/wanpppconn1",
     SVC_HOSTS: "/upnp/control/hosts",
+    SVC_ONTEL: "/upnp/control/x_contact",
 }
 
 # UPnP-/TR-064-Fehlercodes (errorCode im SOAP-Fault). Achtung: 401 ist hier
@@ -188,6 +195,7 @@ def parse_description(text: str) -> dict:
     """``/tr64desc.xml``: Modell, Version und die Steueradressen der Dienste."""
     root = _xml(text)
     services: Dict[str, str] = {}
+    scpd: Dict[str, str] = {}
     for svc in root.iter():
         if _local(svc.tag) != "service":
             continue
@@ -195,12 +203,15 @@ def parse_description(text: str) -> dict:
         ctrl = _find_text(svc, "controlURL")
         if stype and ctrl and stype not in services:
             services[stype] = ctrl
+            url = _find_text(svc, "SCPDURL")
+            if url:
+                scpd[stype] = url
     friendly = _find_text(root, "friendlyName")
     model = _find_text(root, "modelName") or _find_text(root, "modelDescription")
     version = _find_text(root, "Display") or _find_text(root, "modelNumber")
     manufacturer = _find_text(root, "manufacturer")
     return {"friendly_name": friendly, "model": model, "version": version, "manufacturer": manufacturer,
-            "services": services}
+            "services": services, "scpd": scpd}
 
 
 def is_fritzbox(desc: dict) -> bool:
@@ -332,6 +343,97 @@ def parse_hosts(text: str) -> List[dict]:
     return out
 
 
+def parse_scpd(text: str) -> dict:
+    """Dienstbeschreibung (SCPD) eines TR-064-Dienstes: Aktionen mit Ein- und
+    Ausgaben, dazu Typ und erlaubte Werte der Zustandsvariablen."""
+    root = _xml(text)
+    vars_: Dict[str, dict] = {}
+    for sv in root.iter():
+        if _local(sv.tag) != "stateVariable":
+            continue
+        name = ""
+        info: dict = {"type": "string", "default": "", "allowed": []}
+        for c in sv:
+            tag = _local(c.tag)
+            if tag == "name":
+                name = (c.text or "").strip()
+            elif tag == "dataType":
+                info["type"] = (c.text or "string").strip()
+            elif tag == "defaultValue":
+                info["default"] = (c.text or "").strip()
+            elif tag == "allowedValueList":
+                info["allowed"] = [(v.text or "").strip() for v in c if _local(v.tag) == "allowedValue"]
+            elif tag == "allowedValueRange":
+                info["range"] = {_local(v.tag): (v.text or "").strip() for v in c}
+        if name:
+            vars_[name] = info
+    actions: List[dict] = []
+    for act in root.iter():
+        if _local(act.tag) != "action":
+            continue
+        name = ""
+        args_in: List[dict] = []
+        args_out: List[dict] = []
+        for c in act:
+            tag = _local(c.tag)
+            if tag == "name":
+                name = (c.text or "").strip()
+            elif tag == "argumentList":
+                for a in c:
+                    if _local(a.tag) != "argument":
+                        continue
+                    f = {_local(x.tag): (x.text or "").strip() for x in a}
+                    var = vars_.get(f.get("relatedStateVariable", ""), {})
+                    arg = {"name": f.get("name", ""), "type": var.get("type", "string"),
+                           "allowed": var.get("allowed", []), "default": var.get("default", "")}
+                    (args_out if f.get("direction", "in").lower() == "out" else args_in).append(arg)
+        if name:
+            actions.append({"name": name, "in": args_in, "out": args_out, "readonly": is_readonly(name)})
+    actions.sort(key=lambda a: (not a["readonly"], a["name"].lower()))
+    return {"actions": actions}
+
+
+def is_readonly(action: str) -> bool:
+    """Liest die Aktion nur? (Get…, X_AVM-DE_Get…) - alles andere aendert etwas."""
+    bare = re.sub(r"^X_(AVM-DE_|AVM_)?", "", action or "")
+    return bare.startswith("Get")
+
+
+CALL_TYPES = {"1": "eingehend", "2": "verpasst", "3": "ausgehend", "9": "eingehend (aktiv)",
+              "10": "abgewiesen", "11": "ausgehend (aktiv)"}
+
+
+def parse_call_list(text: str, tz: str = BOX_TZ) -> List[dict]:
+    """Anrufliste (``X_AVM-DE_OnTel#GetCallList``, XML)."""
+    root = _xml(text)
+    out: List[dict] = []
+    for call in root.iter():
+        if _local(call.tag) != "Call":
+            continue
+        f = {_local(c.tag): (c.text or "").strip() for c in call}
+        date, _, time_ = (f.get("Date") or "").partition(" ")
+        ts = _box_time(date, (time_ + ":00") if time_.count(":") == 1 else time_, tz) if date else None
+        typ = f.get("Type", "")
+        incoming = typ in ("1", "2", "9", "10")
+        out.append({"id": _int(f.get("Id")), "type": typ, "type_label": CALL_TYPES.get(typ, typ),
+                    "timestamp": _iso(ts.replace(tzinfo=None)) if ts else None,
+                    "number": f.get("Caller") if incoming else f.get("Called"),
+                    "own_number": (f.get("CalledNumber") or f.get("Called")) if incoming
+                    else (f.get("CallerNumber") or f.get("Caller")),
+                    "name": f.get("Name", ""), "device": f.get("Device", ""),
+                    "duration": f.get("Duration", ""), "port": f.get("Port", "")})
+    return out
+
+
+def port_mapping(res: Dict[str, str]) -> dict:
+    """Ein Eintrag aus ``GetGenericPortMappingEntry``."""
+    return {"remote_host": res.get("NewRemoteHost", ""), "external_port": _int(res.get("NewExternalPort")),
+            "protocol": res.get("NewProtocol", ""), "internal_port": _int(res.get("NewInternalPort")),
+            "internal_client": res.get("NewInternalClient", ""), "enabled": _bool(res.get("NewEnabled")),
+            "description": res.get("NewPortMappingDescription", ""),
+            "lease": _int(res.get("NewLeaseDuration")) or 0}
+
+
 # =============================================================================
 # Verbindung zur Box
 # =============================================================================
@@ -439,8 +541,10 @@ class FritzBox:
         if r.status_code != 200:
             code = _find_text(root, "errorCode") if root is not None else ""
             text = _find_text(root, "errorDescription") if root is not None else ""
-            logger.warning("FRITZ!Box %s: %s#%s an %s -> HTTP %s, UPnP-Fehler %s (%s)", self.host,
-                           service, action, ctrl, r.status_code, code or "-", text or "-")
+            # 713/714 = Ende einer Liste (Portfreigaben, Eintraege) - kein Grund zur Warnung
+            logger.log(logging.INFO if code in ("713", "714") else logging.WARNING,
+                       "FRITZ!Box %s: %s#%s an %s -> HTTP %s, UPnP-Fehler %s (%s)", self.host,
+                       service, action, ctrl, r.status_code, code or "-", text or "-")
             raise soap_error(action, r.status_code, code, text, self.username)
         out: Dict[str, str] = {}
         if root is not None:
@@ -535,6 +639,175 @@ class FritzBox:
 
     async def wake(self, mac: str) -> None:
         await self.soap(SVC_HOSTS, "X_AVM-DE_WakeOnLANByMACAddress", {"NewMACAddress": mac})
+
+    # --- Alles, was TR-064 kann (Katalog) --------------------------------------
+    async def catalog(self) -> List[dict]:
+        """Alle Dienste der Box mit ihren Aktionen (aus den SCPD-Beschreibungen)."""
+        assert self._c
+        scpd = self.desc.get("scpd") or {}
+        sem = asyncio.Semaphore(6)
+
+        async def one(stype: str, ctrl: str) -> dict:
+            entry = {"service": stype, "name": stype.split(":")[-2] if stype.count(":") >= 2 else stype,
+                     "version": stype.rsplit(":", 1)[-1], "control": ctrl, "actions": [], "error": None}
+            url = scpd.get(stype)
+            if not url:
+                entry["error"] = "Die Box nennt keine Beschreibung (SCPD)."
+                return entry
+            async with sem:
+                try:
+                    r = await self._c.get(self.tr + (url if url.startswith("/") else "/" + url))
+                    if r.status_code != 200:
+                        raise FritzError(f"HTTP {r.status_code}")
+                    entry["actions"] = parse_scpd(r.text)["actions"]
+                except (httpx.HTTPError, FritzError) as exc:
+                    entry["error"] = str(exc) or exc.__class__.__name__
+            return entry
+
+        items = list((self.desc.get("services") or {}).items())
+        out = await asyncio.gather(*(one(t, c) for t, c in items))
+        return sorted(out, key=lambda e: (e["name"].lower(), e["version"]))
+
+    # --- Konfigurationssicherung ---------------------------------------------
+    async def export_config(self, password: str) -> bytes:
+        """Konfiguration exportieren (wie *System -> Sicherung -> Sichern*).
+
+        TR-064 ``DeviceConfig#X_AVM-DE_GetConfigFile`` legt die Datei auf der Box
+        ab und nennt eine Adresse; von dort holt RIMPERIO sie (ueber die Sonde).
+        Das Kennwort verschluesselt die Zugangsdaten in der Datei - ohne es
+        nimmt die Box die Sicherung spaeter nicht wieder an.
+        """
+        assert self._c
+        res = await self.soap(SVC_DEVICECONFIG, "X_AVM-DE_GetConfigFile", {"NewX_AVM-DE_Password": password})
+        url = res.get("NewX_AVM-DE_ConfigFileUrl", "")
+        if not url:
+            raise FritzError("Die Box nennt keine Adresse für die Sicherung.")
+        tries = [url]
+        u = httpx.URL(url)
+        if u.host != self.host:
+            # Die Box nennt ihre eigene Adresse - von der Sonde aus kann eine andere gelten.
+            tries.append(str(u.copy_with(host=self.host.strip("[]"))))
+        last: Optional[Exception] = None
+        for target in tries:
+            try:
+                r = await self._c.get(target, auth=self._auth, timeout=max(self.timeout, 60.0))
+            except httpx.HTTPError as exc:
+                last = _net_error(f"{self.host} (Sicherung)", exc)
+                continue
+            if r.status_code != 200:
+                last = FritzError(f"Sicherung: HTTP {r.status_code}")
+                continue
+            if EXPORT_MARK not in r.content[:400]:
+                raise FritzError("Die Box hat keine Konfigurationssicherung geliefert.")
+            return r.content
+        raise last or FritzError("Sicherung nicht abholbar.")
+
+    # --- Anrufliste -------------------------------------------------------------
+    async def call_list(self, limit: int = 200) -> List[dict]:
+        assert self._c
+        res = await self.soap(SVC_ONTEL, "GetCallList")
+        url = res.get("NewCallListURL", "")
+        if not url:
+            return []
+        u = httpx.URL(url)
+        if u.host != self.host:
+            u = u.copy_with(host=self.host.strip("[]"))
+        u = u.copy_merge_params({"max": str(max(1, min(limit, 999)))})
+        try:
+            r = await self._c.get(str(u))
+        except httpx.HTTPError as exc:
+            raise _net_error(f"{self.host} (Anrufliste)", exc) from exc
+        if r.status_code != 200:
+            raise FritzError(f"Anrufliste: HTTP {r.status_code}")
+        return parse_call_list(r.text, self.tz)
+
+    # --- Portfreigaben ----------------------------------------------------------
+    def wan_service(self, preferred: str = "") -> str:
+        """Der WAN-Dienst fuer Portfreigaben: der verbundene (PPP oder IP)."""
+        if preferred == "PPP" and self.has(SVC_WANPPP):
+            return SVC_WANPPP
+        if self.has(SVC_WANIP) or not self.desc.get("services"):
+            return SVC_WANIP
+        return SVC_WANPPP
+
+    async def port_mappings(self, service: str, limit: int = 200) -> List[dict]:
+        out: List[dict] = []
+        for i in range(limit):
+            try:
+                res = await self.soap(service, "GetGenericPortMappingEntry", {"NewPortMappingIndex": i})
+            except FritzAuthError:
+                raise
+            except FritzError as exc:
+                if "713" in str(exc) or "714" in str(exc) or i > 0:
+                    break                                    # Ende der Liste
+                raise
+            out.append({**port_mapping(res), "index": i})
+        return out
+
+    async def add_port_mapping(self, service: str, m: dict) -> None:
+        await self.soap(service, "AddPortMapping", {
+            "NewRemoteHost": m.get("remote_host") or "", "NewExternalPort": int(m["external_port"]),
+            "NewProtocol": m["protocol"], "NewInternalPort": int(m["internal_port"]),
+            "NewInternalClient": m["internal_client"], "NewEnabled": 1 if m.get("enabled", True) else 0,
+            "NewPortMappingDescription": m.get("description") or "", "NewLeaseDuration": 0})
+
+    async def delete_port_mapping(self, service: str, remote_host: str, external_port: int, protocol: str) -> None:
+        await self.soap(service, "DeletePortMapping", {"NewRemoteHost": remote_host or "",
+                                                       "NewExternalPort": int(external_port),
+                                                       "NewProtocol": protocol})
+
+    # --- WLAN -------------------------------------------------------------------
+    async def wlan_networks(self, with_keys: bool = False) -> List[dict]:
+        out: List[dict] = []
+        for n in range(1, 5):
+            svc = SVC_WLAN.format(n=n)
+            if self.desc.get("services") and not self.has(svc):
+                continue
+            w, _ = await self.try_soap(svc, "GetInfo")
+            if not w:
+                continue
+            item = {"index": n, "ssid": w.get("NewSSID", ""), "enabled": _bool(w.get("NewEnable")),
+                    "status": w.get("NewStatus", ""), "channel": _int(w.get("NewChannel")),
+                    "standard": w.get("NewStandard", ""), "band": w.get("NewX_AVM-DE_FrequencyBand", ""),
+                    "beacon": w.get("NewBeaconType", ""), "mode": w.get("NewBasicEncryptionModes", ""),
+                    "possible_channels": []}
+            ch, _ = await self.try_soap(svc, "GetChannelInfo")
+            if ch:
+                item["possible_channels"] = [c for c in (ch.get("NewPossibleChannels") or "").split(",") if c]
+            bc, _ = await self.try_soap(svc, "GetBeaconAdvertisement")
+            if bc is not None:
+                item["visible"] = _bool(bc.get("NewBeaconAdvertisementEnabled"))
+            if with_keys:
+                k, _ = await self.try_soap(svc, "GetSecurityKeys")
+                item["passphrase"] = (k or {}).get("NewKeyPassphrase", "")
+            out.append(item)
+        return out
+
+    async def set_wlan(self, n: int, *, enabled: Optional[bool] = None, ssid: Optional[str] = None,
+                       passphrase: Optional[str] = None, channel: Optional[int] = None,
+                       visible: Optional[bool] = None) -> List[str]:
+        svc = SVC_WLAN.format(n=n)
+        done: List[str] = []
+        if ssid is not None:
+            await self.soap(svc, "SetSSID", {"NewSSID": ssid})
+            done.append("Name")
+        if passphrase is not None:
+            cur = await self.soap(svc, "GetSecurityKeys")
+            await self.soap(svc, "SetSecurityKeys", {
+                "NewWEPKey0": cur.get("NewWEPKey0", ""), "NewWEPKey1": cur.get("NewWEPKey1", ""),
+                "NewWEPKey2": cur.get("NewWEPKey2", ""), "NewWEPKey3": cur.get("NewWEPKey3", ""),
+                "NewPreSharedKey": cur.get("NewPreSharedKey", ""), "NewKeyPassphrase": passphrase})
+            done.append("Schlüssel")
+        if channel is not None:
+            await self.soap(svc, "SetChannel", {"NewChannel": channel})
+            done.append("Kanal")
+        if visible is not None:
+            await self.soap(svc, "SetBeaconAdvertisement", {"NewBeaconAdvertisementEnabled": 1 if visible else 0})
+            done.append("Sichtbarkeit")
+        if enabled is not None:
+            await self.soap(svc, "SetEnable", {"NewEnable": 1 if enabled else 0})
+            done.append("an" if enabled else "aus")
+        return done
 
 
 async def connect_box(box: FritzBox) -> FritzBox:
@@ -951,6 +1224,17 @@ async def connect(db: AsyncSession, *, actor: str, host: str, username: str, pas
     return public(dev, detail=True)
 
 
+async def _backup_before_update(db: AsyncSession, dev: FritzDevice) -> str:
+    """Vor dem FRITZ!OS-Update: Backup-Auftrag der Box laufen lassen, falls es einen gibt."""
+    try:
+        from . import backupjobs
+        where = await backupjobs.run_fritz_config_before_update(db, dev)
+        return f" Konfiguration vorher gesichert: {where}." if where else ""
+    except Exception as exc:                                        # defensiv - Update deshalb nicht verhindern
+        logger.warning("FRITZ!Box %s: Sicherung vor dem Update nicht möglich: %s", dev.name, exc)
+        return f" Achtung: Sicherung vorher nicht möglich ({exc})."
+
+
 async def action(db: AsyncSession, dev: FritzDevice, what: str, actor: str, mac: str = "") -> dict:
     """reboot | update | wake"""
     user, pw = await _credentials(db, dev)
@@ -960,8 +1244,9 @@ async def action(db: AsyncSession, dev: FritzDevice, what: str, actor: str, mac:
             await box.reboot()
             text = f"FRITZ!Box „{dev.name}“ wird neu gestartet."
         elif what == "update":
+            saved = await _backup_before_update(db, dev)
             await box.start_update()
-            text = f"FRITZ!OS-Update auf „{dev.name}“ gestartet (die Box startet danach neu)."
+            text = f"FRITZ!OS-Update auf „{dev.name}“ gestartet (die Box startet danach neu)." + saved
         elif what == "wake":
             if not re.match(r"^[0-9a-fA-F]{2}([:-][0-9a-fA-F]{2}){5}$", mac or ""):
                 raise FritzError("Ungültige MAC-Adresse.")
@@ -971,6 +1256,147 @@ async def action(db: AsyncSession, dev: FritzDevice, what: str, actor: str, mac:
             raise FritzError("Unbekannte Aktion.")
     journal.fire(category="rmm", event=f"fritzbox.{what}", actor=actor, message=text)
     return {"status": "ok", "message": text}
+
+
+# -----------------------------------------------------------------------------
+# Einstellungen, Katalog, Sicherung (Detailseite)
+# -----------------------------------------------------------------------------
+@asynccontextmanager
+async def opened(db: AsyncSession, dev: FritzDevice) -> AsyncIterator[FritzBox]:
+    """Angemeldete Verbindung zur Box (TR-064 beschrieben, Benutzer bekannt)."""
+    user, pw = await _credentials(db, dev)
+    async with _box_for(dev, user, pw) as box:
+        await box.describe()
+        if not box.username:
+            try:
+                await box.login()
+            except FritzAuthError:
+                raise
+            except FritzError:
+                pass
+        yield box
+
+
+# Katalog je Box und FRITZ!OS-Stand - die Beschreibungen aendern sich nur mit einem Update.
+_catalogs: Dict[Tuple[int, str], List[dict]] = {}
+
+
+async def catalog(db: AsyncSession, dev: FritzDevice, fresh: bool = False) -> List[dict]:
+    key = (dev.id, dev.firmware or "")
+    if not fresh and key in _catalogs:
+        return _catalogs[key]
+    async with opened(db, dev) as box:
+        cat = await box.catalog()
+    for k in [k for k in _catalogs if k[0] == dev.id]:
+        _catalogs.pop(k, None)
+    _catalogs[key] = cat
+    return cat
+
+
+async def call(db: AsyncSession, dev: FritzDevice, service: str, action_name: str, args: Dict[str, Any],
+               actor: str) -> Dict[str, str]:
+    """Eine beliebige TR-064-Aktion - nur, was die Box selbst beschreibt."""
+    cat = await catalog(db, dev)
+    svc = next((s for s in cat if s["service"] == service), None)
+    if svc is None:
+        raise FritzError(f"Die Box kennt den Dienst {service} nicht.")
+    act = next((a for a in svc["actions"] if a["name"] == action_name), None)
+    if act is None:
+        raise FritzError(f"Der Dienst {svc['name']} kennt die Aktion {action_name} nicht.")
+    allowed = {a["name"] for a in act["in"]}
+    unknown = set(args) - allowed
+    if unknown:
+        raise FritzError(f"Unbekannte Angaben für {action_name}: {', '.join(sorted(unknown))}")
+    send = {a["name"]: args.get(a["name"], a.get("default") or "") for a in act["in"]}
+    async with opened(db, dev) as box:
+        res = await box.soap(service, action_name, send)
+    if not act["readonly"]:
+        journal.fire(category="rmm", event="fritzbox.tr064", actor=actor,
+                     message=f"FRITZ!Box „{dev.name}“: {svc['name']}#{action_name} ausgeführt.")
+    return res
+
+
+async def export_password(db: AsyncSession, dev: FritzDevice, create: bool = True) -> Optional[str]:
+    """Kennwort der Konfigurationssicherungen (im Tresor, beim ersten Mal erzeugt)."""
+    if dev.export_secret_id:
+        try:
+            return (await vault.get(db, dev.export_secret_id)).get("password", "")
+        except vault.VaultError:
+            if not create:
+                raise
+    if not create:
+        return None
+    import secrets as _secrets
+    pw = _secrets.token_urlsafe(18)
+    secret = await vault.put(db, secret_id=None, kind="fritzbox_export", name=f"FRITZ!Box {dev.name} · Sicherung",
+                             username="Kennwort der .export-Datei", password=pw, uri=f"http://{dev.host}",
+                             notes=f"Kennwort der Konfigurationssicherungen von „{dev.name}“ "
+                                   "(System → Sicherung → Wiederherstellen). Nicht löschen!")
+    dev.export_secret_id = secret.id
+    await db.commit()
+    return pw
+
+
+def export_name(dev: FritzDevice) -> str:
+    model = re.sub(r"[^A-Za-z0-9._-]+", "_", dev.model or "FRITZ.Box").strip("_") or "FRITZ.Box"
+    return f"{model}_{datetime.utcnow().strftime('%Y-%m-%d_%H%M')}.export"
+
+
+async def export_config(db: AsyncSession, dev: FritzDevice, actor: str = "system") -> bytes:
+    """Konfigurationssicherung der Box (Inhalt der .export-Datei)."""
+    pw = await export_password(db, dev)
+    async with opened(db, dev) as box:
+        data = await box.export_config(pw or "")
+    journal.fire(category="backup", event="fritzbox.export", actor=actor,
+                 message=f"FRITZ!Box „{dev.name}“: Konfiguration gesichert ({len(data) // 1024} KB).")
+    return data
+
+
+async def wlan(db: AsyncSession, dev: FritzDevice, with_keys: bool = False) -> List[dict]:
+    async with opened(db, dev) as box:
+        return await box.wlan_networks(with_keys=with_keys)
+
+
+async def set_wlan(db: AsyncSession, dev: FritzDevice, n: int, actor: str, **changes: Any) -> str:
+    async with opened(db, dev) as box:
+        done = await box.set_wlan(n, **changes)
+    text = f"FRITZ!Box „{dev.name}“: WLAN {n} geändert ({', '.join(done) or 'nichts'})."
+    journal.fire(category="rmm", event="fritzbox.wlan", actor=actor, message=text)
+    return text
+
+
+def _wan_pref(dev: FritzDevice) -> str:
+    return ((dev.state or {}).get("wan") or {}).get("connection_type") or ""
+
+
+async def ports(db: AsyncSession, dev: FritzDevice) -> dict:
+    async with opened(db, dev) as box:
+        svc = box.wan_service(_wan_pref(dev))
+        items = await box.port_mappings(svc)
+    return {"service": svc.split(":")[-2], "items": items}
+
+
+async def set_port(db: AsyncSession, dev: FritzDevice, m: dict, actor: str) -> str:
+    async with opened(db, dev) as box:
+        await box.add_port_mapping(box.wan_service(_wan_pref(dev)), m)
+    text = (f"FRITZ!Box „{dev.name}“: Portfreigabe {m['protocol']} {m['external_port']} → "
+            f"{m['internal_client']}:{m['internal_port']} {'an' if m.get('enabled', True) else 'aus'}.")
+    journal.fire(category="rmm", event="fritzbox.port", actor=actor, message=text)
+    return text
+
+
+async def delete_port(db: AsyncSession, dev: FritzDevice, remote_host: str, external_port: int, protocol: str,
+                      actor: str) -> str:
+    async with opened(db, dev) as box:
+        await box.delete_port_mapping(box.wan_service(_wan_pref(dev)), remote_host, external_port, protocol)
+    text = f"FRITZ!Box „{dev.name}“: Portfreigabe {protocol} {external_port} entfernt."
+    journal.fire(category="rmm", event="fritzbox.port", actor=actor, message=text)
+    return text
+
+
+async def calls(db: AsyncSession, dev: FritzDevice, limit: int = 200) -> List[dict]:
+    async with opened(db, dev) as box:
+        return await box.call_list(limit)
 
 
 # -----------------------------------------------------------------------------
@@ -1015,11 +1441,14 @@ async def tick() -> None:
 
 
 async def ensure_schema() -> None:
+    from sqlalchemy import text
     from .database import Base, engine
     from .models import FRITZ_TABLES, VAULT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + FRITZ_TABLES))
+            # Spalten, die nach der ersten Fassung dazukamen
+            await conn.execute(text("ALTER TABLE fritz_devices ADD COLUMN IF NOT EXISTS export_secret_id INTEGER"))
         logger.info("FRITZ!Box-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("FRITZ!Box-Schema nicht angelegt: %s", exc)
