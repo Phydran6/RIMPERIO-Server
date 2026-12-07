@@ -37,7 +37,7 @@ Jedes Update bekommt zwei Eigenschaften – sie gelten für Betriebssystem-Updat
 |---|---|---|
 | **Normal** | läuft immer von selbst, ohne Rückfrage | gewöhnliche Pakete, Container-Neubauten, Defender-Definitionen |
 | **Wichtig** | läuft von selbst – Freigabe **nur**, wenn es Fehler auslösen könnte | Sicherheitsupdates, Kernel, systemd/libc/OpenSSL, Docker-Engine, Windows-Sicherheitsupdates, Treiber |
-| **Kritisch** | **nie** ohne Freigabe | Datenbanken, Webserver/Reverse-Proxys, Anmeldung und Zugang (SSH, PAM, LDAP, SSO, VPN), Proxmox, Windows-Funktionsupdates, Sprung der Hauptversion |
+| **Kritisch** | **nie** ohne Freigabe – außer eine Sicherheitskorrektur ohne Versionssprung (dann wie *Wichtig*, abschaltbar) | Datenbanken, Webserver/Reverse-Proxys, Anmeldung und Zugang (SSH, PAM, LDAP, SSO, VPN), Proxmox, Windows-Funktionsupdates, Sprung der Hauptversion |
 
 „Könnte Fehler auslösen“ heißt bei **Wichtig** (einzeln abschaltbar): die KI hält es für riskant, die KI kennt
 Probleme, Sprung der Hauptversion, oder dasselbe Update ist auf einem anderen Rechner fehlgeschlagen.
@@ -48,7 +48,7 @@ hochgestuft (↑, abschaltbar).
 
 | Dringlichkeit | Wann | Typisch |
 |---|---|---|
-| **sofort** | direkt nach Erscheinen, auch außerhalb des Wartungsfensters (mit Sicherung und Prüfung wie sonst) | aktiv ausgenutzte Lücke (CISA KEV), oder per Regel / KI |
+| **sofort** | direkt nach Erscheinen, auch außerhalb des Wartungsfensters (mit Sicherung und Prüfung wie sonst) | aktiv ausgenutzte Lücke (CISA KEV), **jedes Sicherheitsupdate unter Linux und Docker** (außer es braucht einen Neustart, z. B. Kernel), oder per Regel / KI |
 | **zeitnah** | im nächsten Wartungsfenster | Sicherheitsupdates, Wichtiges und Kritisches |
 | **irgendwann** | nach einer Rückstellung (Standard 3 Tage) im Wartungsfenster | alles andere |
 
@@ -215,7 +215,7 @@ Schlägt die Prüfung fehl: der Lauf steht auf „fehlgeschlagen“, die Sicheru
 Meldung mit „Zurückrollen“ geht an App und Glocke. Nach einem Zurückrollen werden die
 betroffenen Updates als abgelehnt markiert.
 
-## Docker — wie Watchtower und Tugtainer
+## Docker-Container
 
 Auf jedem Linux-Rechner mit Agent und Docker:
 

@@ -8,7 +8,7 @@
 
 import re
 from datetime import datetime
-from typing import Optional, List, Any, Dict, Union, Literal
+from typing import Optional, List, Any, Dict, Literal
 from pydantic import BaseModel, Field, field_validator
 
 class Token(BaseModel):

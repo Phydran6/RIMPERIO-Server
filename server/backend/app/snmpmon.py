@@ -39,7 +39,7 @@ from . import alerts, journal, notify, snmp
 from .database import Base, async_session, engine
 from .models import (SNMP_TABLES, Agent, RmmAlert, SnmpCredential, SnmpDevice, SnmpMetric,
                      SnmpSample, SnmpTemplate)
-from .snmp_templates import BUILTIN_TEMPLATES, TEMPLATE_INDEX
+from .snmp_templates import TEMPLATE_INDEX
 
 logger = logging.getLogger("rimperio.snmpmon")
 

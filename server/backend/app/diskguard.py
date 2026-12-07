@@ -299,17 +299,6 @@ async def _retention_days(session) -> int:
         return FALLBACK_RETENTION_DAYS
 
 
-async def _low_level_days(session) -> int:
-    """Kuerzere Aufbewahrung fuer debug/info/notice in Tagen (0 = wie alle)."""
-    row = (await session.execute(
-        select(Setting).where(Setting.key == "log_retention_days_info")
-    )).scalar_one_or_none()
-    try:
-        return max(0, int(row.value)) if row is not None else 0
-    except (TypeError, ValueError):
-        return 0
-
-
 # =============================================================================
 # Loeschen in Haeppchen
 # =============================================================================

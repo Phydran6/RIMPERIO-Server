@@ -39,7 +39,7 @@ import json
 import posixpath
 import re
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
 

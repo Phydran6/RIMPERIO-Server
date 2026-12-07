@@ -283,40 +283,6 @@ auch ein neues Passwort setzen.
 
 ---
 
-## Tugtainer (löst Watchtower ab)
-
-Sieht nach, ob für die **fremden** Images Updates bereitliegen — und meldet sie.
-Mehr nicht.
-
-**Warum Watchtower raus ist:** Es hat Images geholt *und* Container
-eigenmächtig ausgetauscht. Nachts, ohne Ansage, und hinterher war schwer
-zuzuordnen, warum ein Dienst plötzlich anders lief. Auf einem Log-Server, der
-Nachvollziehbarkeit verspricht, ist das der falsche Mechanismus.
-
-Tugtainer bekommt den Docker-Socket deshalb nur **lesend**: es *kann* gar
-nichts austauschen, selbst wenn jemand die Automatik einschaltet. Eingespielt
-wird bewusst — in RIMPERIOs Oberfläche unter *RIMPERIO-Server → Container*, in Tugtainers
-eigener Oberfläche oder auf der Kommandozeile.
-
-**Zum Zusammenspiel mit dem Patchmanagement:** RIMPERIOs eigene Container
-(`rimperio-app-*`) werden aus dem Quellcode gebaut, es gibt für sie gar kein
-Image in einer Registry. Tugtainer kann dort also nichts finden; zuständig ist
-*RIMPERIO-Server → Updates*. Tugtainer kümmert sich um die fertigen Images:
-PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix.
-
-Oberfläche unter `127.0.0.1:9412`. In die `.env`, falls man den Socket doch
-schreibbar machen will:
-
-```
-TUGTAINER_SOCKET_MODE=rw
-```
-
-> RIMPERIO prüft Image-Updates auch **ohne** Tugtainer: *RIMPERIO-Server → Container →
-> Auf Updates prüfen* fragt die Registry direkt nach dem Abdruck des benutzten
-> Tags. Tugtainer bringt Zeitplan, eigene Oberfläche und mehrere Hosts dazu.
-
----
-
 ## Open WebUI
 
 KI-Oberfläche, die dieselbe Schnittstelle spricht wie OpenAI — dahinter aber

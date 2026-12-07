@@ -40,6 +40,36 @@ Alle Befehle laufen **auf dem Server**, als root. `RAW` steht dabei für
 
 ---
 
+## Automatisch patchen – wer kümmert sich um was?
+
+Ziel: Eine Sicherheitslücke, für die es einen Fix gibt, ist **ohne Klick** zu – auf dem
+RIMPERIO-Server und auf den verwalteten Rechnern. Dafür setzt RIMPERIO auf die Werkzeuge,
+die es dafür schon gibt, statt eigene nachzubauen. Jeder Teil ist unter
+*RIMPERIO-Server → Updates* bzw. in den *Patch-Richtlinien* einzeln abschaltbar.
+
+| Was | Wer patcht | Wann |
+|---|---|---|
+| Python-, npm- und Go-Pakete, Basis-Images, GitHub-Actions im Quellcode | **Dependabot** (GitHub) öffnet PRs; sind CI und Smoke grün, führt [`dependabot-release.yml`](../../.github/workflows/dependabot-release.yml) sie zusammen und legt ein Patch-Release an | Sicherheitsupdates sofort, sonst täglich bzw. wöchentlich |
+| RIMPERIO selbst (Backend, Frontend, Syslog, Agent) | **Autopilot** spielt das Release ein – mit Sicherung und Rückfall | Sicherheits-Releases sofort, sonst im Wartungsfenster; Hauptversionen nur nach Freigabe |
+| Basis-Images der eigenen Container (`nginx:alpine`, `python:3.12-slim`) | **Autopilot** (`rimperio-update.sh refresh`): neu bauen mit `--pull`, bei Fehlschlag alte Images zurück | sobald die Registry einen neuen Stand hat (Prüfung alle 6 Stunden) |
+| Fremde Images (Caddy, guacd, n8n, Portainer, Open WebUI, Postfix) | **Autopilot**: mitlaufende Tags, neuer Stand wird geholt | sobald da (alle 6 Stunden); Datenbank-Images nur, wenn eingeschaltet |
+| Betriebssystem und Docker-Engine des Servers | **unattended-upgrades** + **needrestart** (Debian/Ubuntu) bzw. **dnf-automatic** (RHEL/Alma/Rocky/Fedora) | täglich; Neustart (Kernel) zu Beginn des Wartungsfensters |
+| Verwaltete Rechner (Linux, Docker, Windows) | **Patchmanagement** über den Agent | Linux/Docker-Sicherheitsupdates sofort (ohne Neustart), auch für sonst „kritische“ Pakete wie nginx, solange kein Versionssprung; Windows und Kernel im Wartungsfenster; aktiv ausgenutzte Lücken (CISA KEV) immer sofort |
+
+**Beispiel nginx:** Debian veröffentlicht `nginx 1.22.1-9+deb12u2` mit einem
+Sicherheitsfix. Auf einem verwalteten Rechner erkennt der Agent es als Sicherheitsupdate,
+das Patchmanagement stuft es von „Kritisch“ auf „Wichtig“ herab (kein Versionssprung) und
+spielt es sofort ein – mit Snapshot und Prüfung wie sonst. Im Frontend-Container von
+RIMPERIO selbst bringt Docker ein neues `nginx:alpine`; der Autopilot baut den Container
+binnen 6 Stunden neu. Freigeben muss man nur, wenn die KI ein Risiko sieht, dasselbe
+Update anderswo fehlschlug oder eine Hauptversion springt.
+
+**Einmal einzuschalten (Repository-Besitzer):** *Settings → Code security →
+Dependabot security updates*. Die Versions-Updates kommen aus
+[`.github/dependabot.yml`](../../.github/dependabot.yml) ohne weiteres Zutun.
+
+---
+
 ## Welchen Weg nehmen?
 
 | | Oberfläche | Wartungsskript | Installer | Rohe Gewalt |

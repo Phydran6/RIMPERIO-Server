@@ -223,11 +223,18 @@ DEFAULT_POLICY: Dict[str, Any] = {
         "normal": {"escalate": True},
         # Wichtig: was eine Freigabe ausloest (Schluessel aus SIGNALS)
         "important": {"approve_on": ["ai_risk", "known_issues", "major", "failed_elsewhere"]},
-        # Kritisch: Datenbank-Container vorher sichern und probeweise aktualisieren
-        "critical": {"prepare_db": True},
+        # Kritisch: Datenbank-Container vorher sichern und probeweise aktualisieren.
+        # security_auto: eine Sicherheitskorrektur ohne Versionssprung (z. B. nginx
+        # 1.22.1-9+deb12u1 -> +deb12u2 aus dem Sicherheits-Repository) braucht keine
+        # Freigabe, sondern laeuft wie „Wichtig“ - also von selbst, ausser es gibt
+        # ein Warnsignal (KI, anderswo fehlgeschlagen).
+        "critical": {"prepare_db": True, "security_auto": True},
     },
     "urgency": {
-        "immediate": {"outside_window": True, "reboot": "if_needed"},
+        # security_platforms: Sicherheitsupdates dieser Plattformen sind immer
+        # „sofort“. Windows bewusst nicht: dort heisst „sofort“ Neustart mitten am Tag.
+        "immediate": {"outside_window": True, "reboot": "if_needed",
+                      "security_platforms": ["linux", "docker"]},
         "soon": {"defer_days": 0},
         "low": {"defer_days": 3},
     },
@@ -356,8 +363,14 @@ def validate_settings(s: dict) -> dict:
     merged["tiers"]["important"]["approve_on"] = approve_on
     merged["tiers"]["normal"]["escalate"] = bool(merged["tiers"]["normal"].get("escalate", True))
     merged["tiers"]["critical"]["prepare_db"] = bool(merged["tiers"]["critical"].get("prepare_db", True))
+    merged["tiers"]["critical"]["security_auto"] = bool(merged["tiers"]["critical"].get("security_auto", True))
     imm = merged["urgency"]["immediate"]
     imm["outside_window"] = bool(imm.get("outside_window", True))
+    plats = imm.get("security_platforms")
+    plats = [str(x) for x in (plats if isinstance(plats, list) else [])]
+    if any(x not in ("windows", "linux", "docker") for x in plats):
+        raise ValueError("Sicherheitsupdates sofort: Plattformen windows, linux, docker.")
+    imm["security_platforms"] = plats
     if imm.get("reboot") not in ("never", "if_needed", "always"):
         raise ValueError("Sofort-Updates, Neustart: never, if_needed oder always.")
     for key in ("soon", "low"):
@@ -609,10 +622,25 @@ def classify(it: PatchItem, settings: dict) -> Tuple[str, str, str, str]:
     return tier, "", "Standard", f"Standard für {it.platform}"
 
 
-def base_urgency(it: PatchItem, tier: str, rule_urgency: str) -> Tuple[str, str]:
+def _security_now(it: PatchItem, settings: Optional[dict]) -> bool:
+    """Ist das eine Sicherheitskorrektur auf einer Plattform, die sofort gepatcht wird?
+
+    Updates, die einen Neustart brauchen (Kernel), kommen trotzdem erst ins
+    naechste Wartungsfenster - sonst startete ein Server mitten am Tag neu.
+    Aktiv ausgenutzte Luecken (KEV) sind davon unberuehrt immer sofort."""
+    imm = ((settings or DEFAULT_POLICY).get("urgency") or {}).get("immediate") or {}
+    return bool(it.security) and not it.reboot and it.platform in (imm.get("security_platforms") or [])
+
+
+def base_urgency(it: PatchItem, tier: str, rule_urgency: str,
+                 settings: Optional[dict] = None) -> Tuple[str, str]:
     """(Dringlichkeit, Begruendung) - aktiv ausgenutzte Luecken gehen immer vor."""
     if it.urgent:
         return "immediate", "behebt eine aktiv ausgenutzte Lücke (CISA KEV)"
+    # Vor den Regeln: auch gespeicherte Richtlinien mit „Sicherheitsupdates →
+    # zeitnah“ patchen so sofort. Abschalten ueber urgency.immediate.security_platforms.
+    if _security_now(it, settings):
+        return "immediate", "Sicherheitsupdate"
     if rule_urgency in URGENCIES:
         return rule_urgency, ""
     if it.security or tier in ("important", "critical"):
@@ -655,7 +683,7 @@ def decide_status(it: PatchItem, settings: dict, now: datetime,
         it.status, it.reason, it.tier, it.urgency = "ignored", reason, "", ""
         it.data = data
         return
-    urgency, why = base_urgency(it, tier, rule_urg)
+    urgency, why = base_urgency(it, tier, rule_urg, settings)
     it.tier, it.urgency = tier, urgency
     data["tier_rule"] = tier
     data["rule_reason"] = reason + (f", {why}" if why else "")
@@ -679,7 +707,7 @@ def apply_assessment(it: PatchItem, settings: dict, failed: Optional[Dict[str, S
     # Stufe der Regel; Updates von vor der Umstellung tragen nur den alten Plan.
     tier = data.get("tier_rule") or (it.tier if it.tier in TIERS else None) \
         or ("normal" if planned == "auto" else "critical")
-    urgency = it.urgency if it.urgency in URGENCIES else base_urgency(it, tier, "")[0]
+    urgency = it.urgency if it.urgency in URGENCIES else base_urgency(it, tier, "", settings)[0]
     data["tier_rule"] = tier
     parts = [data.get("rule_reason") or it.reason or "Regel"]
     a = it.ai or {}
@@ -698,6 +726,12 @@ def apply_assessment(it: PatchItem, settings: dict, failed: Optional[Dict[str, S
     no_ai = bool(a.get("error")) and mode != "off" and bool((settings.get("ai") or {}).get("required"))
     tiers = settings.get("tiers") or {}
     status = "auto"
+    if tier == "critical" and (tiers.get("critical") or {}).get("security_auto", True) \
+            and _security_now(it, settings) and not major_change(it.version_from, it.version_to):
+        # Sicherheitskorrektur ohne Versionssprung: kein Mensch noetig, es sei denn,
+        # die Signale von „Wichtig“ schlagen an.
+        tier = "important"
+        parts.append("Kritisch, aber Sicherheitskorrektur ohne Versionssprung")
     if tier == "critical":
         status = "needs_approval"
         parts.append("Kritisch: nie ohne Freigabe")

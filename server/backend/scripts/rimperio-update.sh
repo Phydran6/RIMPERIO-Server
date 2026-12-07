@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.08.14.12.00.00
+# Version:      2026.12.07.12.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -21,7 +21,14 @@
 #
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh apply
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh rollback
+#     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh refresh
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh status
+#
+#   refresh: gleicher Code, neue Basis-Images. Die eigenen Container
+#   (Backend, Frontend, Syslog) werden mit --pull neu gebaut, damit z. B. ein
+#   Sicherheitsfix in nginx:alpine oder python:3.12-slim sofort ankommt - ohne
+#   auf ein RIMPERIO-Release zu warten. Unveraenderte Images: nichts passiert.
+#   Antwortet die Oberflaeche danach nicht, laufen wieder die alten Images.
 #
 #   Fortschritt und Ergebnis landen in <dir>/data/update-state.json, das
 #   ausfuehrliche Protokoll in <dir>/data/update.log. Die Oberflaeche liest
@@ -543,6 +550,51 @@ do_rollback() {
     finish_ok "Rueckfall auf ${VERSION_AFTER:-$name} abgeschlossen."
 }
 
+# Die selbst gebauten Images laut docker-compose.yml (image: rimperio/...).
+own_images() {
+    sed -n 's/^[[:space:]]*image:[[:space:]]*\(rimperio\/[^[:space:]]*\)[[:space:]]*$/\1/p' "$DIR/docker-compose.yml"
+}
+
+image_id() {
+    docker image inspect -f '{{.Id}}' "$1" 2>/dev/null
+}
+
+do_refresh() {
+    preflight
+    VERSION_BEFORE="$(read_version)"; VERSION_AFTER="$VERSION_BEFORE"
+    COMMIT_BEFORE="$(read_commit)"; COMMIT_AFTER="$COMMIT_BEFORE"
+
+    local img before="" after=""
+    step 10 "Basis-Images" "Die eigenen Container werden mit den neuesten Basis-Images gebaut."
+    for img in $(own_images); do
+        before+="$img=$(image_id "$img");"
+        docker tag "$img" "${img%:*}:previous" >>"$LOG_FILE" 2>&1 || true
+    done
+    if ! compose build --pull >>"$LOG_FILE" 2>&1; then
+        finish_fail "Neubau mit frischen Basis-Images fehlgeschlagen - es laeuft unveraendert der bisherige Stand."
+    fi
+    for img in $(own_images); do after+="$img=$(image_id "$img");"; done
+    if [[ "$before" == "$after" ]]; then
+        finish_ok "Basis-Images unveraendert - nichts zu tun."
+    fi
+
+    step 60 "Container" "Geaenderte Container werden neu gestartet."
+    if compose up -d --remove-orphans >>"$LOG_FILE" 2>&1 && wait_healthy; then
+        finish_ok "Eigene Container laufen mit frischen Basis-Images (Sicherheitsupdates von nginx, Python, Debian/Alpine)."
+    fi
+
+    step 80 "Rueckfall" "Die Oberflaeche antwortet nicht - die vorherigen Images werden wieder gestartet."
+    ROLLED_BACK="true"
+    for img in $(own_images); do
+        docker tag "${img%:*}:previous" "$img" >>"$LOG_FILE" 2>&1 || true
+    done
+    compose up -d --remove-orphans >>"$LOG_FILE" 2>&1
+    if wait_healthy; then
+        finish_fail "Mit den neuen Basis-Images startete RIMPERIO nicht. Die vorherigen Images laufen wieder."
+    fi
+    finish_fail "Mit den neuen Basis-Images startete RIMPERIO nicht, und der Rueckfall antwortet ebenfalls nicht. Protokoll: $LOG_FILE"
+}
+
 do_status() {
     if [[ -f "$STATE_FILE" ]]; then
         cat "$STATE_FILE"
@@ -559,6 +611,7 @@ mkdir -p "$DATA_DIR" 2>/dev/null
 case "$ACTION" in
     apply)     log "---- Update gestartet (Ziel $TARGET, Verzeichnis $DIR) ----"; do_apply ;;
     rollback)  log "---- Rueckfall gestartet (Verzeichnis $DIR) ----"; do_rollback ;;
+    refresh)   log "---- Basis-Images auffrischen (Verzeichnis $DIR) ----"; do_refresh ;;
     status)    do_status ;;
-    *)         echo "Aufruf: $0 {apply|rollback|status} [--dir <pfad>] [--repo <url>] [--branch <name>] [--ref <release|tag|commit>] [--backup <name>] [--no-db-backup]"; exit 2 ;;
+    *)         echo "Aufruf: $0 {apply|rollback|refresh|status} [--dir <pfad>] [--repo <url>] [--branch <name>] [--ref <release|tag|commit>] [--backup <name>] [--no-db-backup]"; exit 2 ;;
 esac

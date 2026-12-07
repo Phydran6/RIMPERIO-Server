@@ -64,7 +64,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import journal, sso, sso_m365
 from ..auth import get_current_admin, issue_access_token
-from ..config import settings
 from ..database import get_db
 from ..limiter import limiter, client_ip as real_client_ip
 from ..models import AppLoginToken, User

@@ -11,6 +11,32 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.17.0 (2026-12-07) – Automatisch patchen, weniger Eigenbau, KI aus der App verbinden
+
+- **Sicherheitslücken ohne Klick schließen:** Eine Lücke, für die es einen Fix gibt, ist von selbst zu – auf dem
+  RIMPERIO-Server und auf den verwalteten Rechnern. Übersicht „wer patcht was wann“ in
+  [docs/updates](../updates/README.md#automatisch-patchen--wer-kümmert-sich-um-was).
+- **Verwaltete Rechner:** Sicherheitsupdates unter Linux und Docker laufen jetzt **sofort** (außerhalb des
+  Wartungsfensters, mit Snapshot und Prüfung wie sonst) – auch für sonst „kritische“ Pakete wie nginx, OpenSSH oder
+  Datenbanken, solange kein Versionssprung dabei ist. Updates mit Neustart (Kernel) und Windows bleiben im
+  Wartungsfenster. Beides in den Patch-Richtlinien abschaltbar.
+- **Autopilot des Servers:** holt neue Stände der fremden Images (Caddy, guacd, n8n, Portainer, Open WebUI, Postfix)
+  alle 6 Stunden statt nur im Wartungsfenster, baut die **eigenen Container neu, sobald ihr Basis-Image (nginx, Python,
+  Node) einen Fix bekommt** – mit Rückfall auf die alten Images – und richtet **unattended-upgrades + needrestart**
+  (Debian/Ubuntu) bzw. **dnf-automatic** (RHEL-Familie) für Betriebssystem und Docker-Engine ein; ein nötiger Neustart
+  liegt am Beginn des Wartungsfensters. Für bestehende Installationen einmalig eingeschaltet.
+- **Dependabot statt Handarbeit:** Python-, npm- und Go-Pakete, Basis-Images und GitHub-Actions im Quellcode hält
+  Dependabot aktuell. Sind CI und Smoke grün, wird der PR automatisch zusammengeführt und als Patch-Release
+  veröffentlicht; die Server spielen es von selbst ein.
+- **Weniger Eigenbau:** Tugtainer ist raus (der Autopilot kann das selbst, ohne zweiten Dienst am Docker-Socket);
+  Images auf mitlaufenden Tags; ungenutzter Code und Importe entfernt. **Kein Redis:** brächte bei einem
+  Backend-Prozess nur einen weiteren Dienst zum Pflegen – Begründung in
+  [docs/operate](../operate/README.md#warum-kein-redis-und-keine-aufgaben-warteschlange).
+- **KI aus der App verbinden:** neue App-Fähigkeit `ai-connect` – Open WebUI, Ollama, Claude (Anthropic Console),
+  ChatGPT, OpenAI-kompatibel und n8n mit Assistent je Weg (App ab 0.10.0). Wechselt der Anbieter, bleibt der alte
+  API-Schlüssel nicht mehr stehen.
+- Claude-Vorgabemodell: `claude-opus-5-5`.
+
 ## v0.16.0 (2026-12-07) – FRITZ!Box: komplette Oberfläche, Protokolle, Einstellungen, Konfig-Sicherung
 
 - **Oberfläche der Box öffnen:** Auf der Detailseite einer FRITZ!Box öffnet ein Klick die komplette Weboberfläche der

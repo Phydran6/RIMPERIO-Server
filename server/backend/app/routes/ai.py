@@ -17,7 +17,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import ai
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import Agent, Log
+from ..models import Log
 
 logger = logging.getLogger("rimperio.routes.ai")
 
@@ -152,7 +152,8 @@ async def models_for(data: ModelsRequest, db: AsyncSession = Depends(get_db), _=
     """Modellliste fuer die Angaben im Formular (auch ungespeichert) - fuer alle Anbieter."""
     saved = await ai.load_config(db)
     cfg = {"provider": data.provider, "webhook_url": data.webhook_url.strip(), "verify_tls": data.verify_tls,
-           "api_key": data.api_key.strip() or saved.get("api_key", "")}
+           # Den gespeicherten Schluessel nur fuer denselben Anbieter nehmen.
+           "api_key": data.api_key.strip() or (saved.get("api_key", "") if saved.get("provider") == data.provider else "")}
     if data.provider in ("openwebui", "ollama", "openai_compatible"):
         cfg["webhook_url"] = ai.normalize_base(cfg["webhook_url"])
         if not cfg["webhook_url"]:
@@ -176,15 +177,6 @@ async def models(db: AsyncSession = Depends(get_db), _=Depends(get_current_admin
     config = await ai.load_config(db)
     res = await ai.list_models(config)
     return {"models": res["models"], "provider": config.get("provider"), "note": res.get("error", "")}
-    found = await ai.list_openwebui_models(config)
-    return {
-        "models": found,
-        "provider": "openwebui",
-        "note": ("" if found else
-                 "Open WebUI hat keine Modelle gemeldet. Stimmen Adresse und "
-                 "API-Schlüssel? Der Schlüssel steht dort unter Profil → "
-                 "Einstellungen → Konto."),
-    }
 
 
 # =============================================================================

@@ -23,8 +23,8 @@
 #                    RIMPERIOs Patchmanagement fasst sie NICHT an.
 #
 #   Zusaetzlich traegt jeder Dienst Labels (de.rimperio.*). Danach richten sich
-#   die Container-Uebersicht in der Oberflaeche und der Update-Pruefer
-#   (Tugtainer) - der Name allein ist fuer Menschen, die Labels fuer Maschinen.
+#   die Container-Uebersicht in der Oberflaeche und der Autopilot
+#   - der Name allein ist fuer Menschen, die Labels fuer Maschinen.
 #
 #   Alte Namen bleiben im Docker-Netz als Alias erreichbar. Eine gespeicherte
 #   Adresse wie `http://rimperio-n8n:5678` funktioniert also weiter.
@@ -145,7 +145,10 @@ services:
   #   Docker-Netz). guacd verbindet sich seinerseits nur mit dem Backend, das
   #   die Verbindung durch den Tunnel des Agents zum Rechner fuehrt.
   guacd:
-    image: guacamole/guacd:${GUACD_VERSION:-1.5.5}
+    # Mitlaufender Tag: Sicherheitskorrekturen kommen ueber den Autopiloten
+    # (RIMPERIO-Server -> Updates) von selbst - kein Versionspflegen von Hand.
+    # Festhalten geht ueber GUACD_VERSION in der .env.
+    image: guacamole/guacd:${GUACD_VERSION:-latest}
     container_name: ${RIMPERIO_NAME:-rimperio}-ext-guacd
     hostname: guacd
     restart: unless-stopped
@@ -397,15 +400,13 @@ services:
 
 # HINWEIS zu Zusatzdiensten: In DIESEM Stack laeuft bewusst nichts Fremdes,
 # ausser dem, was RIMPERIO zum Laufen braucht (PostgreSQL und Caddy).
-# Portainer, Tugtainer, n8n, Open WebUI und Postfix liegen in
+# Portainer, n8n, Open WebUI und Postfix liegen in
 # server/deploy/optional.yml und haengen dort je an einem eigenen Profil -
 # eingeschaltet wird bewusst, in der Oberflaeche unter System -> Zusatzdienste
 # oder beim Installieren.
 #
-# Der Grund fuer die Trennung: Portainer und Tugtainer brauchen den
-# Docker-Socket, und wer darauf schreiben kann, ist faktisch root auf diesem
-# Server. Genau deshalb wurde der frueher hier enthaltene portainer-agent
-# entfernt, und deshalb bekommt Tugtainer den Socket nur lesend.
+# Der Grund fuer die Trennung: Portainer braucht den Docker-Socket, und wer
+# darauf schreiben kann, ist faktisch root auf diesem Server.
 #
 #   docker compose -f docker-compose.yml -f server/deploy/optional.yml \
 #     --profile portainer up -d

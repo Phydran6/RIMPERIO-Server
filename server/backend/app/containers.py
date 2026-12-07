@@ -17,7 +17,7 @@ der beiden Schubladen:
   ueber *RIMPERIO-Server -> Updates*: neuer Stand von GitHub, Container neu bauen.
 
 * ``image``   - **Fremd.** PostgreSQL, Caddy, n8n, Portainer, Open WebUI,
-  Postfix, Tugtainer. Ganz normale Images aus einer Registry, die regelmaessig
+  Postfix. Ganz normale Images aus einer Registry, die regelmaessig
   ein Update bekommen wie ueberall sonst auch. Aktualisiert wird hier, auf
   dieser Seite: neueres Image holen, Container neu erzeugen.
 
@@ -35,12 +35,8 @@ und vergleicht ihn mit dem Abdruck des lokal vorhandenen Images. Kein
 Herunterladen, kein Austauschen - nur nachsehen. Damit braucht es fuer die
 Frage "steht ein Update an?" keinen Zusatzdienst.
 
-Tugtainer (optional, ``server/deploy/optional.yml``) macht dasselbe mit eigener
-Oberflaeche, ueber mehrere Hosts hinweg und nach Zeitplan. Wer das will, nimmt
-es dazu. Wer es nicht will, verliert hier nichts.
-
-**Was dieses Modul nicht tut:** von selbst aktualisieren. Nie. Jedes Einspielen
-kommt von einem Klick oder einem Befehl, und jedes Einspielen landet im
+**Von selbst aktualisiert dieses Modul nichts.** Eingespielt wird auf Klick
+oder vom Autopiloten (app/selfupdate.py), und jedes Einspielen landet im
 Systemtagebuch.
 """
 
@@ -88,8 +84,8 @@ ROLE_HINTS: Dict[str, str] = {
     "portainer": "Container-Oberfläche im Browser",
     "postfix": "Mailversand",
     "openwebui": "KI-Oberfläche, auch für lokale Modelle",
-    "tugtainer": "Prüft, ob für die fremden Images Updates bereitliegen",
-    "watchtower": "Abgelöst durch Tugtainer — kann entfernt werden",
+    "tugtainer": "Abgelöst durch den Autopiloten — kann entfernt werden",
+    "watchtower": "Abgelöst durch den Autopiloten — kann entfernt werden",
 }
 
 # Welcher Compose-Dienst gehoert zu welchem Container? Fuer `docker compose`.
@@ -97,7 +93,7 @@ SERVICE_BY_COMPONENT: Dict[str, str] = {
     "backend": "backend", "frontend": "frontend", "syslog": "syslog",
     "postgres": "postgres", "caddy": "caddy", "n8n": "n8n",
     "portainer": "portainer", "postfix": "postfix",
-    "openwebui": "openwebui", "tugtainer": "tugtainer", "guacd": "guacd",
+    "openwebui": "openwebui", "guacd": "guacd",
 }
 
 # Diese Dienste liegen hinter einem Compose-Profil - ohne `--profile` tut sich

@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.17.0 — Autopilot und Patch-Richtlinien
+
+### Added
+- **Updates → Autopilot:** Schalter *Fremde Images sofort*, *Basis-Images der eigenen Container*, *Sicherheitsupdates des Hosts* (neuer Text) und *Neustart im Wartungsfenster*; Lauf „Auffrischen der Basis-Images“ in der Liste.
+- **Patch-Richtlinien:** *Kritisch: Sicherheitskorrekturen ohne Versionssprung automatisch* und Plattformen für sofortige Sicherheitsupdates.
+
+### Changed
+- `Dockerfile`: Build auf `node:24-alpine` (aktuelle LTS).
+
 ## 0.16.0 — FRITZ!Box: Oberfläche, Protokolle, Einstellungen, Sicherung
 
 ### Added

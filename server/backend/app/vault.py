@@ -50,13 +50,12 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -583,30 +582,6 @@ async def vault_delete(cfg: dict, cipher_id: str) -> None:
     """In den Papierkorb von Vaultwarden - nichts endgueltig loeschen."""
     await _request(cfg, "PUT", f"/api/ciphers/{cipher_id}/delete")
     _SESSION.cache.pop(cipher_id, None)
-
-
-async def vault_list(cfg: dict) -> List[dict]:
-    """Eintraege im RIMPERIO-Ordner bzw. der Sammlung (ohne Geheimnisse)."""
-    data = await _sync(cfg)
-    s = await _ensure(cfg)
-    folder = await _folder_id(cfg)
-    out = []
-    for c in _g(data, "ciphers") or []:
-        if cfg.get("organization_id"):
-            if cfg.get("collection_id") not in (_g(c, "collectionIds") or []):
-                continue
-        elif folder and _g(c, "folderId") != folder:
-            continue
-        if _g(c, "deletedDate"):
-            continue
-        try:
-            key = s.user_key if not _g(c, "organizationId") else await _org_key(cfg, _g(c, "organizationId"))
-            item = _decrypt_cipher(c, key)
-        except VaultError:
-            continue
-        out.append({"id": item["id"], "name": item["name"], "username": item["username"],
-                    "uri": item["uri"], "has_totp": bool(item["totp"]), "revision": item["revision"]})
-    return out
 
 
 async def test_connection(cfg: dict, totp: str = "") -> dict:
