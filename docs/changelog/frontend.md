@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.16.0 — FRITZ!Box: Oberfläche, Protokolle, Einstellungen, Sicherung
+
+### Added
+- **FRITZ!Box-Detail:** Knopf *Oberfläche der Box öffnen* (neues Fenster, Weg über RIMPERIO und die Sonde); Reiter *Protokolle* (`components/fritz/FritzLogs.vue`: Ereignisprotokoll mit Filtern, Anrufliste), *Einstellungen* (`FritzSettings.vue`: WLAN, Portfreigaben), *Sicherung* (`FritzBackup.vue`: herunterladen, Kennwort, Aufträge und Läufe, Wiederherstellen), *Alle Funktionen* (`FritzTr064.vue`: alle TR-064-Aktionen der Box mit Formular). Reiter auch über `?tab=`.
+- **Backup → Aufträge:** Art *FRITZ!Box-Konfiguration (.export)*, vorbelegt über `?new=fritz_config&fritz=<id>`.
+- **`main.js`:** Springt eine Seite der Box auf eine Adresse ohne Sitzungspfad (`/index.lua`, `/?lp=…`), geht es zurück in die Sitzung dieses Fensters.
+
 ## 0.13.0 — FRITZ!Box über den Agent als Sonde
 
 ### Added

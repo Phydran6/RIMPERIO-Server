@@ -28,7 +28,8 @@ from .. import backupjobs as bj
 from .. import journal, vault
 from ..auth import admin_from_token, get_current_admin, get_current_user
 from ..database import get_db
-from ..models import (Agent, BackupJob, BackupRun, BackupTarget, NasDevice, PveHost, StoredSecret, User)
+from ..models import (Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, NasDevice, PveHost, StoredSecret,
+                      User)
 
 router = APIRouter(prefix="/api/backups", tags=["Backup"])
 upload_router = APIRouter(prefix="/api/backup-upload", tags=["Backup"])
@@ -50,7 +51,7 @@ class TargetIn(BaseModel):
 
 class JobIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve)$")
+    kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config)$")
     source: Dict[str, Any] = Field(default_factory=dict)
     target_id: Optional[int] = None
     encrypt: bool = True
@@ -216,7 +217,7 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     src = data.source
     if data.kind not in ("nas_task", "pve") and not data.target_id:
         raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
-    if data.kind in ("rimperio", "files", "nas_config") and not data.target_id:
+    if data.kind in ("rimperio", "files", "nas_config", "fritz_config") and not data.target_id:
         raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
     target = await db.get(BackupTarget, data.target_id) if data.target_id else None
     if data.target_id and target is None:
@@ -240,6 +241,9 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
             raise HTTPException(status_code=422, detail="Das geht bisher nur mit Synology.")
         if data.kind == "nas_task" and src.get("task_id") in (None, ""):
             raise HTTPException(status_code=422, detail="Bitte die Hyper-Backup-Aufgabe wählen.")
+    if data.kind == "fritz_config":
+        if not src.get("fritz_id") or await db.get(FritzDevice, src["fritz_id"]) is None:
+            raise HTTPException(status_code=422, detail="Bitte eine FRITZ!Box wählen.")
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
