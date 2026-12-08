@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.07.12.00.00
+# Version:     2026.12.08.22.35.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box-Einstellungen, TR-064-Katalog,
 #               Konfigurationssicherung, Anrufliste und Weboberflaeche im
@@ -80,6 +80,9 @@ class MoreBox(FakeBox):
         self.ports = list(PORTS)
         self.sent = []
         self.web_hits = []
+        # Zusaetzliche Bestaetigung (2FA): None = aus, sonst so viele GetState bis "authenticated"
+        self.confirm_after = None
+        self.confirm_polls = 0
 
     def __call__(self, method, url, headers, body):
         u = urlparse(url)
@@ -115,6 +118,18 @@ class MoreBox(FakeBox):
             if r["status"] == 401:
                 return r
             self.sent.append((action, text))
+            token_ok = "<avm:token" in text and "TOK-1</avm:token>" in text
+            if action == "SetConfig" and u.path == "/upnp/control/x_auth":
+                if "<NewAction>stop</NewAction>" in text:
+                    return _soap_ok(action, {"NewToken": "", "NewState": "stopped", "NewMethods": ""})
+                return _soap_ok(action, {"NewToken": "TOK-1", "NewState": "waitingforauth",
+                                         "NewMethods": "button,dtmf;*18136"})
+            if action == "GetState" and u.path == "/upnp/control/x_auth":
+                self.confirm_polls += 1
+                done = token_ok and self.confirm_after is not None and self.confirm_polls >= self.confirm_after
+                return _soap_ok(action, {"NewState": "authenticated" if done else "waitingforauth"})
+            if action == "X_AVM-DE_GetConfigFile" and self.confirm_after is not None and not token_ok:
+                return _soap_fault(866, "second factor authentication required")
             if action == "X_AVM-DE_GetConfigFile":
                 return _soap_ok(action, {"NewX_AVM-DE_ConfigFileUrl": "https://192.168.178.1:49443/TMP/fritz.export"})
             if action == "GetCallList":
@@ -234,6 +249,55 @@ class BoxTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data, EXPORT)
         sent = dict(self.boxsim.sent)
         self.assertIn("<NewX_AVM-DE_Password>s3cret</NewX_AVM-DE_Password>", sent["X_AVM-DE_GetConfigFile"])
+
+    async def test_export_with_confirmation(self):
+        self.boxsim.confirm_after = 2
+        hints = []
+
+        async def hint(how):
+            hints.append(how)
+
+        old = fritzprobe.CONFIRM_POLL
+        fritzprobe.CONFIRM_POLL = 0
+        try:
+            box = await self._box()
+            box.on_confirm = hint
+            try:
+                data = await box.export_config("s3cret")
+            finally:
+                await box.__aexit__(None, None, None)
+        finally:
+            fritzprobe.CONFIRM_POLL = old
+        self.assertEqual(data, EXPORT)
+        self.assertEqual(hints, ["eine Taste an der Box drücken oder an einem Telefon der Box *18136 wählen"])
+        actions = [a for a, _ in self.boxsim.sent]
+        self.assertEqual(actions, ["X_AVM-DE_GetConfigFile", "SetConfig", "GetState", "GetState",
+                                   "X_AVM-DE_GetConfigFile"])
+        last = [t for a, t in self.boxsim.sent if a == "X_AVM-DE_GetConfigFile"][-1]
+        self.assertIn('<s:Header><avm:token xmlns:avm="avm.de" s:mustUnderstand="1">TOK-1</avm:token></s:Header>',
+                      last)
+
+    async def test_export_confirmation_times_out(self):
+        self.boxsim.confirm_after = 10 ** 6
+        old = fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT
+        fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT = 0, 0.05
+        try:
+            box = await self._box()
+            try:
+                with self.assertRaises(fritzprobe.FritzAuthError) as ctx:
+                    await box.export_config("x")
+            finally:
+                await box.__aexit__(None, None, None)
+        finally:
+            fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT = old
+        self.assertIn("nicht bestätigt", str(ctx.exception))
+        self.assertIn("*18136", str(ctx.exception))
+        self.assertIn("<NewAction>stop</NewAction>", [t for a, t in self.boxsim.sent if a == "SetConfig"][-1])
+
+    def test_confirm_hint(self):
+        self.assertEqual(fritzprobe.confirm_hint("button"), "eine Taste an der Box drücken")
+        self.assertEqual(fritzprobe.confirm_hint("dtmf;*11234"), "an einem Telefon der Box *11234 wählen")
+        self.assertEqual(fritzprobe.confirm_hint(""), "an der Box bestätigen")
 
     async def test_export_falls_back_to_configured_host(self):
         self.boxsim.export_host_reachable = False

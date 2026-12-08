@@ -1743,20 +1743,34 @@ async def hyperbackup_status(db: AsyncSession, nas: NasDevice, task_id: Any) -> 
         await dsm.__aexit__(None, None, None)
 
 
+# So lange darf DSM fuer die Konfigurationssicherung brauchen (Sekunden)
+CONFIG_BACKUP_WAIT = 600
+
+
 async def config_backup(db: AsyncSession, nas: NasDevice) -> bytes:
     """Konfiguration des DSM als .dss-Datei holen."""
     dsm = await synology_session(db, nas)
     try:
-        if not dsm.has("SYNO.Backup.Config.Backup"):
+        api = "SYNO.Backup.Config.Backup"
+        if not dsm.has(api):
             raise NasError("Diese DSM-Version bietet die Konfigurationssicherung nicht über die Web-API an.")
-        await dsm.call("SYNO.Backup.Config.Backup", "start", version=2)
-        for _ in range(60):
-            st, err = await dsm.try_call("SYNO.Backup.Config.Backup", "status", version=2)
-            s = st or {}
-            if err or s.get("finished") or s.get("status") in ("finish", "finished", "done", "success") or s.get("progress") == 100:
+        # Wie die Systemsteuerung (DSM 6.2 bis 7.2): Version 1, start nennt eine
+        # Aufgabe, status meldet finish, download liefert die .dss dieser Aufgabe.
+        # (Version 2 kennt start nicht - DSM antwortet mit 103.)
+        res = await dsm.call(api, "start", version=1)
+        task = (res or {}).get("task_id") if isinstance(res, dict) else None
+        if not task:
+            raise NasError(f"{api}.start: DSM nennt keine Aufgabe.")
+        task_arg = json.dumps(task)
+        for _ in range(CONFIG_BACKUP_WAIT // 3):
+            st = await dsm.call(api, "status", version=1, task_id=task_arg)
+            if isinstance(st, dict) and st.get("finish") is True:
                 break
             await _wait(3)
-        data = await dsm.call("SYNO.Backup.Config.Backup", "download", version=2, raw=True, timeout=120)
+        else:
+            raise NasError(f"DSM ist mit der Konfigurationssicherung nach {CONFIG_BACKUP_WAIT // 60} Minuten "
+                           "nicht fertig.")
+        data = await dsm.call(api, "download", version=1, task_id=task_arg, raw=True, timeout=300)
         if not data or len(data) < 64:
             raise NasError("DSM hat keine Konfigurationsdatei geliefert.")
         return data

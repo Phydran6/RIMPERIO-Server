@@ -156,6 +156,11 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Die Box meldet eine neue FRITZ!OS-Version (einmal je Version).",
         "default": False,
     },
+    "fritzbox_confirm": {
+        "label": "FRITZ!Box: Bestätigung an der Box nötig",
+        "hint": "Eine Sicherung wartet darauf, dass jemand an der Box eine Taste drückt oder am Telefon einen Code wählt.",
+        "default": True,
+    },
     "backup_failed": {
         "label": "Sicherung fehlgeschlagen",
         "hint": "Ein Backup-Auftrag ist schiefgegangen.",
@@ -559,6 +564,7 @@ _APP_CATEGORY = {
     "flood": "logs", "recovered": "system", "license": "system",
     "nas_problem": "nas", "nas_update_available": "nas", "nas_update": "nas", "nas_update_failed": "nas",
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
+    "fritzbox_confirm": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
 }
 

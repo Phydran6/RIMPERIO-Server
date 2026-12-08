@@ -169,3 +169,49 @@ class DsmTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfigBackupTest(unittest.TestCase):
+    """Konfigurationssicherung wie die Systemsteuerung: v1, task_id, finish, download."""
+
+    def test_start_status_download_with_task(self):
+        calls = []
+        dss = b"DSS" + b"x" * 200
+
+        def handler(req):
+            f = _form(req)
+            calls.append(f)
+            if f["api"] != "SYNO.Backup.Config.Backup":
+                return httpx.Response(200, json={"success": True, "data": {}})
+            if f["version"] != "1":
+                return httpx.Response(200, json={"success": False, "error": {"code": 103}})
+            if f["method"] == "start":
+                return httpx.Response(200, json={"success": True, "data": {"task_id": "@administrators/Cfg1"}})
+            if f["method"] == "status":
+                done = sum(1 for c in calls if c["method"] == "status") >= 2
+                return httpx.Response(200, json={"success": True, "data": {"finish": done}})
+            if f["method"] == "download":
+                return httpx.Response(200, content=dss, headers={"Content-Type": "application/octet-stream"})
+            return httpx.Response(200, json={"success": False, "error": {"code": 103}})
+
+        dsm = nas.Synology("https://nas.test:5001")
+        dsm._c = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        dsm.apis = {"SYNO.Backup.Config.Backup": {"path": "entry.cgi", "maxVersion": 2, "minVersion": 1}}
+
+        async def session(db, n):
+            return dsm
+
+        async def no_wait(_s):
+            return None
+
+        old = nas.synology_session, nas._wait
+        nas.synology_session, nas._wait = session, no_wait
+        try:
+            data = asyncio.run(nas.config_backup(None, None))
+        finally:
+            nas.synology_session, nas._wait = old
+        self.assertEqual(data, dss)
+        backup = [c for c in calls if c["api"] == "SYNO.Backup.Config.Backup"]
+        self.assertEqual([c["method"] for c in backup], ["start", "status", "status", "download"])
+        self.assertTrue(all(c["version"] == "1" for c in backup))
+        self.assertTrue(all(json.loads(c["task_id"]) == "@administrators/Cfg1" for c in backup[1:]))
