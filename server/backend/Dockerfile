@@ -5,7 +5,7 @@
 # Beschreibung: RIMPERIO v2026.03.31.17.26.46 - Backend API Dockerfile
 # ==============================================================================
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 WORKDIR /app
 COPY requirements.txt .
 # gcc wird nur zum Bauen der Python-Pakete gebraucht und fliegt danach wieder
