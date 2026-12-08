@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.01.10.00.00
+# Version:      2026.12.08.12.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -21,7 +21,9 @@
 #                     /etc/sudoers.d/rimperio-agent
 #                 * Rechte (--sudo): "limited" (Standard) erlaubt dem Konto per
 #                   sudo genau das Hilfsskript: Paketlisten auffrischen, die
-#                   freigegebenen Updates einspielen, Neustart, Deinstallation.
+#                   freigegebenen Updates einspielen, Neustart, Deinstallation
+#                   und das Agent-Update (geprüfter Download der neuen Version
+#                   aus dem Release, Austausch, Dienst-Neustart).
 #                   Das Skript prüft jede Angabe selbst. "full" erlaubt
 #                   zusätzlich sudo für Befehle aus der Oberfläche, "none" gar
 #                   nichts (dann keine Updates und kein Neustart aus der Ferne).
@@ -407,6 +409,7 @@ write_helper() {
         printf '# der nächste Lauf des Installers schreibt es neu.\n'
         printf 'AGENT_USER=%q\n' "$AGENT_USER"
         printf 'HELPER_VERSION=%q\n' "$AGENT_VERSION"
+        printf 'RELEASE_BASE=%q\n' "$BASE_URL"
         cat <<'HELPER'
 #
 # Aufgaben (die sudo-Regel in /etc/sudoers.d/rimperio-agent erlaubt nur dieses Skript):
@@ -414,6 +417,9 @@ write_helper() {
 #   pkg-upgrade [PAKET …]   genannte Pakete aktualisieren, ohne Angabe alle
 #   reboot [MINUTEN]        Neustart planen (Standard: in 1 Minute)
 #   uninstall               Agent vollständig entfernen
+#   agent-update VERSION    Agent auf VERSION (z. B. 0.17.0) bringen: Programm aus dem
+#                           Release laden, gegen die Prüfsumme prüfen, austauschen,
+#                           Dienst neu starten (vom Server angestoßen)
 #   backup-tar [--exclude=MUSTER …] PFAD …
 #                           Ordner als tar.gz auf die Standardausgabe (für Backup-
 #                           Aufträge; nur absolute, vorhandene Pfade, kein ..)
@@ -493,6 +499,64 @@ cmd_reboot() {
     minutes=$((10#$minutes))
     [ "$minutes" -ge 1 ] || minutes=1
     shutdown -r "+$minutes" "RIMPERIO: Neustart nach Updates" 2>&1 || systemctl reboot
+}
+
+# Agent-Update: Programm der genannten Version aus dem Release, Prüfsumme ist
+# Pflicht, die Datei muss sich mit genau dieser Version melden. Ausgetauscht
+# wird per mv (der laufende Agent behält seine Datei bis zum Neustart), neu
+# gestartet über eine eigene, kurzlebige Unit - der Neustart beendet sonst
+# auch diesen Aufruf.
+cmd_agent_update() {
+    [ $# -eq 1 ] || die "agent-update erwartet die Version (z. B. 0.17.0)"
+    local ver="${1#v}" arch base url new="$BASE/bin/.rimperio-agent.new" expected actual got
+    [[ "$ver" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die "keine gültige Version: $1"
+    case "$(uname -m)" in
+        x86_64|amd64)  arch="amd64" ;;
+        aarch64|arm64) arch="arm64" ;;
+        armv7l|armv7*|armv8l) arch="armv7" ;;
+        armv6l|armv6*) arch="armv6" ;;
+        *) die "Architektur $(uname -m) wird nicht unterstützt" ;;
+    esac
+    base="${RELEASE_BASE:-https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download}"
+    case "$base" in
+        */releases/latest/download) base="${base%/releases/latest/download}/releases/download/v${ver}" ;;
+    esac
+    url="${base%/}/rimperio-agent-linux-${arch}"
+    rm -f "$new" "$new.sha256"
+    echo "Lade Agent $ver: $url"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 -o "$new" "$url" || die "Download fehlgeschlagen: $url"
+        curl -fsSL --retry 3 -o "$new.sha256" "$url.sha256" || { rm -f "$new"; die "keine Prüfsumme zu $url – Update abgebrochen"; }
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "$new" "$url" || die "Download fehlgeschlagen: $url"
+        wget -qO "$new.sha256" "$url.sha256" || { rm -f "$new"; die "keine Prüfsumme zu $url – Update abgebrochen"; }
+    else
+        die "weder curl noch wget vorhanden"
+    fi
+    expected="$(awk '{print tolower($1); exit}' "$new.sha256")"
+    rm -f "$new.sha256"
+    actual="$(sha256sum "$new" | awk '{print $1}')"
+    if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]] || [ "$expected" != "$actual" ]; then
+        rm -f "$new"
+        die "Prüfsumme stimmt nicht (erwartet ${expected:-?}, erhalten $actual) – Update abgebrochen"
+    fi
+    chown root:root "$new"
+    chmod 0755 "$new"
+    got="$("$new" version 2>/dev/null | awk '{print $2}' || true)"
+    if [ "$got" != "$ver" ]; then
+        rm -f "$new"
+        die "die geladene Datei meldet Version \"${got:-?}\" statt $ver – Update abgebrochen"
+    fi
+    mv -f "$new" "$BASE/bin/rimperio-agent"
+    echo "Agent $ver liegt unter $BASE/bin/rimperio-agent (Prüfsumme ok)."
+    if command -v systemd-run >/dev/null 2>&1 &&
+       systemd-run --unit="${SERVICE}-restart-$$" --description="RIMPERIO-Agent neu starten" \
+           --on-active=3 /bin/systemctl restart "$SERVICE" >/dev/null 2>&1; then
+        echo "@@RESTART=Der Dienst startet in wenigen Sekunden mit $ver neu."
+    else
+        echo "@@RESTART=Der Dienst startet jetzt mit $ver neu."
+        systemctl restart --no-block "$SERVICE"
+    fi
 }
 
 # Läuft dieser Aufruf im Dienst des Agents selbst (Auftrag vom Server)?
@@ -601,9 +665,10 @@ case "${1:-}" in
     pkg-upgrade) shift; cmd_pkg_upgrade "$@" ;;
     reboot)      shift; cmd_reboot "$@" ;;
     uninstall)   shift; cmd_uninstall "$@" ;;
+    agent-update) shift; cmd_agent_update "$@" ;;
     backup-tar)  shift; cmd_backup_tar "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, backup-tar PFAD …, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, version" ;;
 esac
 HELPER
     } > "$tmp"

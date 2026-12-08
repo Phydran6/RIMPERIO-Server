@@ -564,7 +564,9 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
     if found_patches:
         await rmm.alerts.dispatch("rmm_patches", f"RIMPERIO: {agent.hostname}",
                                   f"{agent.hostname}: {found_patches} neue Updates gefunden.",
-                                  level="info", key=f"rmm:{agent.id}:patches")
+                                  level="info", key=f"rmm:{agent.id}:patches",
+                                  detail={"agent_uid": agent.agent_uid, "hostname": agent.hostname,
+                                          "link": f"/rmm/agents/{agent.agent_uid}"})
     return {"status": "ok", "updated": updated}
 
 
@@ -655,9 +657,14 @@ async def get_agent(uid: str, db: AsyncSession = Depends(get_db),
                     _: User = Depends(get_current_user)) -> dict:
     th = await rmm.get_thresholds(db)
     agent = await _agent(db, uid)
+    from .. import agentupdate
+    target = agentupdate.target_version()
+    changed = await agentupdate.changed_between(db, agent.agent_version or "", target)
     return {**rmm.agent_public(agent, th, detail=True),
             "uninstall_pending": agent.id in await _uninstall_pending(db),
-            "live": agentwake.is_live(agent.id)}
+            "live": agentwake.is_live(agent.id),
+            # Agent-Update (app/agentupdate.py): Zielversion, Zustand, ob es angestossen werden kann
+            "agent_update": agentupdate.status_of(agent, target, changed)}
 
 
 @router.patch("/agents/{uid}")
