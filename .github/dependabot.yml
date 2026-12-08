@@ -1,0 +1,68 @@
+# ---------------------------------------------------------------------------
+# Datei:        .github/dependabot.yml
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.07.12.00.00
+# Beschreibung: Abhaengigkeiten aktuell halten, ohne dass jemand nachschaut.
+#
+# Dependabot (von GitHub, nichts selbst zu betreiben) prueft taeglich Python-,
+# npm- und Go-Pakete, die Basis-Images der Dockerfiles und die GitHub-Actions.
+# Kleine Schritte (Patch/Minor) kommen gebuendelt als ein PR je Bereich; ist die
+# CI gruen, fuehrt .github/workflows/dependabot-release.yml ihn zusammen und
+# veroeffentlicht ein Patch-Release - der Autopilot der Server spielt es ein.
+# Sicherheitsupdates (Dependabot security updates) kommen sofort, auch fuer
+# Hauptversionen. Hauptversionen ohne Sicherheitsgrund bleiben liegen: die
+# koennen Inkompatibles bringen und brauchen einen Menschen.
+# ---------------------------------------------------------------------------
+version: 2
+
+updates:
+  - package-ecosystem: pip
+    directories: ["/server/backend", "/server/syslog"]
+    schedule: {interval: daily, time: "04:00", timezone: Europe/Berlin}
+    open-pull-requests-limit: 5
+    groups:
+      python:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /server/frontend
+    schedule: {interval: daily, time: "04:00", timezone: Europe/Berlin}
+    open-pull-requests-limit: 5
+    groups:
+      frontend:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: gomod
+    directory: /agent
+    schedule: {interval: daily, time: "04:00", timezone: Europe/Berlin}
+    open-pull-requests-limit: 5
+    groups:
+      agent:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker
+    directories: ["/server/backend", "/server/frontend", "/server/syslog"]
+    schedule: {interval: weekly, day: monday, time: "04:00", timezone: Europe/Berlin}
+    groups:
+      base-images:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly, day: monday, time: "04:00", timezone: Europe/Berlin}
+    groups:
+      actions:
+        patterns: ["*"]

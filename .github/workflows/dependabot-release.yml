@@ -1,0 +1,139 @@
+# ---------------------------------------------------------------------------
+# Datei:        .github/workflows/dependabot-release.yml
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.08.22.30.00
+# Beschreibung: Dependabot-PRs ohne Handarbeit bis auf die Server bringen.
+#
+# Ablauf: Dependabot oeffnet einen PR (.github/dependabot.yml) -> CI und Smoke
+# laufen wie bei jedem PR -> sind BEIDE gruen, fuehrt dieser Workflow den PR
+# zusammen, zaehlt die Patch-Version hoch, traegt das Release in
+# docs/changelog/releases.md ein und stoesst auto-release.yml an. Der Autopilot
+# der Server spielt das Patch-Release dann von selbst ein (Sicherheits-
+# Releases sofort, sonst im Wartungsfenster).
+#
+# Rot = nichts passiert; der PR bleibt offen und Dependabot frischt ihn auf.
+# Hauptversionen oeffnet Dependabot nur fuer Sicherheitsluecken.
+# ---------------------------------------------------------------------------
+name: Dependabot Release
+
+on:
+  workflow_run:
+    workflows: [CI, Smoke]
+    types: [completed]
+  # Rueckfall: blieb ein Release liegen (ein anderer PR war beim Zusammenfuehren
+  # noch in Arbeit und wurde dann rot), holt der Tageslauf es nach.
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: dependabot-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name != 'workflow_run' || (
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fertige PRs zusammenfuehren
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Jeder Lauf nimmt ALLE offenen Dependabot-PRs, deren aktueller Stand
+          # in CI und Smoke gruen ist - auch solche, die schon gruen waren, bevor
+          # dieser Workflow lief (Tageslauf als Rueckfall).
+          merged=false
+          for number in $(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+                            --jq '.[] | select(.user.login == "dependabot[bot]") | .number'); do
+            gh api "repos/$REPO/pulls/$number" > pr.json
+            sha="$(jq -r .head.sha pr.json)"
+            ok=1
+            for wf in CI Smoke; do
+              c="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+                   --jq "[.workflow_runs[] | select(.name == \"$wf\")] | sort_by(.created_at) | last | .conclusion // \"\"")"
+              if [ "$c" != "success" ]; then echo "#$number: $wf noch nicht grün ($c)."; ok=0; break; fi
+            done
+            [ "$ok" = 1 ] || continue
+            title="$(jq -r .title pr.json)"
+            # Sicherheitsupdates von Dependabot nennen die behobene Luecke im Text.
+            # "Sicherheit:" im Titel laesst den Autopiloten der Server sofort einspielen.
+            if jq -r '.body // ""' pr.json | grep -qiE 'vulnerabilit|security advisory|CVE-[0-9]{4}-|GHSA-'; then
+              title="Sicherheit: $title"
+            fi
+            if gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash -f sha="$sha" \
+                 -f commit_title="$title (#$number)" -f commit_message="Automatisch zusammengeführt: CI und Smoke grün." >/dev/null; then
+              echo "PR #$number zusammengeführt: $title"; merged=true
+            else
+              echo "PR #$number liess sich nicht zusammenführen (Konflikt?) - Dependabot frischt ihn auf."
+            fi
+          done
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+
+      - name: Laufen noch andere Dependabot-PRs?
+        id: others
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Mehrere PRs am selben Morgen = ein Release, nicht fuenf. Der letzte,
+          # dessen CI fertig wird, veroeffentlicht fuer alle.
+          busy=0
+          for sha in $(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+                         --jq '.[] | select(.user.login == "dependabot[bot]") | .head.sha'); do
+            n="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&per_page=100" \
+                 --jq '[.workflow_runs[] | select(.status != "completed")] | length')"
+            [ "$n" = "0" ] || busy=1
+          done
+          echo "busy=$busy" >> "$GITHUB_OUTPUT"
+          [ "$busy" = 0 ] || echo "Andere Dependabot-PRs laufen noch - deren Abschluss veröffentlicht."
+
+      - name: Patch-Release anlegen
+        if: >-
+          github.event_name != 'workflow_run' ||
+          (steps.merge.outputs.merged == 'true' && steps.others.outputs.busy == '0')
+        # Tageslauf/von Hand: veroeffentlicht alles seit dem letzten Release.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+          git pull --ff-only origin main
+          last="$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
+          # Alles seit dem letzten Release, das von Dependabot kam.
+          lines="$(git log --format='%an|%s' ${last:+"$last"..}HEAD \
+                   | grep -iE '^dependabot|\|(Sicherheit: )?Bump ' | sed 's/^[^|]*|/- /' || true)"
+          [ -n "$lines" ] || { echo "Nichts Neues seit $last."; exit 0; }
+          bash scripts/version.sh bump patch
+          v="$(tr -d '[:space:]' < VERSION)"
+          title="Abhängigkeiten aktualisiert"
+          if grep -q 'Sicherheit:' <<< "$lines"; then title="Sicherheitsupdates der Abhängigkeiten"; fi
+          entry="$(printf '## v%s (%s) – %s\n\nAutomatisch von Dependabot, CI und Smoke grün:\n\n%s\n' \
+                   "$v" "$(date +%F)" "$title" "$lines")"
+          E="$entry" awk '!done && /^## v/ { print ENVIRON["E"]; print ""; done=1 } { print }' \
+              docs/changelog/releases.md > releases.tmp && mv releases.tmp docs/changelog/releases.md
+          bash scripts/version.sh check
+          git commit -am "$title ($v)"
+          git push origin HEAD:main
+          # Ein Push mit dem GITHUB_TOKEN startet keine Workflows - Release darum ausdruecklich.
+          gh workflow run auto-release.yml --ref main

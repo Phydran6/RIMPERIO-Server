@@ -42,7 +42,6 @@ zurueck zu RIMPERIO zulaesst.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
 import secrets
@@ -53,7 +52,6 @@ from typing import Dict, List, Optional, Tuple
 
 import httpx
 
-from . import relay
 from .fritzprobe import FritzBox, FritzError
 
 logger = logging.getLogger("rimperio.fritzweb")

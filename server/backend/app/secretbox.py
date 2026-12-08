@@ -91,12 +91,6 @@ def _load_key() -> bytes:
     return _key
 
 
-def reset_cache() -> None:
-    """Nur fuer Tests: Schluessel neu lesen."""
-    global _key
-    _key = None
-
-
 def is_encrypted(value: Optional[str]) -> bool:
     return bool(value) and str(value).startswith(PREFIX)
 

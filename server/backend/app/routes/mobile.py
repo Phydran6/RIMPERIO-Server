@@ -84,6 +84,8 @@ CAPABILITIES = [
     "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
+    "ai-connect",        # ab 0.17.0: KI aus der App einrichten (Admin) - GET/PUT /api/ai/config,
+                         # POST /api/ai/models (ungespeicherte Angaben), POST /api/ai/test
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
     "fritzbox",          # /api/fritzbox - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
                          # Zustand, Internet, WLAN, Heimnetz, Neustart, Update, Wake-on-LAN
@@ -371,7 +373,6 @@ async def summary(db: AsyncSession = Depends(get_db), _=Depends(get_current_user
 
     # Gesamtzahl aus der Schaetzung der Datenbank: ein echtes COUNT(*) ueber
     # Millionen Zeilen laesst den Startbildschirm sekundenlang haengen.
-    from sqlalchemy import text
     total = await tenancy.log_total(db)
 
     today_count = (await db.execute(

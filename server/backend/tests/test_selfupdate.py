@@ -34,6 +34,19 @@ class SelfUpdateTest(unittest.TestCase):
         self.assertEqual(s.reminder_due(cfg, "2026-11-30", datetime(2026, 12, 1, 8, 30)), "2026-12-01")
         self.assertIsNone(s.reminder_due(cfg, "2026-11-30", datetime(2026, 11, 30, 23, 30)))  # 00:30, zu frueh
 
+    def test_base_image_from_last_stage(self):
+        df = "FROM node:24-alpine AS builder\nRUN x\nFROM --platform=linux/amd64 nginx:alpine\n"
+        self.assertEqual(s._FROM.findall(df)[-1], "nginx:alpine")
+
+    def test_due(self):
+        self.assertTrue(s._due(None, 6))
+        self.assertFalse(s._due(datetime.utcnow().isoformat() + "Z", 6))
+        self.assertTrue(s._due("2020-01-01T00:00:00Z", 6))
+
+    def test_new_security_defaults(self):
+        for k in ("host_security", "host_reboot", "images_now", "base_images"):
+            self.assertTrue(s.DEFAULT[k], k)
+
 
 if __name__ == "__main__":
     unittest.main()

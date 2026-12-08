@@ -54,7 +54,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
-import io
 import json
 import logging
 import os
@@ -65,7 +64,7 @@ import struct
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Dict, Iterable, List, Optional, Tuple
+from typing import AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
 
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -208,17 +207,6 @@ def decrypt_stream(src: BinaryIO, dst: BinaryIO, passphrase: str) -> dict:
             if src.read(1):
                 raise BackupError("Daten hinter dem letzten Block – Datei manipuliert?")
             return header
-
-
-def read_header(path: Path) -> Optional[dict]:
-    try:
-        with open(path, "rb") as fh:
-            if fh.read(8) != MAGIC:
-                return None
-            (hlen,) = struct.unpack(">I", fh.read(4))
-            return json.loads(fh.read(hlen))
-    except (OSError, ValueError):
-        return None
 
 
 # =============================================================================

@@ -209,3 +209,33 @@ class Report(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProviderSwitchKeepsNoForeignKey(unittest.TestCase):
+    """Wechselt der Anbieter, darf der alte Schluessel nicht mitwandern."""
+
+    def _save(self, current, incoming):
+        row = mock.Mock()
+        res = mock.Mock()
+        res.scalar_one_or_none.return_value = row
+        db = mock.Mock()
+        db.execute = mock.AsyncMock(return_value=res)
+        db.commit = mock.AsyncMock()
+        cfg = {**ai.DEFAULT_CONFIG, **current}
+        with mock.patch.object(ai, "load_config", mock.AsyncMock(return_value=cfg)):
+            asyncio.run(ai.save_config(db, incoming))
+        return row.value
+
+    def test_switch_clears_key(self):
+        v = self._save({"provider": "anthropic", "api_key": "sk-ant-x"},
+                       {"provider": "ollama", "webhook_url": "http://10.0.0.5:11434", "model": "llama3"})
+        self.assertEqual(v["api_key"], "")
+        self.assertEqual(v["webhook_url"], "http://10.0.0.5:11434")
+
+    def test_same_provider_keeps_key(self):
+        v = self._save({"provider": "anthropic", "api_key": "sk-ant-x"}, {"provider": "anthropic", "model": "m"})
+        self.assertEqual(v["api_key"], "sk-ant-x")
+
+    def test_switch_needs_new_key(self):
+        with self.assertRaises(ValueError):
+            self._save({"provider": "anthropic", "api_key": "sk-ant-x"}, {"provider": "openai"})

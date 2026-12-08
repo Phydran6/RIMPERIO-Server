@@ -21,7 +21,6 @@ from .config import settings
 from .database import get_db
 from . import tenancy
 from .models import Tenant, User
-from .schemas import TokenData
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 

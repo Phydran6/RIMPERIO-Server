@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
-from ..models import Agent, AgentToken, Log, Setting, Tenant, User
+from ..models import Agent, AgentToken, Log, Setting, Tenant
 from ..schemas import (AgentResponse, AgentListResponse, AgentDecommissionRequest,
                        AgentRetentionUpdate)
 from ..auth import get_current_user, get_current_admin

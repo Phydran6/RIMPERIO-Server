@@ -308,8 +308,11 @@ class AutoConfigIn(BaseModel):
     auto_minor: Optional[bool] = None
     security_now: Optional[bool] = None
     images: Optional[bool] = None
+    images_now: Optional[bool] = None
     images_db: Optional[bool] = None
+    base_images: Optional[bool] = None
     host_security: Optional[bool] = None
+    host_reboot: Optional[bool] = None
     daily_reminder: Optional[bool] = None
     reminder_time: Optional[str] = None
     window: Optional[dict] = None

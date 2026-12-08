@@ -497,12 +497,6 @@ async def start_guest(host: PveHost, ref: dict) -> str:
         return str(await pve.post(f"{base}/status/start") or "")
 
 
-async def list_snapshots(host: PveHost, ref: dict) -> List[dict]:
-    base = f"/nodes/{ref['node']}/{ref['guest_type']}/{ref['vmid']}"
-    async with PveClient(host) as pve:
-        return [s for s in (await pve.get(f"{base}/snapshot") or []) if s.get("name") != "current"]
-
-
 async def vzdump(host: PveHost, link: PveLink, storage: str, note: str) -> str:
     data = {"vmid": str(link.vmid), "mode": "snapshot", "compress": "zstd",
             "notes-template": note[:200]}
