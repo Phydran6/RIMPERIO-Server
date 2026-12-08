@@ -121,6 +121,11 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Updates installiert und Prüfung bestanden.",
         "default": False,
     },
+    "agent_update_failed": {
+        "label": "Agent-Update fehlgeschlagen",
+        "hint": "Ein Agent ließ sich nicht aktualisieren – die Automatik hält dann für diese Version an.",
+        "default": True,
+    },
     "snmp_alert": {
         "label": "SNMP-Gerät meldet ein Problem",
         "hint": "Gerät nicht erreichbar oder ein Wert über der Schwelle (Toner, USV, RAID, Port …).",
@@ -554,7 +559,7 @@ async def dispatch(event: str, title: str, text: str, level: str = "warning",
 _APP_CATEGORY = {
     "rmm_offline": "rmm", "rmm_threshold": "rmm", "rmm_check": "rmm", "rmm_patches": "patch",
     "patch_approval": "patch", "patch_failed": "patch", "patch_done": "patch",
-    "snmp_alert": "snmp", "agent_offline": "rmm", "log_critical": "logs", "log_error": "logs",
+    "agent_update_failed": "rmm", "snmp_alert": "snmp", "agent_offline": "rmm", "log_critical": "logs", "log_error": "logs",
     "update_available": "system", "db_down": "system", "disk": "system", "silence": "system",
     "flood": "logs", "recovered": "system", "license": "system",
     "nas_problem": "nas", "nas_update_available": "nas", "nas_update": "nas", "nas_update_failed": "nas",

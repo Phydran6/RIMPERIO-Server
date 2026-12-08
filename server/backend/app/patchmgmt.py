@@ -12,12 +12,17 @@ mit Freigabe, wo es noetig ist.
 
 *Stufe* - wie viel Mensch braucht es?
 
-- ``normal``    laeuft immer von selbst. Erkennt die KI ein hohes Risiko oder
-                ist dasselbe Update anderswo schiefgegangen, wird es zu
-                ``important`` hochgestuft (abschaltbar).
+- ``normal``    *Grundpatch*: laeuft immer von selbst, ohne Freigabe und ohne
+                auf die KI zu warten - Virendefinitionen, die monatlichen
+                Sicherheits- und kritischen Windows-Updates, Sicherheitsupdates
+                gewoehnlicher Linux-Pakete, Zeitzonen und Zertifikate. Nur wenn
+                dasselbe Update anderswo schiefgegangen ist, wird es zu
+                ``important`` hochgestuft (abschaltbar). Grundpatches warten
+                auch nicht auf die bestaetigte Systemliste (abschaltbar).
 - ``important`` laeuft von selbst - braucht nur dann eine Freigabe, wenn es
-                Fehler ausloesen koennte (KI-Risiko, bekannte Probleme,
-                Hauptversion, auf einem anderen Rechner fehlgeschlagen).
+                Fehler ausloesen koennte (KI haelt es fuer riskant oder rät zum
+                Zurueckhalten, auf einem anderen Rechner fehlgeschlagen;
+                zuschaltbar: bekannte Probleme, Hauptversion).
 - ``critical``  nie ohne Freigabe: Datenbanken, Webserver/Reverse-Proxys,
                 Anmeldung/Zugang (SSH, LDAP, SSO, VPN), Hypervisor,
                 Funktionsupdates, Versionsspruenge. Fuer Datenbank-Container
@@ -101,9 +106,9 @@ STATUS_LABEL = {
 
 # Stufe: wie viel Mensch braucht ein Update?
 TIERS = ("normal", "important", "critical")
-TIER_LABEL = {"normal": "Normal", "important": "Wichtig", "critical": "Kritisch"}
+TIER_LABEL = {"normal": "Grundpatch", "important": "Wichtig", "critical": "Kritisch"}
 TIER_HINT = {
-    "normal": "läuft immer von selbst",
+    "normal": "läuft immer von selbst – keine Freigabe",
     "important": "läuft von selbst – Freigabe nur, wenn es Fehler auslösen könnte",
     "critical": "nie ohne Freigabe",
 }
@@ -125,8 +130,9 @@ SIGNALS = {
     "major": "Sprung der Hauptversion",
     "failed_elsewhere": "auf einem anderen Rechner fehlgeschlagen",
 }
-# Bei „Normal“ eskalieren nur diese (Hauptversion und Probleme stehen schon in den Regeln).
-NORMAL_ESCALATE = ("ai_risk", "failed_elsewhere")
+# Grundpatches eskalieren nur, wenn sie anderswo schiefgegangen sind - eine
+# vorsichtige KI-Einschaetzung allein macht aus ihnen keine Freigabe.
+NORMAL_ESCALATE = ("failed_elsewhere",)
 
 # Alte Aktionen (bis 2026.11.25) -> Stufe
 _LEGACY_ACTION = {"auto": "normal", "approve": "critical", "ignore": "ignore"}
@@ -154,10 +160,15 @@ _RX_LOGIN_IMAGE = (r"goauthentik/|netbirdio/|bitwarden/|(^|/)(keycloak|authelia|
                    r"openldap|freeipa-server|zitadel|wg-easy|wireguard|openvpn|openvpn-as|headscale|tailscale|"
                    r"pomerium|dex|kanidm|casdoor|teleport|guacamole|guacd)([:@/]|$)")
 
+_RX_TZ_CERTS = r"^(tzdata|tzdata-legacy|ca-certificates|ca-certificates-java|distro-info-data|publicsuffix|iso-codes|locales|wireless-regdb)$"
+
 DEFAULT_RULES: List[dict] = [
-    # --- Normal --------------------------------------------------------------
+    # --- Grundpatches: laufen immer von selbst, keine Freigabe -----------------
     {"name": "Definitionsupdates (Defender)", "platform": "windows", "field": "category",
      "op": "equals", "value": "Definition Updates", "tier": "normal", "urgency": "soon"},
+    {"name": "Tool zum Entfernen bösartiger Software", "platform": "windows", "field": "title",
+     "op": "regex", "value": r"(?i)malicious software removal|entfernen b(ö|oe)sartiger software",
+     "tier": "normal", "urgency": "soon"},
     # --- Kritisch: nie ohne Freigabe ------------------------------------------
     {"name": "Funktionsupdates / Upgrades", "platform": "windows", "field": "category",
      "op": "in", "value": "Upgrades,Feature Packs", "tier": "critical", "urgency": ""},
@@ -180,8 +191,6 @@ DEFAULT_RULES: List[dict] = [
     {"name": "Versionssprung (Hauptversion)", "platform": "any", "field": "major",
      "op": "is_true", "value": "", "tier": "critical", "urgency": ""},
     # --- Wichtig: Freigabe nur, wenn es Fehler ausloesen koennte --------------
-    {"name": "Sicherheits- und kritische Updates", "platform": "windows", "field": "category",
-     "op": "in", "value": "Security Updates,Critical Updates", "tier": "important", "urgency": "soon"},
     {"name": "Treiber", "platform": "windows", "field": "kind", "op": "equals",
      "value": "driver", "tier": "important", "urgency": "low"},
     {"name": "Vorschau-Updates", "platform": "windows", "field": "title", "op": "regex",
@@ -195,9 +204,36 @@ DEFAULT_RULES: List[dict] = [
     {"name": "Systemkern (systemd, libc, OpenSSL, Bootloader, sudo)", "platform": "linux", "field": "package",
      "op": "regex", "value": r"^(systemd|libsystemd|udev|libc6|libc-bin|glibc|openssl|libssl|grub|shim|dbus|sudo)",
      "tier": "important", "urgency": ""},
+    # --- Grundpatches (nach den Ausnahmen oben) --------------------------------
+    {"name": "Monatliche Sicherheits- und kritische Updates", "platform": "windows", "field": "category",
+     "op": "in", "value": "Security Updates,Critical Updates,Update Rollups", "tier": "normal", "urgency": "soon"},
+    {"name": "Microsoft Edge / WebView2", "platform": "windows", "field": "title", "op": "regex",
+     "value": r"(?i)microsoft edge|webview2", "tier": "normal", "urgency": "soon"},
+    {"name": "Zeitzonen, Zertifikate, Länderdaten", "platform": "linux", "field": "package", "op": "regex",
+     "value": _RX_TZ_CERTS, "tier": "normal", "urgency": "soon"},
     {"name": "Sicherheitsupdates", "platform": "any", "field": "security", "op": "is_true",
-     "value": "", "tier": "important", "urgency": "soon"},
+     "value": "", "tier": "normal", "urgency": "soon"},
 ]
+
+# Stand der mitgelieferten Voreinstellungen. Steigt er, uebernehmen Richtlinien,
+# die die bisherigen Voreinstellungen nie angefasst haben, die neuen (siehe
+# _migrate_defaults).
+DEFAULTS_REV = 2
+
+# Die mitgelieferten Regeln von 2026.11.25 bis 0.16 (Name, Stufe) - unveraendert
+# gespeicherte bekommen beim Start die heutigen.
+REV1_DEFAULT_RULES: List[Tuple[str, str]] = [
+    ("Definitionsupdates (Defender)", "normal"), ("Funktionsupdates / Upgrades", "critical"),
+    ("Funktionsupdate im Titel", "critical"), ("Datenbankserver", "critical"),
+    ("Datenbank-Container", "critical"), ("Webserver / Reverse-Proxy", "critical"),
+    ("Webserver / Reverse-Proxy (Container)", "critical"), ("Anmeldung / Zugang (SSH, LDAP, PAM, VPN)", "critical"),
+    ("Anmeldung / Zugang (SSO, VPN, Container)", "critical"), ("Proxmox-Pakete", "critical"),
+    ("Versionssprung (Hauptversion)", "critical"), ("Sicherheits- und kritische Updates", "important"),
+    ("Treiber", "important"), ("Vorschau-Updates", "important"), ("Docker-Engine / containerd", "important"),
+    ("Kernel", "important"), ("Systemkern (systemd, libc, OpenSSL, Bootloader, sudo)", "important"),
+    ("Sicherheitsupdates", "important"),
+]
+REV1_APPROVE_ON = ["ai_risk", "known_issues", "major", "failed_elsewhere"]
 
 # Die mitgelieferten Regeln bis 2026.11.25 - wer sie nie angefasst hat, bekommt
 # beim Start die neuen (ensure_schema), statt sie als „eigene“ zu behalten.
@@ -210,6 +246,7 @@ LEGACY_DEFAULT_RULES: List[Tuple[str, str]] = [
 ]
 
 DEFAULT_POLICY: Dict[str, Any] = {
+    "defaults_rev": DEFAULTS_REV,
     "platforms": ["windows", "linux", "docker"],
     "timezone": "Europe/Berlin",
     "scan": {"enabled": True, "time": "12:00"},
@@ -219,10 +256,10 @@ DEFAULT_POLICY: Dict[str, Any] = {
     "rules": DEFAULT_RULES,
     "fallback": {"windows": "normal", "linux": "normal", "docker": "normal"},
     "tiers": {
-        # Normal: bei erkanntem Risiko (KI, anderswo fehlgeschlagen) wie „Wichtig“ behandeln
+        # Grundpatch: nur wenn er anderswo fehlgeschlagen ist wie „Wichtig“ behandeln
         "normal": {"escalate": True},
         # Wichtig: was eine Freigabe ausloest (Schluessel aus SIGNALS)
-        "important": {"approve_on": ["ai_risk", "known_issues", "major", "failed_elsewhere"]},
+        "important": {"approve_on": ["ai_risk", "failed_elsewhere"]},
         # Kritisch: Datenbank-Container vorher sichern und probeweise aktualisieren
         "critical": {"prepare_db": True},
     },
@@ -237,8 +274,9 @@ DEFAULT_POLICY: Dict[str, Any] = {
     "verify": {"enabled": True, "settle_minutes": 5, "reboot_timeout_minutes": 45,
                "require_checks": True, "ignore_services": []},
     "rollback": {"auto": False},
-    # Systemliste: erst bestaetigen, dann Updates; vor dem Loeschen der Sicherung pruefen
-    "systems": {"require_confirmation": True, "check_before_delete": True},
+    # Systemliste: erst bestaetigen, dann Updates (Grundpatches auch vorher);
+    # vor dem Loeschen der Sicherung pruefen
+    "systems": {"require_confirmation": True, "baseline_first": True, "check_before_delete": True},
     "docker": {"enabled": True, "cleanup_images": True, "health_timeout": 120,
                "rollback_on_fail": True, "prefer_compose": True,
                "include": [], "exclude": []},
@@ -335,7 +373,8 @@ def validate_settings(s: dict) -> dict:
         raise ValueError("Sicherung: snapshot, backup oder auto.")
     merged["snapshot"]["retention_days"] = max(0, min(int(merged["snapshot"]["retention_days"]), 90))
     merged["systems"] = {k: bool(merged["systems"].get(k, True))
-                         for k in ("require_confirmation", "check_before_delete")}
+                         for k in ("require_confirmation", "baseline_first", "check_before_delete")}
+    merged["defaults_rev"] = int(merged.get("defaults_rev") or DEFAULTS_REV)
     for rule in merged["rules"]:
         if rule.get("tier") not in RULE_ACTIONS:
             raise ValueError(f"Regel '{rule.get('name')}': Stufe normal, important, critical oder ignore.")
@@ -401,6 +440,7 @@ async def ensure_schema() -> None:
                 await db.commit()
             await advisories.ensure_builtin(db)
             await _migrate_tiers(db)
+            await _migrate_defaults(db)
         logger.info("Patch-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("Patch-Schema nicht angelegt: %s", exc)
@@ -427,6 +467,48 @@ async def _migrate_tiers(db: AsyncSession) -> None:
     if changed or untiered:
         n = await reclassify(db)
         logger.info("Patch-Einstufung nach Stufen: %s offene Updates neu bewertet", n)
+
+
+def upgrade_defaults(raw: Optional[dict]) -> Optional[dict]:
+    """Gespeicherte Richtlinie auf die heutigen Voreinstellungen (DEFAULTS_REV)
+    heben. Regeln und Freigabe-Ausloeser, die noch genau dem alten Stand
+    entsprechen, fallen weg - dann gelten die heutigen; Eigenes bleibt.
+    None = nichts zu tun."""
+    raw = dict(raw or {})
+    if int(raw.get("defaults_rev") or 1) >= DEFAULTS_REV:
+        return None
+    rules = raw.get("rules")
+    if isinstance(rules, list) and [(str((r or {}).get("name") or ""), normalize_rule(r)["tier"])
+                                    for r in rules] == REV1_DEFAULT_RULES:
+        raw.pop("rules", None)
+    tiers = dict(raw.get("tiers") or {})
+    imp = dict(tiers.get("important") or {})
+    if sorted(imp.get("approve_on") or []) == sorted(REV1_APPROVE_ON):
+        imp.pop("approve_on", None)
+        tiers["important"] = imp
+        raw["tiers"] = tiers
+    raw["defaults_rev"] = DEFAULTS_REV
+    return raw
+
+
+async def _migrate_defaults(db: AsyncSession) -> None:
+    """Einmalig je Stand der Voreinstellungen (siehe upgrade_defaults)."""
+    changed = []
+    for p in await policies(db):
+        raw = upgrade_defaults(p.settings)
+        if raw is not None:
+            p.settings = raw
+            changed.append(p.name)
+    if changed:
+        await db.commit()
+        n = await reclassify(db)
+        logger.info("Patch-Richtlinien auf Grundpatches umgestellt (%s): %s offene Updates neu bewertet",
+                    ", ".join(changed), n)
+
+
+def baseline_only(items: List[PatchItem]) -> List[PatchItem]:
+    """Grundpatches - die duerfen auch vor der bestaetigten Systemliste laufen."""
+    return [i for i in items if i.tier == "normal"]
 
 
 # -----------------------------------------------------------------------------
@@ -634,7 +716,9 @@ def risk_signals(it: PatchItem, settings: dict, failed_elsewhere: bool = False) 
     mode = (settings.get("ai") or {}).get("mode", "off")
     a = it.ai or {}
     if mode == "gate" and not a.get("error"):
-        if a.get("risk") == "high" or a.get("recommendation") in ("hold", "approve"):
+        # „approve“ heisst bei der KI nur „lieber einen Blick drauf“ - das allein
+        # loest keine Freigabe aus; ein hohes Risiko oder „zurueckhalten“ schon.
+        if a.get("risk") == "high" or a.get("recommendation") == "hold":
             out["ai_risk"] = f"KI: {a.get('summary') or 'Risiko erhöht'}"
         if a.get("known_issues"):
             out["known_issues"] = "KI kennt Probleme: " + "; ".join(str(k) for k in a["known_issues"][:2])
@@ -665,7 +749,8 @@ def decide_status(it: PatchItem, settings: dict, now: datetime,
         it.status, it.reason = "monitor", "Container ist nur zur Beobachtung markiert (monitor-only)."
         return
     mode = (settings.get("ai") or {}).get("mode", "off")
-    if mode != "off" and not it.ai:
+    # Grundpatches warten nicht auf die KI - sie laufen ohnehin von selbst.
+    if mode != "off" and not it.ai and tier != "normal":
         it.status, it.reason = "review", data["rule_reason"]
         return
     apply_assessment(it, settings, failed)
@@ -714,12 +799,12 @@ def apply_assessment(it: PatchItem, settings: dict, failed: Optional[Dict[str, S
     else:
         hits = [signals[k] for k in NORMAL_ESCALATE if k in signals] \
             if (tiers.get("normal") or {}).get("escalate", True) else []
-        if no_ai:
-            hits.append("KI-Prüfung nicht möglich")
         if hits:
             status, tier = "needs_approval", "important"
             data["escalated"] = True
             parts.append("hochgestuft auf Wichtig: " + "; ".join(hits))
+        else:
+            parts.append("Grundpatch: läuft automatisch, ohne Freigabe")
     it.tier, it.status, it.data = tier, status, data
     it.reason = " · ".join(p for p in parts if p)[:1000]
 
@@ -1834,7 +1919,8 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
                               title=f"{agent.hostname}: auf den Stand vor Lauf #{run.id} zurückgerollt",
                               body="Die betroffenen Updates sind abgelehnt und werden nicht erneut installiert.",
                               link=f"/rmm/patches?tab=runs&run={run.id}", event="patch_failed",
-                              data={"run_id": run.id}, commit=False)
+                              data={"run_id": run.id, "agent_uid": agent.agent_uid, "hostname": agent.hostname},
+                              commit=False)
         else:
             _stage(run, "failed", f"Zurückrollen fehlgeschlagen: {st['exitstatus']}", "error")
         run.finished_at = now
@@ -1897,7 +1983,12 @@ async def _window_run(db: AsyncSession, agent: Agent, policy: PatchPolicy, setti
     if not items:
         return False
     if await systemlist.gate(db, agent, settings):
-        return False                        # Systemliste noch nicht bestaetigt
+        # Systemliste noch nicht bestaetigt: nur Grundpatches
+        if not (settings.get("systems") or {}).get("baseline_first", True):
+            return False
+        items = baseline_only(items)
+        if not items:
+            return False
     from . import dbmigrate
     items = await dbmigrate.from_patch_items(db, agent, items, "system")
     if not items:
@@ -1928,7 +2019,12 @@ async def _urgent_run(db: AsyncSession, agent: Agent, policy: PatchPolicy, setti
     if not items:
         return False
     if await systemlist.gate(db, agent, settings):
-        return False                        # Systemliste noch nicht bestaetigt
+        # Systemliste noch nicht bestaetigt: nur Grundpatches
+        if not (settings.get("systems") or {}).get("baseline_first", True):
+            return False
+        items = baseline_only(items)
+        if not items:
+            return False
     stamp = {"at": now.isoformat(timespec="seconds")}
     for it in items:
         it.data = {**(it.data or {}), "urgent_attempt": {**stamp, "version": it.version_to}}

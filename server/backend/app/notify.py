@@ -20,6 +20,7 @@ der Oberflaeche oder automatisch.
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -41,7 +42,56 @@ def public(n: Notification) -> dict:
         "title": n.title, "body": n.body, "link": n.link, "action": n.action,
         "data": n.data or {}, "read": n.read_at is not None,
         "resolved": n.resolved_at is not None,
+        "target": target_of(n.category, n.action, n.link, n.data),
     }
+
+
+_LINK_TARGETS = (
+    (re.compile(r"^/devices/nas/(\d+)"), "nas"),
+    (re.compile(r"^/devices/fritzbox/(\d+)"), "fritzbox"),
+    (re.compile(r"^/rmm/snmp/(\d+)"), "snmp"),
+    (re.compile(r"^/rmm/agents/([A-Za-z0-9_-]+)"), "agent"),
+)
+
+
+def target_of(category: str, action: str, link: str, data: Optional[dict]) -> Optional[dict]:
+    """Worum geht es? Ein System (Rechner, NAS, FRITZ!Box, SNMP-Gerät) oder ein
+    Vorgang (Patch-Lauf, DB-Update, Sicherung, Server-Update) - damit App und
+    Oberfläche beim Antippen direkt dorthin führen, nicht nur zur Liste.
+    ``kind`` ist eines von agent, nas, fritzbox, snmp, patch_run, db_update,
+    backup, server, proxmox, logs; dazu ``id`` und, wo bekannt, ``name`` und
+    ``agent_uid`` (der Rechner hinter einem Vorgang)."""
+    d = data or {}
+    link = link or ""
+    uid, host = d.get("agent_uid"), d.get("hostname") or d.get("host")
+    if d.get("nas_id"):
+        return {"kind": "nas", "id": d["nas_id"], "name": d.get("nas_name")}
+    if d.get("fritz_id"):
+        return {"kind": "fritzbox", "id": d["fritz_id"]}
+    if category == "snmp" and d.get("device_id"):
+        return {"kind": "snmp", "id": d["device_id"], "name": host}
+    if d.get("migration_id"):
+        return {"kind": "db_update", "id": d["migration_id"], "agent_uid": uid}
+    if category == "backup" or link.startswith("/backups"):
+        return {"kind": "backup", "id": d.get("job_id"), "run_id": d.get("run_id")}
+    if action == "rimperio_update" or link.startswith("/updates"):
+        return {"kind": "server", "id": d.get("version")}
+    if d.get("pve_run") or d.get("pve_job"):
+        return {"kind": "proxmox", "id": d.get("pve_run") or d.get("pve_job"), "name": d.get("node")}
+    if category == "patch" and d.get("run_id"):
+        return {"kind": "patch_run", "id": d["run_id"], "agent_uid": uid, "name": host}
+    if uid:
+        return {"kind": "agent", "id": uid, "agent_uid": uid, "name": host}
+    for rx, kind in _LINK_TARGETS:
+        m = rx.match(link)
+        if m:
+            ident: object = m.group(1)
+            if kind != "agent":
+                ident = int(m.group(1))
+            return {"kind": kind, "id": ident, **({"agent_uid": ident} if kind == "agent" else {})}
+    if host:
+        return {"kind": "logs", "id": host, "name": host}
+    return None
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:

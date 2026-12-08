@@ -1136,7 +1136,7 @@ async def _notify(dev: FritzDevice, old: str) -> None:
     elif rank.get(new, 0) <= 1 and rank.get(old, 0) >= 2:
         alerts.forget(f"fritz:{dev.id}")
         await alerts.dispatch("recovered", f"RIMPERIO: FRITZ!Box „{dev.name}“ wieder in Ordnung", "",
-                              level="info", key=f"fritz-ok:{dev.id}", detail={"link": link})
+                              level="info", key=f"fritz-ok:{dev.id}", detail={"link": link, "fritz_id": dev.id})
     upd = (dev.state or {}).get("update") or {}
     if upd.get("available") and (dev.state or {}).get("_notified_update") != upd.get("version"):
         st = dict(dev.state or {})
@@ -1145,7 +1145,7 @@ async def _notify(dev: FritzDevice, old: str) -> None:
         await alerts.dispatch("fritzbox_update_available",
                               f"RIMPERIO: FRITZ!OS-Update für „{dev.name}“",
                               upd.get("version") or "neue Version", level="info",
-                              key=f"fritz-upd:{dev.id}:{upd.get('version')}", detail={"link": link})
+                              key=f"fritz-upd:{dev.id}:{upd.get('version')}", detail={"link": link, "fritz_id": dev.id})
 
 
 async def connect(db: AsyncSession, *, actor: str, host: str, username: str, password: str,

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.07.12.00.00
+# Version:     2026.12.08.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -55,6 +55,7 @@ from .routes.loghandling import router as loghandling_router
 from .routes.pveconsole import router as pveconsole_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
+from .routes.agentupdate import router as agentupdate_router
 from .routes.fritzbox import router as fritzbox_router
 from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
@@ -216,6 +217,7 @@ app.include_router(loghandling_router)
 app.include_router(pveconsole_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
+app.include_router(agentupdate_router)
 app.include_router(fritzbox_router)
 app.include_router(dsmsource_router)
 app.include_router(backupjobs_router)
@@ -1246,6 +1248,10 @@ async def start_background_tasks():
     # (app/selfupdate.py); kritische Updates warten auf Freigabe (auch per App).
     from . import selfupdate
     _spawn(selfupdate.loop())
+    # Agents auf die Version des Servers bringen - von Hand oder automatisch
+    # (app/agentupdate.py, in Web und App einstellbar).
+    from . import agentupdate
+    _spawn(agentupdate.loop())
     # Sucht das Netz nach Systemen ab: kurz nach dem ersten Start, danach im
     # eingestellten Takt (app/discovery.py, abschaltbar in der Oberflaeche).
     _spawn(discovery.watch_task())

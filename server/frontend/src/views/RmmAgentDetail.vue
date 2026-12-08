@@ -3,7 +3,7 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Fernwartung: ein Rechner (Status, Konsole, Skripte,
-                   Aufträge, Patches, Checks, Platten & Prozesse, Inventur)
+                   Aufträge, Patches, Checks, Platten & Prozesse, Inventur, Agent-Update)
      ============================================================================== -->
 <template>
   <div class="page">
@@ -17,6 +17,16 @@
         <p class="page-subtitle">
           {{ powerLabel(agent) }} · zuletzt {{ fmtAgo(agent.last_seen) }} ·
           {{ agent.os || PLATFORM_LABEL[agent.platform] || '' }} · Agent {{ agent.version || '–' }}
+          <template v-if="agent.agent_update && !['current', 'unknown'].includes(agent.agent_update.status)">
+            · <span class="badge" :class="agent.agent_update.status === 'failed' ? 'badge-danger'
+                : (agent.agent_update.status === 'outdated' ? 'badge-warning' : 'badge-neutral')"
+                :title="agent.agent_update.error || agent.agent_update.reason || ''">
+              {{ agent.agent_update.label }}<template v-if="agent.agent_update.status === 'outdated'"> ({{ agent.agent_update.target }})</template>
+            </span>
+          </template>
+        </p>
+        <p v-if="agent.agent_update?.status === 'failed' && agent.agent_update.error" class="rmm-note is-error">
+          Agent-Update: {{ agent.agent_update.error }}
         </p>
       </div>
       <div class="rmm-actions">
@@ -30,6 +40,10 @@
             <router-link :to="`/rmm/agents/${uid}/remote/vnc`" class="btn btn-secondary btn-sm">Live-Sitzung</router-link>
           </template>
         </template>
+        <button v-if="auth.isAdmin && agent.agent_update?.can_update" class="btn btn-secondary btn-sm"
+                :disabled="updBusy" :title="`Agent auf ${agent.agent_update.target} bringen`" @click="updateAgent">
+          <AppIcon name="download" :size="16" /> Agent aktualisieren
+        </button>
         <button v-if="auth.isAdmin" class="btn btn-danger btn-sm" @click="showRemove = !showRemove">Agent entfernen</button>
       </div>
     </div>
@@ -526,6 +540,16 @@ async function guard(fn, ok = '') {
 
 function scrollConsole() {
   nextTick(() => { if (consoleBox.value) consoleBox.value.scrollTop = consoleBox.value.scrollHeight })
+}
+
+const updBusy = ref(false)
+async function updateAgent() {
+  updBusy.value = true
+  try {
+    const r = await auth.api(`/api/agent-update/agents/${uid}`, { method: 'POST' })
+    notice.value = `Agent-Update auf ${r.target} angestoßen – fertig, sobald sich der Agent mit der neuen Version meldet.`
+    await load()
+  } catch (e) { error.value = e.message } finally { updBusy.value = false }
 }
 
 async function loadCommands() {

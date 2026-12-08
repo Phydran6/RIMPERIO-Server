@@ -42,11 +42,36 @@ class TierTests(unittest.TestCase):
         self.assertEqual((it.tier, it.urgency, it.status), ("normal", "low", "auto"))
         self.assertEqual(it.not_before, NOW + timedelta(days=3))
 
-    def test_security_update_is_important_soon_and_automatic(self):
+    def test_security_update_is_baseline_soon_and_automatic(self):
         it = item(key="libxml2", security=True)
         pm.decide_status(it, settings(), NOW)
-        self.assertEqual((it.tier, it.urgency, it.status), ("important", "soon", "auto"))
+        self.assertEqual((it.tier, it.urgency, it.status), ("normal", "soon", "auto"))
         self.assertIsNone(it.not_before)
+
+    def test_windows_monthly_and_definitions_are_baseline(self):
+        for cat, title in (("Security Updates", "2026-12 Kumulatives Update für Windows 11 (KB5050000)"),
+                           ("Critical Updates", "Update für Windows"),
+                           ("Definition Updates", "Security Intelligence-Update für Microsoft Defender"),
+                           ("Updates", "Windows-Tool zum Entfernen bösartiger Software x64 - v5.130")):
+            it = item(platform="windows", key=title, title=title, category=cat, security=cat == "Security Updates")
+            pm.decide_status(it, settings(ai_mode="gate"), NOW)
+            self.assertEqual((it.tier, it.status), ("normal", "auto"), title)
+        it = item(platform="windows", key="fu", title="Funktionsupdate für Windows 11, Version 25H2",
+                  category="Security Updates")
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.status), ("critical", "needs_approval"))
+        it = item(platform="windows", key="drv", title="Intel - Display", category="Drivers",
+                  data={"kind": "driver"})
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual(it.tier, "important")
+
+    def test_baseline_does_not_wait_for_ai(self):
+        it = item(key="tzdata", version_from="2025a-0ubuntu1", version_to="2025b-0ubuntu1")
+        pm.decide_status(it, settings(ai_mode="gate"), NOW)
+        self.assertEqual((it.tier, it.status), ("normal", "auto"))
+        it = item(key="openssl", security=True)
+        pm.decide_status(it, settings(ai_mode="gate"), NOW)
+        self.assertEqual((it.tier, it.status), ("important", "review"))
 
     def test_database_container_is_critical(self):
         it = item(platform="docker", kind="docker", key="db", data={"image": "postgres:16"},
@@ -77,29 +102,42 @@ class TierTests(unittest.TestCase):
         self.assertEqual((it.urgency, it.status), ("immediate", "auto"))
         self.assertIsNone(it.not_before)
 
-    def test_important_needs_approval_when_ai_sees_issues(self):
-        it = item(key="libxml2", security=True,
-                  ai={"risk": "low", "recommendation": "install", "known_issues": ["bricht xyz"]})
+    def test_important_needs_approval_only_on_real_risk(self):
+        it = item(key="openssl", security=True, ai={"risk": "high", "recommendation": "hold"})
         pm.decide_status(it, settings(ai_mode="gate"), NOW)
         self.assertEqual(it.status, "needs_approval")
-        it = item(key="libxml2", security=True, ai={"risk": "low", "recommendation": "install"})
-        pm.decide_status(it, settings(ai_mode="gate"), NOW)
-        self.assertEqual(it.status, "auto")
+        # „approve“ oder bekannte Probleme allein: laeuft (Ausloeser zuschaltbar)
+        for ai in ({"risk": "medium", "recommendation": "approve"},
+                   {"risk": "low", "recommendation": "install", "known_issues": ["bricht xyz"]},
+                   {"risk": "low", "recommendation": "install"}):
+            it = item(key="openssl", security=True, ai=ai)
+            pm.decide_status(it, settings(ai_mode="gate"), NOW)
+            self.assertEqual(it.status, "auto", ai)
+        s = settings(ai_mode="gate")
+        s["tiers"]["important"]["approve_on"] = ["known_issues"]
+        it = item(key="openssl", security=True,
+                  ai={"risk": "low", "recommendation": "install", "known_issues": ["bricht xyz"]})
+        pm.decide_status(it, s, NOW)
+        self.assertEqual(it.status, "needs_approval")
 
     def test_advise_mode_does_not_block(self):
         it = item(key="libxml2", security=True, ai={"risk": "high", "recommendation": "hold"})
         pm.decide_status(it, settings(ai_mode="advise"), NOW)
         self.assertEqual(it.status, "auto")
 
-    def test_normal_escalates_on_high_risk(self):
+    def test_baseline_ignores_ai_but_escalates_when_failed_elsewhere(self):
         it = item(key="htop", ai={"risk": "high", "recommendation": "hold", "summary": "kaputt"})
         pm.decide_status(it, settings(ai_mode="gate"), NOW)
+        self.assertEqual((it.tier, it.status), ("normal", "auto"))
+        it = item(key="htop", agent_id=1)
+        failed = {pm._fingerprint(it): {2}}
+        pm.decide_status(it, settings(), NOW, failed)
         self.assertEqual((it.tier, it.status), ("important", "needs_approval"))
         self.assertTrue(it.data.get("escalated"))
-        s = settings(ai_mode="gate")
+        s = settings()
         s["tiers"]["normal"]["escalate"] = False
-        it = item(key="htop", ai={"risk": "high", "recommendation": "hold"})
-        pm.decide_status(it, s, NOW)
+        it = item(key="htop", agent_id=1)
+        pm.decide_status(it, s, NOW, failed)
         self.assertEqual((it.tier, it.status), ("normal", "auto"))
 
     def test_failed_elsewhere_blocks_important(self):
@@ -120,11 +158,10 @@ class TierTests(unittest.TestCase):
         self.assertEqual(it.urgency, "soon")
 
     def test_reassess_keeps_rule_tier(self):
-        it = item(key="htop", ai={"risk": "high", "recommendation": "hold"})
-        s = settings(ai_mode="gate")
-        pm.decide_status(it, s, NOW)
+        it = item(key="htop", agent_id=1)
+        s = settings()
+        pm.decide_status(it, s, NOW, {pm._fingerprint(it): {2}})
         self.assertEqual(it.tier, "important")
-        it.ai = {"risk": "low", "recommendation": "install"}
         pm.apply_assessment(it, s)
         self.assertEqual((it.tier, it.status), ("normal", "auto"))
 
@@ -162,6 +199,24 @@ class LegacyTests(unittest.TestCase):
         self.assertTrue(pm.is_legacy_default_rules(old))
         old[0]["action"] = "approve"
         self.assertFalse(pm.is_legacy_default_rules(old))
+
+    def test_rev1_defaults_are_upgraded_custom_kept(self):
+        old_rules = [{"name": n, "tier": t, "platform": "any", "field": "title", "op": "contains", "value": ""}
+                     for n, t in pm.REV1_DEFAULT_RULES]
+        raw = {"rules": old_rules, "tiers": {"important": {"approve_on": list(pm.REV1_APPROVE_ON)}},
+               "window": {"start": "01:00"}}
+        up = pm.upgrade_defaults(raw)
+        self.assertNotIn("rules", up)
+        self.assertNotIn("approve_on", up["tiers"]["important"])
+        self.assertEqual(up["window"]["start"], "01:00")
+        self.assertEqual(up["defaults_rev"], pm.DEFAULTS_REV)
+        self.assertIsNone(pm.upgrade_defaults(up))
+        s = pm.effective_settings(PatchPolicy(settings=up))
+        self.assertEqual(s["tiers"]["important"]["approve_on"], ["ai_risk", "failed_elsewhere"])
+        custom = [dict(old_rules[0], tier="critical")] + old_rules[1:]
+        up = pm.upgrade_defaults({"rules": custom, "tiers": {"important": {"approve_on": ["major"]}}})
+        self.assertEqual(len(up["rules"]), len(custom))
+        self.assertEqual(up["tiers"]["important"]["approve_on"], ["major"])
 
     def test_validate_roundtrip(self):
         s = pm.validate_settings(pm.effective_settings(None))
