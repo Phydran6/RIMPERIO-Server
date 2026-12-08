@@ -128,7 +128,8 @@ Die Einschätzung gilt je Update, nicht je Rechner: dasselbe KB auf 50 Rechnern 
 bewertet (7 Tage zwischengespeichert). Ist keine KI eingerichtet, gilt die Regel allein —
 außer „ohne KI-Einschätzung nichts automatisch“ ist gesetzt.
 
-**Websuche:** mit Claude (Anbieter Anthropic) über die eingebaute Websuche des Modells;
+**Websuche:** mit Claude (Anbieter Anthropic) über die eingebaute Websuche des Modells,
+mit OpenRouter über dessen Web-Plugin (kostet je Suche extra, Quellen kommen mit);
 sonst über eine eigene SearXNG-Instanz oder die Brave Search API (*Update-Quellen*).
 
 ## Update-Quellen

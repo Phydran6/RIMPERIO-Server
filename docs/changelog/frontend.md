@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.18.0 — OpenRouter
+
+### Changed
+- **KI-Auswertung:** Anbieter *OpenRouter* erscheint über den Katalog des Backends (Schlüssel, Modellliste mit Preisen).
+- **Update-Quellen → Websuche:** „über die KI“ nennt jetzt Claude und OpenRouter.
+
 ## 0.17.0 — Autopilot und Patch-Richtlinien
 
 ### Added

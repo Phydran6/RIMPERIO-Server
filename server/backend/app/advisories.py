@@ -20,7 +20,7 @@ RIMPERIO nach, was die Welt darueber sagt:
   (Label org.opencontainers.image.source oder ghcr.io), werden die Release-
   Notizen automatisch als Quelle angelegt.
 * **Websuche** (wahlweise): SearXNG (eigene Instanz), Brave Search API oder die
-  eingebaute Websuche der KI (Claude). Wird nur bei der Einschaetzung
+  eingebaute Websuche der KI (Claude bzw. OpenRouter-Plugin). Wird nur bei der Einschaetzung
   einzelner Updates benutzt, nicht im Takt.
 
 Jede Meldung wird auf Kennungen untersucht (KB-Nummern, CVEs, Paketnamen) und
