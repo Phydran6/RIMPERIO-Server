@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/dependabot-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.07.12.00.00
+# Version:      2026.12.08.22.30.00
 # Beschreibung: Dependabot-PRs ohne Handarbeit bis auf die Server bringen.
 #
 # Ablauf: Dependabot oeffnet einen PR (.github/dependabot.yml) -> CI und Smoke
@@ -50,39 +50,42 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: PR pruefen und zusammenfuehren
+      - name: Fertige PRs zusammenfuehren
         id: merge
-        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           set -euo pipefail
-          number="$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" \
-                    --jq '[.[] | select(.user.login == "dependabot[bot]")][0].number // empty')"
-          if [ -z "$number" ]; then echo "Kein offener Dependabot-PR für $BRANCH."; exit 0; fi
-          gh api "repos/$REPO/pulls/$number" > pr.json
-          if [ "$(jq -r .head.sha pr.json)" != "$SHA" ]; then
-            echo "PR #$number hat inzwischen einen neueren Stand - dessen CI entscheidet."; exit 0
-          fi
-          # CI und Smoke muessen fuer genau diesen Stand gruen sein.
-          for wf in CI Smoke; do
-            c="$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-                 --jq "[.workflow_runs[] | select(.name == \"$wf\")] | sort_by(.created_at) | last | .conclusion // \"\"")"
-            if [ "$c" != "success" ]; then echo "$wf ist für $SHA noch nicht grün ($c) - später."; exit 0; fi
+          # Jeder Lauf nimmt ALLE offenen Dependabot-PRs, deren aktueller Stand
+          # in CI und Smoke gruen ist - auch solche, die schon gruen waren, bevor
+          # dieser Workflow lief (Tageslauf als Rueckfall).
+          merged=false
+          for number in $(gh api "repos/$REPO/pulls?state=open&per_page=100" \
+                            --jq '.[] | select(.user.login == "dependabot[bot]") | .number'); do
+            gh api "repos/$REPO/pulls/$number" > pr.json
+            sha="$(jq -r .head.sha pr.json)"
+            ok=1
+            for wf in CI Smoke; do
+              c="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+                   --jq "[.workflow_runs[] | select(.name == \"$wf\")] | sort_by(.created_at) | last | .conclusion // \"\"")"
+              if [ "$c" != "success" ]; then echo "#$number: $wf noch nicht grün ($c)."; ok=0; break; fi
+            done
+            [ "$ok" = 1 ] || continue
+            title="$(jq -r .title pr.json)"
+            # Sicherheitsupdates von Dependabot nennen die behobene Luecke im Text.
+            # "Sicherheit:" im Titel laesst den Autopiloten der Server sofort einspielen.
+            if jq -r '.body // ""' pr.json | grep -qiE 'vulnerabilit|security advisory|CVE-[0-9]{4}-|GHSA-'; then
+              title="Sicherheit: $title"
+            fi
+            if gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash -f sha="$sha" \
+                 -f commit_title="$title (#$number)" -f commit_message="Automatisch zusammengeführt: CI und Smoke grün." >/dev/null; then
+              echo "PR #$number zusammengeführt: $title"; merged=true
+            else
+              echo "PR #$number liess sich nicht zusammenführen (Konflikt?) - Dependabot frischt ihn auf."
+            fi
           done
-          title="$(jq -r .title pr.json)"
-          # Sicherheitsupdates von Dependabot nennen die behobene Luecke im Text.
-          # "Sicherheit:" im Titel laesst den Autopiloten der Server sofort einspielen.
-          if jq -r '.body // ""' pr.json | grep -qiE 'vulnerabilit|security advisory|CVE-[0-9]{4}-|GHSA-'; then
-            title="Sicherheit: $title"
-          fi
-          gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash -f sha="$SHA" \
-            -f commit_title="$title (#$number)" -f commit_message="Automatisch zusammengeführt: CI und Smoke grün." >/dev/null
-          echo "PR #$number zusammengeführt: $title"
-          echo "merged=true" >> "$GITHUB_OUTPUT"
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
 
       - name: Laufen noch andere Dependabot-PRs?
         id: others
@@ -108,6 +111,7 @@ jobs:
         if: >-
           github.event_name != 'workflow_run' ||
           (steps.merge.outputs.merged == 'true' && steps.others.outputs.busy == '0')
+        # Tageslauf/von Hand: veroeffentlicht alles seit dem letzten Release.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
