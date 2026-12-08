@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.17.1 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the frontend group across 1 directory with 7 updates (#60)
+- Update websockets requirement from <18,>=13 to >=17.4,<18 in /server/backend (#59)
+- Bump the agent group in /agent with 3 updates (#55)
+- Bump the actions group with 6 updates (#56)
+- Sicherheit: Bump python-multipart from 0.0.20 to 0.0.31 in /server/backend (#51)
+- Sicherheit: Bump js-yaml from 4.1.0 to 4.3.2 in /server/frontend (#52)
+- Sicherheit: Bump paramiko from 3.4.0 to 5.0.0 in /server/backend (#53)
+
 ## v0.17.0 (2026-12-07) – Automatisch patchen, weniger Eigenbau, KI aus der App verbinden
 
 - **Sicherheitslücken ohne Klick schließen:** Eine Lücke, für die es einen Fix gibt, ist von selbst zu – auf dem
