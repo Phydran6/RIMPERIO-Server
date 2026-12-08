@@ -1,35 +1,35 @@
 # 0.115.x bringt Starlette 0.41: behebt CVE-2024-47874 (Multipart-DoS)
-fastapi==0.115.6
-uvicorn[standard]==0.27.0
-sqlalchemy[asyncio]==2.0.25
-asyncpg==0.29.0
-pydantic==2.5.3
-pydantic-settings==2.1.0
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
 # 3.4.0 behebt CVE-2024-33663 (Algorithmus-Verwechslung) und CVE-2024-33664 (JWE-Bombe)
-python-jose[cryptography]==3.4.0
-bcrypt==4.1.2
+python-jose[cryptography]==3.5.0
+bcrypt==4.3.0
 # 0.0.18+ behebt CVE-2024-24762 und CVE-2024-53981 (ReDoS/DoS beim Formular-Parsen)
-python-multipart==0.0.20
+python-multipart==0.0.34
 psutil==5.9.8
-httpx==0.26.0
-slowapi==0.1.9
+httpx==0.29.0
+slowapi==0.1.10
 qrcode[pil]==7.4.2
-pyotp==2.9.0
+pyotp==2.12.4
 # Optionale Anmeldung gegen LDAP / Active Directory (app/ldap_auth.py)
 ldap3==2.9.1
 # Archivierung auf externe Ziele (app/archiving.py): SFTP bzw. SMB-Freigaben.
 # FTP/FTPS und eingebundene Ordner brauchen nichts zusaetzliches.
-paramiko==3.4.0
-smbprotocol==1.12.0
+paramiko==3.5.1
+smbprotocol==1.17.0
 # Windows per WinRM einbinden (app/onboard_win.py): PowerShell Remoting mit NTLM/Negotiate
-pypsrp==0.8.1
+pypsrp==0.9.1
 # Passkeys / WebAuthn (app/routes/passkey.py)
-webauthn==2.0.0
+webauthn==2.8.0
 # Zeitzonen fuer Wartungsfenster (app/patchmgmt.py), falls das Image keine mitbringt
-tzdata==2025.2
+tzdata==2025.3
 # Proxmox-Konsolen (app/pveterm.py): WebSocket-Client zu termproxy/vncwebsocket
 websockets>=13,<18
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort
-boto3==1.35.99
+boto3==1.44.19
