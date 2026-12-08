@@ -11,6 +11,35 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
+
+- **Grundpatches laufen von selbst:** Die unterste Stufe heißt jetzt *Grundpatch* und braucht nie eine Freigabe –
+  Sicherheitsupdates, die monatlichen Sicherheits- und kritischen Windows-Updates, Defender-Definitionen, das
+  Tool zum Entfernen bösartiger Software, Edge/WebView2, Zeitzonen und Zertifikate. Sie warten weder auf die
+  KI noch auf die Systemliste (*Grundpatches auch vor der Bestätigung*). Nur wenn derselbe Patch auf einem anderen
+  Rechner fehlgeschlagen ist, wird gefragt. *Wichtig* fragt nur noch bei echtem Risiko (KI: hohes Risiko oder
+  „zurückhalten“, anderswo fehlgeschlagen). Unveränderte alte Standardregeln werden einmalig umgestellt, eigene
+  Regeln bleiben.
+- **NAS-Updates nach Stufe:** Pakete und kleine DSM-Updates sind Grundpatches, Minor-Updates *Wichtig* – beide
+  laufen im Wartungsfenster von selbst. Nur Kritisches (Major-DSM, Datenbank-/Web-/Login-Container, Ausnahmen,
+  oder was vorher fehlschlug) wartet auf **Freigeben** – je Update oder *Alle freigeben*, auch in der App. Statt
+  einer Rückfrage für jedes Paket kommt eine Meldung je Stand (die Meldungen wiederholten sich bisher bei jeder
+  Abfrage).
+- **Dienste-Check nach jedem NAS-Update:** Vorher und nachher prüft RIMPERIO Paket, Container und Volumes; erst
+  wenn alles wieder läuft (bis zu *Prüfzeit* Minuten), gilt das Update als erledigt – sonst Meldung mit dem Befund,
+  und dieses Update braucht beim nächsten Mal eine Freigabe.
+- **Agent-Update:** Agents bringen sich auf die Version des Servers – **von Hand** (je Rechner oder alle veralteten,
+  im Web und in der App) oder **automatisch** (Vorgabe an, im Web und in der App umschaltbar): erst ein Rechner als
+  Vorreiter, dann in Gruppen, optional nur im Zeitfenster und nur, wenn sich am Agent etwas geändert hat. Linux
+  über das Hilfsskript (Prüfsumme ist Pflicht), Windows per MSI bzw. Programmdatei (Prüfsumme und Signatur).
+  Fertig erst, wenn sich der Agent mit der neuen Version meldet; ein Fehlschlag hält die Automatik an.
+  **Einmalig:** Linux-Agents vor 0.18.0 kennen das noch nicht – einmal den Installer laufen lassen (mit
+  `--sudo full` geht es auch ohne).
+- **Meldung führt zum System:** Jede Meldung nennt ihr Ziel (Rechner, NAS, FRITZ!Box, Patch-Lauf, DB-Update,
+  Sicherung, Server). Die App öffnet beim Antippen einer Benachrichtigung die Meldung und gleich das System.
+- **App:** neue Rechner-Seite (Zustand, Live-Shell/PowerShell, RDP, Updates, Agent aktualisieren),
+  *Mehr → Agent-Update*, NAS-Freigaben.
+
 ## v0.17.2 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:

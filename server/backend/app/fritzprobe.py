@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.07.12.00.00
+# Version:     2026.12.08.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,

@@ -2,6 +2,23 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update, Meldungsziel
+
+### Added
+- **`app/agentupdate.py`:** Agent-Update. Ziel = `settings.app_version`; Zustand je Agent in `extra_data["agent_update"]` (`queued` → `running` → `restarting` → `done`/`failed`), fertig erst bei Check-in mit der Zielversion (`CONFIRM_MINUTES`). Einstellung `agent_update` (`auto`, `only_changed`, `batch`, `window`), Zustand `agent_update_state` (`paused`). Automatik im Takt (`loop()`): Vorreiter (Arbeitsplatz vor Server), dann Gruppen; ein Fehlschlag der Automatik hält sie für diese Version an. „Geändert?“ per GitHub-Vergleich der Tags (nur `agent/`, ohne `*.md`), gemerkt in `agent_update_changes`; Release-Dateien werden vorher geprüft. Skripte: Linux `rimperio-helper agent-update`, Rückfall mit vollem sudo auf den Installer der Version; Windows MSI/exe mit Prüfsumme, Signatur gleich dem bisherigen Herausgeber, eingespielt über eine einmalige geplante Aufgabe (SYSTEM). Synology-Paket ausgenommen.
+- **`routes/agentupdate.py`:** `GET /api/agent-update`, `PUT /config`, `POST /resume`, `POST /agents/{uid}`, `POST /all`. `GET /api/rmm/agents/{uid}` liefert `agent_update`.
+- **Ereignis `agent_update_failed`** (Meldungen, App).
+- **`app/nasplan.py`:** NAS-Updates nach Stufe (`classify`, `plan`, `firmware_step`), Freigaben je Stand (`_upd_approved`), Fehlschläge (`_upd_failed`) und geprüfte Stände (`_upd_verified`); `snapshot_from`/`compare` für den Dienste-Check. `AUTOMATION_REV = 2`: `notify` → `auto`.
+- **`nas.py`:** Dienste-Check vor/nach jedem Paket-, Container- und DSM/TrueNAS-Update (`service_check`, `check_minutes`), Ergebnisse je Auftrag (`results`); `update_plan`, `approve`; eine Freigabe-Meldung je Stand (`nas_approve`). **`POST /api/nas/{id}/approve`**.
+- **`notify.target_of`** und `target` in jeder Meldung (auch `/api/app/push`); `nas_id`, `fritz_id`, `agent_uid`/`link` in den Meldungsdaten von NAS, FRITZ!Box, RMM-Alarmen und Patch-Meldungen.
+- **App-Fähigkeiten `agent-update`, `notification-target`**.
+- **`patchmgmt`:** `DEFAULTS_REV = 2` mit `upgrade_defaults` (unveränderte alte Standardregeln und `approve_on` umstellen), `systems.baseline_first`, `baseline_only`.
+- Tests: `tests/test_agent_update.py`, `tests/test_nas_tiers.py`, Grundpatches in `tests/test_patch_tiers.py`.
+
+### Changed
+- **Stufe `normal` = Grundpatch:** Sicherheitsupdates, Windows-Sicherheits-/kritische Updates und Rollups, Defender, MSRT, Edge/WebView2, Zeitzonen/Zertifikate. Läuft ohne KI-Prüfung (`review`) und eskaliert nur bei `failed_elsewhere`. `important.approve_on` Vorgabe `ai_risk`, `failed_elsewhere`; `ai_risk` nur bei Risiko „hoch“ oder Empfehlung „zurückhalten“.
+- **NAS:** Automatik je Bereich `auto` statt `notify`; `refresh()` behält interne Zustände (`_…`) – die Update-Meldung kam bisher bei jeder Abfrage neu.
+
 ## 0.17.0 — Automatisch patchen, weniger Eigenbau, KI aus der App
 
 ### Added

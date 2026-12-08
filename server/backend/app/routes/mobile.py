@@ -93,8 +93,8 @@ CAPABILITIES = [
                          # Anrufliste, WLAN, Portfreigaben, alle TR-064-Aktionen, Konfigurationssicherung
     "backup-jobs",       # /api/backups - Backup-Bereich: Auftraege, Laeufe, jetzt sichern
     "vault",             # /api/vault - Zugangsdaten in Vaultwarden
-    "agent-update",      # ab 0.17.0: /api/agent-update - Agents von Hand oder automatisch aktualisieren
-    "notification-target",  # ab 0.17.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
+    "agent-update",      # ab 0.18.0: /api/agent-update - Agents von Hand oder automatisch aktualisieren
+    "notification-target",  # ab 0.18.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
 ]
 
 # Nur diese Spalten holen. `raw_message` bleibt draussen, bis jemand eine

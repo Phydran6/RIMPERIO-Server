@@ -2,6 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.18.0 — Agent-Update
+
+### Added
+- **`install-agent.sh` / Hilfsskript:** Aufgabe `agent-update VERSION` – Programm der Version aus dem Release laden (`RELEASE_BASE` aus der Installation, `latest` wird zur festen Version), `.sha256` ist Pflicht, die Datei muss sich mit genau dieser Version melden, Austausch per `mv`, Neustart über eine kurzlebige `systemd-run`-Unit. Vom Server angestoßen (`app/agentupdate.py`).
+
 ## 0.14.0 — Windows: Tray-Programm, Startmenü, Logo überall
 
 ### Added

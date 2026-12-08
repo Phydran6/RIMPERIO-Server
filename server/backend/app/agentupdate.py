@@ -202,6 +202,8 @@ async def changed_between(db: AsyncSession, old: str, new: str) -> Optional[bool
     old, new = (old or "").lstrip("vV"), (new or "").lstrip("vV")
     if not (_VERSION_RX.match(old) and _VERSION_RX.match(new)):
         return None
+    if not is_newer(new, old):
+        return False                                                # nichts nachzuholen
     key = f"{old}..{new}"
     if key in _changes_mem:
         return _changes_mem[key]
