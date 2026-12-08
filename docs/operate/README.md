@@ -401,18 +401,28 @@ Tags und vergleicht ihn mit dem lokal vorhandenen Image. Es wird **nichts
 heruntergeladen und nichts ausgetauscht** — nur nachgesehen. Dafür braucht es
 keinen Zusatzdienst.
 
-Eingespielt wird auf Klick: Bestätigung mit dem Containernamen, Sicherungsfrage
-davor, Eintrag im Systemtagebuch danach. Ein Schalter „automatisch
-aktualisieren“ fehlt bewusst — auf einem Log-Server will niemand, dass sich
-nachts die Datenbank austauscht und am Morgen keiner weiß, warum.
+Eingespielt wird auf Klick (Bestätigung mit dem Containernamen, Eintrag im
+Systemtagebuch) – oder vom **Autopiloten** (*RIMPERIO-Server → Updates*), der neue
+Stände der fremden Images von selbst holt, sobald sie da sind. Datenbank-Images
+nimmt er nur, wenn das ausdrücklich eingeschaltet ist.
 
-Wer die Prüfung nach Zeitplan und über mehrere Hosts hinweg will, schaltet
-**Tugtainer** dazu (*RIMPERIO-Server → Zusatzdienste*). Es hat den
-Docker-Socket nur lesend und kann deshalb ebenfalls nur melden, nicht tauschen.
+> **Watchtower und Tugtainer sind raus**: Beide brauchten den Docker-Socket für
+> etwas, das der Autopilot selbst kann – mit Protokoll und Meldung. Läuft einer
+> davon noch, weist die Zusatzdienste-Seite darauf hin und bietet das Entfernen an.
 
-> Der Vorgänger **Watchtower ist raus**: Er hat Container eigenmächtig
-> ausgetauscht — nachts, ohne Ansage und hinterher schwer zuzuordnen. Läuft er
-> noch, weist die Zusatzdienste-Seite darauf hin und bietet das Entfernen an.
+---
+
+## Warum kein Redis (und keine Aufgaben-Warteschlange)
+
+RIMPERIO ist ein Server mit einem Backend-Prozess. Hintergrundaufgaben (Autopilot,
+Patch-Läufe, Plattenwächter, Updatequellen …) laufen als asyncio-Schleifen in diesem
+Prozess; was einen Neustart überdauern muss, steht in PostgreSQL (Patch-Läufe,
+Zustände), langlaufende Host-Aufgaben laufen über `systemd-run` auf dem Host.
+
+Redis (oder Celery, RQ, …) brächte hier keinen Gewinn, aber einen weiteren Dienst, der
+gesichert, überwacht und gepatcht werden muss. Sinnvoll würde es erst mit mehreren
+Backend-Instanzen hinter einem Lastverteiler – dann wäre auch dort zuerst PostgreSQL
+(`SELECT … FOR UPDATE SKIP LOCKED`) die schlankere Warteschlange.
 
 ---
 

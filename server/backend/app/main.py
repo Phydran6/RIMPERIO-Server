@@ -6,7 +6,7 @@
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Optional
 # secrets wird nicht mehr gebraucht: Schluessel wuerfelt app/tokens.py
 import logging
@@ -19,7 +19,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import select, desc, delete, text
+from sqlalchemy import select, desc, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from . import archiving
 from . import discovery

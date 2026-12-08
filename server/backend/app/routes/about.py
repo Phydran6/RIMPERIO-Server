@@ -123,8 +123,8 @@ FAQ: List[dict] = [
             "nirgends.\n\n"
             "Alles andere sind fremde, ganz normale Images und heißt `rimperio-ext-*`: "
             "PostgreSQL, Caddy und, falls eingeschaltet, n8n, Portainer, Open WebUI, "
-            "Postfix und Tugtainer. Die gehören nicht zu RIMPERIO und brauchen ihre "
-            "eigenen, regelmäßigen Updates — zu finden unter RIMPERIO-Server → Container.\n\n"
+            "Postfix. Die gehören nicht zu RIMPERIO und brauchen ihre "
+            "eigenen, regelmäßigen Updates — die holt der Autopilot von selbst (RIMPERIO-Server → Updates).\n\n"
             "Früher hießen alle `rimperio-…`, und damit sah es so aus, als gehörte "
             "PostgreSQL irgendwie dazu. Tut es nicht."
         ),
@@ -134,13 +134,14 @@ FAQ: List[dict] = [
         "category": "Betrieb",
         "question": "Aktualisiert sich RIMPERIO von selbst?",
         "answer": (
-            "Nein, und das ist Absicht. RIMPERIO sieht nach, ob auf GitHub etwas Neues "
-            "liegt, und sagt Bescheid. Eingespielt wird es erst auf Klick — mit "
-            "Bestätigungswort, mit der Frage nach einer Sicherung vorher und mit "
-            "mitlaufender Protokollausgabe.\n\n"
-            "Dasselbe gilt für die fremden Images: Tugtainer (optional) prüft und "
-            "meldet, ausgetauscht wird auf Ansage. Der Vorgänger Watchtower hat "
-            "eigenmächtig getauscht — genau das will auf einem Log-Server niemand."
+            "Ja – Sicherheitsupdates laufen ohne Klick. Der Autopilot (RIMPERIO-Server → "
+            "Updates) spielt RIMPERIO-Releases ein (Sicherheits-Releases sofort, sonst im "
+            "Wartungsfenster, Hauptversionen nur nach Freigabe), holt neue Stände der "
+            "fremden Images, baut die eigenen Container neu, sobald ihr Basis-Image "
+            "(nginx, Python) einen Fix bekommt, und richtet für das Betriebssystem "
+            "unattended-upgrades bzw. dnf-automatic ein. Vor jedem Update wird gesichert; "
+            "antwortet RIMPERIO danach nicht, läuft der Rückfall von selbst.\n\n"
+            "Jeder Teil lässt sich einzeln abschalten."
         ),
     },
     {

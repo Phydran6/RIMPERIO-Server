@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.01.10.00.00
+# Version:      2026.12.07.20.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -50,7 +50,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.16.0"
+RIMPERIO_VERSION="0.17.2"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -68,7 +68,7 @@ GATE_DONE="false"
 NO_BUILD="false"                    # true => Images nicht neu bauen
 SKIP_PREFLIGHT="${RIMPERIO_SKIP_PREFLIGHT:-false}"
 
-# Welche Zusatzdienste sollen mit? Komma-getrennt, z.B. "portainer,tugtainer".
+# Welche Zusatzdienste sollen mit? Komma-getrennt, z.B. "portainer,n8n".
 # Leer = nur RIMPERIO. Im manuellen Modus wird gefragt.
 ADDONS="${RIMPERIO_ADDONS:-}"
 # HTTPS gleich bei der Installation (leer = erst mal HTTP, später im Web-UI)
@@ -93,9 +93,10 @@ SYSLOG_PORT="${RIMPERIO_SYSLOG_PORT:-}"
 DB_HOST_PORT="${RIMPERIO_DB_PORT:-}"
 
 # Bekannte Zusatzdienste (muessen zu server/deploy/optional.yml passen).
-# Watchtower ist raus: es hat Container eigenmaechtig ausgetauscht. Tugtainer
-# nimmt seinen Platz ein und macht nur eines - nachsehen und melden.
-ALL_ADDONS="portainer tugtainer n8n openwebui postfix"
+# Watchtower und Tugtainer sind raus: Image-Updates macht der Autopilot von
+# RIMPERIO selbst (RIMPERIO-Server -> Updates), dafuer braucht es keinen
+# weiteren Dienst mit Zugriff auf den Docker-Socket.
+ALL_ADDONS="portainer n8n openwebui postfix"
 
 SRC_DIR=""        # Quelle der Dateien (lokales Repo oder frischer Clone)
 TMP_CLONE=""      # temporaerer Clone, wird am Ende aufgeraeumt
@@ -184,7 +185,7 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
                      (RIMPERIO_REF) - z.B. --ref v2026.09.10
   --with <liste>     Zusatzdienste, komma-getrennt (RIMPERIO_ADDONS)
                      Möglich: ${ALL_ADDONS// /, }
-                     Beispiel: --with portainer,tugtainer
+                     Beispiel: --with portainer,n8n
   --no-addons        Ausdrücklich ohne Zusatzdienste
   --domain <fqdn>    HTTPS gleich einrichten, z.B. rmm.example.de (RIMPERIO_DOMAIN)
   --tls <art>        letsencrypt (öffentlich erreichbar) | internal (eigenes Netz)
@@ -210,8 +211,6 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
 
 Zusatzdienste (alles fremde Images, laufen als rimperio-ext-*):
   portainer    Container-Oberfläche im Browser
-  tugtainer    prüft, ob für die fremden Images Updates bereitliegen
-               (löst Watchtower ab: es meldet nur, es tauscht nicht selbst)
   n8n          Automatisierung (u.a. für die KI-Auswertung)
   openwebui    KI-Oberfläche, auch für lokale Modelle (Ollama)
   postfix      Mailversand (konfiguriert wird er später im Web-UI)
@@ -327,10 +326,9 @@ choose_addons() {
     echo "  RIMPERIO selbst ist gesetzt. Zusätzlich möglich:"
     echo ""
     echo "    1) Portainer    Container-Oberfläche im Browser"
-    echo "    2) Tugtainer    prüft, ob für die fremden Images Updates bereitliegen"
-    echo "    3) n8n          Automatisierung, u.a. für die KI-Auswertung"
-    echo "    4) Open WebUI   KI-Oberfläche, auch für lokale Modelle (Ollama)"
-    echo "    5) Postfix      Mailversand (Einstellungen später im Web-UI)"
+    echo "    2) n8n          Automatisierung, u.a. für die KI-Auswertung"
+    echo "    3) Open WebUI   KI-Oberfläche, auch für lokale Modelle (Ollama)"
+    echo "    4) Postfix      Mailversand (Einstellungen später im Web-UI)"
     echo ""
     echo "  Mehrere Ziffern gehen: z.B. '1 2' oder '12'. Leer = nur RIMPERIO."
     echo ""
@@ -341,10 +339,9 @@ choose_addons() {
 
     local picked=()
     [[ "$answer" == *1* ]] && picked+=("portainer")
-    [[ "$answer" == *2* ]] && picked+=("tugtainer")
-    [[ "$answer" == *3* ]] && picked+=("n8n")
-    [[ "$answer" == *4* ]] && picked+=("openwebui")
-    [[ "$answer" == *5* ]] && picked+=("postfix")
+    [[ "$answer" == *2* ]] && picked+=("n8n")
+    [[ "$answer" == *3* ]] && picked+=("openwebui")
+    [[ "$answer" == *4* ]] && picked+=("postfix")
 
     # Auch Namen statt Ziffern zulassen - manche tippen lieber "portainer".
     if [[ ${#picked[@]} -eq 0 && -n "$answer" ]]; then
@@ -728,13 +725,6 @@ apply_addon_config() {
                     log_success "n8n-Zugang erzeugt (steht im Web-UI unter System -> Zusatzdienste)"
                 fi
                 ;;
-            tugtainer)
-                # Ohne gesetztes Geheimnis startet der Container nicht - und die
-                # Meldung von Compose hilft dabei niemandem weiter.
-                if ! grep -qE '^TUGTAINER_AGENT_SECRET=.+' "$env_file" 2>/dev/null; then
-                    set_env_value "$env_file" "TUGTAINER_AGENT_SECRET" "$(generate_password)"
-                fi
-                ;;
             openwebui)
                 if ! grep -qE '^OPENWEBUI_SECRET_KEY=.+' "$env_file" 2>/dev/null; then
                     set_env_value "$env_file" "OPENWEBUI_SECRET_KEY" "$(generate_password)"
@@ -1064,10 +1054,9 @@ print_summary() {
         for addon in "${SELECTED_ADDONS[@]}"; do
             case "$addon" in
                 portainer)  echo "  Portainer    http://${local_ip}:9000  (Benutzer: admin)" ;;
-                tugtainer)  echo "  Tugtainer    http://${local_ip}:9412  (prüft nur, tauscht nicht)" ;;
                 openwebui)  echo "  Open WebUI   http://${local_ip}:3000  (erster Aufruf legt das Konto an)" ;;
                 n8n)        echo "  n8n          http://${local_ip}:5678  (Benutzer: admin)" ;;
-                watchtower) echo "  Watchtower   abgelöst durch Tugtainer - bitte entfernen" ;;
+                watchtower) echo "  Watchtower   abgelöst durch den Autopiloten - bitte entfernen" ;;
                 postfix)    echo "  Postfix      einzustellen im Web-UI unter System -> Mail" ;;
             esac
         done

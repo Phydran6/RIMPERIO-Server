@@ -33,7 +33,6 @@ import os
 import posixpath
 import tempfile
 from datetime import datetime, timedelta
-from typing import Optional
 
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession

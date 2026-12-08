@@ -71,7 +71,7 @@ PROVIDERS: Dict[str, dict] = {
         "hint": "Direkt an die Anthropic-API. Nur ein API-Schlüssel nötig.",
         "needs_key": True,
         "needs_url": False,
-        "default_model": "claude-sonnet-4-5",
+        "default_model": "claude-opus-5-5",
         "endpoint": "https://api.anthropic.com/v1/messages",
         "key_url": "https://console.anthropic.com/settings/keys",
     },
@@ -280,6 +280,9 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     # Ein leeres Feld heisst "unveraendert lassen" - sonst waere der Schluessel
     # nach jedem Speichern weg, weil die Oberflaeche ihn nie zurueckbekommt.
     incoming_key = (incoming.get("api_key") or "").strip()
+    if provider != current["provider"] and not incoming_key:
+        # Anderer Anbieter: den alten Schluessel nicht an eine fremde Gegenstelle schicken.
+        config["api_key"] = ""
     if incoming_key:
         config["api_key"] = incoming_key
     if incoming.get("clear_api_key"):
@@ -606,34 +609,6 @@ async def _ask_openwebui(config: dict, payload: dict) -> dict:
                            f"„{model}“? Mit „Modelle laden“ die verfügbaren auswählen.")
     return {"answer": text, "model": data.get("model", model),
             "usage": data.get("usage", {})}
-
-
-async def list_openwebui_models(config: dict) -> list:  # noqa: D401 - alte Schnittstelle
-    """Welche Modelle bietet dieses Open WebUI an?
-
-    Damit man den Modellnamen nicht abtippen muss - und vor allem nicht raet.
-    """
-    base = (config.get("webhook_url") or "").rstrip("/")
-    key = config.get("api_key") or ""
-    if not base or not key:
-        return []
-    url = base if base.endswith("/models") else f"{base}/api/models"
-    try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            response = await client.get(url, headers={"Authorization": f"Bearer {key}"})
-            if response.status_code >= 400:
-                return []
-            data = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        logger.info("Modellliste von Open WebUI nicht abrufbar: %s", exc)
-        return []
-
-    entries = data.get("data") if isinstance(data, dict) else data
-    models = []
-    for entry in entries or []:
-        if isinstance(entry, dict) and entry.get("id"):
-            models.append({"id": entry["id"], "label": entry.get("name") or entry["id"]})
-    return models
 
 
 async def _ask_n8n(config: dict, payload: dict) -> dict:

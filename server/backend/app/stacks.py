@@ -59,26 +59,6 @@ STACKS: Dict[str, dict] = {
         "warning": ("Portainer bekommt den Docker-Socket lesend. Wer die Oberfläche "
                     "erreicht, sieht damit alle Container dieses Servers."),
     },
-    "tugtainer": {
-        "label": "Tugtainer (Image-Update-Prüfer)",
-        "hint": ("Sieht nach, ob für die fremden Images Updates bereitliegen, und "
-                 "meldet sie. Eingespielt wird auf Ansage — hier oder unter "
-                 "RIMPERIO-Server → Container."),
-        "container": settings.container("ext-tugtainer"),
-        "default_port": 9412,
-        "url_template": "http://{host}:{port}",
-        "credentials": None,
-        # Ohne gesetzten Wert startet der Container nicht. Wird beim Einschalten
-        # ausgewuerfelt, damit niemand an einer kryptischen Compose-Meldung
-        # haengenbleibt.
-        "required_env": ["TUGTAINER_AGENT_SECRET"],
-        "requirements": {"ram_mb": 256, "disk_mb": 300},
-        "warning": ("Tugtainer bekommt den Docker-Socket nur lesend: er kann prüfen, "
-                    "aber nichts austauschen. Wer auch das will, setzt "
-                    "TUGTAINER_SOCKET_MODE=rw in der .env — und weiß, worauf er sich "
-                    "einlässt."),
-        "replaces": "watchtower",
-    },
     "n8n": {
         "label": "n8n",
         "hint": "Automatisierung: Workflows, Benachrichtigungen, KI-Auswertung.",
@@ -122,7 +102,7 @@ STACKS: Dict[str, dict] = {
     },
 }
 
-# Watchtower ist raus (siehe server/deploy/optional.yml). Wer es noch laufen hat, soll
+# Watchtower und Tugtainer sind raus (siehe server/deploy/optional.yml). Wer es noch laufen hat, soll
 # das erfahren statt es stillschweigend weiterlaufen zu lassen: es tauscht
 # Container eigenmaechtig aus, und genau das will man auf einem Log-Server
 # nicht.
@@ -130,10 +110,18 @@ RETIRED = {
     "watchtower": {
         "label": "Watchtower",
         "container": "rimperio-watchtower",
-        "successor": "tugtainer",
-        "reason": ("Watchtower hat Container von selbst ausgetauscht — nachts, ohne "
-                   "Ansage und hinterher schwer zuzuordnen. Tugtainer nimmt seinen "
-                   "Platz ein und macht nur eines: nachsehen und melden."),
+        "successor": "Autopilot (RIMPERIO-Server → Updates)",
+        "reason": ("Watchtower hat Container von selbst ausgetauscht — ohne Sicherung, "
+                   "ohne Prüfung und hinterher schwer zuzuordnen. Das macht jetzt der "
+                   "Autopilot, mit Protokoll und Meldung."),
+    },
+    "tugtainer": {
+        "label": "Tugtainer",
+        "container": settings.container("ext-tugtainer"),
+        "successor": "Autopilot (RIMPERIO-Server → Updates)",
+        "reason": ("Tugtainer hat nur geprüft und brauchte dafür den Docker-Socket. Der "
+                   "Autopilot prüft dieselben Images selbst und spielt Updates ein – ein "
+                   "Dienst weniger, der gepflegt werden muss."),
     },
 }
 
@@ -419,7 +407,7 @@ async def toggle(stack: str, enable: bool) -> dict:
             await set_password(stack)
 
         # Dienste ohne eigenes Passwort, die trotzdem ein Geheimnis brauchen
-        # (Open WebUI, Tugtainer): fehlt es, startet der Container gar nicht
+        # (Open WebUI): fehlt es, startet der Container gar nicht
         # erst - mit einer Meldung, die niemandem weiterhilft. Also hier
         # auswuerfeln.
         missing = {name: secrets.token_urlsafe(32)

@@ -612,11 +612,11 @@ def build_command(action: str, database_backup: bool = True,
 
 async def start_run(action: str, database_backup: bool = True,
                     backup_name: str = "", ref: str = "") -> dict:
-    """Startet `apply` oder `rollback` auf dem Host.
+    """Startet `apply`, `rollback` oder `refresh` (Basis-Images) auf dem Host.
 
     Kehrt sofort zurueck - der Lauf ersetzt waehrenddessen diesen Container.
     """
-    if action not in ("apply", "rollback"):
+    if action not in ("apply", "rollback", "refresh"):
         raise ValueError(f"Unbekannte Aktion: {action}")
 
     if not hostexec.nsenter_available():
@@ -661,6 +661,7 @@ async def start_run(action: str, database_backup: bool = True,
             "message": ("Update laeuft. Die Oberflaeche ist waehrenddessen kurz nicht "
                         "erreichbar - diese Seite meldet sich von selbst zurueck."
                         if action == "apply" else
+                        "Basis-Images werden aufgefrischt." if action == "refresh" else
                         "Rueckfall laeuft. Die Oberflaeche ist waehrenddessen kurz nicht erreichbar.")}
 
 

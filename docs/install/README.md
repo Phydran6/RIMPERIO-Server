@@ -39,7 +39,7 @@ curl -sSL … /install.sh | sudo bash -s -- --yes
 Mit Zusatzdiensten, unbeaufsichtigt:
 
 ```bash
-curl -sSL … /install.sh | sudo bash -s -- --with portainer,tugtainer --yes
+curl -sSL … /install.sh | sudo bash -s -- --with portainer,n8n --yes
 ```
 
 ### HTTPS gleich bei der Installation
@@ -151,7 +151,6 @@ ARM, fehlendes Compose-Plugin, zu wenig Speicher für PostgreSQL.
 |----------|----:|-------:|
 | **RIMPERIO** (Postgres, Backend, Frontend, Caddy, Syslog) | 1024 MB | 4096 MB |
 | Portainer | 256 MB | 400 MB |
-| Tugtainer | 256 MB | 300 MB |
 | n8n | 768 MB | 1200 MB |
 | Open WebUI *(ohne Modell)* | 1024 MB | 2500 MB |
 | Postfix | 128 MB | 200 MB |
@@ -167,26 +166,24 @@ Belegung selbst auf (siehe [Betrieb](../operate/README.md#platte-läuft-voll)).
 
 ## Zusatzdienste
 
-Fünf Dienste stehen bereit. Keiner läuft, bevor er ausgewählt wird. Alle fünf
-sind fremde Images und laufen als `rimperio-ext-*`.
+Vier Dienste stehen bereit. Keiner läuft, bevor er ausgewählt wird. Alle vier
+sind fremde Images und laufen als `rimperio-ext-*`; neue Stände holt der Autopilot.
 
 | Dienst | Wofür | Achtung |
 |--------|-------|---------|
 | **Portainer** | Container im Browser ansehen | braucht den Docker-Socket (nur lesend) |
-| **Tugtainer** | prüft, ob für die fremden Images Updates bereitliegen | Docker-Socket nur lesend — es meldet, es tauscht nicht |
 | **n8n** | Automatisierung, u. a. für die KI-Auswertung | eigene Oberfläche, eigene Anmeldung |
 | **Open WebUI** | KI-Oberfläche, auch für lokale Modelle | das Modell (Ollama) läuft **nicht** hier — `OLLAMA_BASE_URL` zeigt darauf |
 | **Postfix** | Mailversand vom Server | konfiguriert wird er später im Web-UI |
 
-> **Watchtower ist raus.** Es hat Images geholt *und* Container eigenmächtig
-> ausgetauscht — nachts, ohne Ansage, hinterher schwer zuzuordnen. Tugtainer
-> nimmt seinen Platz ein und macht nur eines: nachsehen und melden. Eingespielt
-> wird bewusst, unter *RIMPERIO-Server → Container*.
+> **Watchtower und Tugtainer sind raus.** Neue Stände der fremden Images holt der
+> Autopilot selbst (*RIMPERIO-Server → Updates*) – ohne einen weiteren Dienst mit
+> Zugriff auf den Docker-Socket.
 
 Bei der Installation mit Zusatzdiensten:
 
 ```bash
-sudo bash install.sh --with portainer,tugtainer
+sudo bash install.sh --with portainer,n8n
 ```
 
 Ausdrücklich ohne:
@@ -262,7 +259,7 @@ Damit man das nicht jedes Mal tippt, in die `.env`:
 
 ```
 COMPOSE_FILE=docker-compose.yml:server/deploy/optional.yml
-COMPOSE_PROFILES=portainer,tugtainer
+COMPOSE_PROFILES=portainer,n8n
 ```
 
 > **Zur gehärteten Variante:** Sie nimmt dem Backend `privileged`, `pid: host`

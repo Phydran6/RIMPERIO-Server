@@ -168,13 +168,6 @@ def scoped(tenant_id: Optional[int], *, force: bool = False):
         _forced.reset(t2)
 
 
-@contextmanager
-def unscoped():
-    """Ohne Einschraenkung (nur fuer interne Nachschlagewege wie Schluessel)."""
-    with scoped(None):
-        yield
-
-
 def scope_for_user(user, header_value: Optional[str] = None) -> Optional[int]:
     """Welcher Mandant gilt fuer diesen Benutzer in dieser Anfrage?"""
     tid = getattr(user, "tenant_id", None)

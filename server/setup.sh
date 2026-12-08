@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.11.20.22.00.00
+# Version:      2026.12.07.20.00.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
@@ -60,9 +60,8 @@ legacy_agent_dir() {
     return 1
 }
 AGENT_SYSLOG_CONF="/etc/rsyslog.d/99-rimperio.conf"
-# Watchtower ist raus - es hat Container eigenmaechtig ausgetauscht.
-# Tugtainer prueft und meldet, eingespielt wird auf Ansage.
-ALL_ADDONS="portainer tugtainer n8n openwebui postfix"
+# Watchtower und Tugtainer sind raus - Image-Updates macht der Autopilot.
+ALL_ADDONS="portainer n8n openwebui postfix"
 
 TMP_DIR=""
 
@@ -245,18 +244,16 @@ ask_addons() {
     echo ""
     echo "  Zusatzdienste (keiner läuft, ohne ausgewählt zu sein):"
     echo "    1) Portainer    Container-Oberfläche im Browser"
-    echo "    2) Tugtainer    prüft, ob für die fremden Images Updates bereitliegen"
-    echo "    3) n8n          Automatisierung, u.a. für die KI-Auswertung"
-    echo "    4) Open WebUI   KI-Oberfläche, auch für lokale Modelle (Ollama)"
-    echo "    5) Postfix      Mailversand (Einstellungen später im Web-UI)"
+    echo "    2) n8n          Automatisierung, u.a. für die KI-Auswertung"
+    echo "    3) Open WebUI   KI-Oberfläche, auch für lokale Modelle (Ollama)"
+    echo "    4) Postfix      Mailversand (Einstellungen später im Web-UI)"
     echo "  Mehrere gehen: z.B. '1 3'. Leer = keine."
     local answer="" picked=()
     ask answer "Auswahl" ""
     [[ "$answer" == *1* ]] && picked+=("portainer")
-    [[ "$answer" == *2* ]] && picked+=("tugtainer")
-    [[ "$answer" == *3* ]] && picked+=("n8n")
-    [[ "$answer" == *4* ]] && picked+=("openwebui")
-    [[ "$answer" == *5* ]] && picked+=("postfix")
+    [[ "$answer" == *2* ]] && picked+=("n8n")
+    [[ "$answer" == *3* ]] && picked+=("openwebui")
+    [[ "$answer" == *4* ]] && picked+=("postfix")
     ADDON_LIST="$(IFS=,; echo "${picked[*]}")"
 }
 

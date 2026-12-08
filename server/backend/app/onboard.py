@@ -72,7 +72,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import discovery, journal, tokens
-from .config import settings
 from .models import Agent, DiscoveredDevice, Log
 
 logger = logging.getLogger("rimperio.onboard")

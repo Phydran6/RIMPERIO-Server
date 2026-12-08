@@ -42,11 +42,16 @@ class TierTests(unittest.TestCase):
         self.assertEqual((it.tier, it.urgency, it.status), ("normal", "low", "auto"))
         self.assertEqual(it.not_before, NOW + timedelta(days=3))
 
-    def test_security_update_is_baseline_soon_and_automatic(self):
+    def test_security_update_is_baseline_immediate_and_automatic(self):
         it = item(key="libxml2", security=True)
         pm.decide_status(it, settings(), NOW)
-        self.assertEqual((it.tier, it.urgency, it.status), ("normal", "soon", "auto"))
+        self.assertEqual((it.tier, it.urgency, it.status), ("normal", "immediate", "auto"))
         self.assertIsNone(it.not_before)
+
+    def test_windows_security_update_waits_for_window(self):
+        it = item(platform="windows", key="KB5000001", category="Security Updates", security=True)
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.urgency, it.status), ("normal", "soon", "auto"))
 
     def test_windows_monthly_and_definitions_are_baseline(self):
         for cat, title in (("Security Updates", "2026-12 Kumulatives Update für Windows 11 (KB5050000)"),
@@ -73,6 +78,26 @@ class TierTests(unittest.TestCase):
         pm.decide_status(it, settings(ai_mode="gate"), NOW)
         self.assertEqual((it.tier, it.status), ("important", "review"))
 
+    def test_security_fix_for_critical_package_runs_without_approval(self):
+        it = item(key="nginx", security=True, version_from="1.22.1-9+deb12u1", version_to="1.22.1-9+deb12u2")
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.urgency, it.status), ("important", "immediate", "auto"))
+        # Versionssprung bleibt Kritisch, ebenso wenn security_auto aus ist
+        it = item(key="nginx", security=True, version_from="1.22.1", version_to="2.0.0")
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.status), ("critical", "needs_approval"))
+        s = settings()
+        s["tiers"]["critical"]["security_auto"] = False
+        it = item(key="nginx", security=True)
+        pm.decide_status(it, s, NOW)
+        self.assertEqual((it.tier, it.status), ("critical", "needs_approval"))
+        # Plattform nicht in der Liste: wie vorher
+        s = settings()
+        s["urgency"]["immediate"]["security_platforms"] = []
+        it = item(key="nginx", security=True)
+        pm.decide_status(it, s, NOW)
+        self.assertEqual((it.tier, it.urgency, it.status), ("critical", "soon", "needs_approval"))
+
     def test_database_container_is_critical(self):
         it = item(platform="docker", kind="docker", key="db", data={"image": "postgres:16"},
                   version_from="16.3", version_to="16.4")
@@ -81,7 +106,7 @@ class TierTests(unittest.TestCase):
 
     def test_webserver_and_login_are_critical(self):
         for key in ("nginx", "apache2-bin", "openssh-server", "libpam-modules", "sssd-common"):
-            it = item(key=key, security=True)
+            it = item(key=key)
             pm.decide_status(it, settings(), NOW)
             self.assertEqual(it.tier, "critical", key)
         for image in ("jc21/nginx-proxy-manager:latest", "traefik:v3.1", "quay.io/keycloak/keycloak:26",
@@ -154,6 +179,10 @@ class TierTests(unittest.TestCase):
         pm.decide_status(it, settings(ai_mode="gate"), NOW)
         self.assertEqual(it.urgency, "immediate")
         it = item(key="libxml2", security=True, ai={"risk": "low", "recommendation": "install", "urgency": "low"})
+        pm.decide_status(it, settings(ai_mode="gate"), NOW)
+        self.assertEqual(it.urgency, "immediate")
+        it = item(platform="windows", key="KB1", category="Security Updates", security=True,
+                  ai={"risk": "low", "recommendation": "install", "urgency": "low"})
         pm.decide_status(it, settings(ai_mode="gate"), NOW)
         self.assertEqual(it.urgency, "soon")
 

@@ -3,6 +3,14 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.17.0 — Mitlaufende Tags, Tugtainer raus
+
+### Changed
+- `docker-compose.yml`: guacd auf `${GUACD_VERSION:-latest}`; `server/deploy/optional.yml`: Portainer `lts`, n8n `2`, Postfix `latest-alpine` – neue Stände holt der Autopilot.
+
+### Removed
+- Zusatzdienst **Tugtainer** (Profil, Volume, Auswahl in `install.sh` und `server/setup.sh`); läuft er noch, bietet *Zusatzdienste* das Entfernen an.
+
 ## 0.15.0 — guacd: beschreibbares Home
 
 ### Fixed

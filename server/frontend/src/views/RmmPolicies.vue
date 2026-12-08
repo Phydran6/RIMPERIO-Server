@@ -114,6 +114,7 @@
               <h3><span class="badge" :class="TIER.critical[0]">Kritisch</span></h3>
               <p class="rmm-muted">{{ TIER.critical[2] }} – Datenbanken, Webserver/Reverse-Proxys, Anmeldung und Zugang, Hypervisor, Funktionsupdates, Versionssprünge.</p>
               <label class="pol-check"><input v-model="s.tiers.critical.prepare_db" type="checkbox" /> Datenbank-Container vorher sichern und probeweise aktualisieren (im Wartungsfenster) – die Freigabe kommt mit Ergebnis</label>
+              <label class="pol-check"><input v-model="s.tiers.critical.security_auto" type="checkbox" /> Sicherheitskorrekturen ohne Versionssprung (z. B. nginx aus dem Sicherheits-Repository) ohne Freigabe einspielen – wie „Wichtig“</label>
             </div>
           </div>
           <div class="pol-grid mt-4">
@@ -121,6 +122,8 @@
               <h3><span class="badge" :class="URGENCY.immediate[0]">sofort</span></h3>
               <p class="rmm-muted">Sicherheitslücke, die gerade ausgenutzt wird, oder ein Fehler, der das System gefährdet.</p>
               <label class="pol-check"><input v-model="s.urgency.immediate.outside_window" type="checkbox" /> nicht aufs Wartungsfenster warten (mit Sicherung und Prüfung wie sonst)</label>
+              <p class="rmm-muted">Sicherheitsupdates immer sofort für:</p>
+              <label v-for="pl in ['linux', 'docker', 'windows']" :key="pl" class="pol-check"><input v-model="s.urgency.immediate.security_platforms" type="checkbox" :value="pl" /> {{ pl === 'linux' ? 'Linux' : pl === 'docker' ? 'Docker' : 'Windows (Neustart auch tagsüber)' }}</label>
               <label>Neustart bei Sofort-Updates
                 <select v-model="s.urgency.immediate.reboot" class="select"><option value="if_needed">wenn nötig</option><option value="always">immer</option><option value="never">nie (folgt im Fenster)</option></select>
               </label>

@@ -1,10 +1,11 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.11.20.23.00.00
+     Version:     2026.12.07.20.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
-                   zurückfallen. Inklusive Warnung zum Datenbestand.
+                   zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
+                   Images, Basis-Images und Sicherheitsupdates des Hosts.
      ============================================================================== -->
 
 <template>
@@ -149,9 +150,12 @@
           <label class="ap-check"><input v-model="autoCfg.auto_patch" type="checkbox" :disabled="!autoCfg.enabled"> Fehlerbehebungen (PATCH) automatisch</label>
           <label class="ap-check"><input v-model="autoCfg.auto_minor" type="checkbox" :disabled="!autoCfg.enabled"> Neue Funktionen (MINOR) automatisch</label>
           <label class="ap-check"><input v-model="autoCfg.security_now" type="checkbox" :disabled="!autoCfg.enabled"> Sicherheits-Releases sofort, ohne Wartungsfenster</label>
-          <label class="ap-check"><input v-model="autoCfg.images" type="checkbox" :disabled="!autoCfg.enabled"> Fremde Images (Caddy, Postfix, n8n …) im Wartungsfenster</label>
+          <label class="ap-check"><input v-model="autoCfg.images" type="checkbox" :disabled="!autoCfg.enabled"> Fremde Images (Caddy, Postfix, n8n …) automatisch aktualisieren</label>
+          <label class="ap-check"><input v-model="autoCfg.images_now" type="checkbox" :disabled="!autoCfg.enabled || !autoCfg.images"> … sofort (alle 6 Stunden prüfen), nicht erst im Wartungsfenster</label>
           <label class="ap-check"><input v-model="autoCfg.images_db" type="checkbox" :disabled="!autoCfg.enabled || !autoCfg.images"> … auch Datenbank-Images</label>
-          <label class="ap-check"><input v-model="autoCfg.host_security" type="checkbox"> Sicherheitsupdates des Host-Betriebssystems (unattended-upgrades, ohne Neustart)</label>
+          <label class="ap-check"><input v-model="autoCfg.base_images" type="checkbox" :disabled="!autoCfg.enabled"> Eigene Container sofort neu bauen, wenn ihr Basis-Image (nginx, Python) einen Sicherheitsfix bekommt</label>
+          <label class="ap-check"><input v-model="autoCfg.host_security" type="checkbox"> Sicherheitsupdates des Host-Betriebssystems und der Docker-Engine (unattended-upgrades bzw. dnf-automatic)</label>
+          <label class="ap-check"><input v-model="autoCfg.host_reboot" type="checkbox" :disabled="!autoCfg.host_security"> … Host bei Bedarf zu Beginn des Wartungsfensters neu starten (Kernel)</label>
         </div>
         <div class="flex flex-wrap items-end gap-3">
           <label class="ap-field">Wartungsfenster von<input v-model="autoCfg.window.start" type="time" class="input"></label>
@@ -627,7 +631,7 @@ const termBlocked = computed(() => {
 
 const termTitle = computed(() => {
   if (isRunning.value) {
-    const what = run.value?.action === 'rollback' ? 'Rückfall' : 'Update'
+    const what = { rollback: 'Rückfall', refresh: 'Auffrischen der Basis-Images' }[run.value?.action] || 'Update'
     return `${what} läuft – ${run.value?.step || 'Vorbereitung'} (${run.value?.progress || 0} %)`
   }
   return 'Update-Konsole'

@@ -2,6 +2,24 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.17.0 — Automatisch patchen, weniger Eigenbau, KI aus der App
+
+### Added
+- **`app/selfupdate.py` (Autopilot):** `images_now` (fremde Images alle 6 h statt im Wartungsfenster), `base_images` (Basis-Images der eigenen Container: `FROM` der Dockerfiles gegen die Registry, bei neuem Stand `updater.start_run("refresh")`), `host_reboot` (Neustart nach Kernel-Updates zu Beginn des Wartungsfensters). `host_security` jetzt per Vorgabe an: unattended-upgrades + needrestart bzw. dnf-automatic (Sicherheit, anwenden, Neustart bei Bedarf); einmalige Umstellung bestehender Installationen (`DEFAULTS_REV`, `HOST_SECURITY_REV`), erneuter Versuch nach 24 h bei Fehlschlag.
+- **`scripts/rimperio-update.sh refresh`:** eigene Images als `:previous` markieren, `compose build --pull`, bei neuem Stand `up -d` und Gesundheitsprüfung, sonst Rückfall auf `:previous`.
+- **`app/patchmgmt.py`:** `tiers.critical.security_auto` (Sicherheitskorrektur ohne Versionssprung → *Wichtig*) und `urgency.immediate.security_platforms` (Vorgabe `linux`, `docker`: Sicherheitsupdates ohne Neustart sofort).
+- **App-Fähigkeit `ai-connect`** (`/api/app/bootstrap`): KI-Anbindung aus der App einrichten.
+- **`.github/dependabot.yml`** und **`.github/workflows/dependabot-release.yml`** (Zusammenführen bei grüner CI und Smoke, Patch-Release, Auto-Release).
+- Tests: Sicherheits-Dringlichkeit und -Herabstufung, Autopilot-Vorgaben und `FROM`-Erkennung, Anbieterwechsel ohne alten Schlüssel.
+
+### Changed
+- **`app/ai.py`:** Wechselt der Anbieter und kommt kein neuer Schlüssel mit, wird der alte gelöscht (statt ihn an die neue Gegenstelle zu schicken); `POST /api/ai/models` nimmt den gespeicherten Schlüssel nur für denselben Anbieter. Claude-Vorgabemodell `claude-opus-5-5`.
+- **`app/stacks.py`, `app/containers.py`:** Tugtainer gilt als abgelöst (Nachfolger: Autopilot).
+- `routes/about.py`: FAQ „Aktualisiert sich RIMPERIO von selbst?“ – ja, über den Autopiloten.
+
+### Removed
+- Ungenutzte Funktionen (`backupjobs.read_header`, `diskguard._low_level_days`, `pve.list_snapshots`, `tenancy.unscoped`, `vault.vault_list`, `secretbox.reset_cache`, `ai.list_openwebui_models`) und ungenutzte Importe.
+
 ## 0.16.0 — FRITZ!Box: Weboberfläche, Protokolle, Einstellungen, Konfigurationssicherung
 
 ### Added

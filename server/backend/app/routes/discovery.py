@@ -20,7 +20,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import discovery, journal, onboard, onboard_win, public_url
 from ..auth import get_current_admin
-from ..config import settings
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
 from ..models import DiscoveredDevice

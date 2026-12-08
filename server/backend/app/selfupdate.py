@@ -25,11 +25,19 @@ Was er tut (jeder Teil einzeln abschaltbar unter RIMPERIO-Server → Updates):
    Meldung mit Freigabe-Knopf - in der Oberflaeche und als Push in der App.
    Nach der Freigabe laeuft das Update sofort.
 3. **Fremde Images** (Caddy, Postfix, n8n, Portainer …): neuer Stand desselben
-   Tags wird im Wartungsfenster geholt. Datenbank-Images nur, wenn ausdruecklich
-   eingeschaltet (die gehoeren zu den DB-Updates mit Probelauf).
-4. **Host-Betriebssystem**: auf Wunsch richtet er `unattended-upgrades`
-   (Debian/Ubuntu) fuer Sicherheitsupdates ein - ohne automatischen Neustart.
-5. **Taegliche Erinnerung**: Liegt auf GitHub ein neuerer Server-Stand, kommt
+   Tags wird geholt, sobald er da ist (Pruefung alle 6 Stunden) - wahlweise nur
+   im Wartungsfenster. Datenbank-Images nur, wenn ausdruecklich eingeschaltet
+   (die gehoeren zu den DB-Updates mit Probelauf).
+4. **Basis-Images der eigenen Container** (nginx:alpine im Frontend,
+   python:3.12-slim in Backend und Syslog): hat die Registry einen neuen Stand,
+   baut das Wartungsskript (`refresh`) die eigenen Container sofort neu - ein
+   Sicherheitsfix in nginx muss so nicht auf ein RIMPERIO-Release warten.
+5. **Host-Betriebssystem**: richtet die Werkzeuge der Distribution ein -
+   `unattended-upgrades` (Debian/Ubuntu, samt Docker-Engine und `needrestart`)
+   bzw. `dnf-automatic` (RHEL/Alma/Rocky/Fedora). Sicherheitsupdates laufen
+   taeglich von selbst; braucht ein Kernel-Update einen Neustart, startet der
+   Host zu Beginn des Wartungsfensters neu (abschaltbar).
+6. **Taegliche Erinnerung**: Liegt auf GitHub ein neuerer Server-Stand, kommt
    einmal am Tag (ab `reminder_time`, Zeitzone des Wartungsfensters) eine
    Meldung in den Eingang - die App zeigt sie als Push. Unabhaengig davon, ob
    der Autopilot an ist und auf welchem Kanal der Server steht. Keine
@@ -65,12 +73,23 @@ DEFAULT: Dict[str, Any] = {
     "auto_minor": True,            # 0.3.x -> 0.4.0
     "security_now": True,          # Sicherheits-Releases ohne Wartungsfenster
     "images": True,                # fremde Images (gleicher Tag, neuer Stand)
+    "images_now": True,            # ... sobald da, nicht erst im Wartungsfenster
     "images_db": False,            # auch PostgreSQL & Co.
-    "host_security": False,        # unattended-upgrades auf dem Host
+    "base_images": True,           # eigene Container neu bauen, wenn ihr Basis-Image neu ist
+    "host_security": True,         # unattended-upgrades / dnf-automatic auf dem Host
+    "host_reboot": True,           # Neustart zu Beginn des Fensters, wenn ein Update ihn braucht
     "daily_reminder": True,        # einmal am Tag per App-Push an ein offenes Update erinnern
     "reminder_time": "09:00",      # ab dann (Zeitzone des Wartungsfensters)
     "window": {"days": [0, 1, 2, 3, 4, 5, 6], "start": "03:00", "end": "05:00", "tz": "Europe/Berlin"},
 }
+
+# Wie oft fremde Images und Basis-Images geprueft werden (ausserhalb des Fensters).
+IMAGE_CHECK_HOURS = 6
+# Stand der Voreinstellungen: wer eine aeltere gespeichert hat, bekommt die neuen
+# Sicherheits-Voreinstellungen einmalig dazu (danach gilt, was er einstellt).
+DEFAULTS_REV = 2
+# Stand des Host-Skripts: aendert es sich, wird es einmal neu angewendet.
+HOST_SECURITY_REV = 2
 
 _SECURITY = re.compile(r"(?i)\b(sicherheit|security|cve-\d{4}-\d+|schwachstelle|vulnerab)")
 _APPROVAL = re.compile(r"(?i)(\[freigabe\]|breaking|freigabe n[öo]tig|manuelle? freigabe)")
@@ -105,13 +124,20 @@ async def _put(key: str, value: dict, description: str = "") -> None:
 async def load_config() -> dict:
     cfg = await _get(SETTING_KEY, DEFAULT)
     cfg["window"] = {**DEFAULT["window"], **(cfg.get("window") or {})}
+    if int(cfg.get("defaults_rev") or 0) < DEFAULTS_REV:
+        # Bis 0.16: Host-Sicherheitsupdates aus, fremde Images nur im Fenster.
+        # Wartungsfrei heisst: Sicherheitsupdates laufen, ohne dass jemand klickt.
+        cfg.update(host_security=True, host_reboot=True, images_now=True, base_images=True,
+                   defaults_rev=DEFAULTS_REV)
+        await _put(SETTING_KEY, cfg, "Autopilot: RIMPERIO haelt sich selbst aktuell")
     return cfg
 
 
 async def save_config(incoming: dict) -> dict:
     cfg = await load_config()
-    for k in ("enabled", "auto_patch", "auto_minor", "security_now", "images", "images_db", "host_security",
-              "daily_reminder"):
+    host_before = (cfg.get("host_security"), cfg.get("host_reboot"), (cfg.get("window") or {}).get("start"))
+    for k in ("enabled", "auto_patch", "auto_minor", "security_now", "images", "images_now", "images_db",
+              "base_images", "host_security", "host_reboot", "daily_reminder"):
         if k in incoming and incoming[k] is not None:
             cfg[k] = bool(incoming[k])
     if incoming.get("reminder_time"):
@@ -127,14 +153,16 @@ async def save_config(incoming: dict) -> dict:
         cfg["window"] = {**cfg["window"], **{k: v for k, v in w.items() if k in ("start", "end", "tz")},
                          "days": days or cfg["window"]["days"]}
     await _put(SETTING_KEY, cfg, "Autopilot: RIMPERIO haelt sich selbst aktuell")
-    if cfg.get("host_security"):
-        asyncio.create_task(_ensure_host_security())
+    if cfg.get("host_security") and host_before != (cfg.get("host_security"), cfg.get("host_reboot"),
+                                                     cfg["window"].get("start")):
+        asyncio.create_task(_ensure_host_security(cfg))
     return cfg
 
 
 async def load_state() -> dict:
     return await _get(STATE_KEY, {"pending": None, "approved": [], "failed": [], "skipped": [],
                                   "last_check": None, "last_images": None, "history": [],
+                                  "last_base": None, "base_digests": {}, "base_pending": None,
                                   "host_security": None, "awaiting": None, "last_reminder": None})
 
 
@@ -322,12 +350,18 @@ async def _check_pending(st: dict) -> None:
                       "einmal automatisch versucht.", level="critical", key=f"selfupdate:fail:{p['version']}")
 
 
+def _due(last: Optional[str], hours: float) -> bool:
+    return not last or datetime.utcnow() - datetime.fromisoformat(last.rstrip("Z")) >= timedelta(hours=hours)
+
+
 async def _images(cfg: dict, st: dict) -> None:
-    """Fremde Images: einmal je Wartungsfenster neue Staende desselben Tags holen."""
-    if not cfg.get("images") or not in_window(cfg["window"]):
+    """Fremde Images: neue Staende desselben Tags holen - sofort oder im Wartungsfenster."""
+    if not cfg.get("images"):
         return
-    last = st.get("last_images")
-    if last and datetime.utcnow() - datetime.fromisoformat(last.rstrip("Z")) < timedelta(hours=20):
+    if cfg.get("images_now"):
+        if not _due(st.get("last_images"), IMAGE_CHECK_HOURS):
+            return
+    elif not in_window(cfg["window"]) or not _due(st.get("last_images"), 20):
         return
     from . import containers
     st["last_images"] = _now()
@@ -417,36 +451,151 @@ async def _daily_reminder(cfg: dict, p: dict) -> None:
     await _save_state(st)
 
 
+# -----------------------------------------------------------------------------
+# Basis-Images der eigenen Container
+# -----------------------------------------------------------------------------
+_FROM = re.compile(r"(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)")
+
+
+async def base_images() -> list:
+    """Das Basis-Image der letzten Stufe jedes eigenen Dockerfiles (das laeuft spaeter wirklich)."""
+    from . import hostexec
+    d = hostexec.host_paths()["install_dir"]
+    out = []
+    for svc in ("backend", "frontend", "syslog"):
+        r = await hostexec.run_host(["cat", f"{d}/server/{svc}/Dockerfile"], timeout=10.0)
+        found = _FROM.findall(r.stdout or "") if r.ok else []
+        if found and found[-1] not in out:
+            out.append(found[-1])
+    return out
+
+
+async def _check_base_pending(st: dict) -> None:
+    """Ist das Auffrischen der Basis-Images durch? Ergebnis merken und melden."""
+    p = st.get("base_pending")
+    if not p:
+        return
+    from . import updater
+    run = await updater.read_run_state()
+    started = datetime.fromisoformat(p["started_at"].rstrip("Z"))
+    if run.get("status") == "running" and datetime.utcnow() - started < timedelta(hours=2):
+        return
+    ok = run.get("action") == "refresh" and run.get("status") == "success"
+    # Auch nach einem Fehlschlag merken: derselbe Stand wird nicht alle 6 Stunden
+    # erneut versucht - der naechste neue Stand aus der Registry schon.
+    st["base_digests"] = {**(st.get("base_digests") or {}), **(p.get("digests") or {})}
+    st["base_pending"] = None
+    msg = (run.get("message") or "")[:300]
+    st["history"].append({"at": _now(), "event": "base_images" if ok else "base_images_failed",
+                          "images": p.get("images") or [], "detail": msg})
+    await _save_state(st)
+    if not ok:
+        await _notify("Basis-Images: Auffrischen fehlgeschlagen",
+                      f"{', '.join(p.get('images') or [])}: {msg} RIMPERIO läuft mit den bisherigen Images weiter.",
+                      level="warning", key=f"selfupdate:base:fail:{_now()[:10]}")
+    elif "nichts zu tun" not in msg:
+        await _notify("Sicherheitsupdates der eigenen Container eingespielt",
+                      f"Neue Basis-Images ({', '.join(p.get('images') or [])}) – Backend, Frontend und Syslog "
+                      "laufen neu gebaut.", key=f"selfupdate:base:ok:{_now()[:13]}")
+
+
+async def _base_images(cfg: dict, st: dict) -> None:
+    """Neuer Stand von nginx:alpine, python:3.12-slim ...? Dann die eigenen Container sofort neu bauen."""
+    if not cfg.get("base_images") or st.get("pending") or st.get("base_pending") \
+            or not _due(st.get("last_base"), IMAGE_CHECK_HOURS):
+        return
+    from . import containers, hostexec, updater
+    if not hostexec.nsenter_available():
+        return
+    st["last_base"] = _now()
+    await _save_state(st)
+    digests = {}
+    for img in await base_images():
+        digest, error = await containers.remote_digest(img)
+        if digest and not error:
+            digests[img] = digest
+    known = st.get("base_digests") or {}
+    changed = [img for img, dg in digests.items() if known.get(img) != dg]
+    if not changed or (await updater.read_run_state()).get("status") == "running":
+        return
+    res = await updater.start_run("refresh")
+    st = await load_state()
+    if res.get("started"):
+        st["base_pending"] = {"digests": digests, "images": changed, "started_at": _now()}
+        logger.warning("Autopilot: neue Basis-Images %s - eigene Container werden neu gebaut", ", ".join(changed))
+    else:
+        st["history"].append({"at": _now(), "event": "base_not_started", "detail": (res.get("error") or "")[:300]})
+    await _save_state(st)
+
+
+# -----------------------------------------------------------------------------
+# Host-Betriebssystem: die Werkzeuge der Distribution, nichts Eigenes
+# -----------------------------------------------------------------------------
 HOST_SECURITY_SCRIPT = r"""set -e
-if ! command -v apt-get >/dev/null 2>&1; then echo "UNSUPPORTED: kein apt (nur Debian/Ubuntu)"; exit 0; fi
-export DEBIAN_FRONTEND=noninteractive
-dpkg -s unattended-upgrades >/dev/null 2>&1 || { apt-get update -qq; apt-get install -y -qq unattended-upgrades; }
-cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
+REBOOT="$1"; REBOOT_TIME="$2"
+if command -v apt-get >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  need=""
+  dpkg -s unattended-upgrades >/dev/null 2>&1 || need="unattended-upgrades"
+  dpkg -s needrestart >/dev/null 2>&1 || need="$need needrestart"
+  if [ -n "$need" ]; then apt-get update -qq; apt-get install -y -qq $need; fi
+  cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "7";
 EOF
-cat > /etc/apt/apt.conf.d/52rimperio-unattended <<'EOF'
-// RIMPERIO: nur Sicherheitsupdates, kein automatischer Neustart
-Unattended-Upgrade::Automatic-Reboot "false";
+  cat > /etc/apt/apt.conf.d/52rimperio-unattended <<EOF
+// RIMPERIO (Autopilot): Sicherheitsupdates der Distribution und die Docker-Engine
+// taeglich von selbst. Wird neu geschrieben, wenn sich die Einstellung aendert.
+Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };
+Unattended-Upgrade::Automatic-Reboot "$REBOOT";
+Unattended-Upgrade::Automatic-Reboot-Time "$REBOOT_TIME";
 Unattended-Upgrade::Remove-Unused-Dependencies "true";
 EOF
-systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
-echo "OK: $(unattended-upgrade --version 2>/dev/null | head -1)"
+  # Dienste, die eine gepatchte Bibliothek (OpenSSL, glibc ...) geladen haben,
+  # gleich neu starten - sonst laeuft der alte Code weiter.
+  mkdir -p /etc/needrestart/conf.d
+  echo "\$nrconf{restart} = 'a';" > /etc/needrestart/conf.d/rimperio.conf
+  systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
+  echo "OK: unattended-upgrades (Sicherheitsupdates und Docker täglich, Neustart: $REBOOT $REBOOT_TIME)"
+elif command -v dnf >/dev/null 2>&1; then
+  rpm -q dnf-automatic >/dev/null 2>&1 || rpm -q dnf5-plugin-automatic >/dev/null 2>&1 \
+    || dnf install -y -q dnf-automatic >/dev/null 2>&1 || dnf install -y -q dnf5-plugin-automatic >/dev/null
+  if [ "$REBOOT" = "true" ]; then RB="when-needed"; else RB="never"; fi
+  mkdir -p /etc/dnf
+  cat > /etc/dnf/automatic.conf <<EOF
+# RIMPERIO (Autopilot): Sicherheitsupdates taeglich von selbst einspielen.
+[commands]
+upgrade_type = security
+download_updates = yes
+apply_updates = yes
+reboot = $RB
+[emitters]
+emit_via = stdio
+EOF
+  systemctl enable --now dnf-automatic.timer >/dev/null 2>&1 \
+    || systemctl enable --now dnf5-automatic.timer >/dev/null 2>&1 || true
+  echo "OK: dnf-automatic (Sicherheitsupdates täglich, Neustart: $RB)"
+else
+  echo "UNSUPPORTED: weder apt noch dnf - Sicherheitsupdates des Hosts bitte selbst einrichten"
+fi
 """
 
 
-async def _ensure_host_security() -> dict:
+async def _ensure_host_security(cfg: Optional[dict] = None) -> dict:
     from . import hostexec
+    cfg = cfg or await load_config()
+    reboot = "true" if cfg.get("host_reboot") else "false"
+    when = (cfg.get("window") or {}).get("start") or "03:00"
     if not hostexec.nsenter_available():
         res = {"ok": False, "message": "Kein Zugriff auf den Host (gehärtetes Compose)."}
     else:
-        r = await hostexec.run_host(["sh", "-c", HOST_SECURITY_SCRIPT], timeout=900.0)
+        r = await hostexec.run_host(["sh", "-c", HOST_SECURITY_SCRIPT, "rimperio", reboot, when], timeout=900.0)
         out = (r.stdout or "").strip().splitlines()[-1:] or [""]
         ok = r.ok and out[0].startswith("OK")
         res = {"ok": ok, "message": out[0] if (ok or out[0]) else (r.stderr or r.error or "fehlgeschlagen")[-300:]}
     st = await load_state()
-    st["host_security"] = {**res, "at": _now()}
+    st["host_security"] = {**res, "at": _now(), "rev": HOST_SECURITY_REV, "reboot": reboot, "time": when}
     await _save_state(st)
     return res
 
@@ -488,8 +637,12 @@ async def tick() -> dict:
     except Exception as exc:                                        # defensiv
         logger.warning("Autopilot: Update-Erinnerung: %s", exc)
     await _images(cfg, await load_state())
-    if cfg.get("host_security") and not (await load_state()).get("host_security"):
-        await _ensure_host_security()
+    await _check_base_pending(await load_state())
+    await _base_images(cfg, await load_state())
+    hs = (await load_state()).get("host_security") or {}
+    if cfg.get("host_security") and (hs.get("rev") != HOST_SECURITY_REV
+                                     or not hs.get("ok") and _due(hs.get("at"), 24)):
+        await _ensure_host_security(cfg)
     return p
 
 
