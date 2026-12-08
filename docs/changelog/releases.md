@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.17.2 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump the python group across 2 directories with 18 updates (#61)
+
 ## v0.17.1 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:
