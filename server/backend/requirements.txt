@@ -28,7 +28,7 @@ webauthn==2.0.0
 # Zeitzonen fuer Wartungsfenster (app/patchmgmt.py), falls das Image keine mitbringt
 tzdata==2025.2
 # Proxmox-Konsolen (app/pveterm.py): WebSocket-Client zu termproxy/vncwebsocket
-websockets>=13,<18
+websockets>=17.4,<18
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort
