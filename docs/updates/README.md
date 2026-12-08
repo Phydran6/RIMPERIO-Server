@@ -64,8 +64,9 @@ RIMPERIO selbst bringt Docker ein neues `nginx:alpine`; der Autopilot baut den C
 binnen 6 Stunden neu. Freigeben muss man nur, wenn die KI ein Risiko sieht, dasselbe
 Update anderswo fehlschlug oder eine Hauptversion springt.
 
-**Einmal einzuschalten (Repository-Besitzer):** *Settings → Code security →
-Dependabot security updates*. Die Versions-Updates kommen aus
+**Einmal einzuschalten (Repository-Besitzer):** *Settings → Advanced Security* (Abschnitt
+„Security and quality“) → *Dependabot alerts* und *Dependabot security updates* an;
+*Grouped security updates* bleibt aus, damit ein fehlschlagender Fix nicht die anderen aufhält. Die Versions-Updates kommen aus
 [`.github/dependabot.yml`](../../.github/dependabot.yml) ohne weiteres Zutun.
 
 ---
