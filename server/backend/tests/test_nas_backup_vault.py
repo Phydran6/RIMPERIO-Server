@@ -81,6 +81,17 @@ class BackupFormat(unittest.TestCase):
         self.assertIsNone(bj.next_run({"type": "manual"}, after))
         self.assertEqual(bj.next_run({"type": "hourly", "every_hours": 4}, after), datetime(2026, 11, 26, 16, 0))
 
+    def test_schedule_daily_ignores_days(self):
+        # Die Weboberflaeche speicherte bis 0.21.1 "days": [6] auch bei "daily" mit.
+        after = datetime(2026, 11, 26, 12, 0)                 # Donnerstag
+        daily = {"type": "daily", "time": "02:30", "days": [6], "tz": "Europe/Berlin"}
+        self.assertEqual(bj.next_run(daily, after), datetime(2026, 11, 27, 1, 30))   # Freitag, nicht Sonntag
+        job = bj.BackupJob(schedule=daily, max_age_hours=0)
+        self.assertEqual(bj.expected_hours(job), 30.0)
+        job.schedule = {"type": "weekly", "time": "03:00", "days": [2]}
+        self.assertEqual(bj.expected_hours(job), 8 * 24)
+        self.assertEqual(bj.next_run({"type": "weekly", "time": "03:00"}, after), datetime(2026, 11, 29, 2, 0))
+
     def test_agent_script_quotes(self):
         shell, script = bj._agent_script("linux", 7, "TOK", ["/srv/it's here"], ["*.log"], "https://rmm")
         self.assertEqual(shell, "bash")

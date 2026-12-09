@@ -577,7 +577,9 @@ def next_run(schedule: dict, after: datetime) -> Optional[datetime]:
         hh, mm = (int(x) for x in str(schedule.get("time") or "02:30").split(":")[:2])
     except ValueError:
         hh, mm = 2, 30
-    days = schedule.get("days") or ([0, 1, 2, 3, 4, 5, 6] if typ == "daily" else [6])
+    # Wochentage gelten nur bei "weekly". Die Weboberflaeche speicherte sie bis
+    # 0.21.1 auch bei "daily" mit ([6]) - "taeglich" lief dann nur sonntags.
+    days = (schedule.get("days") or [6]) if typ == "weekly" else [0, 1, 2, 3, 4, 5, 6]
     local = after.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
     for add in range(0, 8):
         cand = (local + timedelta(days=add)).replace(hour=hh, minute=mm, second=0, microsecond=0)
@@ -594,8 +596,7 @@ def expected_hours(job: BackupJob) -> Optional[float]:
         return None
     if typ == "hourly":
         return max(1, int(job.schedule.get("every_hours") or 6)) * 2.5
-    days = (job.schedule or {}).get("days") or []
-    if typ == "weekly" or (days and len(days) < 7):
+    if typ == "weekly":
         return 8 * 24
     return 30.0
 
@@ -1278,7 +1279,11 @@ async def tick() -> None:
         # next_run_at bleibt stehen - nach dem Entsperren laufen sie sofort nach.
         hold = await vault.paused(db)
         for job in jobs:
-            if job.next_run_at is None and (job.schedule or {}).get("type", "daily") != "manual":
+            typ = (job.schedule or {}).get("type") or "daily"
+            # "taeglich" liegt nie mehr als einen Tag voraus. Weiter weg = Termin
+            # aus der Zeit vor 0.21.2 (Wochentage galten auch bei "daily").
+            stale = typ == "daily" and job.next_run_at is not None and job.next_run_at - now > timedelta(hours=25)
+            if (job.next_run_at is None or stale) and typ != "manual":
                 job.next_run_at = next_run(job.schedule or {}, now)
                 await db.commit()
             if not hold and job.next_run_at and job.next_run_at <= now and not running(job.id):

@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.2 — Tägliche Backup-Aufträge
+
+### Fixed
+- **Backup → Aufträge:** Wochentage werden nur bei „wöchentlich“ gespeichert.
+
 ## 0.21.1 — OpenRouter kostenlos
 
 ### Changed

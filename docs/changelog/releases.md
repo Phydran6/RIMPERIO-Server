@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.21.2 (2026-12-09) – Tägliche Backup-Aufträge laufen wieder täglich
+
+- **„Täglich“ lief nur sonntags:** Die Weboberfläche speicherte beim Anlegen und Ändern eines Auftrags die
+  Wochentage (Vorgabe: Sonntag) auch bei „täglich“ mit, und der Zeitplan wertete sie aus. Jetzt gelten Wochentage
+  nur bei „wöchentlich“. Bestehende Aufträge werden ohne Zutun richtig geplant: ein gespeicherter nächster Termin, der
+  bei „täglich“ mehr als einen Tag entfernt liegt, wird neu berechnet.
+- „Überfällig“ für tägliche Aufträge wieder nach 30 Stunden statt nach 8 Tagen.
+- Backup-Aufträge bearbeiten jetzt auch in der App (App 0.13.0, nutzt die vorhandene Schnittstelle).
+
 ## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
 
 - **OpenRouter ohne Guthaben:** Vorgabe ist jetzt `openrouter/free` (nur kostenlose Modelle) statt `openrouter/auto`,
