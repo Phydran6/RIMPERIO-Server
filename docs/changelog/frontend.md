@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen
+
+### Added
+- **`components/SystemAccess.vue`:** Zugang eines Systems – anzeigen, Vaultwarden durchsuchen und Eintrag zuordnen, Benutzer/Passwort/TOTP ändern (FRITZ!Box: vorher an der Box prüfen).
+- **FRITZ!Box-Detail:** Reiter *Zugang*. **NAS-Detail:** aufklappbarer Abschnitt *Zugang*.
+- **Vaultwarden:** Abzeichen *zugeordnet*, Arten *FRITZ!Box-Anmeldung*/*-Sicherung*, Hinweis auf das Zuordnen.
+
 ## 0.20.0 — Härtung Geheimnis-Speicher
 
 ### Added

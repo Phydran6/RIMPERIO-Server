@@ -2240,6 +2240,8 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + NAS_TABLES))
+            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
+                await conn.exec_driver_sql(sql)
             # 0.5.0: NAS an einem anderen Standort, ueber einen Agent dort
             await conn.exec_driver_sql("ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS via_agent_id INTEGER "
                                        "REFERENCES agents(id) ON DELETE SET NULL")

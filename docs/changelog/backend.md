@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
+
+### Added
+- **`app/vault.py`:** `vault_list` (Anmelde-Einträge ohne Passwort/TOTP, Suche in Name/Benutzer/Adresse/Ordner, ohne Papierkorb), `link` (vorhandenen Eintrag als Zugang, `StoredSecret.linked`), `usage` (wer benutzt welchen Zugang, jetzt auch FRITZ!Box und ihre Sicherung), `totp_for` (Base32/otpauth://, lesbare Fehlermeldung), `get(..., fresh=True)`. Verknüpfte Einträge: `put` schreibt nur Zugangsdaten (nie Name/Notizen), `remove` legt sie nicht in den Papierkorb.
+- **`StoredSecret.linked`** (Spalte per `vault.SCHEMA_SQL` in `ensure_schema` von NAS, Backup und FRITZ!Box).
+- **`routes/vault.py`:** `GET /api/vault/items?q=`, `GET/PUT /api/vault/systems/{fritzbox|nas}/{id}` (Zugang anzeigen; ändern oder `cipher_id` zuordnen; FRITZ!Box: Anmeldung vorher prüfen; bisheriger eigener Eintrag wird aufgeräumt, wenn ihn nichts mehr benutzt).
+- **`app/fritzprobe.py`:** `FritzSecondFactor` (UPnP 866/867/868 mit `code`), `FritzBox.confirm_totp` (`twofactor.lua`: `tfa_start`, `tfa_googleauth_info`, `tfa_googleauth`, `tfa_active`; ein zweiter Versuch im nächsten Zeitfenster), `FritzBox.export_config_web` (`/cgi-bin/firmwarecfg`), `export_with_box` (mit TOTP: TR-064 ohne Warten, bei 866 Einmalkennwort über die Weboberfläche, scheitert das, die Bestätigung an der Box aus 0.19.1; ohne TOTP wie 0.19.1 plus Hinweis auf TOTP), `FritzBox.export_config(confirm=False)`, `check_login`. `export_config` liest den Zugang frisch.
+- **App-Fähigkeit `system-access`**.
+- Tests: `tests/test_vault_link.py`, 2FA-Ablauf in `tests/test_fritzprobe.py`.
+
 ## 0.20.0 — Härtung Geheimnis-Speicher
 
 ### Added

@@ -1,12 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
+     Version:     2026.12.08.23.45.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Ein NAS im Detail: Gesamtzustand, Speicher, Platten,
                    Updates (DSM und Pakete) samt Automatik, Container (Container
                    Manager / TrueNAS-Apps: Start, Stopp, Neustart, Image-Updates,
                    Compose-Projekte aendern), Hyper Backup, SNMP,
-                   Einrichtungs-Pruefung und Vorgaenge.
+                   Einrichtungs-Pruefung, Vorgaenge und Zugang (aendern oder
+                   Vaultwarden-Eintrag zuordnen).
      ============================================================================== -->
 <template>
   <div class="page">
@@ -456,6 +458,12 @@
       </div>
     </div>
 
+    <!-- Zugang: aendern oder Vaultwarden-Eintrag zuordnen -->
+    <details v-if="n && auth.isAdmin" class="nd-access">
+      <summary class="card-title">Zugang (Benutzer, Passwort, TOTP, Vaultwarden-Eintrag)</summary>
+      <SystemAccess kind="nas" :id="n.id" />
+    </details>
+
     <!-- Neu anmelden -->
     <div v-if="relogin" class="modal-backdrop" @click.self="relogin = null">
       <div class="modal max-w-2xl">
@@ -480,6 +488,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -704,6 +713,8 @@ onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <style scoped>
+.nd-access { margin-top: .75rem; }
+.nd-access > summary { cursor: pointer; margin-bottom: .5rem; }
 .pol-check { flex-direction: row !important; align-items: center; gap: .4rem !important; }
 .nd-grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
 .nd-facts { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem 1rem; margin: 0; font-size: .875rem; }

@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.21.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
+
+- **Zugang eines Systems jederzeit ändern:** FRITZ!Box und NAS haben einen Bereich *Zugang* (Web: Reiter bzw.
+  Abschnitt, App: *Zugang*). Er zeigt, welcher Zugang benutzt wird (Vaultwarden oder lokal, Passwort und TOTP
+  vorhanden?), und ändert Benutzer, Passwort und TOTP-Schlüssel. Bei einer FRITZ!Box prüft RIMPERIO die Anmeldung
+  vorher an der Box – ein falsches Kennwort ändert nichts.
+- **Vorhandenen Vaultwarden-Eintrag zuordnen:** Im Zugang Vaultwarden durchsuchen (Name, Benutzer, Adresse, Ordner)
+  und einen eigenen Eintrag wählen. RIMPERIO liest ihn bei jedem Gebrauch frisch – Passwort und TOTP in Vaultwarden
+  geändert gilt beim nächsten Lauf. Zugeordnete Einträge werden nie umbenannt und nie gelöscht; mehrere Systeme
+  können sich einen Eintrag teilen.
+- **FRITZ!Box-Sicherung ohne Tastendruck:** Verlangt FRITZ!OS für den Export eine Bestätigung (Fehler 866), muss
+  seit 0.19.1 jemand an der Box eine Taste drücken. Ist im Zugang ein TOTP hinterlegt (*Bestätigung per App* des
+  Box-Benutzers), bestätigt RIMPERIO jetzt selbst mit dem Einmalkennwort über die Weboberfläche der Box und holt
+  die Sicherung dort – nachts ohne Menschen. Scheitert das, bleibt der Weg über die Taste. Ohne TOTP nennt die
+  Meldung beides; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
+
 ## v0.20.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
 
 Ziel: Wer eine RIMPERIO-Sicherung oder das Volume `app_data` erbeutet, kommt nicht mehr an das

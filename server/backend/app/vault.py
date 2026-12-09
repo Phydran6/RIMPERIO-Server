@@ -2,8 +2,10 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
+# Version:     2026.12.08.23.45.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
-#               mit lokalem, verschluesseltem Ersatzspeicher
+#               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
+#               Vaultwarden-Eintraege lassen sich einem System zuordnen
 # ==============================================================================
 """
 Alle Zugaenge, die RIMPERIO braucht - NAS-Anmeldungen samt TOTP, Passwoerter
@@ -40,6 +42,15 @@ Kryptografie (wie Bitwarden)
 
 Der Zugang zum Tresor selbst (Master-Passwort, client_secret) liegt mit
 secretbox verschluesselt in der Einstellung ``vault_config``.
+
+Vorhandene Eintraege zuordnen
+-----------------------------
+Statt RIMPERIO einen eigenen Eintrag anlegen zu lassen, kann jedem System ein
+**vorhandener** Vaultwarden-Eintrag zugeordnet werden (``link``). RIMPERIO
+liest ihn bei jedem Gebrauch - Benutzer, Passwort und TOTP (Einmalkennwort)
+kommen also immer frisch aus dem Tresor. Solche Eintraege (``linked``) benennt
+RIMPERIO nicht um, ueberschreibt ihre Notizen nicht und legt sie beim Entfernen
+eines Systems auch nicht in den Papierkorb.
 
 Entsperren nach dem Start (``unlock_on_boot``)
 ----------------------------------------------
@@ -102,6 +113,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "last_error": "",
 }
 SECRET_FIELDS = ("master_password", "client_secret", "remember_token")
+
+# Spalten, die nach der ersten Fassung von stored_secrets dazukamen (Postgres).
+SCHEMA_SQL = ("ALTER TABLE stored_secrets ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE",)
 
 
 class VaultError(Exception):
@@ -589,7 +603,8 @@ def _decrypt_cipher(c: dict, key: bytes) -> dict:
             "username": dec_text(_g(login, "username"), key), "password": dec_text(_g(login, "password"), key),
             "totp": dec_text(_g(login, "totp"), key), "uri": uris[0] if uris else "",
             "notes": dec_text(_g(c, "notes"), key), "fields": fields,
-            "revision": _g(c, "revisionDate")}
+            "revision": _g(c, "revisionDate"), "organization_id": _g(c, "organizationId"),
+            "folder_id": _g(c, "folderId")}
 
 
 async def _cipher_body(cfg: dict, item: dict, key: bytes) -> dict:
@@ -656,6 +671,44 @@ async def vault_delete(cfg: dict, cipher_id: str) -> None:
     """In den Papierkorb von Vaultwarden - nichts endgueltig loeschen."""
     await _request(cfg, "PUT", f"/api/ciphers/{cipher_id}/delete")
     _SESSION.cache.pop(cipher_id, None)
+
+
+async def vault_list(cfg: dict, query: str = "", limit: int = 200) -> list:
+    """Anmelde-Eintraege im Tresor (ohne Passwort/TOTP): zum Auswaehlen und Zuordnen.
+
+    Gesucht wird in Name, Benutzer und Adresse. Eintraege im Papierkorb fehlen.
+    """
+    data = await _sync(cfg)
+    s = await _ensure(cfg)
+    folders: Dict[str, str] = {}
+    for f in _g(data, "folders") or []:
+        try:
+            folders[_g(f, "id")] = dec_text(_g(f, "name"), s.user_key)
+        except VaultError:
+            continue
+    orgs = {_g(o, "id"): _g(o, "name") for o in (_g(_g(data, "profile") or {}, "organizations") or [])}
+    q = (query or "").strip().lower()
+    out = []
+    for c in _g(data, "ciphers") or []:
+        if int(_g(c, "type", 0) or 0) != 1 or _g(c, "deletedDate"):
+            continue
+        try:
+            key = await _key_for(cfg, c)
+            login = _g(c, "login") or {}
+            uris = [dec_text(_g(u, "uri"), key) for u in (_g(login, "uris") or []) if _g(u, "uri")]
+            item = {"id": _g(c, "id"), "name": dec_text(_g(c, "name"), key),
+                    "username": dec_text(_g(login, "username"), key), "uri": uris[0] if uris else "",
+                    "has_password": bool(_g(login, "password")), "has_totp": bool(_g(login, "totp")),
+                    "folder": folders.get(_g(c, "folderId") or "", ""),
+                    "organization": orgs.get(_g(c, "organizationId") or "", ""),
+                    "revision": _g(c, "revisionDate")}
+        except VaultError:
+            continue
+        if q and not any(q in (item[k] or "").lower() for k in ("name", "username", "uri", "folder")):
+            continue
+        out.append(item)
+    out.sort(key=lambda i: (i["name"] or "").lower())
+    return out[:limit]
 
 
 async def test_connection(cfg: dict, totp: str = "") -> dict:
@@ -741,6 +794,10 @@ async def put(db: AsyncSession, *, secret_id: Optional[int], kind: str, name: st
         db.add(row)
     row.name, row.kind, row.username, row.uri = name, kind, username or "", uri or ""
     if row.backend == "vaultwarden" and row.external_id:
+        if row.linked:
+            # Eintrag gehoert dem Benutzer: nur die Zugangsdaten, nie Name oder Notizen.
+            item = {"name": None, "notes": None, "username": username, "password": password, "totp": totp,
+                    "uri": uri or None, "fields": dict(fields or {})}
         await vault_update(cfg, row.external_id, item)
         await _save_cfg_tokens(db, cfg)
     elif use_vault and not row.data:
@@ -771,8 +828,12 @@ def _local(row: StoredSecret) -> dict:
     return json.loads(secretbox.decrypt(row.data))
 
 
-async def get(db: AsyncSession, secret_id: Optional[int]) -> dict:
-    """Inhalt eines Zugangs: username, password, totp, uri, notes, fields."""
+async def get(db: AsyncSession, secret_id: Optional[int], fresh: bool = False) -> dict:
+    """Inhalt eines Zugangs: username, password, totp, uri, notes, fields.
+
+    ``fresh`` umgeht den kurzen Zwischenspeicher (z. B. vor einem Backup-Lauf,
+    damit eine Aenderung in Vaultwarden sofort gilt).
+    """
     if not secret_id:
         raise VaultError("Kein Zugang hinterlegt.")
     row = await db.get(StoredSecret, secret_id)
@@ -783,7 +844,7 @@ async def get(db: AsyncSession, secret_id: Optional[int]) -> dict:
         if not cfg.get("url"):
             raise VaultError("Der Zugang liegt in Vaultwarden, aber Vaultwarden ist nicht mehr eingerichtet.")
         try:
-            item = await vault_get(cfg, row.external_id)
+            item = await vault_get(cfg, row.external_id, fresh=fresh)
         except VaultError as exc:
             row.last_error = str(exc)
             await db.commit()
@@ -814,7 +875,7 @@ async def remove(db: AsyncSession, secret_id: Optional[int]) -> None:
     row = await db.get(StoredSecret, secret_id)
     if row is None:
         return
-    if row.backend == "vaultwarden" and row.external_id:
+    if row.backend == "vaultwarden" and row.external_id and not row.linked:
         try:
             await vault_delete(await load_config(db), row.external_id)
         except VaultError as exc:
@@ -942,19 +1003,94 @@ async def _save_cfg_tokens(db: AsyncSession, cfg: dict) -> None:
         await db.commit()
 
 
+async def link(db: AsyncSession, *, cipher_id: str, kind: str, name: str) -> StoredSecret:
+    """Einen vorhandenen Vaultwarden-Eintrag als Zugang verwenden (nichts wird angelegt).
+
+    Ist derselbe Eintrag schon zugeordnet, wird dieser Zugang wiederverwendet -
+    mehrere Systeme koennen sich einen Eintrag teilen.
+    """
+    cipher_id = (cipher_id or "").strip()
+    if not cipher_id:
+        raise VaultError("Kein Vaultwarden-Eintrag gewählt.")
+    cfg = await load_config(db)
+    if not cfg.get("url"):
+        raise VaultError("Vaultwarden ist nicht eingerichtet (Integrationen → Vaultwarden).")
+    item = await vault_get(cfg, cipher_id, fresh=True)
+    await _save_cfg_tokens(db, cfg)
+    if not item.get("password") and not item.get("username"):
+        raise VaultError(f"Der Eintrag „{item.get('name')}“ enthält weder Benutzer noch Passwort.")
+    row = (await db.execute(select(StoredSecret).where(StoredSecret.backend == "vaultwarden",
+                                                       StoredSecret.external_id == cipher_id))).scalars().first()
+    if row is None:
+        row = StoredSecret(kind=kind, name=name, backend="vaultwarden", external_id=cipher_id, linked=True)
+        db.add(row)
+    row.username, row.uri = (item.get("username") or "")[:255], (item.get("uri") or "")[:512]
+    if row.linked:
+        row.name = (item.get("name") or name)[:255]
+    row.last_error = None
+    row.updated_at = datetime.utcnow()
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def usage(db: AsyncSession) -> Dict[int, list]:
+    """Welche Systeme welchen Zugang benutzen: {secret_id: ["NAS x", "FRITZ!Box y", …]}."""
+    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice
+    used: Dict[int, list] = {}
+    for n in (await db.execute(select(NasDevice))).scalars():
+        if n.secret_id:
+            used.setdefault(n.secret_id, []).append(f"NAS {n.name}")
+    for f in (await db.execute(select(FritzDevice))).scalars():
+        if f.secret_id:
+            used.setdefault(f.secret_id, []).append(f"FRITZ!Box {f.name}")
+        if f.export_secret_id:
+            used.setdefault(f.export_secret_id, []).append(f"Sicherung FRITZ!Box {f.name}")
+    for t in (await db.execute(select(BackupTarget))).scalars():
+        if t.secret_id:
+            used.setdefault(t.secret_id, []).append(f"Ort {t.name}")
+    for j in (await db.execute(select(BackupJob))).scalars():
+        if j.key_secret_id:
+            used.setdefault(j.key_secret_id, []).append(f"Auftrag {j.name}")
+    return used
+
+
 def public_secret(row: Optional[StoredSecret]) -> Optional[dict]:
     if row is None:
         return None
     return {"id": row.id, "kind": row.kind, "name": row.name, "backend": row.backend,
-            "username": row.username, "uri": row.uri, "external_id": row.external_id,
+            "linked": bool(row.linked), "username": row.username, "uri": row.uri, "external_id": row.external_id,
             "last_error": row.last_error,
             "updated_at": row.updated_at.isoformat(timespec="seconds") + "Z" if row.updated_at else None}
 
 
 def totp_now(seed: str) -> str:
     """Aktuellen Code aus einem TOTP-Geheimnis (Base32 oder otpauth://-URI)."""
+    return totp_for(seed).now()
+
+
+def totp_for(seed: str):
+    """pyotp.TOTP aus Base32 oder otpauth://-URI; VaultError, wenn nicht lesbar."""
+    import binascii
+
     import pyotp
     seed = (seed or "").strip()
-    if seed.lower().startswith("otpauth://"):
-        return pyotp.parse_uri(seed).now()
-    return pyotp.TOTP(seed.replace(" ", "").upper()).now()
+    if not seed:
+        raise VaultError("Kein TOTP-Schlüssel hinterlegt.")
+    try:
+        if seed.lower().startswith("otpauth://"):
+            try:
+                t = pyotp.parse_uri(seed)
+            except ValueError:
+                # z. B. abweichender Aussteller in Name und Parameter - das Geheimnis zaehlt
+                from urllib.parse import parse_qs, urlsplit
+                q = parse_qs(urlsplit(seed).query)
+                t = pyotp.TOTP((q.get("secret") or [""])[0].upper(), digits=int((q.get("digits") or [6])[0]),
+                               interval=int((q.get("period") or [30])[0]))
+        else:
+            t = pyotp.TOTP(seed.replace(" ", "").replace("-", "").upper())
+        t.now()
+    except (ValueError, binascii.Error, TypeError) as exc:
+        raise VaultError("TOTP-Schlüssel nicht lesbar – erwartet wird der Einrichtungsschlüssel (Base32) "
+                         "oder eine otpauth://-Adresse.") from exc
+    return t
