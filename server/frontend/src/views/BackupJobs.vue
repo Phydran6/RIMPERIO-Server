@@ -159,7 +159,8 @@
             <span v-if="!usableTargets.length" class="rmm-note is-error">Kein Ort vorhanden. Bitte zuerst unter
               <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</span></label>
           <template v-if="!['nas_task', 'pve'].includes(form.kind)">
-            <label class="pol-check"><input v-model="form.encrypt" type="checkbox" /> verschlüsseln (empfohlen)</label>
+            <label class="pol-check"><input v-model="form.encrypt" type="checkbox" :disabled="needsEncrypt && form.encrypt" /> verschlüsseln (empfohlen)</label>
+            <span v-if="needsEncrypt" class="rmm-note is-wide">Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.</span>
             <label v-if="form.encrypt" class="pol-check"><input v-model="form.own_key" type="checkbox" /> eigener Schlüssel für diesen Auftrag</label>
           </template>
 
@@ -203,6 +204,14 @@ const jobs = ref([])
 const targets = ref([])
 // RIMPERIO speichert nicht selbst: nur Orte ausserhalb des Servers sind waehlbar.
 const usableTargets = computed(() => targets.value.filter(t => t.enabled && t.kind !== 'local'))
+// Sensible Bereiche (users, agents, nas_backup …) nur verschluesselt - das Backend lehnt sonst ab.
+// Leere Auswahl = Standardumfang, und der enthaelt sensible Bereiche.
+const needsEncrypt = computed(() => {
+  if (!form.value || form.value.kind !== 'rimperio') return false
+  const picked = form.value.source.scopes || []
+  const list = picked.length ? scopes.value.filter(s => picked.includes(s.id)) : scopes.value.filter(s => s.default)
+  return list.some(s => s.sensitive)
+})
 const localJobs = computed(() => jobs.value.filter(j => j.target && j.target.kind === 'local'))
 const ov = ref({})
 const agents = ref([])
@@ -325,6 +334,7 @@ async function save() {
     body.source.paths = pathsText.value.split('\n').map(s => s.trim()).filter(Boolean)
     body.source.excludes = excludesText.value.split('\n').map(s => s.trim()).filter(Boolean)
   }
+  if (needsEncrypt.value) body.encrypt = true
   if (['nas_task', 'pve'].includes(f.kind)) { body.target_id = null; body.encrypt = false }
   else if (!body.target_id || !usableTargets.value.some(t => t.id === body.target_id)) {
     formError.value = usableTargets.value.length

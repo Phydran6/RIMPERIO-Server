@@ -38,7 +38,7 @@ Die Bereiche, jeder einzeln wählbar — beim Sichern wie beim Zurückspielen:
 | **Benutzer & Anmeldung** | Konten, Rollen, MFA-Geheimnisse, Passkeys | ✓ |
 | **Geräte & Agent-Token** | bekannte Geräte samt Regeln, Agent-Token | ✓ |
 | **Webhooks** | Definitionen inklusive Token | ✓ |
-| **NAS, Backup & Zugangsdaten** | NAS-Anbindungen, Backup-Orte und -Aufträge, Zugänge (lokal verschlüsselt bzw. Verweise auf Vaultwarden) samt `secret.key` | ✓ |
+| **NAS, Backup & Zugangsdaten** | NAS-Anbindungen, Backup-Orte und -Aufträge, Zugänge (lokal verschlüsselt bzw. Verweise auf Vaultwarden) – **ohne** den Schlüssel dazu (separat sichern, siehe unten) | ✓ |
 | **Logdaten** | die eigentlichen Logzeilen — mit Abstand der größte Teil | — |
 
 Logdaten sind absichtlich nicht vorausgewählt: Vor einem Update will man die
@@ -74,10 +74,25 @@ Datensätze auf einmal in den Speicher zu holen.
 
 ## Verschlüsselung
 
-Optional, mit Passwort:
+Mit Passwort – **Pflicht**, sobald ein sensibler Bereich (Benutzer & Anmeldung, Geräte & Agent-Token,
+Webhooks, Patchmanagement, SNMP, NAS/Backup & Zugangsdaten) dabei ist. Ohne Passwort lehnt der Server
+die Sicherung ab.
 
 - **AES-256-GCM** für den Inhalt
-- **PBKDF2-HMAC-SHA256**, 210 000 Runden, zufälliges Salz
+- **PBKDF2-HMAC-SHA256**, 600 000 Runden (OWASP 2023), zufälliges Salz. Ältere Sicherungen tragen ihre
+  Rundenzahl im Manifest und bleiben lesbar.
+- **Sicherung vor einem Eingriff** (Update, Rückfall, Zurückspielen …) ohne eigenes Passwort, z. B. aus der
+  App: Sensible Bereiche werden dann mit dem **Backup-Schlüssel des Servers** verschlüsselt („RIMPERIO ·
+  Backup-Schlüssel“ in Vaultwarden). Das Manifest vermerkt `key_hint: backup_key`; beim Zurückspielen auf
+  diesem Server darf das Passwortfeld leer bleiben.
+- **Backup-Aufträge** (*RIMPERIO-Server*) mit sensiblen Bereichen nur mit „Verschlüsseln“ (RIMPBAK1).
+
+> **Der Schlüssel für lokal verschlüsselte Zugangsdaten ist nicht in der Sicherung.** `secret.key` /
+> `secrets/secret_key` / `RIMPERIO_SECRET_KEY` gehört separat aufbewahrt (Passwortmanager). Sonst hätte, wer
+> eine Sicherung erbeutet, auch das Vaultwarden-Master-Passwort. Fehlt er beim Zurückspielen, meldet RIMPERIO
+> „Schlüssel fehlt, bitte hinterlegen“ und nennt die betroffenen Zugänge; alles andere ist zurück. Ältere
+> Sicherungen, die `secret.key` noch enthalten, lassen sich weiterhin zurückspielen – **solche Sicherungen
+> am Ziel löschen** oder nur verschlüsselt aufbewahren.
 - Das Manifest bleibt lesbar, damit die Versionsprüfung vor der Passwortabfrage
   läuft.
 

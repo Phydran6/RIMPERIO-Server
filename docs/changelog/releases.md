@@ -11,6 +11,26 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.19.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
+
+Ziel: Wer eine RIMPERIO-Sicherung oder das Volume `app_data` erbeutet, kommt nicht mehr an das
+Vaultwarden-Master-Passwort.
+
+- **Schlüssel nicht mehr in der Sicherung:** Der Bereich *NAS, Backup & Zugangsdaten* nimmt `secret.key` nicht
+  mehr mit. Schlüssel separat sichern! Fehlt er beim Zurückspielen, meldet RIMPERIO „Schlüssel fehlt, bitte
+  hinterlegen“ samt betroffener Zugänge. Alte Sicherungen mit `secret.key` bleiben zurückspielbar – am Ziel löschen.
+- **Passwort-Pflicht für sensible Bereiche:** Benutzer, Token, Zugangsdaten usw. werden nur noch verschlüsselt
+  gesichert (Oberfläche, Backup-Aufträge, API). Sicherungen vor Eingriffen ohne eigenes Passwort (z. B. Update aus
+  der App) nehmen den Backup-Schlüssel des Servers; beim Zurückspielen auf diesem Server wird er automatisch benutzt.
+  PBKDF2 jetzt 600 000 Runden (alte Dateien bleiben lesbar).
+- **Schlüssel außerhalb des Volumes:** `RIMPERIO_SECRET_KEY_FILE` → `<install>/secrets/secret_key` (chmod 600),
+  angelegt von `install.sh` und vom Update. Beim Start wird alles vom alten `secret.key` auf den neuen Schlüssel
+  umgeschrieben; danach *Integrationen → Vaultwarden → Alten Schlüssel entfernen*.
+- **Kein stiller JWT-Rückfall mehr:** Ohne Schlüssel bricht RIMPERIO ab, statt still aus `JWT_SECRET` abzuleiten.
+- **Klartext-Altbestand** wird beim Start verschlüsselt; `RIMPERIO_SECRETBOX_STRICT=true` lehnt ihn ab.
+- **Eigenes Vaultwarden-Konto:** Hinweis in der Oberfläche; *Verbinden*/*Testen* warnt, wenn das Konto Einträge
+  außerhalb des RIMPERIO-Ordners bzw. der Sammlung enthält.
+
 ## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
 
 - **Grundpatches laufen von selbst:** Die unterste Stufe heißt jetzt *Grundpatch* und braucht nie eine Freigabe –

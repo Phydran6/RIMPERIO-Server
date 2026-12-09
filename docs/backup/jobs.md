@@ -65,7 +65,7 @@ Format `RIMPBAK1`, Dateiendung `.rimpbak`, als Strom in Blöcken zu 1 MB:
 je Block:  u32 Länge | AES-256-GCM(Block)
            Nonce = Kopf.nonce (8 Byte) | Blocknummer
            AAD   = SHA-256(Kopf)[:16] | Blocknummer | letzter Block ja/nein
-Schlüssel = PBKDF2-HMAC-SHA256(Passwort, Salt, 310 000 Runden)
+Schlüssel = PBKDF2-HMAC-SHA256(Passwort, Salt, Kopf.iter Runden)   – neu 600 000, früher 310 000
 ```
 
 Vertauschte, veränderte oder abgeschnittene Blöcke fallen beim Entschlüsseln auf. Zusätzlich steht die

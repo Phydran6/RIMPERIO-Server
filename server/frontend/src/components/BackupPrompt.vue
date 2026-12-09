@@ -76,6 +76,7 @@
                 <span><strong>{{ t('backup.encrypt') }}</strong></span>
               </label>
               <p class="hint">{{ t('backup.encryptHint') }}</p>
+              <p v-if="hasSensitive && !encrypt" class="hint">{{ t('backup.sensitiveServerKey') }}</p>
             </div>
 
             <div v-if="encrypt" class="grid gap-2 sm:grid-cols-2">
@@ -147,6 +148,9 @@ watch(() => props.open, (isOpen) => {
 function scopeLabel(scope) {
   return locale.value === 'en' ? (scope.label_en || scope.label) : scope.label
 }
+
+// Sensible Bereiche ohne eigenes Passwort: der Server nimmt seinen Backup-Schluessel.
+const hasSensitive = computed(() => props.scopes.some(s => s.sensitive && selectedScopes.value.includes(s.id)))
 
 const passphraseProblem = computed(() => {
   if (!encrypt.value) return ''

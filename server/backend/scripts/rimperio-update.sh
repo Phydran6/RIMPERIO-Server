@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.07.12.00.00
+# Version:      2026.12.09.10.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -398,7 +398,25 @@ fetch_sources() {
     return $rc
 }
 
+# Schluessel fuer lokale Geheimnisse ausserhalb des Volumes (seit 0.19, siehe
+# RIMPERIO_SECRET_KEY_FILE in docker-compose.yml). Fehlt er, wird er angelegt;
+# das Backend schreibt beim Start alles vom alten secret.key auf ihn um. Ein
+# vorhandener Schluessel wird nie ersetzt.
+ensure_secret_key() {
+    local dir="$DIR/secrets" key_file="$DIR/secrets/secret_key"
+    [[ -s "$key_file" ]] && return 0
+    ( umask 077; mkdir -p "$dir" ) && chmod 700 "$dir" || return 0
+    if command -v openssl >/dev/null 2>&1; then
+        ( umask 077; openssl rand -base64 48 > "$key_file" )
+    else
+        ( umask 077; head -c 48 /dev/urandom | base64 > "$key_file" )
+    fi
+    chmod 600 "$key_file" 2>/dev/null || true
+    log "Schlüssel für lokale Geheimnisse angelegt: $key_file (separat sichern!)"
+}
+
 rebuild_stack() {
+    ensure_secret_key
     log "Baue Container neu..."
     if ! compose build --pull >>"$LOG_FILE" 2>&1; then
         log "Bauen mit --pull fehlgeschlagen - versuche es ohne."

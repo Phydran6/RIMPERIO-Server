@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, vault
+from .. import journal, secretbox, vault
 from ..auth import get_current_admin
 from ..database import get_db
 from ..models import BackupJob, BackupTarget, NasDevice, StoredSecret, User
@@ -128,6 +128,45 @@ async def migrate(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
     journal.fire(category="security", event="vault.migrated", actor=user.username,
                  message=f"{res['moved']} lokale Zugänge nach Vaultwarden verschoben, {len(res['failed'])} fehlgeschlagen.")
     return res
+
+
+@router.get("/key")
+async def key_status(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> dict:
+    """Woher kommt der Schluessel fuer lokale Geheimnisse - und ist alles lesbar?"""
+    return {**secretbox.status(), "unreadable": await vault.unreadable(db)}
+
+
+@router.post("/key/reencrypt")
+async def key_reencrypt(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Schluessel wechseln: alles mit dem aktuellen (externen) Schluessel neu verschluesseln.
+
+    Ablauf: neuen Schluessel als RIMPERIO_SECRET_KEY_FILE hinterlegen, Backend
+    neu starten (der alte bleibt als Altschluessel lesbar), dann hier umschreiben
+    und danach den Altschluessel entfernen.
+    """
+    secretbox.reset_cache()
+    res = await vault.reencrypt_all(db)
+    journal.fire(category="security", event="vault.reencrypted", actor=user.username,
+                 message=f"Lokale Geheimnisse umgeschlüsselt: {res['rewrapped']} neu, {len(res['failed'])} unlesbar.")
+    return res
+
+
+@router.post("/key/retire-legacy")
+async def key_retire_legacy(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Alte secret.key aus dem Volume entfernen - nur wenn danach noch alles lesbar ist."""
+    res = await vault.reencrypt_all(db)
+    if res["failed"]:
+        raise HTTPException(status_code=409, detail=f"{len(res['failed'])} Geheimnisse sind nicht lesbar – "
+                                                    "Altschlüssel bleibt, bis das geklärt ist.")
+    try:
+        removed = secretbox.retire_legacy_file()
+    except secretbox.SecretBoxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    bad = await vault.unreadable(db)
+    journal.fire(category="security", event="vault.legacy_key_removed", actor=user.username,
+                 message="Alter Schlüssel (secret.key im Volume) entfernt." if removed else
+                         "Kein alter Schlüssel im Volume vorhanden.")
+    return {"removed": removed, "unreadable": bad, **secretbox.status()}
 
 
 @router.get("/entries")

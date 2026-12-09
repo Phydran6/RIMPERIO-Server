@@ -21,6 +21,7 @@
     </div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
+    <p v-if="info.warning" class="rmm-note is-error">{{ info.warning }}</p>
 
     <div class="vs-grid">
       <section class="card">
@@ -53,6 +54,8 @@
               <label class="pol-check"><input v-model="form.allow_http" type="checkbox" /> unverschlüsselt (http) erlauben – nur für Tests</label>
             </div>
           </details>
+          <p class="is-wide rmm-note is-error"><strong>Eigenes Konto nur für RIMPERIO verwenden, nicht das persönliche.</strong>
+            Mit dem hier hinterlegten Master-Passwort lässt sich der GANZE Tresor des Kontos öffnen – wer RIMPERIO übernimmt, hätte sonst alle deine Passwörter.</p>
           <p class="is-wide rmm-muted">Empfohlen: eigenes Vaultwarden-Konto für RIMPERIO (oder eine Organisation, in der das Team mitliest) und dessen
             <strong>persönlicher API-Schlüssel</strong> (Vaultwarden → Konto → Sicherheit → Schlüssel → API-Schlüssel anzeigen). Damit geht die Anmeldung auch
             mit Zwei-Faktor ohne Code. Das Master-Passwort braucht RIMPERIO trotzdem – nur damit lassen sich die Einträge entschlüsseln. Es liegt lokal verschlüsselt.</p>
@@ -75,6 +78,23 @@
         <div v-if="cfg.enabled && cfg.counts?.local" class="card-body">
           <p class="rmm-muted">{{ cfg.counts.local }} Zugänge liegen noch lokal. Ein Klick legt sie in Vaultwarden an; lokal bleibt dann nichts Geheimes.</p>
           <button class="btn btn-primary btn-sm" :disabled="busy" @click="migrate">Alle nach Vaultwarden verschieben</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header"><h2 class="card-title">Schlüssel für lokale Geheimnisse</h2>
+          <span class="badge" :class="key.external ? 'badge-success' : 'badge-warning'">{{ key.external ? 'außerhalb des Volumes' : 'im Volume (unsicher)' }}</span></div>
+        <div class="card-body">
+          <p class="rmm-muted">Mit diesem Schlüssel liegen der Vaultwarden-Zugang und lokale Zugänge verschlüsselt in der Datenbank.
+            Er gehört <strong>nicht</strong> in die RIMPERIO-Sicherung – auf dem Server unter <code>secrets/secret_key</code> und separat aufbewahren.</p>
+          <p v-if="!key.external" class="rmm-note is-error">Der Schlüssel liegt noch im Datenverzeichnis (<code>secret.key</code>). Wer das Volume oder eine alte
+            Sicherung hat, kann die Geheimnisse lesen. <code>RIMPERIO_SECRET_KEY_FILE</code> einrichten (install.sh/Update legt <code>secrets/secret_key</code> an) und das Backend neu starten.</p>
+          <p v-if="(key.unreadable || []).length" class="rmm-note is-error">Nicht lesbar (Schlüssel fehlt): {{ key.unreadable.join(', ') }}</p>
+          <p v-if="key.legacy_file" class="rmm-muted">Der alte Schlüssel im Volume ist noch vorhanden. Nach dem Umschlüsseln entfernen.</p>
+          <div class="rmm-actions">
+            <button class="btn btn-secondary btn-sm" :disabled="busy" @click="reencrypt">Neu verschlüsseln</button>
+            <button v-if="key.legacy_file" class="btn btn-ghost btn-sm" :disabled="busy" @click="retire">Alten Schlüssel entfernen</button>
+          </div>
         </div>
       </section>
     </div>
@@ -111,6 +131,7 @@ import { fmtTime } from '../utils/rmm'
 const auth = useAuthStore()
 const cfg = ref({})
 const info = ref({})
+const key = ref({})
 const entries = ref([])
 const checks = ref({})
 const form = ref({ url: '', email: '', master_password: '', client_id: '', client_secret: '', organization_id: '', collection_id: '',
@@ -125,6 +146,7 @@ async function load() {
   try {
     cfg.value = await auth.api('/api/vault/config')
     entries.value = await auth.api('/api/vault/entries')
+    key.value = await auth.api('/api/vault/key').catch(() => ({}))
     Object.assign(form.value, { url: cfg.value.url, email: cfg.value.email, client_id: cfg.value.client_id,
       organization_id: cfg.value.organization_id, collection_id: cfg.value.collection_id, folder: cfg.value.folder || 'RIMPERIO',
       verify_tls: cfg.value.verify_tls, allow_http: cfg.value.allow_http, master_password: '', client_secret: '', totp: '' })
@@ -161,6 +183,23 @@ async function migrate() {
   try {
     const r = await auth.api('/api/vault/migrate', { method: 'POST' })
     notice.value = `${r.moved} Zugänge nach Vaultwarden verschoben.` + (r.failed.length ? ` ${r.failed.length} fehlgeschlagen.` : '')
+    await load()
+  } catch (e) { error.value = e.message } finally { busy.value = false }
+}
+async function reencrypt() {
+  busy.value = true
+  try {
+    const r = await auth.api('/api/vault/key/reencrypt', { method: 'POST' })
+    notice.value = `${r.rewrapped} Geheimnisse neu verschlüsselt.` + (r.failed.length ? ` ${r.failed.length} nicht lesbar.` : '')
+    await load()
+  } catch (e) { error.value = e.message } finally { busy.value = false }
+}
+async function retire() {
+  if (!confirm('Alten Schlüssel (secret.key im Volume) endgültig entfernen? Alte Sicherungen, die ihn noch enthalten, bleiben davon unberührt.')) return
+  busy.value = true
+  try {
+    const r = await auth.api('/api/vault/key/retire-legacy', { method: 'POST' })
+    notice.value = r.removed ? 'Alter Schlüssel entfernt.' : 'Kein alter Schlüssel vorhanden.'
     await load()
   } catch (e) { error.value = e.message } finally { busy.value = false }
 }

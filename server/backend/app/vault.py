@@ -604,9 +604,37 @@ async def test_connection(cfg: dict, totp: str = "") -> dict:
                     except VaultError:
                         pass
         folder = await _folder_id(cfg)
-        return {"email": _g(profile, "email"), "name": _g(profile, "name"), "organizations": orgs,
+        ciphers = _g(data, "ciphers") or []
+        foreign = count_foreign(ciphers, cfg, folder)
+        info = {"email": _g(profile, "email"), "name": _g(profile, "name"), "organizations": orgs,
                 "collections": collections, "folder_id": folder,
-                "ciphers": len(_g(data, "ciphers") or [])}
+                "ciphers": len(ciphers), "foreign_ciphers": foreign}
+        if foreign:
+            info["warning"] = (f"Das Konto enthält {foreign} Einträge außerhalb von "
+                               f"{'der RIMPERIO-Sammlung' if cfg.get('organization_id') else 'dem Ordner ' + repr(cfg.get('folder') or FOLDER_DEFAULT)}. "
+                               "Wer RIMPERIO kompromittiert, kommt mit diesem Master-Passwort an ALLE davon – "
+                               "bitte ein eigenes Vaultwarden-Konto nur für RIMPERIO verwenden.")
+        return info
+
+
+def count_foreign(ciphers: list, cfg: dict, folder_id: Optional[str]) -> int:
+    """Eintraege, die RIMPERIO nicht braucht, aber mit diesem Zugang lesen koennte.
+
+    Persoenlicher Tresor: alles ausserhalb des RIMPERIO-Ordners (auch geteilte
+    Organisations-Eintraege). Organisation: alles ausserhalb der Sammlung.
+    """
+    org, coll = cfg.get("organization_id"), cfg.get("collection_id")
+    n = 0
+    for c in ciphers or []:
+        if _g(c, "deletedDate"):
+            continue
+        if org:
+            if coll and coll in (_g(c, "collectionIds") or []):
+                continue
+        elif folder_id and _g(c, "folderId") == folder_id and not _g(c, "organizationId"):
+            continue
+        n += 1
+    return n
 
 
 def _safe_name(name: Any, org: Any) -> str:
@@ -743,6 +771,63 @@ async def migrate_local(db: AsyncSession) -> dict:
     await db.commit()
     await _save_cfg_tokens(db, cfg)
     return {"moved": moved, "failed": failed}
+
+
+async def reencrypt_all(db: AsyncSession) -> dict:
+    """Alle lokal verschluesselten Felder auf den aktuellen Schluessel bringen.
+
+    Erfasst Klartext-Altbestand (wird verschluesselt) und Werte, die nur noch
+    mit dem Altschluessel lesbar sind (Wechsel von ``secret.key`` im Volume auf
+    ``RIMPERIO_SECRET_KEY_FILE``). Unlesbares bleibt unangetastet und wird
+    gemeldet - nichts geht dabei verloren.
+    """
+    rewrapped, failed = 0, []
+    rows = (await db.execute(select(StoredSecret).where(StoredSecret.data != ""))).scalars().all()
+    for row in rows:
+        try:
+            if secretbox.needs_rewrap(row.data):
+                row.data = secretbox.rewrap(row.data)
+                rewrapped += 1
+        except secretbox.SecretBoxError as exc:
+            failed.append({"where": f"Zugang #{row.id} {row.name}", "error": str(exc)})
+    row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        val, changed = dict(row.value), False
+        for k in SECRET_FIELDS:
+            try:
+                if secretbox.needs_rewrap(val.get(k) or ""):
+                    val[k] = secretbox.rewrap(val[k])
+                    changed = True
+                    rewrapped += 1
+            except secretbox.SecretBoxError as exc:
+                failed.append({"where": f"Vaultwarden-Zugang ({k})", "error": str(exc)})
+        if changed:
+            row.value = val
+    await db.commit()
+    if rewrapped:
+        logger.warning("%s lokale Geheimnisse auf den aktuellen Schlüssel umgeschrieben.", rewrapped)
+    if failed:
+        logger.error("%s lokale Geheimnisse nicht lesbar - Schlüssel fehlt? %s", len(failed),
+                     "; ".join(f["where"] for f in failed[:5]))
+    return {"rewrapped": rewrapped, "failed": failed, "key": secretbox.status()}
+
+
+async def unreadable(db: AsyncSession) -> list:
+    """Welche lokalen Geheimnisse lassen sich mit den vorhandenen Schluesseln NICHT lesen?"""
+    bad = []
+    for row in (await db.execute(select(StoredSecret).where(StoredSecret.data != ""))).scalars():
+        try:
+            secretbox.decrypt(row.data)
+        except secretbox.SecretBoxError:
+            bad.append(f"Zugang #{row.id} {row.name}")
+    row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        for k in SECRET_FIELDS:
+            try:
+                secretbox.decrypt(row.value.get(k) or "")
+            except secretbox.SecretBoxError:
+                bad.append(f"Vaultwarden-Zugang ({k})")
+    return bad
 
 
 async def _save_cfg_tokens(db: AsyncSession, cfg: dict) -> None:

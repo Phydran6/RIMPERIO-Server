@@ -54,10 +54,38 @@ für RIMPERIO – beim nächsten Gebrauch gilt der neue Wert (zwischengespeicher
 4. Liegen schon Zugänge lokal: *Alle nach Vaultwarden verschieben*.
 
 **Wo der Zugang zu Vaultwarden selbst liegt:** irgendwo muss der erste Schlüssel wohnen. Master-Passwort
-und `client_secret` liegen mit AES-256-GCM verschlüsselt in der Datenbank; der Schlüssel dazu ist die Datei
-`secret.key` im Volume `app_data` (oder die Umgebungsvariable `RIMPERIO_SECRET_KEY`). Ohne Vaultwarden
-liegen auch alle anderen Zugänge so – lokal, aber nie im Klartext. Die Sicherung von RIMPERIO nimmt
-`secret.key` im Bereich *NAS, Backup & Zugangsdaten* mit.
+und `client_secret` liegen mit AES-256-GCM verschlüsselt in der Datenbank. Der Schlüssel dazu liegt
+**außerhalb** des Volumes `app_data` und damit außerhalb jeder Sicherung:
+
+| Reihenfolge | Quelle | |
+|---|---|---|
+| 1 | `RIMPERIO_SECRET_KEY_FILE` – im Stack `/run/rimperio-secrets/secret_key`, auf dem Host `<install>/secrets/secret_key` (chmod 600) | Standard, legt `install.sh` bzw. das Update an |
+| 2 | Umgebungsvariable `RIMPERIO_SECRET_KEY` (≥ 32 Zeichen) | |
+| 3 | `secret.key` im Volume `app_data` | Altbestand, nur mit Warnung |
+
+Ohne Vaultwarden liegen auch alle anderen Zugänge so – lokal, aber nie im Klartext.
+
+> **Schlüssel (`secrets/secret_key` bzw. `RIMPERIO_SECRET_KEY`) separat sichern!** Die Sicherung von RIMPERIO
+> enthält ihn seit 0.19.0 bewusst **nicht** mehr: wer eine Sicherung erbeutet, soll nicht an das
+> Vaultwarden-Master-Passwort kommen. Ohne den Schlüssel sind die lokal abgelegten Zugänge einer Sicherung
+> nach dem Zurückspielen nicht lesbar (RIMPERIO meldet dann „Schlüssel fehlt, bitte hinterlegen“).
+
+**Wechsel vom alten Schlüssel im Volume:** Ist ein externer Schlüssel gesetzt und liegt daneben noch die
+alte `secret.key`, bleibt sie als Altschlüssel lesbar. Beim Start schreibt RIMPERIO alles auf den neuen
+Schlüssel um (auch Klartext-Altbestand wird dabei verschlüsselt). Danach unter *Integrationen → Vaultwarden →
+Schlüssel für lokale Geheimnisse* **Alten Schlüssel entfernen**. Einen neuen Schlüssel setzt man genauso:
+alte Datei als `RIMPERIO_SECRET_KEY` (oder im Volume) lassen, neue als `secrets/secret_key` hinterlegen,
+Backend neu starten, *Neu verschlüsseln*. Einen stillen Rückfall auf ein aus `JWT_SECRET` abgeleitetes
+Geheimnis gibt es nicht mehr. `RIMPERIO_SECRETBOX_STRICT=true` lehnt unverschlüsselten Altbestand ab.
+
+> **Rückfall auf eine Version vor 0.19.0** kennt den externen Schlüssel nicht. Das Wartungsskript spielt beim
+> Rückfall den Datenbank-Abzug von vor dem Update zurück – das passt. Später von Hand zurückgehen geht nur,
+> solange die alte `secret.key` im Volume noch liegt und die Datenbank von davor stammt.
+
+**Eigenes Vaultwarden-Konto!** Mit dem hinterlegten Master-Passwort lässt sich der *ganze* Tresor des Kontos
+öffnen. Deshalb ein Konto nur für RIMPERIO (z. B. `rimperio@…`) mit nur den nötigen Einträgen – nie das
+persönliche. *Verbinden* und *Testen* zählen die Einträge außerhalb des RIMPERIO-Ordners bzw. der Sammlung
+und warnen, wenn es welche gibt.
 
 **Abschalten** stellt nur neue Zugänge wieder auf lokal; vorhandene Einträge werden weiter aus Vaultwarden
 gelesen. Entfernt RIMPERIO einen Zugang (NAS entfernt), landet der Eintrag im **Papierkorb** von Vaultwarden.

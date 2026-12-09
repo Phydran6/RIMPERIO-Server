@@ -2,6 +2,22 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.19.0 — Härtung Geheimnis-Speicher
+
+### Added
+- **`secretbox`:** Schlüssel aus `RIMPERIO_SECRET_KEY_FILE` (vor `RIMPERIO_SECRET_KEY`, vor `<DATA_DIR>/secret.key`), Altschlüssel nur zum Lesen (alte `secret.key`, früheres JWT-Derivat), `needs_rewrap`, `rewrap`, `status`, `reset_cache`, `retire_legacy_file`; `RIMPERIO_SECRETBOX_STRICT`.
+- **`vault.reencrypt_all`** (beim Start und nach dem Zurückspielen), **`vault.unreadable`**, **`vault.count_foreign`**; `test_connection` liefert `foreign_ciphers` und `warning`.
+- **`GET /api/vault/key`, `POST /api/vault/key/reencrypt`, `POST /api/vault/key/retire-legacy`.**
+- **`backup.has_sensitive`**, Manifest-Feld `key_hint`, Ergebnis `secret_key_missing` beim Zurückspielen.
+- Tests: `tests/test_secret_hardening.py`.
+
+### Changed
+- **Sicherung:** `nas_backup` ohne `secret.key`; sensible Bereiche nur mit Passwort (≥ 8 Zeichen) bzw. bei Backup-Aufträgen nur mit „Verschlüsseln“; `guard` nimmt ohne Passwort den Backup-Schlüssel des Servers. PBKDF2 600 000 Runden (`backup.KDF_ITERATIONS`, `backupjobs.KDF_ITER`).
+- **`scripts/rimperio-update.sh`:** legt `secrets/secret_key` an, wenn er fehlt.
+
+### Removed
+- Stiller Rückfall `sha256(JWT_SECRET)` in `secretbox` – jetzt `SecretBoxError`.
+
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update, Meldungsziel
 
 ### Added

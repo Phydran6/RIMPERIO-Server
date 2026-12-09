@@ -144,9 +144,13 @@ SCOPES: Dict[str, dict] = {
         "label": "NAS, Backup & Zugangsdaten",
         "label_en": "NAS, backup & credentials",
         "hint": "NAS-Anbindungen, Backup-Orte und -Aufträge samt Verlauf, Zugangsdaten (lokal "
-                "verschlüsselt bzw. Verweise auf Vaultwarden) und der Schlüssel dazu (secret.key).",
+                "verschlüsselt bzw. Verweise auf Vaultwarden). Der Schlüssel dazu (secret_key / "
+                "RIMPERIO_SECRET_KEY) ist NICHT enthalten – separat sichern!",
         "tables": ["stored_secrets", "nas_devices", "nas_jobs", "backup_targets", "backup_jobs", "backup_runs"],
-        "files": ["secret.key"],
+        # Bewusst KEIN secret.key: Schluessel und Chiffrat in derselben Datei
+        # hiesse, wer die Sicherung hat, hat die Klartexte. Alte Sicherungen
+        # mit files/nas_backup/secret.key lassen sich weiter zurueckspielen.
+        "files": [],
         "order": 58,
         "sensitive": True,
     },
@@ -176,6 +180,16 @@ def scope_catalog() -> List[dict]:
         }
         for key, spec in sorted(SCOPES.items(), key=lambda kv: kv[1]["order"])
     ]
+
+
+def has_sensitive(scopes: Iterable[str]) -> bool:
+    """Steckt ein Bereich mit Geheimnissen (Passwort-Hashes, Token, Zugaenge) drin?"""
+    return any(SCOPES.get(s, {}).get("sensitive") for s in scopes or [])
+
+
+SENSITIVE_NEEDS_PASSPHRASE = ("Sensible Bereiche (Benutzer, Token, Zugangsdaten …) nur mit Passwort sichern – "
+                              "bitte ein Passwort für die Verschlüsselung angeben oder die sensiblen Bereiche abwählen.")
+MIN_PASSPHRASE = 8
 
 
 def normalize_scopes(scopes: Optional[Iterable[str]]) -> List[str]:
@@ -233,7 +247,9 @@ def compare_versions(backup_version: str, server_version: str) -> dict:
 # =============================================================================
 # Verschluesselung (AES-256-GCM, Schluessel aus dem Passwort via PBKDF2)
 # =============================================================================
-KDF_ITERATIONS = 210_000
+# OWASP 2023: mindestens 600 000 Runden fuer PBKDF2-HMAC-SHA256. Aeltere
+# Sicherungen tragen ihre Rundenzahl im Manifest und bleiben lesbar.
+KDF_ITERATIONS = 600_000
 
 
 def _derive_key(passphrase: str, salt: bytes, iterations: int = KDF_ITERATIONS) -> bytes:
@@ -494,11 +510,26 @@ async def create_backup(
     note: str = "",
     trigger: str = "manual",
     created_by: str = "",
+    outer_encrypted: bool = False,
+    key_hint: str = "",
 ) -> dict:
-    """Erstellt eine Sicherung und gibt ihr Manifest zurueck."""
+    """Erstellt eine Sicherung und gibt ihr Manifest zurueck.
+
+    Sensible Bereiche gibt es nur verschluesselt: entweder mit ``passphrase``
+    oder - nur fuer Backup-Auftraege - mit ``outer_encrypted=True``, wenn der
+    Aufrufer die fertige Datei selbst sofort verschluesselt (RIMPBAK1) und die
+    unverschluesselte Zwischendatei gleich wieder loescht.
+
+    ``key_hint`` landet im Manifest (z. B. "backup_key": verschluesselt mit dem
+    Backup-Schluessel des Servers) - das Passwort selbst natuerlich nicht.
+    """
     selected = normalize_scopes(scopes if scopes is not None else DEFAULT_SCOPES)
     if not selected:
         raise ValueError("Es wurde kein Bereich zum Sichern ausgewählt.")
+    if passphrase and len(passphrase) < MIN_PASSPHRASE:
+        raise ValueError(f"Das Passwort für die Sicherung braucht mindestens {MIN_PASSPHRASE} Zeichen.")
+    if has_sensitive(selected) and not passphrase and not outer_encrypted:
+        raise ValueError(SENSITIVE_NEEDS_PASSPHRASE)
 
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -554,6 +585,7 @@ async def create_backup(
         "files": file_count,
         "encrypted": bool(encryption),
         "encryption": encryption,
+        "key_hint": key_hint if encryption else "",
         # Pruefsumme des *unverschluesselten* Inhalts: so laesst sich nach dem
         # Entschluesseln pruefen, ob die Datei unterwegs beschaedigt wurde.
         "payload_sha256": checksum,
@@ -715,6 +747,8 @@ async def restore_backup(
     with zipfile.ZipFile(path) as container:
         names = container.namelist()
         if manifest.get("encrypted"):
+            if not passphrase and manifest.get("key_hint") == "backup_key":
+                passphrase = await _server_backup_key(session)
             if not passphrase:
                 raise ValueError("Diese Sicherung ist verschlüsselt — Passwort erforderlich.")
             if "payload.bin" not in names:
@@ -760,6 +794,29 @@ async def restore_backup(
 
     await session.commit()
 
+    # Lokale Geheimnisse pruefen: der Schluessel steckt (seit 0.19) nicht mehr in
+    # der Sicherung. Fehlt er hier, sind die Zugaenge zwar zurueck, aber nicht
+    # lesbar - das muss laut gesagt werden, nicht erst beim naechsten NAS-Login.
+    key_problem: Optional[dict] = None
+    if any(s in ("nas_backup", "settings") for s in selected):
+        from . import secretbox, vault
+        secretbox.reset_cache()                 # evtl. secret.key aus alter Sicherung
+        try:
+            rewrap = await vault.reencrypt_all(session)
+            bad = [f["where"] for f in rewrap["failed"]]
+        except secretbox.SecretBoxError as exc:
+            bad = [str(exc)]
+        if bad:
+            key_problem = {
+                "count": len(bad),
+                "items": bad[:20],
+                "message": (f"Schlüssel fehlt, bitte hinterlegen: {len(bad)} zurückgespielte Zugangsdaten "
+                            "lassen sich mit dem Schlüssel dieses Servers nicht entschlüsseln. Den Schlüssel "
+                            "des alten Servers (secrets/secret_key bzw. RIMPERIO_SECRET_KEY) als "
+                            "RIMPERIO_SECRET_KEY_FILE hinterlegen und das Backend neu starten."),
+            }
+            logger.error("Nach dem Zurückspielen nicht lesbar: %s", ", ".join(bad[:5]))
+
     result = {
         "restored": True,
         "backup": name,
@@ -770,9 +827,21 @@ async def restore_backup(
         "compatibility": compatibility,
         "backup_version": manifest.get("server_version"),
         "server_version": settings.app_version,
+        "secret_key_missing": key_problem,
     }
     logger.warning("Sicherung zurückgespielt: %s (%s, Modus %s)", name, ", ".join(selected), mode)
     return result
+
+
+async def _server_backup_key(session: AsyncSession) -> str:
+    """Backup-Schluessel des Servers (liegt in Vaultwarden bzw. lokal verschluesselt)."""
+    from . import backupjobs, vault
+    try:
+        sid = await backupjobs.default_key(session, create=False)
+        return (await vault.get(session, sid)).get("password") or "" if sid else ""
+    except Exception as exc:                                        # defensiv
+        logger.warning("Backup-Schlüssel des Servers nicht lesbar: %s", exc)
+        return ""
 
 
 # =============================================================================

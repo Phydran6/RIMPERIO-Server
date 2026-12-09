@@ -44,7 +44,8 @@ class BackupDecision(BaseModel):
         default=None,
         description="Welche Bereiche gesichert werden sollen (leer = Standardumfang)",
     )
-    passphrase: str = Field(default="", description="Optionales Passwort für die Sicherung")
+    passphrase: str = Field(default="", description="Passwort für die Sicherung. Leer bei sensiblen Bereichen: "
+                                                    "Backup-Schlüssel des Servers")
     note: str = Field(default="", description="Freier Vermerk zur Sicherung")
 
 
@@ -75,14 +76,26 @@ async def ensure_backup_decision(
         return {"created": False, "skipped_by_choice": True,
                 "message": "Ohne vorherige Sicherung fortgefahren — so gewählt."}
 
+    scopes = decision.scopes or backup_module.DEFAULT_SCOPES
+    passphrase, key_hint = decision.passphrase, ""
     try:
+        if not passphrase and backup_module.has_sensitive(scopes):
+            # Sensible Bereiche nie unverschluesselt. Ohne eigenes Passwort (z. B.
+            # Update aus der App) nimmt die Sicherung den Backup-Schluessel des
+            # Servers ("RIMPERIO · Backup-Schlüssel" in Vaultwarden) - beim
+            # Zurueckspielen auf diesem Server wird er automatisch benutzt.
+            from . import backupjobs, vault
+            sid = await backupjobs.default_key(session)
+            passphrase = (await vault.get(session, sid)).get("password") or ""
+            key_hint = "backup_key"
         manifest = await backup_module.create_backup(
             session,
-            scopes=decision.scopes or backup_module.DEFAULT_SCOPES,
-            passphrase=decision.passphrase,
+            scopes=scopes,
+            passphrase=passphrase,
             note=decision.note or f"Automatisch vor: {operation}",
             trigger=f"pre:{operation}",
             created_by=created_by,
+            key_hint=key_hint,
         )
     except Exception as exc:
         # Scheitert die Sicherung, laeuft der Eingriff NICHT an. Genau dafuer
