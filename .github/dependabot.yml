@@ -2,7 +2,7 @@
 # Datei:        .github/dependabot.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.07.12.00.00
+# Version:      2026.12.08.22.20.00
 # Beschreibung: Abhaengigkeiten aktuell halten, ohne dass jemand nachschaut.
 #
 # Dependabot (von GitHub, nichts selbst zu betreiben) prueft taeglich Python-,
@@ -59,6 +59,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Python bleibt auf seiner Linie (3.12): Sicherheitsfixes kommen ueber den
+      # mitlaufenden Tag (Autopilot baut mit --pull neu). Ein Sprung auf 3.13+
+      # scheitert, solange Pakete wie asyncpg dafuer keine fertigen Wheels haben.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /
