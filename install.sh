@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.07.20.00.00
+# Version:      2026.12.09.10.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -50,7 +50,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.20.0"
+RIMPERIO_VERSION="0.21.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -747,8 +747,32 @@ apply_addon_config() {
     return 0
 }
 
+# Schluessel fuer lokal verschluesselte Geheimnisse (Vaultwarden-Zugang usw.).
+# Liegt AUSSERHALB des Volumes app_data und damit ausserhalb jeder Sicherung -
+# siehe RIMPERIO_SECRET_KEY_FILE in docker-compose.yml. Ein vorhandener
+# Schluessel wird NIE ersetzt: sonst waeren alle Geheimnisse unlesbar.
+ensure_secret_key() {
+    local dir="$INSTALL_DIR/secrets" key_file="$INSTALL_DIR/secrets/secret_key"
+    if [[ -s "$key_file" ]]; then
+        chmod 600 "$key_file" 2>/dev/null || true
+        return 0
+    fi
+    ( umask 077; mkdir -p "$dir" )
+    chmod 700 "$dir"
+    if command -v openssl &> /dev/null; then
+        ( umask 077; openssl rand -base64 48 > "$key_file" )
+    else
+        ( umask 077; head -c 48 /dev/urandom | base64 > "$key_file" )
+    fi
+    chmod 600 "$key_file"
+    log_success "Schlüssel für lokale Geheimnisse erzeugt: $key_file"
+    log_warn "Diesen Schlüssel SEPARAT sichern (Passwortmanager) - er ist nicht in den RIMPERIO-Sicherungen enthalten."
+}
+
 ensure_env() {
     local env_file="$INSTALL_DIR/.env"
+
+    ensure_secret_key
 
     if [[ -f "$env_file" ]]; then
         log_info "Bestehende .env bleibt unverändert (Datenbank-Passwort bleibt gültig)"
@@ -865,6 +889,12 @@ install_rimperio() {
         if [[ -f "$backup_dir/.env" ]]; then
             cp -a "$backup_dir/.env" "$INSTALL_DIR/.env"
             log_info ".env aus dem Backup übernommen"
+        fi
+        # Ebenso der Schluessel fuer lokale Geheimnisse - ein neuer machte
+        # Vaultwarden-Zugang und NAS-Anmeldungen unlesbar.
+        if [[ -d "$backup_dir/secrets" ]]; then
+            cp -a "$backup_dir/secrets" "$INSTALL_DIR/secrets"
+            log_info "secrets/ aus dem Backup übernommen"
         fi
     fi
 

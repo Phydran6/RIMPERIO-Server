@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.20.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
+## v0.21.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
 
 - **Zugang eines Systems jederzeit ändern:** FRITZ!Box und NAS haben einen Bereich *Zugang* (Web: Reiter bzw.
   Abschnitt, App: *Zugang*). Er zeigt, welcher Zugang benutzt wird (Vaultwarden oder lokal, Passwort und TOTP
@@ -27,6 +27,28 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   die Sicherung dort – nachts ohne Menschen. Scheitert das, bleibt der Weg über die Taste. Ohne TOTP nennt die
   Meldung beides; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
 
+## v0.20.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
+
+Ziel: Wer eine RIMPERIO-Sicherung oder das Volume `app_data` erbeutet, kommt nicht mehr an das
+Vaultwarden-Master-Passwort.
+
+- **Schlüssel nicht mehr in der Sicherung:** Der Bereich *NAS, Backup & Zugangsdaten* nimmt `secret.key` nicht
+  mehr mit. Schlüssel separat sichern! Fehlt er beim Zurückspielen, meldet RIMPERIO „Schlüssel fehlt, bitte
+  hinterlegen“ samt betroffener Zugänge. Alte Sicherungen mit `secret.key` bleiben zurückspielbar – am Ziel löschen.
+- **Passwort-Pflicht für sensible Bereiche:** Benutzer, Token, Zugangsdaten usw. werden nur noch verschlüsselt
+  gesichert (Oberfläche, Backup-Aufträge, API). Sicherungen vor Eingriffen ohne eigenes Passwort (z. B. Update aus
+  der App) nehmen den Backup-Schlüssel des Servers; beim Zurückspielen auf diesem Server wird er automatisch benutzt.
+  PBKDF2 jetzt 600 000 Runden (alte Dateien bleiben lesbar).
+- **Schlüssel außerhalb des Volumes:** `RIMPERIO_SECRET_KEY_FILE` → `<install>/secrets/secret_key` (chmod 600),
+  angelegt von `install.sh` und vom Update. Beim Start wird alles vom alten `secret.key` auf den neuen Schlüssel
+  umgeschrieben; danach *Integrationen → Vaultwarden → Alten Schlüssel entfernen*.
+- **Kein stiller JWT-Rückfall mehr:** Ohne Schlüssel bricht RIMPERIO ab, statt still aus `JWT_SECRET` abzuleiten.
+- **Klartext-Altbestand** wird beim Start verschlüsselt; `RIMPERIO_SECRETBOX_STRICT=true` lehnt ihn ab.
+- **Eigenes Vaultwarden-Konto:** Hinweis in der Oberfläche; *Verbinden*/*Testen* warnt, wenn das Konto Einträge
+  außerhalb des RIMPERIO-Ordners bzw. der Sammlung enthält.
+- **Master-Passwort nur im Arbeitsspeicher (optional):** Nach jedem Neustart ist der Tresor gesperrt, bis ein
+  Administrator ihn mit Master-Passwort und eigenem Zweitfaktor entsperrt. Bis dahin pausieren Backup-Aufträge,
+  NAS- und FRITZ!Box-Abfragen; Meldung „Tresor gesperrt“. Empfohlen, wenn RIMPERIO aus dem Internet erreichbar ist.
 ## v0.19.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
 
 - **FRITZ!Box: Bestätigung an der Box.** Neuere FRITZ!OS verlangen für die Konfigurationssicherung eine

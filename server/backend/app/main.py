@@ -1219,6 +1219,17 @@ async def start_background_tasks():
     # und der Backup-Bereich mit Zeitplan (app/nas.py, app/backupjobs.py).
     await nas.ensure_schema()
     await backupjobs.ensure_schema()
+    # Lokale Geheimnisse: Klartext-Altbestand verschluesseln und alles, was noch
+    # mit dem alten Schluessel im Volume liegt, auf den externen umschreiben.
+    try:
+        from .database import async_session as _vault_session
+        from . import vault as _vault_module
+        async with _vault_session() as db:
+            await _vault_module.reencrypt_all(db)
+        # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
+        _spawn(_vault_module.locked_notice())
+    except Exception as exc:                                        # defensiv
+        logging.getLogger("rimperio.startup").error("Lokale Geheimnisse nicht umgeschlüsselt: %s", exc)
     _spawn(nas.loop())
     _spawn(backupjobs.loop())
     # FRITZ!Box ueber einen Agent im selben Netz als Sonde (app/fritzprobe.py):

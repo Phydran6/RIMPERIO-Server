@@ -36,7 +36,7 @@ Sicherungen nicht in den Speicher muessen::
     je Block:  u32 Laenge | AES-256-GCM(Block)    (Nonce = Basis | Blocknummer,
                                                   AAD = Kopf-Hash | Nr | letzter?)
 
-Der Schluessel kommt aus einem Passwort (PBKDF2-SHA256, 310 000 Runden), das in
+Der Schluessel kommt aus einem Passwort (PBKDF2-SHA256, 600 000 Runden), das in
 Vaultwarden liegt ("RIMPERIO · Backup-Schlüssel"). Wer RIMPERIO verliert, kann mit
 diesem Passwort und ``docs/backup/rimperio-decrypt.py`` jede Datei selbst
 entschluesseln. Abschneiden oder Vertauschen von Bloecken faellt beim
@@ -77,7 +77,7 @@ logger = logging.getLogger("rimperio.backupjobs")
 
 MAGIC = b"RIMPBAK1"
 CHUNK = 1024 * 1024
-KDF_ITER = 310_000
+KDF_ITER = 600_000          # OWASP 2023; alte Dateien tragen ihre Rundenzahl im Kopf
 LOCAL_ROOT = Path(os.getenv("RIMPERIO_BACKUP_DIR", "/backups")) / "jobs"
 WORK_DIR = Path(os.getenv("RIMPERIO_BACKUP_WORK", tempfile.gettempdir())) / "rimperio-backup"
 DEFAULT_KEY_SETTING = "backup_default_key"
@@ -838,9 +838,15 @@ def _sha256(path: Path) -> str:
 async def _run_rimperio(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     from . import backup as backup_module
     scopes = (job.source or {}).get("scopes") or None
+    if not job.encrypt and backup_module.has_sensitive(scopes or backup_module.DEFAULT_SCOPES):
+        raise BackupError("Dieser Auftrag sichert sensible Bereiche (Benutzer, Token, Zugangsdaten) – dafür muss "
+                          "„Verschlüsseln“ eingeschaltet sein.")
     _log(run, "Sicherung von RIMPERIO wird erstellt …")
+    # Die Zwischendatei verschluesselt gleich danach _store_bytes_or_file (RIMPBAK1)
+    # und sie wird im finally geloescht.
     manifest = await backup_module.create_backup(db, scopes=scopes, note=f"Auftrag {job.name}",
-                                                 trigger="backupjob", created_by=run.created_by or "Zeitplan")
+                                                 trigger="backupjob", created_by=run.created_by or "Zeitplan",
+                                                 outer_encrypted=bool(job.encrypt))
     path = backup_module.backup_path(manifest["name"])
     try:
         run.detail = {"scopes": manifest.get("scopes"), "counts": manifest.get("counts"),
@@ -1268,11 +1274,14 @@ async def tick() -> None:
         await check_waiting(db)
         now = datetime.utcnow()
         jobs = (await db.execute(select(BackupJob).where(BackupJob.enabled.is_(True)))).scalars().all()
+        # Tresor gesperrt (unlock_on_boot nach Neustart): geplante Laeufe warten.
+        # next_run_at bleibt stehen - nach dem Entsperren laufen sie sofort nach.
+        hold = await vault.paused(db)
         for job in jobs:
             if job.next_run_at is None and (job.schedule or {}).get("type", "daily") != "manual":
                 job.next_run_at = next_run(job.schedule or {}, now)
                 await db.commit()
-            if job.next_run_at and job.next_run_at <= now and not running(job.id):
+            if not hold and job.next_run_at and job.next_run_at <= now and not running(job.id):
                 try:
                     await start(job.id, "Zeitplan", trigger="schedule")
                 except BackupError as exc:
@@ -1299,7 +1308,7 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + BACKUP_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.20.0: zugeordnete Vaultwarden-Eintraege
+            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
                 await conn.exec_driver_sql(sql)
             await conn.execute(text("ALTER TABLE backup_targets ADD COLUMN IF NOT EXISTS options JSON"))
         logger.info("Backup-Schema bereit")

@@ -305,6 +305,11 @@ services:
       # API-Dokumentation (/api/docs): admin = nur mit Ticket aus der Oberflaeche
       # (Ueber RIMPERIO), public = offen wie frueher, off = abgeschaltet.
       RIMPERIO_API_DOCS: ${RIMPERIO_API_DOCS:-admin}
+      # Schluessel fuer lokal verschluesselte Geheimnisse (Vaultwarden-Zugang,
+      # NAS-Anmeldungen ...). Liegt bewusst AUSSERHALB von app_data und damit
+      # ausserhalb jeder RIMPERIO-Sicherung: <install>/secrets/secret_key,
+      # angelegt von install.sh bzw. dem Update (chmod 600). Separat aufbewahren!
+      RIMPERIO_SECRET_KEY_FILE: /run/rimperio-secrets/secret_key
     expose:
       - "8000"
     # Lebt die API wirklich - nicht nur der Prozess? Caddy wartet darauf,
@@ -324,6 +329,11 @@ services:
       - backup_data:/backups
       # Branding-Dateien und die erzeugte Postfix-Konfiguration.
       - app_data:/app/data
+      # Schluessel fuer lokale Geheimnisse (siehe RIMPERIO_SECRET_KEY_FILE).
+      # Verzeichnis statt Docker-Secret: fehlt es, legt Docker es leer an und
+      # der Stack startet trotzdem (das Backend faellt dann mit Warnung auf den
+      # alten Schluessel im Volume zurueck). Nur lesend eingehaengt.
+      - ${RIMPERIO_SECRETS_DIR:-./secrets}:/run/rimperio-secrets:ro
     depends_on:
       postgres:
         condition: service_healthy

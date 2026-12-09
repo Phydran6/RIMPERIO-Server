@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.20.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
+## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
 
 ### Added
 - **`app/vault.py`:** `vault_list` (Anmelde-Einträge ohne Passwort/TOTP, Suche in Name/Benutzer/Adresse/Ordner, ohne Papierkorb), `link` (vorhandenen Eintrag als Zugang, `StoredSecret.linked`), `usage` (wer benutzt welchen Zugang, jetzt auch FRITZ!Box und ihre Sicherung), `totp_for` (Base32/otpauth://, lesbare Fehlermeldung), `get(..., fresh=True)`. Verknüpfte Einträge: `put` schreibt nur Zugangsdaten (nie Name/Notizen), `remove` legt sie nicht in den Papierkorb.
@@ -12,6 +12,22 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **App-Fähigkeit `system-access`**.
 - Tests: `tests/test_vault_link.py`, 2FA-Ablauf in `tests/test_fritzprobe.py`.
 
+## 0.20.0 — Härtung Geheimnis-Speicher
+
+### Added
+- **`secretbox`:** Schlüssel aus `RIMPERIO_SECRET_KEY_FILE` (vor `RIMPERIO_SECRET_KEY`, vor `<DATA_DIR>/secret.key`), Altschlüssel nur zum Lesen (alte `secret.key`, früheres JWT-Derivat), `needs_rewrap`, `rewrap`, `status`, `reset_cache`, `retire_legacy_file`; `RIMPERIO_SECRETBOX_STRICT`.
+- **`vault.reencrypt_all`** (beim Start und nach dem Zurückspielen), **`vault.unreadable`**, **`vault.count_foreign`**; `test_connection` liefert `foreign_ciphers` und `warning`.
+- **`GET /api/vault/key`, `POST /api/vault/key/reencrypt`, `POST /api/vault/key/retire-legacy`.**
+- **Entsperren nach dem Neustart:** `vault_config.unlock_on_boot` – Master-Passwort nur im RAM (`vault._RAM`, `storable`, `apply_ram`, `is_locked`, `locked`, `paused`, `unlock_ram`, `lock`, `VaultLocked`). **`POST /api/vault/unlock`** (Master-Passwort + eigener Zweitfaktor, 5/min), **`POST /api/vault/lock`**; `PUT /api/vault/config` mit `unlock_on_boot`, `mfa_code`. `public_config.locked`. Ereignis **`vault_locked`** (`vault.locked_notice` nach dem Start). `backupjobs.tick`, `nas.tick`, `fritzprobe.tick` pausieren bei gesperrtem Tresor.
+- **`backup.has_sensitive`**, Manifest-Feld `key_hint`, Ergebnis `secret_key_missing` beim Zurückspielen.
+- Tests: `tests/test_secret_hardening.py`.
+
+### Changed
+- **Sicherung:** `nas_backup` ohne `secret.key`; sensible Bereiche nur mit Passwort (≥ 8 Zeichen) bzw. bei Backup-Aufträgen nur mit „Verschlüsseln“; `guard` nimmt ohne Passwort den Backup-Schlüssel des Servers. PBKDF2 600 000 Runden (`backup.KDF_ITERATIONS`, `backupjobs.KDF_ITER`).
+- **`scripts/rimperio-update.sh`:** legt `secrets/secret_key` an, wenn er fehlt.
+
+### Removed
+- Stiller Rückfall `sha256(JWT_SECRET)` in `secretbox` – jetzt `SecretBoxError`.
 ## 0.19.1 — Konfigurationssicherung von FRITZ!Box und Synology
 
 ### Fixed

@@ -1703,6 +1703,9 @@ async def tick() -> None:
     async with async_session() as db:
         devices = (await db.execute(select(FritzDevice).where(FritzDevice.enabled.is_(True)))).scalars().all()
         now = datetime.utcnow()
+        # Tresor gesperrt: warten, statt im Takt zu scheitern.
+        if devices and await vault.paused(db):
+            return
         for dev in devices:
             if _busy.get(dev.id):
                 continue
@@ -1740,7 +1743,7 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + FRITZ_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.20.0: zugeordnete Vaultwarden-Eintraege
+            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
                 await conn.exec_driver_sql(sql)
             # Spalten, die nach der ersten Fassung dazukamen
             await conn.execute(text("ALTER TABLE fritz_devices ADD COLUMN IF NOT EXISTS export_secret_id INTEGER"))

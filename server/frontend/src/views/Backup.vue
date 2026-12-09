@@ -48,7 +48,7 @@
           </div>
           <div>
             <label class="label">
-              <input v-model="form.encrypt" type="checkbox" class="mr-2">
+              <input v-model="form.encrypt" type="checkbox" class="mr-2" :disabled="needsPass">
               {{ t('backup.encrypt') }}
             </label>
             <input
@@ -60,11 +60,12 @@
               :placeholder="t('backup.passphrase')"
             >
             <p class="hint mt-1">{{ t('backup.encryptHint') }}</p>
+            <p v-if="needsPass" class="hint mt-1">{{ t('backup.sensitiveNeedsPass') }}</p>
           </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <button class="btn btn-primary" :disabled="creating || !form.scopes.length" @click="create">
+          <button class="btn btn-primary" :disabled="creating || !form.scopes.length || passMissing" @click="create">
             <AppIcon name="backup" :size="16" />
             {{ creating ? t('backup.creating') : t('backup.create') }}
           </button>
@@ -206,6 +207,7 @@
             <div v-if="restoreTarget.encrypted">
               <label class="label">{{ t('backup.passphrase') }}</label>
               <input v-model="restorePassphrase" type="password" class="input" autocomplete="off">
+              <p v-if="restoreTarget.key_hint === 'backup_key'" class="hint mt-1">{{ t('backup.serverKeyRestore') }}</p>
             </div>
 
             <label v-if="restoreTarget.compatibility?.level === 'blocking'" class="choice is-danger">
@@ -239,7 +241,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
@@ -260,6 +262,11 @@ const backups = ref([])
 const storage = ref(null)
 
 const form = ref({ scopes: [], note: '', encrypt: false, passphrase: '' })
+
+// Sensible Bereiche nur verschluesselt (Backend lehnt sonst mit 400 ab).
+const needsPass = computed(() => scopes.value.some(s => s.sensitive && form.value.scopes.includes(s.id)))
+const passMissing = computed(() => (needsPass.value || form.value.encrypt) && (form.value.passphrase || '').length < 8)
+watch(needsPass, (v) => { if (v) form.value.encrypt = true }, { immediate: true })
 
 const restoreTarget = ref(null)
 const restoreScopes = ref([])
@@ -465,6 +472,9 @@ async function runRestore(decision) {
     })
     const rows = (result.tables || []).reduce((sum, entry) => sum + (entry.inserted || 0), 0)
     message.value = `${result.scopes.join(', ')} — ${rows} ${t('backup.rows')}. ${result.note}`
+    if (result.secret_key_missing) {
+      error.value = `${t('backup.keyMissing')}: ${result.secret_key_missing.message}`
+    }
     restoreTarget.value = null
     await load()
   } catch (err) {
