@@ -1,10 +1,11 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.06.23.30.00
+# Version:     2026.12.08.23.45.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box ueber einen Agent als Sonde
-#               (app/fritzprobe.py) - ohne Datenbank, ohne Netz
+#               (app/fritzprobe.py) - ohne Datenbank, ohne Netz; Sicherung mit
+#               zusaetzlicher Bestaetigung per Einmalkennwort (TOTP)
 # ==============================================================================
 """python -m unittest discover -s tests (in server/backend).
 
@@ -325,6 +326,131 @@ class SoapErrorTest(unittest.TestCase):
         e = fritzprobe.soap_error("Foo", 500, "999", "Something")
         self.assertEqual(str(e), "Foo: [Box: Fehler 999 „Something“]")
         self.assertEqual(str(fritzprobe.soap_error("Foo", 503, "", "")), "Foo: [Box: HTTP 503]")
+
+
+SEED = "JBSWY3DPEHPK3PXP"
+EXPORT = b"**** FRITZ!Box CONFIGURATION EXPORT\nPassword=$$$$abc\n"
+FAULT_866 = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
+             '<s:Fault><detail><UPnPError><errorCode>866</errorCode>'
+             '<errorDescription>second factor authentication required</errorDescription></UPnPError>'
+             '</detail></s:Fault></s:Body></s:Envelope>')
+
+
+class TwoFactorBox(FakeBox):
+    """Box, die die Sicherung nur nach einer Bestaetigung per Einmalkennwort herausgibt."""
+
+    def __init__(self, configured: bool = True):
+        super().__init__()
+        self.configured = configured
+        self.confirmed = False
+        self.codes = []
+        self.export_form = {}
+
+    def __call__(self, method, url, headers, body):
+        import pyotp
+        u = urlparse(url)
+        if u.path == "/upnp/control/deviceconfig" and "GetConfigFile" in headers.get("soapaction", "") \
+                and _digest_ok(method, headers.get("authorization", ""), PASSWORD):
+            self.calls.append("X_AVM-DE_GetConfigFile")
+            return _resp(500, FAULT_866)
+        if u.path == "/twofactor.lua":
+            f = {k: v[0] for k, v in parse_qs(body.decode(), keep_blank_values=True).items()}
+            if f.get("sid") != "abcdef0123456789":
+                return _resp(403, "")
+            if "tfa_googleauth_info" in f:
+                return _resp(200, json.dumps({"googleauth": {"deviceName": "Vaultwarden", "isConfigured": self.configured,
+                                                             "isAvailable": self.configured}}), "application/json")
+            if "tfa_googleauth" in f:
+                self.codes.append(f["tfa_googleauth"])
+                ok = f["tfa_googleauth"] == pyotp.TOTP(SEED).now()
+                self.confirmed = self.confirmed or ok
+                return _resp(200, json.dumps({"err": 0 if ok else 1}), "application/json")
+            if "tfa_active" in f:
+                return _resp(200, json.dumps({"done": self.confirmed, "active": self.confirmed}), "application/json")
+            return _resp(200, json.dumps({"methods": "button,googleauth"}), "application/json")
+        if u.path == "/cgi-bin/firmwarecfg":
+            ctype = headers.get("content-type", "")
+            boundary = ctype.split("boundary=")[-1].encode()
+            form = {}
+            for part in body.split(b"--" + boundary):
+                m = re.search(rb'name="([^"]+)"\r\n\r\n(.*)\r\n$', part, re.S)
+                if m:
+                    form[m.group(1).decode()] = m.group(2).decode()
+            self.export_form = form
+            if form.get("sid") == "abcdef0123456789" and "ConfigExport" in form and self.confirmed:
+                self.confirmed = False
+                return {"status": 200, "headers": {"Content-Type": ["application/octet-stream"]},
+                        "body": base64.b64encode(EXPORT).decode()}
+            return _resp(200, "<html>Bitte bestätigen</html>", "text/html")
+        return super().__call__(method, url, headers, body)
+
+
+class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.slept = []
+
+        async def no_sleep(sec):
+            self.slept.append(sec)
+
+        self._orig_sleep = fritzprobe._sleep
+        fritzprobe._sleep = no_sleep
+
+    async def asyncTearDown(self):
+        fritzprobe._sleep = self._orig_sleep
+
+    def test_error_class_and_code(self):
+        e = fritzprobe.soap_error("X_AVM-DE_GetConfigFile", 500, "866", "second factor authentication required",
+                                  "Philipp")
+        self.assertIsInstance(e, fritzprobe.FritzSecondFactor)
+        self.assertIsInstance(e, fritzprobe.FritzAuthError)
+        self.assertEqual(e.code, "866")
+        self.assertEqual(fritzprobe.soap_error("x", 500, "867", "").code, "867")
+
+    async def _export(self, boxsim, totp):
+        agent = FakeAgent(handler=boxsim, agent_id=AGENT).start()
+        try:
+            async with fritzprobe.FritzBox("fritz.box", USER, PASSWORD, via_agent=AGENT) as box:
+                await box.describe()
+                return await fritzprobe.export_with_box(box, "sicher!", totp)
+        finally:
+            await agent.stop()
+
+    async def test_export_with_totp_over_web(self):
+        boxsim = TwoFactorBox()
+        data, way = await self._export(boxsim, SEED)
+        self.assertEqual(data, EXPORT)
+        self.assertIn("Einmalkennwort", way)
+        self.assertIn("X_AVM-DE_GetConfigFile", boxsim.calls)
+        self.assertEqual(boxsim.export_form.get("ImportExportPassword"), "sicher!")
+        self.assertEqual(len(boxsim.codes), 1)
+
+    async def test_export_with_otpauth_uri(self):
+        data, _ = await self._export(TwoFactorBox(), f"otpauth://totp/FRITZ!Box:{USER}?secret={SEED}&issuer=FRITZ")
+        self.assertEqual(data, EXPORT)
+
+    async def test_without_totp_says_what_to_do(self):
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(TwoFactorBox(), "")
+        msg = str(cm.exception)
+        self.assertIn("Fehler 866", msg)
+        self.assertIn("Bestätigung per App", msg)
+        self.assertIn("Vaultwarden", msg)
+
+    async def test_wrong_totp_is_rejected(self):
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(TwoFactorBox(), "GEZDGNBVGY3TQOJQ")
+        self.assertIn("abgelehnt", str(cm.exception))
+        self.assertEqual(len(self.slept), 1)          # einmal aufs naechste Zeitfenster gewartet
+
+    async def test_app_not_set_up_for_user(self):
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(TwoFactorBox(configured=False), SEED)
+        self.assertIn("keine Bestätigung per App eingerichtet", str(cm.exception))
+
+    async def test_unreadable_seed(self):
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(TwoFactorBox(), "kein base32!")
+        self.assertIn("TOTP-Schlüssel nicht lesbar", str(cm.exception))
 
 
 if __name__ == "__main__":

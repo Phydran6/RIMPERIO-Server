@@ -896,6 +896,9 @@ class StoredSecret(Base):
     kind = Column(String(32), default="login", index=True)   # nas | backup_key | backup_target | ssh | other
     name = Column(String(255), nullable=False)
     backend = Column(String(16), default="local")            # local | vaultwarden
+    # True = ein vorhandener Eintrag in Vaultwarden, nur zugeordnet: RIMPERIO
+    # benennt ihn nicht um und legt ihn beim Entfernen nicht in den Papierkorb.
+    linked = Column(Boolean, default=False, nullable=False, server_default="false")
     external_id = Column(String(64), default="")             # Cipher-ID in Vaultwarden
     data = Column(Text, default="")                          # secretbox-Chiffrat (nur local)
     username = Column(String(255), default="")               # nicht geheim, fuer die Anzeige
