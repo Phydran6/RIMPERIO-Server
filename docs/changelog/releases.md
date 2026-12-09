@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
+
+- **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
+  DeepSeek und viele weitere Modelle. *Modelle laden* zeigt alle Modelle mit Preis; Vorgabe `openrouter/auto`.
+  Gilt für Logauswertung, Logzeile erklären, Update-Einschätzung, DB-Update-Prüfung und den Analyse-Chat.
+- **Websuche bei der Update-Einschätzung** jetzt auch mit OpenRouter (Web-Plugin, Quellen kommen mit).
+- Klarer Hinweis bei HTTP 402 (Guthaben aufgebraucht).
+- Einrichtung in [docs/integrations](../integrations/README.md#openrouter).
+
 ## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
 
 - **Grundpatches laufen von selbst:** Die unterste Stufe heißt jetzt *Grundpatch* und braucht nie eine Freigabe –
