@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
+
+- **OpenRouter ohne Guthaben:** Vorgabe ist jetzt `openrouter/free` (nur kostenlose Modelle) statt `openrouter/auto`,
+  das meist an bezahlte Modelle weitergibt und deshalb Guthaben braucht. In der Modellliste stehen die kostenlosen
+  oben und sind markiert; `openrouter/auto` stand dort fälschlich als „kostenlos“.
+- Websuche bei der Update-Einschätzung über OpenRouter nur noch mit bezahlten Modellen (das Web-Plugin kostet
+  Guthaben); Musikmodelle (Lyria) fallen aus der Liste. HTTP 402 nennt jetzt den kostenlosen Ausweg.
+- Wer schon mit `openrouter/auto` verbunden ist: unter *KI-Auswertung* bzw. in der App *KI verbinden → OpenRouter*
+  das Modell `openrouter/free` wählen.
+
 ## v0.21.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
 
 - **Zugang eines Systems jederzeit ändern:** FRITZ!Box und NAS haben einen Bereich *Zugang* (Web: Reiter bzw.

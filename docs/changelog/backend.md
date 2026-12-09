@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.1 — OpenRouter kostenlos
+
+### Changed
+- **`app/ai.py`:** OpenRouter-Vorgabemodell `openrouter/free`. Modellliste: Feld `free`, kostenlose zuerst (`openrouter/free` ganz oben), Modelle mit Audio-Ausgabe (Lyria) entfallen. `supports_native_web_search()` bei OpenRouter nur für bezahlte Modelle. Hinweis bei HTTP 402 nennt kostenlose Modelle.
+
+### Fixed
+- `_openrouter_label`: Router mit Preis `-1` (z. B. `openrouter/auto`) galten als „kostenlos“ – jetzt „Preis je nach Modell, braucht Guthaben“.
+
 ## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
 
 ### Added
