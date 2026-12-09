@@ -1410,6 +1410,9 @@ async def tick() -> None:
     async with async_session() as db:
         devices = (await db.execute(select(FritzDevice).where(FritzDevice.enabled.is_(True)))).scalars().all()
         now = datetime.utcnow()
+        # Tresor gesperrt: warten, statt im Takt zu scheitern.
+        if devices and await vault.paused(db):
+            return
         for dev in devices:
             if _busy.get(dev.id):
                 continue

@@ -8,6 +8,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`secretbox`:** Schlüssel aus `RIMPERIO_SECRET_KEY_FILE` (vor `RIMPERIO_SECRET_KEY`, vor `<DATA_DIR>/secret.key`), Altschlüssel nur zum Lesen (alte `secret.key`, früheres JWT-Derivat), `needs_rewrap`, `rewrap`, `status`, `reset_cache`, `retire_legacy_file`; `RIMPERIO_SECRETBOX_STRICT`.
 - **`vault.reencrypt_all`** (beim Start und nach dem Zurückspielen), **`vault.unreadable`**, **`vault.count_foreign`**; `test_connection` liefert `foreign_ciphers` und `warning`.
 - **`GET /api/vault/key`, `POST /api/vault/key/reencrypt`, `POST /api/vault/key/retire-legacy`.**
+- **Entsperren nach dem Neustart:** `vault_config.unlock_on_boot` – Master-Passwort nur im RAM (`vault._RAM`, `storable`, `apply_ram`, `is_locked`, `locked`, `paused`, `unlock_ram`, `lock`, `VaultLocked`). **`POST /api/vault/unlock`** (Master-Passwort + eigener Zweitfaktor, 5/min), **`POST /api/vault/lock`**; `PUT /api/vault/config` mit `unlock_on_boot`, `mfa_code`. `public_config.locked`. Ereignis **`vault_locked`** (`vault.locked_notice` nach dem Start). `backupjobs.tick`, `nas.tick`, `fritzprobe.tick` pausieren bei gesperrtem Tresor.
 - **`backup.has_sensitive`**, Manifest-Feld `key_hint`, Ergebnis `secret_key_missing` beim Zurückspielen.
 - Tests: `tests/test_secret_hardening.py`.
 

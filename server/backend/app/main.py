@@ -1226,6 +1226,8 @@ async def start_background_tasks():
         from . import vault as _vault_module
         async with _vault_session() as db:
             await _vault_module.reencrypt_all(db)
+        # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
+        _spawn(_vault_module.locked_notice())
     except Exception as exc:                                        # defensiv
         logging.getLogger("rimperio.startup").error("Lokale Geheimnisse nicht umgeschlüsselt: %s", exc)
     _spawn(nas.loop())

@@ -2122,6 +2122,9 @@ async def tick() -> None:
     async with async_session() as db:
         devices = (await db.execute(select(NasDevice).where(NasDevice.enabled.is_(True)))).scalars().all()
         now = datetime.utcnow()
+        # Tresor gesperrt: Abfragen und Updates warten, statt im Takt zu scheitern.
+        if devices and await vault.paused(db):
+            return
         for nas in devices:
             if busy(nas.id):
                 continue

@@ -4,7 +4,8 @@
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: Haertung Geheimnis-Speicher (secretbox-Schluessel
 #               ausserhalb des Volumes, kein JWT-Rueckfall, Umschluesseln,
-#               Sicherung ohne secret.key, Passwortpflicht, fremde Tresor-Eintraege)
+#               Sicherung ohne secret.key, Passwortpflicht, fremde Tresor-Eintraege,
+#               Entsperren nach dem Neustart)
 # ==============================================================================
 """python -m unittest discover -s tests (in server/backend)."""
 
@@ -164,6 +165,52 @@ class ForeignCiphers(unittest.TestCase):
 
     def test_only_rimperio(self):
         self.assertEqual(vault.count_foreign([{"folderId": "f"}], {}, "f"), 0)
+
+
+class UnlockOnBoot(unittest.TestCase):
+    def setUp(self):
+        vault.lock()
+
+    def tearDown(self):
+        vault.lock()
+
+    def _cfg(self, **kw):
+        return {**vault.DEFAULT_CONFIG, "enabled": True, "url": "https://vault.example.de",
+                "email": "rimperio@example.de", **kw}
+
+    def test_master_password_never_stored(self):
+        stored = vault.storable(self._cfg(unlock_on_boot=True, master_password="geheim", client_secret="cs"))
+        self.assertEqual(stored["master_password"], "")
+        self.assertEqual(stored["client_secret"], "cs")
+        # ohne unlock_on_boot bleibt alles wie bisher (verschluesselt gespeichert)
+        self.assertEqual(vault.storable(self._cfg(master_password="geheim"))["master_password"], "geheim")
+
+    def test_locked_until_unlocked(self):
+        cfg = vault.apply_ram(self._cfg(unlock_on_boot=True, master_password=""))
+        self.assertTrue(vault.is_locked(cfg))
+        self.assertTrue(vault.public_config(cfg)["locked"])
+        vault.unlock_ram("geheim")
+        cfg = vault.apply_ram(self._cfg(unlock_on_boot=True, master_password=""))
+        self.assertEqual(cfg["master_password"], "geheim")
+        self.assertFalse(vault.is_locked(cfg))
+        vault.lock()
+        self.assertTrue(vault.is_locked(vault.apply_ram(self._cfg(unlock_on_boot=True))))
+
+    def test_ram_ignores_db_value(self):
+        # Stand in der Datenbank noch ein altes Master-Passwort, zaehlt es bei unlock_on_boot nicht.
+        cfg = vault.apply_ram(self._cfg(unlock_on_boot=True, master_password="aus-der-db"))
+        self.assertTrue(vault.is_locked(cfg))
+
+    def test_not_locked_without_option(self):
+        self.assertFalse(vault.is_locked(vault.apply_ram(self._cfg(master_password=""))))
+
+    def test_login_refused_while_locked(self):
+        with self.assertRaises(vault.VaultLocked):
+            asyncio.run(vault._login(self._cfg(unlock_on_boot=True, master_password="")))
+
+    def test_event_registered(self):
+        from app import alerts
+        self.assertIn("vault_locked", alerts.EVENTS)
 
 
 if __name__ == "__main__":

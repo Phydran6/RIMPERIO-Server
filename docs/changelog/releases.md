@@ -30,6 +30,9 @@ Vaultwarden-Master-Passwort.
 - **Klartext-Altbestand** wird beim Start verschlüsselt; `RIMPERIO_SECRETBOX_STRICT=true` lehnt ihn ab.
 - **Eigenes Vaultwarden-Konto:** Hinweis in der Oberfläche; *Verbinden*/*Testen* warnt, wenn das Konto Einträge
   außerhalb des RIMPERIO-Ordners bzw. der Sammlung enthält.
+- **Master-Passwort nur im Arbeitsspeicher (optional):** Nach jedem Neustart ist der Tresor gesperrt, bis ein
+  Administrator ihn mit Master-Passwort und eigenem Zweitfaktor entsperrt. Bis dahin pausieren Backup-Aufträge,
+  NAS- und FRITZ!Box-Abfragen; Meldung „Tresor gesperrt“. Empfohlen, wenn RIMPERIO aus dem Internet erreichbar ist.
 ## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
 
 - **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,

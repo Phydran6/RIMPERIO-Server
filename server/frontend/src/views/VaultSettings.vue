@@ -23,6 +23,20 @@
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
     <p v-if="info.warning" class="rmm-note is-error">{{ info.warning }}</p>
 
+    <section v-if="cfg.locked" class="card vs-locked">
+      <div class="card-header"><h2 class="card-title">Tresor gesperrt</h2><span class="badge badge-warning">gesperrt</span></div>
+      <div class="card-body rmm-form">
+        <p class="is-wide rmm-muted">RIMPERIO wurde neu gestartet. Das Master-Passwort liegt bewusst nur im Arbeitsspeicher – bis zum Entsperren
+          pausieren Backup-Aufträge, NAS- und FRITZ!Box-Abfragen.</p>
+        <label>Master-Passwort<input v-model="unlockForm.master_password" type="password" class="input" autocomplete="off" /></label>
+        <label>Dein Zweitfaktor (RIMPERIO)<input v-model="unlockForm.mfa_code" class="input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 oder Backup-Code" /></label>
+        <label v-if="needTotp">Zwei-Faktor-Code des Vaultwarden-Kontos<input v-model="unlockForm.totp" class="input" inputmode="numeric" maxlength="8" /></label>
+        <div class="is-wide rmm-actions">
+          <button class="btn btn-primary btn-sm" :disabled="busy || !unlockForm.master_password || unlockForm.mfa_code.length < 6" @click="unlock">{{ busy ? 'Entsperre …' : 'Entsperren' }}</button>
+        </div>
+      </div>
+    </section>
+
     <div class="vs-grid">
       <section class="card">
         <div class="card-header"><h2 class="card-title">Verbindung</h2>
@@ -54,6 +68,11 @@
               <label class="pol-check"><input v-model="form.allow_http" type="checkbox" /> unverschlüsselt (http) erlauben – nur für Tests</label>
             </div>
           </details>
+          <label class="pol-check is-wide"><input v-model="form.unlock_on_boot" type="checkbox" /> Master-Passwort nicht speichern – nach jedem Neustart entsperren (empfohlen, wenn RIMPERIO aus dem Internet erreichbar ist)</label>
+          <p v-if="form.unlock_on_boot" class="is-wide rmm-muted">Das Master-Passwort lebt dann nur im Arbeitsspeicher. Nach einem Neustart ist der Tresor gesperrt,
+            bis ein Administrator ihn hier mit Master-Passwort und eigenem Zweitfaktor entsperrt; bis dahin pausieren Backup-Aufträge, NAS- und FRITZ!Box-Abfragen
+            und es kommt die Meldung „Tresor gesperrt“. Dein Konto braucht dafür Zwei-Faktor.</p>
+          <label v-if="mfaNeeded">Dein Zweitfaktor (RIMPERIO)<input v-model="form.mfa_code" class="input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 oder Backup-Code" /></label>
           <p class="is-wide rmm-note is-error"><strong>Eigenes Konto nur für RIMPERIO verwenden, nicht das persönliche.</strong>
             Mit dem hier hinterlegten Master-Passwort lässt sich der GANZE Tresor des Kontos öffnen – wer RIMPERIO übernimmt, hätte sonst alle deine Passwörter.</p>
           <p class="is-wide rmm-muted">Empfohlen: eigenes Vaultwarden-Konto für RIMPERIO (oder eine Organisation, in der das Team mitliest) und dessen
@@ -63,6 +82,7 @@
             <button class="btn btn-primary btn-sm" :disabled="busy || !form.url || !form.email" @click="save">{{ busy ? 'Verbinde …' : 'Verbinden und speichern' }}</button>
             <button v-if="cfg.url" class="btn btn-secondary btn-sm" :disabled="busy" @click="test">Testen</button>
             <button v-if="cfg.enabled" class="btn btn-ghost btn-sm" :disabled="busy" @click="disable">Abschalten</button>
+            <button v-if="cfg.unlock_on_boot && !cfg.locked" class="btn btn-ghost btn-sm" :disabled="busy" @click="lockNow">Jetzt sperren</button>
           </div>
         </div>
       </section>
@@ -72,6 +92,7 @@
         <dl class="card-body vs-facts">
           <div><dt>Zuletzt verbunden</dt><dd>{{ cfg.last_ok_at ? fmtTime(cfg.last_ok_at) : '–' }}</dd></div>
           <div><dt>Gerät gemerkt (2FA)</dt><dd>{{ cfg.remembered ? 'ja' : 'nein' }}</dd></div>
+          <div><dt>Master-Passwort</dt><dd>{{ cfg.unlock_on_boot ? (cfg.locked ? 'gesperrt' : 'nur im Arbeitsspeicher') : 'verschlüsselt gespeichert' }}</dd></div>
           <div><dt>In Vaultwarden</dt><dd>{{ cfg.counts?.vaultwarden || 0 }}</dd></div>
           <div><dt>Lokal verschlüsselt</dt><dd>{{ cfg.counts?.local || 0 }}</dd></div>
         </dl>
@@ -124,7 +145,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtTime } from '../utils/rmm'
 
@@ -135,7 +156,10 @@ const key = ref({})
 const entries = ref([])
 const checks = ref({})
 const form = ref({ url: '', email: '', master_password: '', client_id: '', client_secret: '', organization_id: '', collection_id: '',
-  folder: 'RIMPERIO', verify_tls: true, allow_http: false, totp: '' })
+  folder: 'RIMPERIO', verify_tls: true, allow_http: false, totp: '', unlock_on_boot: false, mfa_code: '' })
+const unlockForm = ref({ master_password: '', mfa_code: '', totp: '' })
+// Zweitfaktor nötig: Entsperren nach Neustart einschalten oder neues Master-Passwort in den Arbeitsspeicher legen.
+const mfaNeeded = computed(() => form.value.unlock_on_boot && (!cfg.value.unlock_on_boot || !!form.value.master_password))
 const needTotp = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -149,7 +173,8 @@ async function load() {
     key.value = await auth.api('/api/vault/key').catch(() => ({}))
     Object.assign(form.value, { url: cfg.value.url, email: cfg.value.email, client_id: cfg.value.client_id,
       organization_id: cfg.value.organization_id, collection_id: cfg.value.collection_id, folder: cfg.value.folder || 'RIMPERIO',
-      verify_tls: cfg.value.verify_tls, allow_http: cfg.value.allow_http, master_password: '', client_secret: '', totp: '' })
+      verify_tls: cfg.value.verify_tls, allow_http: cfg.value.allow_http, master_password: '', client_secret: '', totp: '',
+      unlock_on_boot: !!cfg.value.unlock_on_boot, mfa_code: '' })
     error.value = ''
   } catch (e) { error.value = e.message }
 }
@@ -186,6 +211,25 @@ async function migrate() {
     await load()
   } catch (e) { error.value = e.message } finally { busy.value = false }
 }
+async function unlock() {
+  busy.value = true
+  error.value = ''
+  try {
+    const r = await auth.api('/api/vault/unlock', { method: 'POST', body: unlockForm.value })
+    info.value = r.info || {}
+    needTotp.value = false
+    unlockForm.value = { master_password: '', mfa_code: '', totp: '' }
+    notice.value = 'Tresor entsperrt.'
+    await load()
+  } catch (e) {
+    const msg = String(e.message || '')
+    if (msg.startsWith('need_totp')) { needTotp.value = true; error.value = 'Das Vaultwarden-Konto verlangt einen Zwei-Faktor-Code.' } else error.value = msg
+  } finally { busy.value = false }
+}
+async function lockNow() {
+  if (!confirm('Tresor jetzt sperren? Bis zum Entsperren pausieren Backup-Aufträge, NAS- und FRITZ!Box-Abfragen.')) return
+  try { await auth.api('/api/vault/lock', { method: 'POST' }); notice.value = 'Tresor gesperrt.'; await load() } catch (e) { error.value = e.message }
+}
 async function reencrypt() {
   busy.value = true
   try {
@@ -221,4 +265,5 @@ onMounted(load)
 .vs-facts dt { color: var(--color-text-muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
 .vs-facts dd { margin: 0; }
 .vs-err { color: var(--color-danger); }
+.vs-locked { border-color: var(--color-warning); margin-bottom: .75rem; }
 </style>

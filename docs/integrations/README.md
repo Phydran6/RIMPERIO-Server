@@ -82,6 +82,22 @@ Geheimnis gibt es nicht mehr. `RIMPERIO_SECRETBOX_STRICT=true` lehnt unverschlü
 > Rückfall den Datenbank-Abzug von vor dem Update zurück – das passt. Später von Hand zurückgehen geht nur,
 > solange die alte `secret.key` im Volume noch liegt und die Datenbank von davor stammt.
 
+**Master-Passwort nicht speichern (Entsperren nach dem Neustart):** Empfohlen, wenn RIMPERIO aus dem
+Internet erreichbar ist. Mit dem Schalter *Master-Passwort nicht speichern* lebt es nur im Arbeitsspeicher –
+weder Datenbank noch Volume noch Sicherung enthalten es. Nach jedem Neustart ist der Tresor **gesperrt**:
+
+- Meldung **„Tresor gesperrt“** (Ereignis `vault_locked`, unter *Benachrichtigungen* abschaltbar).
+- Backup-Aufträge (Zeitplan), NAS- und FRITZ!Box-Abfragen **pausieren**, sofern Zugänge in Vaultwarden
+  liegen. Fällige Aufträge laufen nach dem Entsperren nach. Von Hand Gestartetes scheitert mit klarer Meldung.
+- Ein Administrator entsperrt unter *Integrationen → Vaultwarden* mit Master-Passwort **und eigenem
+  Zweitfaktor** (TOTP oder Backup-Code). Das Konto braucht dafür Zwei-Faktor; ebenso zum Einschalten.
+- *Jetzt sperren* wirft das Passwort sofort aus dem Speicher.
+- Abschalten des Schalters speichert das Master-Passwort wieder verschlüsselt (dazu muss der Tresor entsperrt
+  sein oder das Passwort neu eingegeben werden).
+
+Auch eine Sicherung vor einem Eingriff braucht bei gesperrtem Tresor ein eigenes Passwort, wenn der
+Backup-Schlüssel des Servers in Vaultwarden liegt.
+
 **Eigenes Vaultwarden-Konto!** Mit dem hinterlegten Master-Passwort lässt sich der *ganze* Tresor des Kontos
 öffnen. Deshalb ein Konto nur für RIMPERIO (z. B. `rimperio@…`) mit nur den nötigen Einträgen – nie das
 persönliche. *Verbinden* und *Testen* zählen die Einträge außerhalb des RIMPERIO-Ordners bzw. der Sammlung
@@ -97,6 +113,11 @@ gelesen. Entfernt RIMPERIO einen Zugang (NAS entfernt), landet der Eintrag im **
 | POST | `/api/vault/migrate` | lokale Zugänge nach Vaultwarden |
 | GET | `/api/vault/entries` | alle Zugänge mit Verwendung (ohne Inhalt) |
 | POST | `/api/vault/entries/{id}/check` | lesbar? (ohne Inhalt) |
+| GET | `/api/vault/key` | Schlüssel für lokale Geheimnisse: Quelle, Altschlüssel, unlesbare Einträge |
+| POST | `/api/vault/key/reencrypt` | alles auf den aktuellen Schlüssel umschreiben |
+| POST | `/api/vault/key/retire-legacy` | alte `secret.key` aus dem Volume entfernen (nur wenn danach alles lesbar ist) |
+| POST | `/api/vault/unlock` | `{master_password, mfa_code, totp?}` – Tresor nach Neustart entsperren (5/min) |
+| POST | `/api/vault/lock` | Master-Passwort sofort aus dem Arbeitsspeicher werfen |
 
 ---
 

@@ -1261,11 +1261,14 @@ async def tick() -> None:
         await check_waiting(db)
         now = datetime.utcnow()
         jobs = (await db.execute(select(BackupJob).where(BackupJob.enabled.is_(True)))).scalars().all()
+        # Tresor gesperrt (unlock_on_boot nach Neustart): geplante Laeufe warten.
+        # next_run_at bleibt stehen - nach dem Entsperren laufen sie sofort nach.
+        hold = await vault.paused(db)
         for job in jobs:
             if job.next_run_at is None and (job.schedule or {}).get("type", "daily") != "manual":
                 job.next_run_at = next_run(job.schedule or {}, now)
                 await db.commit()
-            if job.next_run_at and job.next_run_at <= now and not running(job.id):
+            if not hold and job.next_run_at and job.next_run_at <= now and not running(job.id):
                 try:
                     await start(job.id, "Zeitplan", trigger="schedule")
                 except BackupError as exc:
