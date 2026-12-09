@@ -1,13 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.07.12.00.00
+     Version:     2026.12.08.23.45.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
                    Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
                    Sonde und Einstellungen; Reiter Protokolle (Ereignisse,
                    Anrufliste), Einstellungen (WLAN, Portfreigaben), Sicherung
-                   (.export) und Alle Funktionen (TR-064); dazu die komplette
+                   (.export), Zugang (aendern, Vaultwarden-Eintrag zuordnen) und
+                   Alle Funktionen (TR-064); dazu die komplette
                    Weboberflaeche der Box im Browser.
      ============================================================================== -->
 <template>
@@ -49,6 +50,7 @@
     <FritzLogs v-if="b && tab === 'logs'" :box="b" @refreshed="b = $event" />
     <FritzSettings v-if="b && tab === 'settings' && auth.isAdmin" :box="b" @open-web="openWeb" />
     <FritzBackup v-if="b && tab === 'backup'" :box="b" @open-web="openWeb" />
+    <SystemAccess v-if="b && tab === 'access' && auth.isAdmin" kind="fritzbox" :id="b.id" @changed="load" />
     <FritzTr064 v-if="b && tab === 'functions' && auth.isAdmin" :box="b" @open-web="openWeb" />
 
     <template v-if="b && tab === 'overview'">
@@ -209,6 +211,7 @@ import FritzBackup from '../components/fritz/FritzBackup.vue'
 import FritzLogs from '../components/fritz/FritzLogs.vue'
 import FritzSettings from '../components/fritz/FritzSettings.vue'
 import FritzTr064 from '../components/fritz/FritzTr064.vue'
+import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtRate, fmtUptime } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -231,6 +234,7 @@ const tabs = computed(() => [
   { key: 'logs', label: 'Protokolle' },
   ...(auth.isAdmin ? [{ key: 'settings', label: 'Einstellungen' }] : []),
   { key: 'backup', label: 'Sicherung' },
+  ...(auth.isAdmin ? [{ key: 'access', label: 'Zugang' }] : []),
   ...(auth.isAdmin ? [{ key: 'functions', label: 'Alle Funktionen' }] : []),
 ])
 const tab = ref(tabs.value.some(t => t.key === route.query.tab) ? String(route.query.tab) : 'overview')

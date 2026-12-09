@@ -1,10 +1,12 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
+     Version:     2026.12.08.23.45.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Integrationen -> Zugangsdaten -> Vaultwarden. Tresor
                    per HTTPS anbinden; NAS-Anmeldungen, Backup-Passwoerter und
-                   Zugaenge zu Backup-Orten liegen dann dort.
+                   Zugaenge zu Backup-Orten liegen dann dort. Vorhandene Eintraege
+                   lassen sich einem System zuordnen (FRITZ!Box/NAS -> Zugang).
      ============================================================================== -->
 <template>
   <div class="page">
@@ -90,7 +92,7 @@
               <td><strong>{{ e.name }}</strong><div v-if="e.last_error" class="rmm-muted vs-err">{{ e.last_error }}</div></td>
               <td>{{ KIND[e.kind] || e.kind }}</td>
               <td>{{ e.username || '–' }}</td>
-              <td><span class="badge" :class="e.backend === 'vaultwarden' ? 'badge-success' : 'badge-neutral'">{{ e.backend === 'vaultwarden' ? 'Vaultwarden' : 'lokal' }}</span></td>
+              <td><span class="badge" :class="e.backend === 'vaultwarden' ? 'badge-success' : 'badge-neutral'">{{ e.backend === 'vaultwarden' ? (e.linked ? 'Vaultwarden · zugeordnet' : 'Vaultwarden') : 'lokal' }}</span></td>
               <td class="rmm-muted">{{ (e.used_by || []).join(', ') || '–' }}</td>
               <td><button class="btn btn-ghost btn-sm" @click="check(e)">{{ checks[e.id] || 'Lesbar?' }}</button></td>
             </tr>
@@ -98,7 +100,9 @@
         </table>
       </div>
       <p class="card-body rmm-muted">Den Backup-Schlüssel nie löschen – ohne ihn lassen sich verschlüsselte Sicherungen nicht zurückholen.
-        Einträge in Vaultwarden heißen „RIMPERIO · …“; Passwort oder TOTP dort ändern wirkt beim nächsten Gebrauch.</p>
+        Einträge in Vaultwarden heißen „RIMPERIO · …“; Passwort oder TOTP dort ändern wirkt beim nächsten Gebrauch.
+        Einen <strong>vorhandenen</strong> Eintrag verwenden: beim System unter <em>Zugang</em> → „Vaultwarden-Eintrag zuordnen“ –
+        RIMPERIO liest ihn dann samt TOTP, benennt ihn nicht um und löscht ihn nie.</p>
     </section>
   </div>
 </template>
@@ -119,7 +123,8 @@ const needTotp = ref(false)
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
-const KIND = { nas: 'NAS-Anmeldung', backup_key: 'Backup-Schlüssel', backup_target: 'Backup-Ort', ssh: 'SSH', other: 'Sonstiges' }
+const KIND = { nas: 'NAS-Anmeldung', fritzbox: 'FRITZ!Box-Anmeldung', fritzbox_export: 'FRITZ!Box-Sicherung',
+  backup_key: 'Backup-Schlüssel', backup_target: 'Backup-Ort', ssh: 'SSH', other: 'Sonstiges' }
 
 async function load() {
   try {
