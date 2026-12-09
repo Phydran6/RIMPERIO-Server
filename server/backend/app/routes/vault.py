@@ -11,13 +11,14 @@ client_secret, Passwoerter der Eintraege) werden nie ausgeliefert.
 
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, vault
-from ..auth import get_current_admin
+from .. import journal, secretbox, vault
+from ..auth import clear_mfa_failures, get_current_admin, is_user_mfa_locked, register_mfa_failure
+from ..limiter import limiter
 from ..database import get_db
 from ..models import BackupJob, BackupTarget, NasDevice, StoredSecret, User
 
@@ -37,6 +38,34 @@ class VaultIn(BaseModel):
     verify_tls: bool = True
     allow_http: bool = False
     totp: str = Field(default="", description="Nur falls das Konto Zwei-Faktor verlangt (einmalig)")
+    unlock_on_boot: bool = Field(default=False, description="Master-Passwort nur im Arbeitsspeicher; "
+                                                            "nach jedem Neustart entsperren")
+    mfa_code: str = Field(default="", description="Eigener Zweitfaktor (TOTP oder Backup-Code) – nötig, "
+                                                  "wenn unlock_on_boot aktiv ist und ein Master-Passwort gesetzt wird")
+
+
+class UnlockIn(BaseModel):
+    master_password: str = Field(min_length=1, max_length=1024)
+    mfa_code: str = Field(min_length=6, max_length=32)
+    totp: str = Field(default="", description="Zwei-Faktor-Code des Vaultwarden-Kontos, falls verlangt")
+
+
+async def _require_mfa(db: AsyncSession, user: User, code: str, what: str) -> None:
+    """Zweitfaktor des angemeldeten Administrators pruefen (wie beim Login)."""
+    if not user.mfa_enabled:
+        raise HTTPException(status_code=403, detail=f"{what} verlangt einen Zweitfaktor – bitte zuerst für "
+                                                    "dein Konto Zwei-Faktor einrichten (Profil → Sicherheit).")
+    if is_user_mfa_locked(user):
+        raise HTTPException(status_code=423, detail="Zweitfaktor wegen Fehlversuchen vorübergehend gesperrt.")
+    from .mfa import consume_totp_or_backup
+    if not code or not await consume_totp_or_backup(db, user, code):
+        register_mfa_failure(user)
+        await db.commit()
+        journal.fire(category="security", event="vault.mfa_failed", actor=user.username, level="warning",
+                     message=f"{what}: falscher Zweitfaktor.")
+        raise HTTPException(status_code=401, detail="Zweitfaktor-Code ungültig.")
+    clear_mfa_failures(user)
+    await db.commit()
 
 
 class SecretIn(BaseModel):
@@ -83,6 +112,13 @@ async def put_config(data: VaultIn, db: AsyncSession = Depends(get_db), user: Us
         new["client_secret"] = ""
     if new["email"] != cfg.get("email") or new["url"] != cfg.get("url"):
         new["remember_token"] = ""
+    new["unlock_on_boot"] = data.unlock_on_boot
+    if data.unlock_on_boot and (data.master_password or not cfg.get("unlock_on_boot")):
+        # Einschalten oder neues Master-Passwort im RAM = wie Entsperren: nur mit Zweitfaktor.
+        await _require_mfa(db, user, data.mfa_code, "Entsperren nach dem Neustart")
+    if not new.get("master_password"):
+        raise HTTPException(status_code=422, detail="Bitte das Master-Passwort eingeben (der Tresor ist gesperrt "
+                                                    "oder es ist noch keines hinterlegt).")
     try:
         info = await vault.test_connection(new, totp=data.totp)
     except vault.VaultError as exc:
@@ -108,6 +144,42 @@ async def test(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
     return {"ok": True, "message": f"Verbunden als {info.get('email')} – {info.get('ciphers')} Einträge im Tresor.", "info": info}
 
 
+@router.post("/unlock")
+@limiter.limit("5/minute")
+async def unlock(request: Request, data: UnlockIn, db: AsyncSession = Depends(get_db),
+                 user: User = Depends(get_current_admin)) -> dict:
+    """Tresor nach einem Neustart entsperren: Master-Passwort + eigener Zweitfaktor."""
+    cfg = await vault.load_config(db)
+    if not cfg.get("url") or not cfg.get("unlock_on_boot"):
+        raise HTTPException(status_code=409, detail="Entsperren ist nur bei „Master-Passwort nicht speichern“ nötig.")
+    await _require_mfa(db, user, data.mfa_code, "Entsperren")
+    trial = {**cfg, "master_password": data.master_password}
+    try:
+        info = await vault.test_connection(trial, totp=data.totp)
+    except vault.VaultError as exc:
+        journal.fire(category="security", event="vault.unlock_failed", actor=user.username, level="warning",
+                     message=f"Vaultwarden nicht entsperrt: {exc}")
+        raise _vault_error(exc) from exc
+    vault.unlock_ram(data.master_password)
+    await vault._save_cfg_tokens(db, trial)
+    journal.fire(category="security", event="vault.unlocked", actor=user.username,
+                 message="Vaultwarden entsperrt (Master-Passwort nur im Arbeitsspeicher).")
+    return {**vault.public_config(await vault.load_config(db)), "info": info}
+
+
+@router.post("/lock")
+async def lock(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Master-Passwort sofort aus dem Arbeitsspeicher werfen (nur bei unlock_on_boot)."""
+    cfg = await vault.load_config(db)
+    if not cfg.get("unlock_on_boot"):
+        raise HTTPException(status_code=409, detail="Sperren geht nur bei „Master-Passwort nicht speichern“ – "
+                                                    "sonst liegt es verschlüsselt in der Datenbank.")
+    vault.lock()
+    journal.fire(category="security", event="vault.locked", actor=user.username,
+                 message="Vaultwarden gesperrt.")
+    return vault.public_config(await vault.load_config(db))
+
+
 @router.delete("/config")
 async def disable(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
     """Abschalten. Vorhandene Eintraege bleiben in Vaultwarden und werden weiter von dort gelesen."""
@@ -128,6 +200,45 @@ async def migrate(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
     journal.fire(category="security", event="vault.migrated", actor=user.username,
                  message=f"{res['moved']} lokale Zugänge nach Vaultwarden verschoben, {len(res['failed'])} fehlgeschlagen.")
     return res
+
+
+@router.get("/key")
+async def key_status(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> dict:
+    """Woher kommt der Schluessel fuer lokale Geheimnisse - und ist alles lesbar?"""
+    return {**secretbox.status(), "unreadable": await vault.unreadable(db)}
+
+
+@router.post("/key/reencrypt")
+async def key_reencrypt(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Schluessel wechseln: alles mit dem aktuellen (externen) Schluessel neu verschluesseln.
+
+    Ablauf: neuen Schluessel als RIMPERIO_SECRET_KEY_FILE hinterlegen, Backend
+    neu starten (der alte bleibt als Altschluessel lesbar), dann hier umschreiben
+    und danach den Altschluessel entfernen.
+    """
+    secretbox.reset_cache()
+    res = await vault.reencrypt_all(db)
+    journal.fire(category="security", event="vault.reencrypted", actor=user.username,
+                 message=f"Lokale Geheimnisse umgeschlüsselt: {res['rewrapped']} neu, {len(res['failed'])} unlesbar.")
+    return res
+
+
+@router.post("/key/retire-legacy")
+async def key_retire_legacy(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Alte secret.key aus dem Volume entfernen - nur wenn danach noch alles lesbar ist."""
+    res = await vault.reencrypt_all(db)
+    if res["failed"]:
+        raise HTTPException(status_code=409, detail=f"{len(res['failed'])} Geheimnisse sind nicht lesbar – "
+                                                    "Altschlüssel bleibt, bis das geklärt ist.")
+    try:
+        removed = secretbox.retire_legacy_file()
+    except secretbox.SecretBoxError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    bad = await vault.unreadable(db)
+    journal.fire(category="security", event="vault.legacy_key_removed", actor=user.username,
+                 message="Alter Schlüssel (secret.key im Volume) entfernt." if removed else
+                         "Kein alter Schlüssel im Volume vorhanden.")
+    return {"removed": removed, "unreadable": bad, **secretbox.status()}
 
 
 @router.get("/entries")

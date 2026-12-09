@@ -225,6 +225,11 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     if target is not None and target.kind == "local":
         raise HTTPException(status_code=422, detail=f"„{target.name}“ ist ein Ordner auf dem RIMPERIO-Server – "
                             "RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort außerhalb wählen.")
+    if data.kind == "rimperio" and not data.encrypt:
+        from .. import backup as backup_module
+        if backup_module.has_sensitive(src.get("scopes") or backup_module.DEFAULT_SCOPES):
+            raise HTTPException(status_code=422, detail="Sensible Bereiche (Benutzer, Token, Zugangsdaten) nur "
+                                "verschlüsselt sichern – bitte „Verschlüsseln“ einschalten oder die Bereiche abwählen.")
     if data.kind == "files":
         if not src.get("agent_uid") or not (await db.execute(select(Agent).where(Agent.agent_uid == src["agent_uid"]))).scalars().first():
             raise HTTPException(status_code=422, detail="Bitte einen Rechner wählen.")

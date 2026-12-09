@@ -176,6 +176,11 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Ein Auftrag hatte zu lange keinen erfolgreichen Lauf.",
         "default": True,
     },
+    "vault_locked": {
+        "label": "Tresor gesperrt",
+        "hint": "Nach einem Neustart wartet Vaultwarden aufs Entsperren (Master-Passwort nur im Arbeitsspeicher).",
+        "default": True,
+    },
     "backup_done": {
         "label": "Sicherung erledigt",
         "hint": "Ein Backup-Auftrag ist erfolgreich durchgelaufen.",
@@ -571,6 +576,7 @@ _APP_CATEGORY = {
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
     "fritzbox_confirm": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
+    "vault_locked": "system",
 }
 
 

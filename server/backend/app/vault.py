@@ -40,6 +40,17 @@ Kryptografie (wie Bitwarden)
 
 Der Zugang zum Tresor selbst (Master-Passwort, client_secret) liegt mit
 secretbox verschluesselt in der Einstellung ``vault_config``.
+
+Entsperren nach dem Start (``unlock_on_boot``)
+----------------------------------------------
+Fuer Server, die aus dem Internet erreichbar sind: Das Master-Passwort wird
+dann NICHT gespeichert, sondern lebt nur im Arbeitsspeicher. Nach jedem
+Neustart ist der Tresor *gesperrt*; ein Administrator entsperrt ihn in der
+Oberflaeche mit Master-Passwort und eigenem Zweitfaktor. Solange er gesperrt
+ist, pausieren Backup-Auftraege, NAS- und FRITZ!Box-Abfragen (sofern Zugaenge
+in Vaultwarden liegen), und es kommt die Meldung "Tresor gesperrt". Wer die
+Datenbank, das Volume und den Schluessel erbeutet, hat damit trotzdem kein
+Master-Passwort.
 """
 
 from __future__ import annotations
@@ -86,6 +97,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "folder": FOLDER_DEFAULT,  # nur persoenlicher Tresor
     "verify_tls": True,
     "allow_http": False,       # nur fuer Tests im LAN
+    "unlock_on_boot": False,   # Master-Passwort nur im RAM, nach Neustart entsperren
     "last_ok_at": None,
     "last_error": "",
 }
@@ -98,6 +110,17 @@ class VaultError(Exception):
 
 class VaultNeedsTotp(VaultError):
     """Das Konto verlangt einen Zwei-Faktor-Code."""
+
+
+class VaultLocked(VaultError):
+    """Der Tresor ist gesperrt (unlock_on_boot): erst in der Oberflaeche entsperren."""
+
+
+LOCKED_MESSAGE = ("Vaultwarden ist gesperrt – nach dem Neustart unter Integrationen → Vaultwarden mit "
+                  "Master-Passwort und Zweitfaktor entsperren.")
+
+# Master-Passwort bei unlock_on_boot: NUR hier, nie in der Datenbank.
+_RAM: Dict[str, str] = {}
 
 
 # =============================================================================
@@ -232,11 +255,59 @@ async def load_config(db: AsyncSession) -> dict:
             cfg[k] = secretbox.decrypt(cfg.get(k) or "")
         except secretbox.SecretBoxError:
             cfg[k] = ""
+    return apply_ram(cfg)
+
+
+def apply_ram(cfg: dict) -> dict:
+    """Bei unlock_on_boot kommt das Master-Passwort aus dem Arbeitsspeicher."""
+    if cfg.get("unlock_on_boot"):
+        cfg["master_password"] = _RAM.get("master_password", "")
     return cfg
 
 
-async def save_config(db: AsyncSession, cfg: dict) -> dict:
+def is_locked(cfg: dict) -> bool:
+    """Eingerichtet, Master-Passwort nur im RAM - und dort (noch) nicht vorhanden."""
+    return bool(cfg.get("url") and cfg.get("unlock_on_boot") and not cfg.get("master_password"))
+
+
+def storable(cfg: dict) -> dict:
+    """Was in die Datenbank darf (noch unverschluesselt). Bei unlock_on_boot ohne Master-Passwort."""
     stored = {k: cfg.get(k, v) for k, v in DEFAULT_CONFIG.items()}
+    if stored.get("unlock_on_boot"):
+        stored["master_password"] = ""
+    return stored
+
+
+async def locked(db: AsyncSession) -> bool:
+    return is_locked(await load_config(db))
+
+
+async def paused(db: AsyncSession) -> bool:
+    """Sollen Hintergrundauftraege warten? Gesperrt UND es liegen Zugaenge in Vaultwarden."""
+    if not await locked(db):
+        return False
+    row = (await db.execute(select(StoredSecret.id).where(StoredSecret.backend == "vaultwarden").limit(1))).first()
+    return row is not None
+
+
+def unlock_ram(password: str) -> None:
+    _RAM["master_password"] = password
+    _SESSION.clear()
+
+
+def lock() -> None:
+    """Master-Passwort aus dem Speicher werfen und die Sitzung beenden."""
+    _RAM.clear()
+    _SESSION.clear()
+
+
+async def save_config(db: AsyncSession, cfg: dict) -> dict:
+    if cfg.get("unlock_on_boot"):
+        if cfg.get("master_password"):
+            _RAM["master_password"] = cfg["master_password"]
+    else:
+        _RAM.clear()
+    stored = storable(cfg)
     for k in SECRET_FIELDS:
         stored[k] = secretbox.encrypt(stored.get(k) or "")
     row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
@@ -254,6 +325,7 @@ def public_config(cfg: dict) -> dict:
     out["master_password_set"] = bool(cfg.get("master_password"))
     out["client_secret_set"] = bool(cfg.get("client_secret"))
     out["remembered"] = bool(cfg.get("remember_token"))
+    out["locked"] = is_locked(cfg)
     return out
 
 
@@ -333,6 +405,8 @@ async def _login(cfg: dict, totp: str = "") -> dict:
     base = normalize_url(cfg.get("url", ""), bool(cfg.get("allow_http")))
     email = (cfg.get("email") or "").strip().lower()
     password = cfg.get("master_password") or ""
+    if not password and cfg.get("unlock_on_boot"):
+        raise VaultLocked(LOCKED_MESSAGE)
     if not email or not password:
         raise VaultError("Für Vaultwarden fehlen E-Mail oder Master-Passwort (zum Entschlüsseln nötig).")
     device_id = cfg.get("device_id") or str(uuid.uuid4())
@@ -604,9 +678,37 @@ async def test_connection(cfg: dict, totp: str = "") -> dict:
                     except VaultError:
                         pass
         folder = await _folder_id(cfg)
-        return {"email": _g(profile, "email"), "name": _g(profile, "name"), "organizations": orgs,
+        ciphers = _g(data, "ciphers") or []
+        foreign = count_foreign(ciphers, cfg, folder)
+        info = {"email": _g(profile, "email"), "name": _g(profile, "name"), "organizations": orgs,
                 "collections": collections, "folder_id": folder,
-                "ciphers": len(_g(data, "ciphers") or [])}
+                "ciphers": len(ciphers), "foreign_ciphers": foreign}
+        if foreign:
+            info["warning"] = (f"Das Konto enthält {foreign} Einträge außerhalb von "
+                               f"{'der RIMPERIO-Sammlung' if cfg.get('organization_id') else 'dem Ordner ' + repr(cfg.get('folder') or FOLDER_DEFAULT)}. "
+                               "Wer RIMPERIO kompromittiert, kommt mit diesem Master-Passwort an ALLE davon – "
+                               "bitte ein eigenes Vaultwarden-Konto nur für RIMPERIO verwenden.")
+        return info
+
+
+def count_foreign(ciphers: list, cfg: dict, folder_id: Optional[str]) -> int:
+    """Eintraege, die RIMPERIO nicht braucht, aber mit diesem Zugang lesen koennte.
+
+    Persoenlicher Tresor: alles ausserhalb des RIMPERIO-Ordners (auch geteilte
+    Organisations-Eintraege). Organisation: alles ausserhalb der Sammlung.
+    """
+    org, coll = cfg.get("organization_id"), cfg.get("collection_id")
+    n = 0
+    for c in ciphers or []:
+        if _g(c, "deletedDate"):
+            continue
+        if org:
+            if coll and coll in (_g(c, "collectionIds") or []):
+                continue
+        elif folder_id and _g(c, "folderId") == folder_id and not _g(c, "organizationId"):
+            continue
+        n += 1
+    return n
 
 
 def _safe_name(name: Any, org: Any) -> str:
@@ -743,6 +845,82 @@ async def migrate_local(db: AsyncSession) -> dict:
     await db.commit()
     await _save_cfg_tokens(db, cfg)
     return {"moved": moved, "failed": failed}
+
+
+async def locked_notice(delay: float = 90.0) -> None:
+    """Nach dem Start einmal melden, wenn der Tresor gesperrt wartet."""
+    await asyncio.sleep(delay)
+    try:
+        from . import alerts
+        from .database import async_session
+        async with async_session() as db:
+            if not await locked(db):
+                return
+        logger.warning("Vaultwarden ist gesperrt - wartet auf Entsperren in der Oberfläche.")
+        await alerts.dispatch("vault_locked", "RIMPERIO: Tresor gesperrt",
+                              "RIMPERIO wurde neu gestartet. Vaultwarden ist gesperrt, bis ein Administrator ihn "
+                              "unter Integrationen → Vaultwarden entsperrt. Bis dahin pausieren Backup-Aufträge, "
+                              "NAS- und FRITZ!Box-Abfragen.",
+                              level="warning", key="vault-locked", detail={"link": "/integrations/vault"})
+    except Exception as exc:                                        # defensiv
+        logger.error("Meldung 'Tresor gesperrt' fehlgeschlagen: %s", exc)
+
+
+async def reencrypt_all(db: AsyncSession) -> dict:
+    """Alle lokal verschluesselten Felder auf den aktuellen Schluessel bringen.
+
+    Erfasst Klartext-Altbestand (wird verschluesselt) und Werte, die nur noch
+    mit dem Altschluessel lesbar sind (Wechsel von ``secret.key`` im Volume auf
+    ``RIMPERIO_SECRET_KEY_FILE``). Unlesbares bleibt unangetastet und wird
+    gemeldet - nichts geht dabei verloren.
+    """
+    rewrapped, failed = 0, []
+    rows = (await db.execute(select(StoredSecret).where(StoredSecret.data != ""))).scalars().all()
+    for row in rows:
+        try:
+            if secretbox.needs_rewrap(row.data):
+                row.data = secretbox.rewrap(row.data)
+                rewrapped += 1
+        except secretbox.SecretBoxError as exc:
+            failed.append({"where": f"Zugang #{row.id} {row.name}", "error": str(exc)})
+    row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        val, changed = dict(row.value), False
+        for k in SECRET_FIELDS:
+            try:
+                if secretbox.needs_rewrap(val.get(k) or ""):
+                    val[k] = secretbox.rewrap(val[k])
+                    changed = True
+                    rewrapped += 1
+            except secretbox.SecretBoxError as exc:
+                failed.append({"where": f"Vaultwarden-Zugang ({k})", "error": str(exc)})
+        if changed:
+            row.value = val
+    await db.commit()
+    if rewrapped:
+        logger.warning("%s lokale Geheimnisse auf den aktuellen Schlüssel umgeschrieben.", rewrapped)
+    if failed:
+        logger.error("%s lokale Geheimnisse nicht lesbar - Schlüssel fehlt? %s", len(failed),
+                     "; ".join(f["where"] for f in failed[:5]))
+    return {"rewrapped": rewrapped, "failed": failed, "key": secretbox.status()}
+
+
+async def unreadable(db: AsyncSession) -> list:
+    """Welche lokalen Geheimnisse lassen sich mit den vorhandenen Schluesseln NICHT lesen?"""
+    bad = []
+    for row in (await db.execute(select(StoredSecret).where(StoredSecret.data != ""))).scalars():
+        try:
+            secretbox.decrypt(row.data)
+        except secretbox.SecretBoxError:
+            bad.append(f"Zugang #{row.id} {row.name}")
+    row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        for k in SECRET_FIELDS:
+            try:
+                secretbox.decrypt(row.value.get(k) or "")
+            except secretbox.SecretBoxError:
+                bad.append(f"Vaultwarden-Zugang ({k})")
+    return bad
 
 
 async def _save_cfg_tokens(db: AsyncSession, cfg: dict) -> None:

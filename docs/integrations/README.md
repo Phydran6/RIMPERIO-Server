@@ -54,10 +54,54 @@ für RIMPERIO – beim nächsten Gebrauch gilt der neue Wert (zwischengespeicher
 4. Liegen schon Zugänge lokal: *Alle nach Vaultwarden verschieben*.
 
 **Wo der Zugang zu Vaultwarden selbst liegt:** irgendwo muss der erste Schlüssel wohnen. Master-Passwort
-und `client_secret` liegen mit AES-256-GCM verschlüsselt in der Datenbank; der Schlüssel dazu ist die Datei
-`secret.key` im Volume `app_data` (oder die Umgebungsvariable `RIMPERIO_SECRET_KEY`). Ohne Vaultwarden
-liegen auch alle anderen Zugänge so – lokal, aber nie im Klartext. Die Sicherung von RIMPERIO nimmt
-`secret.key` im Bereich *NAS, Backup & Zugangsdaten* mit.
+und `client_secret` liegen mit AES-256-GCM verschlüsselt in der Datenbank. Der Schlüssel dazu liegt
+**außerhalb** des Volumes `app_data` und damit außerhalb jeder Sicherung:
+
+| Reihenfolge | Quelle | |
+|---|---|---|
+| 1 | `RIMPERIO_SECRET_KEY_FILE` – im Stack `/run/rimperio-secrets/secret_key`, auf dem Host `<install>/secrets/secret_key` (chmod 600) | Standard, legt `install.sh` bzw. das Update an |
+| 2 | Umgebungsvariable `RIMPERIO_SECRET_KEY` (≥ 32 Zeichen) | |
+| 3 | `secret.key` im Volume `app_data` | Altbestand, nur mit Warnung |
+
+Ohne Vaultwarden liegen auch alle anderen Zugänge so – lokal, aber nie im Klartext.
+
+> **Schlüssel (`secrets/secret_key` bzw. `RIMPERIO_SECRET_KEY`) separat sichern!** Die Sicherung von RIMPERIO
+> enthält ihn seit 0.20.0 bewusst **nicht** mehr: wer eine Sicherung erbeutet, soll nicht an das
+> Vaultwarden-Master-Passwort kommen. Ohne den Schlüssel sind die lokal abgelegten Zugänge einer Sicherung
+> nach dem Zurückspielen nicht lesbar (RIMPERIO meldet dann „Schlüssel fehlt, bitte hinterlegen“).
+
+**Wechsel vom alten Schlüssel im Volume:** Ist ein externer Schlüssel gesetzt und liegt daneben noch die
+alte `secret.key`, bleibt sie als Altschlüssel lesbar. Beim Start schreibt RIMPERIO alles auf den neuen
+Schlüssel um (auch Klartext-Altbestand wird dabei verschlüsselt). Danach unter *Integrationen → Vaultwarden →
+Schlüssel für lokale Geheimnisse* **Alten Schlüssel entfernen**. Einen neuen Schlüssel setzt man genauso:
+alte Datei als `RIMPERIO_SECRET_KEY` (oder im Volume) lassen, neue als `secrets/secret_key` hinterlegen,
+Backend neu starten, *Neu verschlüsseln*. Einen stillen Rückfall auf ein aus `JWT_SECRET` abgeleitetes
+Geheimnis gibt es nicht mehr. `RIMPERIO_SECRETBOX_STRICT=true` lehnt unverschlüsselten Altbestand ab.
+
+> **Rückfall auf eine Version vor 0.20.0** kennt den externen Schlüssel nicht. Das Wartungsskript spielt beim
+> Rückfall den Datenbank-Abzug von vor dem Update zurück – das passt. Später von Hand zurückgehen geht nur,
+> solange die alte `secret.key` im Volume noch liegt und die Datenbank von davor stammt.
+
+**Master-Passwort nicht speichern (Entsperren nach dem Neustart):** Empfohlen, wenn RIMPERIO aus dem
+Internet erreichbar ist. Mit dem Schalter *Master-Passwort nicht speichern* lebt es nur im Arbeitsspeicher –
+weder Datenbank noch Volume noch Sicherung enthalten es. Nach jedem Neustart ist der Tresor **gesperrt**:
+
+- Meldung **„Tresor gesperrt“** (Ereignis `vault_locked`, unter *Benachrichtigungen* abschaltbar).
+- Backup-Aufträge (Zeitplan), NAS- und FRITZ!Box-Abfragen **pausieren**, sofern Zugänge in Vaultwarden
+  liegen. Fällige Aufträge laufen nach dem Entsperren nach. Von Hand Gestartetes scheitert mit klarer Meldung.
+- Ein Administrator entsperrt unter *Integrationen → Vaultwarden* mit Master-Passwort **und eigenem
+  Zweitfaktor** (TOTP oder Backup-Code). Das Konto braucht dafür Zwei-Faktor; ebenso zum Einschalten.
+- *Jetzt sperren* wirft das Passwort sofort aus dem Speicher.
+- Abschalten des Schalters speichert das Master-Passwort wieder verschlüsselt (dazu muss der Tresor entsperrt
+  sein oder das Passwort neu eingegeben werden).
+
+Auch eine Sicherung vor einem Eingriff braucht bei gesperrtem Tresor ein eigenes Passwort, wenn der
+Backup-Schlüssel des Servers in Vaultwarden liegt.
+
+**Eigenes Vaultwarden-Konto!** Mit dem hinterlegten Master-Passwort lässt sich der *ganze* Tresor des Kontos
+öffnen. Deshalb ein Konto nur für RIMPERIO (z. B. `rimperio@…`) mit nur den nötigen Einträgen – nie das
+persönliche. *Verbinden* und *Testen* zählen die Einträge außerhalb des RIMPERIO-Ordners bzw. der Sammlung
+und warnen, wenn es welche gibt.
 
 **Abschalten** stellt nur neue Zugänge wieder auf lokal; vorhandene Einträge werden weiter aus Vaultwarden
 gelesen. Entfernt RIMPERIO einen Zugang (NAS entfernt), landet der Eintrag im **Papierkorb** von Vaultwarden.
@@ -69,6 +113,11 @@ gelesen. Entfernt RIMPERIO einen Zugang (NAS entfernt), landet der Eintrag im **
 | POST | `/api/vault/migrate` | lokale Zugänge nach Vaultwarden |
 | GET | `/api/vault/entries` | alle Zugänge mit Verwendung (ohne Inhalt) |
 | POST | `/api/vault/entries/{id}/check` | lesbar? (ohne Inhalt) |
+| GET | `/api/vault/key` | Schlüssel für lokale Geheimnisse: Quelle, Altschlüssel, unlesbare Einträge |
+| POST | `/api/vault/key/reencrypt` | alles auf den aktuellen Schlüssel umschreiben |
+| POST | `/api/vault/key/retire-legacy` | alte `secret.key` aus dem Volume entfernen (nur wenn danach alles lesbar ist) |
+| POST | `/api/vault/unlock` | `{master_password, mfa_code, totp?}` – Tresor nach Neustart entsperren (5/min) |
+| POST | `/api/vault/lock` | Master-Passwort sofort aus dem Arbeitsspeicher werfen |
 
 ---
 

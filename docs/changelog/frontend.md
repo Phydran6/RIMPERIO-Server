@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.20.0 — Härtung Geheimnis-Speicher
+
+### Added
+- **Vaultwarden:** Schalter *Master-Passwort nicht speichern*, Karte *Tresor gesperrt* (Entsperren mit Master-Passwort und eigenem Zweitfaktor), *Jetzt sperren*. Hinweis „Eigenes Konto nur für RIMPERIO“, Warnung bei fremden Einträgen im Konto, Karte *Schlüssel für lokale Geheimnisse* (Quelle, unlesbare Einträge, *Neu verschlüsseln*, *Alten Schlüssel entfernen*).
+
+### Changed
+- **Sicherung:** sensible Bereiche erzwingen Verschlüsselung und Passwort; Zurückspielen mit Server-Backup-Schlüssel ohne Passwort; Meldung „Schlüssel fehlt“. *Vorher sichern?* erklärt den Server-Backup-Schlüssel.
+- **Backup-Aufträge:** *verschlüsseln* bleibt bei sensiblen Bereichen an.
 ## 0.19.1 — Bestätigung an der FRITZ!Box
 
 ### Added
