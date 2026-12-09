@@ -339,9 +339,10 @@ FAULT_866 = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s
 class TwoFactorBox(FakeBox):
     """Box, die die Sicherung nur nach einer Bestaetigung per Einmalkennwort herausgibt."""
 
-    def __init__(self, configured: bool = True):
+    def __init__(self, configured: bool = True, button: bool = False):
         super().__init__()
         self.configured = configured
+        self.button = button            # Bestaetigung an der Box (X_AVM-DE_Auth): Taste wird gedrueckt
         self.confirmed = False
         self.codes = []
         self.export_form = {}
@@ -349,10 +350,28 @@ class TwoFactorBox(FakeBox):
     def __call__(self, method, url, headers, body):
         import pyotp
         u = urlparse(url)
-        if u.path == "/upnp/control/deviceconfig" and "GetConfigFile" in headers.get("soapaction", "") \
-                and _digest_ok(method, headers.get("authorization", ""), PASSWORD):
+        authed = _digest_ok(method, headers.get("authorization", ""), PASSWORD)
+        soap_ok = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'
+                   '<u:{a}Response xmlns:u="x">{args}</u:{a}Response></s:Body></s:Envelope>')
+        if u.path == "/upnp/control/x_auth" and authed:
+            action = headers.get("soapaction", "").strip('"').split("#")[-1]
+            self.calls.append(action)
+            state = "authenticated" if self.button and action == "GetState" else "waitingforauth"
+            if action == "SetConfig" and b"<NewAction>stop</NewAction>" in body:
+                state = "stopped"
+            args = (f"<NewToken>T-1</NewToken><NewState>{state}</NewState><NewMethods>button</NewMethods>"
+                    if action == "SetConfig" else f"<NewState>{state}</NewState>")
+            return _resp(200, soap_ok.format(a=action, args=args))
+        if u.path == "/upnp/control/deviceconfig" and "GetConfigFile" in headers.get("soapaction", "") and authed:
             self.calls.append("X_AVM-DE_GetConfigFile")
+            if self.button and b"<avm:token" in body:
+                url = "http://fritz.box:49000/x.export"
+                return _resp(200, soap_ok.format(a="X_AVM-DE_GetConfigFile",
+                                                 args=f"<NewX_AVM-DE_ConfigFileUrl>{url}</NewX_AVM-DE_ConfigFileUrl>"))
             return _resp(500, FAULT_866)
+        if u.path == "/x.export":
+            return {"status": 200, "headers": {"Content-Type": ["application/octet-stream"]},
+                    "body": base64.b64encode(EXPORT).decode()}
         if u.path == "/twofactor.lua":
             f = {k: v[0] for k, v in parse_qs(body.decode(), keep_blank_values=True).items()}
             if f.get("sid") != "abcdef0123456789":
@@ -392,11 +411,12 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         async def no_sleep(sec):
             self.slept.append(sec)
 
-        self._orig_sleep = fritzprobe._sleep
+        self._orig = fritzprobe._sleep, fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT
         fritzprobe._sleep = no_sleep
+        fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT = 0, 0.05
 
     async def asyncTearDown(self):
-        fritzprobe._sleep = self._orig_sleep
+        fritzprobe._sleep, fritzprobe.CONFIRM_POLL, fritzprobe.CONFIRM_WAIT = self._orig
 
     def test_error_class_and_code(self):
         e = fritzprobe.soap_error("X_AVM-DE_GetConfigFile", 500, "866", "second factor authentication required",
@@ -406,11 +426,12 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(e.code, "866")
         self.assertEqual(fritzprobe.soap_error("x", 500, "867", "").code, "867")
 
-    async def _export(self, boxsim, totp):
+    async def _export(self, boxsim, totp, on_confirm=None):
         agent = FakeAgent(handler=boxsim, agent_id=AGENT).start()
         try:
             async with fritzprobe.FritzBox("fritz.box", USER, PASSWORD, via_agent=AGENT) as box:
                 await box.describe()
+                box.on_confirm = on_confirm
                 return await fritzprobe.export_with_box(box, "sicher!", totp)
         finally:
             await agent.stop()
@@ -421,6 +442,7 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data, EXPORT)
         self.assertIn("Einmalkennwort", way)
         self.assertIn("X_AVM-DE_GetConfigFile", boxsim.calls)
+        self.assertNotIn("SetConfig", boxsim.calls)       # mit TOTP: kein Warten auf die Taste
         self.assertEqual(boxsim.export_form.get("ImportExportPassword"), "sicher!")
         self.assertEqual(len(boxsim.codes), 1)
 
@@ -429,12 +451,36 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data, EXPORT)
 
     async def test_without_totp_says_what_to_do(self):
-        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
-            await self._export(TwoFactorBox(), "")
+        boxsim = TwoFactorBox()
+        with self.assertRaises(fritzprobe.FritzAuthError) as cm:
+            await self._export(boxsim, "")
         msg = str(cm.exception)
-        self.assertIn("Fehler 866", msg)
+        self.assertIn("nicht bestätigt", msg)           # Weg ueber die Taste (0.19.1) lief und lief ab
         self.assertIn("Bestätigung per App", msg)
         self.assertIn("Vaultwarden", msg)
+        self.assertIn("SetConfig", boxsim.calls)
+
+    async def test_without_totp_button_still_works(self):
+        hints = []
+
+        async def told(how):
+            hints.append(how)
+
+        data, way = await self._export(TwoFactorBox(button=True), "", told)
+        self.assertEqual(data, EXPORT)
+        self.assertEqual(way, "TR-064")
+        self.assertEqual(hints, ["eine Taste an der Box drücken"])
+
+    async def test_wrong_totp_falls_back_to_button(self):
+        hints = []
+
+        async def told(how):
+            hints.append(how)
+
+        data, way = await self._export(TwoFactorBox(button=True), "GEZDGNBVGY3TQOJQ", told)
+        self.assertEqual(data, EXPORT)
+        self.assertIn("Bestätigung an der Box", way)
+        self.assertEqual(len(hints), 1)
 
     async def test_wrong_totp_is_rejected(self):
         with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:

@@ -44,13 +44,14 @@ Zusaetzliche Bestaetigung (2FA)
 -------------------------------
 Fuer manche Aktionen - allen voran die Konfigurationssicherung - verlangt
 FRITZ!OS eine Bestaetigung (UPnP-Fehler 866). Ueber TR-064 kennt die Box dafuer
-nur Taste und Telefon (``X_AVM-DE_Auth``), beides braucht einen Menschen. Mit
+nur Taste und Telefon (``X_AVM-DE_Auth``, ``soap_confirmed``): RIMPERIO meldet
+es an die App und wartet bis zu zwei Minuten. Ohne Menschen geht es mit
 einem Einmalkennwort (Authenticator-App, *System -> FRITZ!Box-Benutzer ->
 Bestaetigung per App*) geht es ueber die Weboberflaeche: anmelden,
 ``twofactor.lua`` mit dem aktuellen Code, dann die Sicherung ueber
 ``/cgi-bin/firmwarecfg``. Den TOTP-Schluessel liest RIMPERIO bei jedem Lauf
 aus dem Zugang der Box - am einfachsten ein zugeordneter Vaultwarden-Eintrag
-mit TOTP.
+mit TOTP. Scheitert das Einmalkennwort, bleibt der Weg ueber die Taste.
 """
 
 from __future__ import annotations
@@ -63,7 +64,7 @@ import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import Any, AsyncIterator, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, Awaitable, Callable, Dict, List, Optional, Tuple
 from xml.sax.saxutils import escape
 
 import httpx
@@ -99,6 +100,8 @@ SVC_WANPPP = "urn:dslforum-org:service:WANPPPConnection:1"
 SVC_HOSTS = "urn:dslforum-org:service:Hosts:1"
 SVC_WLAN = "urn:dslforum-org:service:WLANConfiguration:{n}"
 SVC_ONTEL = "urn:dslforum-org:service:X_AVM-DE_OnTel:1"
+# Zusaetzliche Bestaetigung an der Box (2FA, AVM "TR-064 Support - Authentication")
+SVC_AUTH = "urn:dslforum-org:service:X_AVM-DE_Auth:1"
 # Kennzeichen einer Konfigurationssicherung der Box (erste Zeile der .export-Datei)
 EXPORT_MARK = b"CONFIGURATION EXPORT"
 
@@ -112,6 +115,19 @@ FALLBACK_CONTROL = {
     SVC_WANPPP: "/upnp/control/wanpppconn1",
     SVC_HOSTS: "/upnp/control/hosts",
     SVC_ONTEL: "/upnp/control/x_contact",
+    SVC_AUTH: "/upnp/control/x_auth",
+}
+
+# Bestaetigung an der Box: so lange wartet RIMPERIO auf den Tastendruck bzw.
+# die Wahl am Telefon (AVM: die Box selbst gibt nach ein paar Minuten auf).
+CONFIRM_WAIT = 120.0
+CONFIRM_POLL = 2.0
+CONFIRM_STATES = {
+    "disabled": "an der Box abgeschaltet",
+    "anotherauthprocess": "läuft gerade für einen anderen Benutzer",
+    "stopped": "abgebrochen",
+    "blocked": "nach zu vielen Versuchen gesperrt – bis zu 60 Minuten warten",
+    "failure": "interner Fehler der Box",
 }
 
 # UPnP-/TR-064-Fehlercodes (errorCode im SOAP-Fault). Achtung: 401 ist hier
@@ -127,8 +143,8 @@ UPNP_ERRORS = {
     "714": "Eintrag nicht vorhanden",
     "820": "interner Fehler der Box",
     "866": "zusätzliche Bestätigung an der Box nötig",
-    "867": "zusätzliche Bestätigung an der Box gesperrt",
-    "868": "zusätzliche Bestätigung an der Box läuft bereits",
+    "867": "zusätzliche Bestätigung an der Box gesperrt (zu viele Versuche – bis zu 60 Minuten warten)",
+    "868": "zusätzliche Bestätigung an der Box läuft bereits (bis zu 2 Minuten warten)",
 }
 # Nur diese Codes heissen "Anmeldung/Berechtigung" - der Rest ist ein
 # gewoehnlicher Fehler, der z. B. nur einen Teil des Zustands betrifft.
@@ -151,6 +167,24 @@ class FritzSecondFactor(FritzAuthError):
 SECOND_FACTOR_CODES = {"866", "867", "868"}
 TOTP_STEP = 30
 _sleep = asyncio.sleep          # in Tests ersetzbar
+
+
+def _with_code(exc: FritzError, code: str) -> FritzError:
+    exc.code = code                                                 # type: ignore[attr-defined]
+    return exc
+
+
+def confirm_hint(methods: str) -> str:
+    """NewMethods der Box als Anweisung: 'button,dtmf;*18136' ->
+    'eine Taste an der Box drücken oder an einem Telefon der Box *18136 wählen'."""
+    ways: List[str] = []
+    for m in re.split(r"[,\s]+", methods or ""):
+        kind, _, arg = m.partition(";")
+        if kind == "button":
+            ways.append("eine Taste an der Box drücken")
+        elif kind == "dtmf" and arg:
+            ways.append(f"an einem Telefon der Box {arg} wählen")
+    return " oder ".join(ways) or "an der Box bestätigen"
 
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
@@ -474,10 +508,8 @@ def soap_error(action: str, status: int, code: str, text: str, username: str = "
         box.append(f"Benutzer „{username}“")
     msg = f"{action}: " + (f"{meaning} " if meaning else "") + f"[Box: {', '.join(box)}]"
     if code in SECOND_FACTOR_CODES:
-        err = FritzSecondFactor(msg)
-        err.code = code
-        return err
-    return FritzAuthError(msg) if code in UPNP_AUTH_CODES else FritzError(msg)
+        return _with_code(FritzSecondFactor(msg), code)
+    return _with_code(FritzAuthError(msg) if code in UPNP_AUTH_CODES else FritzError(msg), code)
 
 
 class FritzBox:
@@ -498,6 +530,8 @@ class FritzBox:
         self.sid = ""
         self._c: Optional[httpx.AsyncClient] = None
         self._auth: Optional[httpx.DigestAuth] = None
+        # Wird gerufen, wenn die Box eine Bestaetigung verlangt (Text: was zu tun ist)
+        self.on_confirm: Optional[Callable[[str], Awaitable[None]]] = None
 
     async def __aenter__(self) -> "FritzBox":
         if self.via_agent and not relay.ready(self.via_agent):
@@ -544,7 +578,7 @@ class FritzBox:
         return (self.desc.get("services") or {}).get(service) or FALLBACK_CONTROL.get(service) or ""
 
     async def soap(self, service: str, action: str, args: Optional[Dict[str, Any]] = None,
-                   auth: bool = True) -> Dict[str, str]:
+                   auth: bool = True, token: str = "") -> Dict[str, str]:
         assert self._c
         ctrl = self._control(service)
         if not ctrl:
@@ -552,6 +586,8 @@ class FritzBox:
         body_args = "".join(f"<{k}>{escape(str(v))}</{k}>" for k, v in (args or {}).items())
         body = ('<?xml version="1.0" encoding="utf-8"?>'
                 f'<s:Envelope xmlns:s="{SOAP_NS}" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+                + (f'<s:Header><avm:token xmlns:avm="avm.de" s:mustUnderstand="1">{escape(token)}</avm:token>'
+                   '</s:Header>' if token else '') +
                 f'<s:Body><u:{action} xmlns:u="{service}">{body_args}</u:{action}></s:Body></s:Envelope>')
         if auth and self._auth is None:
             self._auth = httpx.DigestAuth(self.username, self.password)
@@ -582,6 +618,57 @@ class FritzBox:
                         out[_local(c.tag)] = (c.text or "").strip()
                     break
         return out
+
+    async def soap_confirmed(self, service: str, action: str, args: Optional[Dict[str, Any]] = None
+                             ) -> Dict[str, str]:
+        """Wie soap() - verlangt die Box eine Bestaetigung (866), wird sie
+        eingeholt und die Aktion mit dem Token wiederholt."""
+        try:
+            return await self.soap(service, action, args)
+        except FritzAuthError as exc:
+            if getattr(exc, "code", "") != "866":
+                raise
+        token = await self.second_factor(action)
+        return await self.soap(service, action, args, token=token)
+
+    async def second_factor(self, action: str) -> str:
+        """Bestaetigung an der Box einholen (X_AVM-DE_Auth). Gibt das Token zurueck.
+
+        SetConfig(start) nennt Token und Wege (Taste, Telefon); dann fragt
+        RIMPERIO mit dem Token im SOAP-Kopf GetState ab, bis die Box
+        "authenticated" meldet - oder die Wartezeit um ist.
+        """
+        res = await self.soap(SVC_AUTH, "SetConfig", {"NewAction": "start"})
+        token, state = res.get("NewToken", ""), res.get("NewState", "")
+        how = confirm_hint(res.get("NewMethods", ""))
+        if state == "authenticated" and token:
+            return token
+        if state != "waitingforauth" or not token:
+            raise FritzAuthError(f"{action}: Bestätigung an der Box nicht möglich – "
+                                 f"{CONFIRM_STATES.get(state, state or 'keine Antwort')}.")
+        logger.info("FRITZ!Box %s: %s braucht eine Bestätigung an der Box (%s)", self.host, action, how)
+        if self.on_confirm:
+            try:
+                await self.on_confirm(how)
+            except Exception as exc:                                # defensiv - Hinweis ist Beiwerk
+                logger.warning("FRITZ!Box %s: Hinweis zur Bestätigung nicht verschickt: %s", self.host, exc)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + CONFIRM_WAIT
+        while loop.time() < deadline:
+            await asyncio.sleep(CONFIRM_POLL)
+            state = (await self.soap(SVC_AUTH, "GetState", token=token)).get("NewState", "")
+            if state == "authenticated":
+                return token
+            if state != "waitingforauth":
+                raise FritzAuthError(f"{action}: Bestätigung an der Box "
+                                     f"{CONFIRM_STATES.get(state, state or 'ohne Ergebnis')}.")
+        try:
+            await self.soap(SVC_AUTH, "SetConfig", {"NewAction": "stop"}, token=token)
+        except FritzError:
+            pass
+        raise FritzAuthError(f"{action}: an der Box nicht bestätigt – die Box verlangt dafür eine zusätzliche "
+                             f"Bestätigung: {how} (innerhalb von {int(CONFIRM_WAIT // 60)} Minuten nach dem Start). "
+                             f"Benutzer „{self.username}“.")
 
     async def try_soap(self, service: str, action: str, args: Optional[Dict[str, Any]] = None
                        ) -> Tuple[Optional[Dict[str, str]], Optional[str]]:
@@ -697,7 +784,7 @@ class FritzBox:
         return sorted(out, key=lambda e: (e["name"].lower(), e["version"]))
 
     # --- Konfigurationssicherung ---------------------------------------------
-    async def export_config(self, password: str) -> bytes:
+    async def export_config(self, password: str, confirm: bool = True) -> bytes:
         """Konfiguration exportieren (wie *System -> Sicherung -> Sichern*).
 
         TR-064 ``DeviceConfig#X_AVM-DE_GetConfigFile`` legt die Datei auf der Box
@@ -706,7 +793,9 @@ class FritzBox:
         nimmt die Box die Sicherung spaeter nicht wieder an.
         """
         assert self._c
-        res = await self.soap(SVC_DEVICECONFIG, "X_AVM-DE_GetConfigFile", {"NewX_AVM-DE_Password": password})
+        args = {"NewX_AVM-DE_Password": password}
+        res = await (self.soap_confirmed(SVC_DEVICECONFIG, "X_AVM-DE_GetConfigFile", args) if confirm else
+                     self.soap(SVC_DEVICECONFIG, "X_AVM-DE_GetConfigFile", args))
         url = res.get("NewX_AVM-DE_ConfigFileUrl", "")
         if not url:
             raise FritzError("Die Box nennt keine Adresse für die Sicherung.")
@@ -1462,51 +1551,94 @@ def export_name(dev: FritzDevice) -> str:
 
 def second_factor_hint(username: str) -> str:
     who = f"„{username}“" if username else "der Box"
-    return (f"Abhilfe: an der Box unter System → FRITZ!Box-Benutzer → {who} → „Bestätigung per App "
+    return (f"Ohne Tastendruck: an der Box unter System → FRITZ!Box-Benutzer → {who} → „Bestätigung per App "
             "(Einmalkennwort)“ einen Authenticator einrichten und den Einrichtungsschlüssel als TOTP im Zugang "
             "der Box hinterlegen – oder ihr den Vaultwarden-Eintrag mit TOTP zuordnen (FRITZ!Box → Zugang). "
             "RIMPERIO bestätigt dann bei jedem Lauf selbst.")
 
 
-async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple[bytes, str]:
-    """Sicherung holen; verlangt die Box eine Bestaetigung, mit dem Einmalkennwort. Liefert (Daten, Weg)."""
+async def _export_totp(box: FritzBox, password: str, totp: str, first: FritzError) -> Tuple[bytes, str]:
+    """Bestaetigung per Einmalkennwort ueber die Weboberflaeche, dann die Sicherung dort holen."""
     try:
-        return await box.export_config(password), "TR-064"
-    except FritzSecondFactor as exc:
-        if exc.code != "866":
-            raise FritzSecondFactor(f"{exc} – die Box lässt gerade keine Bestätigung zu "
-                                    + ("(zu viele Versuche, bis zu 60 Minuten warten)." if exc.code == "867" else
-                                       "(eine andere Bestätigung läuft, in zwei Minuten erneut versuchen).")) from exc
-        if not totp:
-            raise FritzSecondFactor(f"{exc}. {second_factor_hint(box.username)}") from exc
-        try:
-            gen = vault.totp_for(totp)
-        except vault.VaultError as vexc:
-            raise FritzSecondFactor(f"{exc} – {vexc}") from vexc
-        first = exc
+        gen = vault.totp_for(totp)
+    except vault.VaultError as vexc:
+        raise FritzSecondFactor(f"{first} – {vexc}") from vexc
     logger.info("FRITZ!Box %s: Sicherung verlangt Bestätigung – per Einmalkennwort über die Weboberfläche", box.host)
     try:
         await box.confirm_totp(gen.now)
     except FritzAuthError as exc:
-        raise exc.__class__(f"{first} – Bestätigung per Einmalkennwort gescheitert: {exc}") from exc
+        raise FritzSecondFactor(f"{first} – Bestätigung per Einmalkennwort gescheitert: {exc}") from exc
     try:
         return await box.export_config_web(password), "Weboberfläche + Einmalkennwort"
     except FritzError as web_exc:
         try:
-            return await box.export_config(password), "TR-064 + Einmalkennwort"
+            return await box.export_config(password, confirm=False), "TR-064 + Einmalkennwort"
         except FritzError:
             raise FritzError(f"Einmalkennwort angenommen, Sicherung aber nicht abholbar: {web_exc}") from web_exc
 
 
-async def export_config(db: AsyncSession, dev: FritzDevice, actor: str = "system") -> bytes:
+async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple[bytes, str]:
+    """Sicherung holen. Liefert (Daten, Weg).
+
+    Verlangt die Box eine Bestaetigung (866): mit TOTP im Zugang bestaetigt
+    RIMPERIO selbst per Einmalkennwort (kein Warten). Ohne TOTP - oder wenn das
+    scheitert - bittet RIMPERIO um einen Tastendruck bzw. die Wahl am Telefon
+    (``box.on_confirm`` meldet es) und wartet darauf.
+    """
+    if not totp:
+        try:
+            return await box.export_config(password), "TR-064"
+        except FritzAuthError as exc:
+            if getattr(exc, "code", "") in SECOND_FACTOR_CODES or "nicht bestätigt" in str(exc):
+                raise exc.__class__(f"{exc} {second_factor_hint(box.username)}") from exc
+            raise
+    try:
+        return await box.export_config(password, confirm=False), "TR-064"
+    except FritzSecondFactor as exc:
+        if exc.code != "866":
+            raise
+        first: FritzError = exc
+    try:
+        return await _export_totp(box, password, totp, first)
+    except FritzError as totp_exc:
+        if not box.on_confirm:
+            raise
+        logger.warning("FRITZ!Box %s: Einmalkennwort gescheitert (%s) – Bestätigung an der Box", box.host, totp_exc)
+        try:
+            return await box.export_config(password), "TR-064 + Bestätigung an der Box"
+        except FritzError as exc:
+            raise FritzError(f"{totp_exc} – auch die Bestätigung an der Box blieb aus: {exc}") from exc
+
+
+# Je Box nur eine Sicherung zugleich - die Box fuehrt nur eine Bestaetigung zugleich.
+_export_locks: Dict[int, asyncio.Lock] = {}
+
+
+async def export_config(db: AsyncSession, dev: FritzDevice, actor: str = "system",
+                        on_confirm: Optional[Callable[[str], Awaitable[None]]] = None) -> bytes:
     """Konfigurationssicherung der Box (Inhalt der .export-Datei).
 
     Der Zugang wird frisch gelesen - eine Aenderung in Vaultwarden (Passwort,
-    TOTP) gilt damit sofort.
+    TOTP) gilt damit sofort. Verlangt die Box eine Bestaetigung, bestaetigt
+    RIMPERIO mit dem TOTP des Zugangs; ohne TOTP geht eine Meldung an die App
+    (und ``on_confirm`` bekommt den Hinweis), dann wartet RIMPERIO auf den
+    Tastendruck an der Box.
     """
+    from . import alerts
     pw = await export_password(db, dev)
     cred = await _credential(db, dev, fresh=True)
-    async with opened(db, dev, cred) as box:
+
+    async def confirm(how: str) -> None:
+        await alerts.dispatch("fritzbox_confirm", f"RIMPERIO: FRITZ!Box „{dev.name}“ – bitte bestätigen",
+                              f"Für die Konfigurationssicherung: {how} (innerhalb von "
+                              f"{int(CONFIRM_WAIT // 60)} Minuten).", level="warning",
+                              key=f"fritz-confirm:{dev.id}:{datetime.utcnow().isoformat()}",
+                              detail={"link": f"/devices/fritzbox/{dev.id}", "fritz_id": dev.id})
+        if on_confirm:
+            await on_confirm(how)
+
+    async with _export_locks.setdefault(dev.id, asyncio.Lock()), opened(db, dev, cred) as box:
+        box.on_confirm = confirm
         data, way = await export_with_box(box, pw or "", cred.get("totp") or "")
     journal.fire(category="backup", event="fritzbox.export", actor=actor,
                  message=f"FRITZ!Box „{dev.name}“: Konfiguration gesichert ({len(data) // 1024} KB, über {way}).")

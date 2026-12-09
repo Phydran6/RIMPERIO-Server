@@ -8,10 +8,20 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`app/vault.py`:** `vault_list` (Anmelde-Einträge ohne Passwort/TOTP, Suche in Name/Benutzer/Adresse/Ordner, ohne Papierkorb), `link` (vorhandenen Eintrag als Zugang, `StoredSecret.linked`), `usage` (wer benutzt welchen Zugang, jetzt auch FRITZ!Box und ihre Sicherung), `totp_for` (Base32/otpauth://, lesbare Fehlermeldung), `get(..., fresh=True)`. Verknüpfte Einträge: `put` schreibt nur Zugangsdaten (nie Name/Notizen), `remove` legt sie nicht in den Papierkorb.
 - **`StoredSecret.linked`** (Spalte per `vault.SCHEMA_SQL` in `ensure_schema` von NAS, Backup und FRITZ!Box).
 - **`routes/vault.py`:** `GET /api/vault/items?q=`, `GET/PUT /api/vault/systems/{fritzbox|nas}/{id}` (Zugang anzeigen; ändern oder `cipher_id` zuordnen; FRITZ!Box: Anmeldung vorher prüfen; bisheriger eigener Eintrag wird aufgeräumt, wenn ihn nichts mehr benutzt).
-- **`app/fritzprobe.py`:** `FritzSecondFactor` (UPnP 866/867/868 mit `code`), `FritzBox.confirm_totp` (`twofactor.lua`: `tfa_start`, `tfa_googleauth_info`, `tfa_googleauth`, `tfa_active`; ein zweiter Versuch im nächsten Zeitfenster), `FritzBox.export_config_web` (`/cgi-bin/firmwarecfg`), `export_with_box` (TR-064, bei 866 mit TOTP über die Weboberfläche), `check_login`. `export_config` liest den Zugang frisch.
+- **`app/fritzprobe.py`:** `FritzSecondFactor` (UPnP 866/867/868 mit `code`), `FritzBox.confirm_totp` (`twofactor.lua`: `tfa_start`, `tfa_googleauth_info`, `tfa_googleauth`, `tfa_active`; ein zweiter Versuch im nächsten Zeitfenster), `FritzBox.export_config_web` (`/cgi-bin/firmwarecfg`), `export_with_box` (mit TOTP: TR-064 ohne Warten, bei 866 Einmalkennwort über die Weboberfläche, scheitert das, die Bestätigung an der Box aus 0.19.1; ohne TOTP wie 0.19.1 plus Hinweis auf TOTP), `FritzBox.export_config(confirm=False)`, `check_login`. `export_config` liest den Zugang frisch.
 - **App-Fähigkeit `system-access`**.
 - Tests: `tests/test_vault_link.py`, 2FA-Ablauf in `tests/test_fritzprobe.py`.
 
+## 0.19.1 — Konfigurationssicherung von FRITZ!Box und Synology
+
+### Fixed
+- **`app/fritzprobe.py`:** Zusätzliche Bestätigung an der Box (2FA) nach AVM „TR-064 Support – Authentication“: `FritzBox.soap(token=…)` setzt `<avm:token>` in den SOAP-Kopf, `soap_confirmed()` holt bei 866 die Bestätigung ein (`second_factor()`: `X_AVM-DE_Auth#SetConfig(start)`, `GetState` mit Token bis `authenticated`, höchstens `CONFIRM_WAIT` = 120 s, sonst `SetConfig(stop)`) und wiederholt die Aktion mit Token. `confirm_hint()` macht aus `NewMethods` („button,dtmf;*18136“) eine Anweisung. `export_config()` nutzt das, meldet `fritzbox_confirm` und läuft je Box nacheinander (Sperre). Fehler aus SOAP tragen ihren UPnP-Code (`exc.code`).
+- **`app/backupjobs.py`:** FRITZ!Box-Auftrag schreibt den Hinweis zur Bestätigung in `run.detail.confirm` (+ `confirm_until`) und ins Protokoll, solange er wartet.
+- **`app/nas.py`:** `config_backup()` mit `SYNO.Backup.Config.Backup` Version 1: `start` → `task_id`, `status` bis `finish` (höchstens `CONFIG_BACKUP_WAIT` = 600 s), `download` mit `task_id`. Version 2 ohne Aufgabe ergab 103.
+
+### Added
+- **`app/alerts.py`:** Ereignis `fritzbox_confirm` („FRITZ!Box: Bestätigung an der Box nötig“, per Vorgabe an, auch in der App).
+- Tests: Bestätigung mit Token im SOAP-Kopf, Zeitüberschreitung, `confirm_hint`; DSM-Konfigurationssicherung mit Aufgabe.
 ## 0.19.0 — OpenRouter als KI-Anbieter
 
 ### Added

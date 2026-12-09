@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.07.12.00.00
+     Version:     2026.12.08.22.35.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - FRITZ!Box: Konfigurationssicherung (.export) -
                    sofort herunterladen, als Backup-Auftrag mit Zeitplan,
@@ -22,6 +22,8 @@
           <button class="btn btn-primary btn-sm" :disabled="busy" @click="download"><AppIcon name="download" :size="15" /> {{ busy === 'export' ? 'Sichere …' : 'Jetzt sichern und herunterladen' }}</button>
           <button class="btn btn-secondary btn-sm" :disabled="!!busy" @click="showPassword">Kennwort der Sicherung anzeigen</button>
         </div>
+        <p v-if="busy === 'export'" class="rmm-muted">Verlangt die Box eine Bestätigung, kommt eine Meldung: dann an der Box
+          eine Taste drücken bzw. am Telefon den genannten Code wählen (innerhalb von 2 Minuten).</p>
         <p v-if="password" class="fz-pw">Kennwort: <code class="rmm-code">{{ password }}</code>
           <button class="btn btn-ghost btn-sm" @click="copy">{{ copied ? 'kopiert' : 'kopieren' }}</button></p>
       </div>
@@ -51,6 +53,7 @@
             <tr v-for="r in data.runs" :key="r.id">
               <td>{{ fmtTime(r.started_at) }}</td>
               <td><span class="badge" :class="r.status === 'done' ? 'badge-success' : (r.status === 'error' ? 'badge-danger' : 'badge-neutral')">{{ STATUS[r.status] || r.status }}</span>
+                <div v-if="r.status === 'running' && r.detail?.confirm" class="fz-confirm">{{ r.detail.confirm }}</div>
                 <div v-if="r.error" class="rmm-muted">{{ r.error }}</div></td>
               <td class="rmm-code">{{ r.location || r.file_name || '–' }}</td>
               <td>{{ fmtBytes(r.size_bytes) }}</td>
@@ -149,4 +152,5 @@ onMounted(load)
 .fz-list li { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .fz-steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .4rem; }
 .fz-pw { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.fz-confirm { color: var(--color-warning); font-weight: 600; }
 </style>

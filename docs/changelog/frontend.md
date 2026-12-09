@@ -9,6 +9,10 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - **FRITZ!Box-Detail:** Reiter *Zugang*. **NAS-Detail:** aufklappbarer Abschnitt *Zugang*.
 - **Vaultwarden:** Abzeichen *zugeordnet*, Arten *FRITZ!Box-Anmeldung*/*-Sicherung*, Hinweis auf das Zuordnen.
 
+## 0.19.1 — Bestätigung an der FRITZ!Box
+
+### Added
+- **Backup → Aufträge** und **FRITZ!Box → Sicherung:** Wartet ein Lauf auf eine Bestätigung an der Box, steht der Hinweis (Taste drücken / Code wählen) am Auftrag bzw. Lauf; beim Herunterladen ein Hinweis, dass die Box nachfragen kann.
 ## 0.19.0 — OpenRouter
 
 ### Changed

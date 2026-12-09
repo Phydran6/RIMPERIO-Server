@@ -21,11 +21,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   und einen eigenen Eintrag wählen. RIMPERIO liest ihn bei jedem Gebrauch frisch – Passwort und TOTP in Vaultwarden
   geändert gilt beim nächsten Lauf. Zugeordnete Einträge werden nie umbenannt und nie gelöscht; mehrere Systeme
   können sich einen Eintrag teilen.
-- **FRITZ!Box-Sicherung trotz zusätzlicher Bestätigung (Fehler 866):** Verlangt FRITZ!OS für den Export eine
-  Bestätigung, beantwortet RIMPERIO sie mit dem Einmalkennwort aus dem Zugang (TOTP, *Bestätigung per App* des
-  Box-Benutzers) über die Weboberfläche der Box und holt die Sicherung dann dort. Ohne TOTP sagt die Meldung, was zu
-  tun ist; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
+- **FRITZ!Box-Sicherung ohne Tastendruck:** Verlangt FRITZ!OS für den Export eine Bestätigung (Fehler 866), muss
+  seit 0.19.1 jemand an der Box eine Taste drücken. Ist im Zugang ein TOTP hinterlegt (*Bestätigung per App* des
+  Box-Benutzers), bestätigt RIMPERIO jetzt selbst mit dem Einmalkennwort über die Weboberfläche der Box und holt
+  die Sicherung dort – nachts ohne Menschen. Scheitert das, bleibt der Weg über die Taste. Ohne TOTP nennt die
+  Meldung beides; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
 
+## v0.19.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
+
+- **FRITZ!Box: Bestätigung an der Box.** Neuere FRITZ!OS verlangen für die Konfigurationssicherung eine
+  zusätzliche Bestätigung (Fehler 866 „second factor authentication required“). RIMPERIO holt sie jetzt ein wie
+  von AVM beschrieben (`X_AVM-DE_Auth`): Hinweis am laufenden Auftrag in App und Oberfläche plus Meldung
+  „FRITZ!Box: Bestätigung an der Box nötig“ – *eine Taste an der Box drücken* bzw. *am Telefon der Box den
+  Code wählen*, innerhalb von 2 Minuten. Danach läuft die Sicherung von selbst weiter. Mehrere Aufträge für
+  dieselbe Box laufen nacheinander (die Box kennt nur eine Bestätigung zugleich).
+- **Synology: Konfigurationssicherung (.dss).** `SYNO.Backup.Config.Backup` wie die Systemsteuerung –
+  Version 1, `start` liefert eine Aufgabe, `status` bis `finish`, `download` dieser Aufgabe. Bisher Version 2
+  ohne Aufgabe, worauf DSM mit „Methode gibt es nicht“ (103) antwortete.
 ## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
 
 - **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
