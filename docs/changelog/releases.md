@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.19.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
+
+- **FRITZ!Box: Bestätigung an der Box.** Neuere FRITZ!OS verlangen für die Konfigurationssicherung eine
+  zusätzliche Bestätigung (Fehler 866 „second factor authentication required“). RIMPERIO holt sie jetzt ein wie
+  von AVM beschrieben (`X_AVM-DE_Auth`): Hinweis am laufenden Auftrag in App und Oberfläche plus Meldung
+  „FRITZ!Box: Bestätigung an der Box nötig“ – *eine Taste an der Box drücken* bzw. *am Telefon der Box den
+  Code wählen*, innerhalb von 2 Minuten. Danach läuft die Sicherung von selbst weiter. Mehrere Aufträge für
+  dieselbe Box laufen nacheinander (die Box kennt nur eine Bestätigung zugleich).
+- **Synology: Konfigurationssicherung (.dss).** `SYNO.Backup.Config.Backup` wie die Systemsteuerung –
+  Version 1, `start` liefert eine Aufgabe, `status` bis `finish`, `download` dieser Aufgabe. Bisher Version 2
+  ohne Aufgabe, worauf DSM mit „Methode gibt es nicht“ (103) antwortete.
 ## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
 
 - **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
