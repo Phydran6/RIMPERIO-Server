@@ -95,6 +95,8 @@ CAPABILITIES = [
     "vault",             # /api/vault - Zugangsdaten in Vaultwarden
     "agent-update",      # ab 0.18.0: /api/agent-update - Agents von Hand oder automatisch aktualisieren
     "notification-target",  # ab 0.18.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
+    "system-access",     # ab 0.19.0: /api/vault/systems/{fritzbox|nas}/{id} - Zugang aendern (Benutzer, Passwort,
+                         # TOTP) oder vorhandenen Vaultwarden-Eintrag zuordnen; /api/vault/items zum Suchen
 ]
 
 # Nur diese Spalten holen. `raw_message` bleibt draussen, bis jemand eine
