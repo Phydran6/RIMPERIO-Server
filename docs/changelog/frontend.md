@@ -2,10 +2,16 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.18.1 — Bestätigung an der FRITZ!Box
+## 0.19.1 — Bestätigung an der FRITZ!Box
 
 ### Added
 - **Backup → Aufträge** und **FRITZ!Box → Sicherung:** Wartet ein Lauf auf eine Bestätigung an der Box, steht der Hinweis (Taste drücken / Code wählen) am Auftrag bzw. Lauf; beim Herunterladen ein Hinweis, dass die Box nachfragen kann.
+## 0.19.0 — OpenRouter
+
+### Changed
+- **KI-Auswertung:** Anbieter *OpenRouter* erscheint über den Katalog des Backends (Schlüssel, Modellliste mit Preisen).
+- **Update-Quellen → Websuche:** „über die KI“ nennt jetzt Claude und OpenRouter.
+
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update
 
 ### Added

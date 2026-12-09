@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.18.1 — Konfigurationssicherung von FRITZ!Box und Synology
+## 0.19.1 — Konfigurationssicherung von FRITZ!Box und Synology
 
 ### Fixed
 - **`app/fritzprobe.py`:** Zusätzliche Bestätigung an der Box (2FA) nach AVM „TR-064 Support – Authentication“: `FritzBox.soap(token=…)` setzt `<avm:token>` in den SOAP-Kopf, `soap_confirmed()` holt bei 866 die Bestätigung ein (`second_factor()`: `X_AVM-DE_Auth#SetConfig(start)`, `GetState` mit Token bis `authenticated`, höchstens `CONFIRM_WAIT` = 120 s, sonst `SetConfig(stop)`) und wiederholt die Aktion mit Token. `confirm_hint()` macht aus `NewMethods` („button,dtmf;*18136“) eine Anweisung. `export_config()` nutzt das, meldet `fritzbox_confirm` und läuft je Box nacheinander (Sperre). Fehler aus SOAP tragen ihren UPnP-Code (`exc.code`).
@@ -12,6 +12,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Added
 - **`app/alerts.py`:** Ereignis `fritzbox_confirm` („FRITZ!Box: Bestätigung an der Box nötig“, per Vorgabe an, auch in der App).
 - Tests: Bestätigung mit Token im SOAP-Kopf, Zeitüberschreitung, `confirm_hint`; DSM-Konfigurationssicherung mit Aufgabe.
+## 0.19.0 — OpenRouter als KI-Anbieter
+
+### Added
+- **`app/ai.py`:** Anbieter `openrouter` (OpenAI-Schnittstelle unter `https://openrouter.ai/api/v1`, Vorgabemodell `openrouter/auto`, Kopfzeile `X-Title: RIMPERIO`, kein `HTTP-Referer`). Modellliste aus `/api/v1/models` mit Preis je 1 Mio. Token (`_openrouter_label`). Gilt für `ask`, `chat`, `ask_text` und `test_connection`.
+- **Websuche:** `supports_native_web_search()` auch für `openrouter`; `ask_text(web_search=True)` hängt das Plugin `web` an, Quellen aus `message.annotations` (`url_citation`).
+- `_json_or_error`: Hinweis bei HTTP 402 (Guthaben).
+- Tests: `tests/test_ai_openrouter.py`.
+
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update, Meldungsziel
 
 ### Added

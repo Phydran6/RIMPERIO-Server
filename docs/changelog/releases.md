@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.18.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
+## v0.19.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
 
 - **FRITZ!Box: Bestätigung an der Box.** Neuere FRITZ!OS verlangen für die Konfigurationssicherung eine
   zusätzliche Bestätigung (Fehler 866 „second factor authentication required“). RIMPERIO holt sie jetzt ein wie
@@ -22,6 +22,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Synology: Konfigurationssicherung (.dss).** `SYNO.Backup.Config.Backup` wie die Systemsteuerung –
   Version 1, `start` liefert eine Aufgabe, `status` bis `finish`, `download` dieser Aufgabe. Bisher Version 2
   ohne Aufgabe, worauf DSM mit „Methode gibt es nicht“ (103) antwortete.
+## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
+
+- **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
+  DeepSeek und viele weitere Modelle. *Modelle laden* zeigt alle Modelle mit Preis; Vorgabe `openrouter/auto`.
+  Gilt für Logauswertung, Logzeile erklären, Update-Einschätzung, DB-Update-Prüfung und den Analyse-Chat.
+- **Websuche bei der Update-Einschätzung** jetzt auch mit OpenRouter (Web-Plugin, Quellen kommen mit).
+- Klarer Hinweis bei HTTP 402 (Guthaben aufgebraucht).
+- Einrichtung in [docs/integrations](../integrations/README.md#openrouter).
+
 ## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
 
 - **Grundpatches laufen von selbst:** Die unterste Stufe heißt jetzt *Grundpatch* und braucht nie eine Freigabe –
