@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.19.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
+## 0.20.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
 
 ### Added
 - **`app/vault.py`:** `vault_list` (Anmelde-Einträge ohne Passwort/TOTP, Suche in Name/Benutzer/Adresse/Ordner, ohne Papierkorb), `link` (vorhandenen Eintrag als Zugang, `StoredSecret.linked`), `usage` (wer benutzt welchen Zugang, jetzt auch FRITZ!Box und ihre Sicherung), `totp_for` (Base32/otpauth://, lesbare Fehlermeldung), `get(..., fresh=True)`. Verknüpfte Einträge: `put` schreibt nur Zugangsdaten (nie Name/Notizen), `remove` legt sie nicht in den Papierkorb.
@@ -11,6 +11,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`app/fritzprobe.py`:** `FritzSecondFactor` (UPnP 866/867/868 mit `code`), `FritzBox.confirm_totp` (`twofactor.lua`: `tfa_start`, `tfa_googleauth_info`, `tfa_googleauth`, `tfa_active`; ein zweiter Versuch im nächsten Zeitfenster), `FritzBox.export_config_web` (`/cgi-bin/firmwarecfg`), `export_with_box` (TR-064, bei 866 mit TOTP über die Weboberfläche), `check_login`. `export_config` liest den Zugang frisch.
 - **App-Fähigkeit `system-access`**.
 - Tests: `tests/test_vault_link.py`, 2FA-Ablauf in `tests/test_fritzprobe.py`.
+
+## 0.19.0 — OpenRouter als KI-Anbieter
+
+### Added
+- **`app/ai.py`:** Anbieter `openrouter` (OpenAI-Schnittstelle unter `https://openrouter.ai/api/v1`, Vorgabemodell `openrouter/auto`, Kopfzeile `X-Title: RIMPERIO`, kein `HTTP-Referer`). Modellliste aus `/api/v1/models` mit Preis je 1 Mio. Token (`_openrouter_label`). Gilt für `ask`, `chat`, `ask_text` und `test_connection`.
+- **Websuche:** `supports_native_web_search()` auch für `openrouter`; `ask_text(web_search=True)` hängt das Plugin `web` an, Quellen aus `message.annotations` (`url_citation`).
+- `_json_or_error`: Hinweis bei HTTP 402 (Guthaben).
+- Tests: `tests/test_ai_openrouter.py`.
 
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update, Meldungsziel
 

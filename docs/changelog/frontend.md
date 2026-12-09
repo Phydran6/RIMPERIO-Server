@@ -2,12 +2,18 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.19.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen
+## 0.20.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen
 
 ### Added
 - **`components/SystemAccess.vue`:** Zugang eines Systems – anzeigen, Vaultwarden durchsuchen und Eintrag zuordnen, Benutzer/Passwort/TOTP ändern (FRITZ!Box: vorher an der Box prüfen).
 - **FRITZ!Box-Detail:** Reiter *Zugang*. **NAS-Detail:** aufklappbarer Abschnitt *Zugang*.
 - **Vaultwarden:** Abzeichen *zugeordnet*, Arten *FRITZ!Box-Anmeldung*/*-Sicherung*, Hinweis auf das Zuordnen.
+
+## 0.19.0 — OpenRouter
+
+### Changed
+- **KI-Auswertung:** Anbieter *OpenRouter* erscheint über den Katalog des Backends (Schlüssel, Modellliste mit Preisen).
+- **Update-Quellen → Websuche:** „über die KI“ nennt jetzt Claude und OpenRouter.
 
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update
 

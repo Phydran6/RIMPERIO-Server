@@ -1286,7 +1286,7 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + BACKUP_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.19.0: zugeordnete Vaultwarden-Eintraege
+            for sql in vault.SCHEMA_SQL:             # 0.20.0: zugeordnete Vaultwarden-Eintraege
                 await conn.exec_driver_sql(sql)
             await conn.execute(text("ALTER TABLE backup_targets ADD COLUMN IF NOT EXISTS options JSON"))
         logger.info("Backup-Schema bereit")

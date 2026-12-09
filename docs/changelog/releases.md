@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.19.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
+## v0.20.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
 
 - **Zugang eines Systems jederzeit ändern:** FRITZ!Box und NAS haben einen Bereich *Zugang* (Web: Reiter bzw.
   Abschnitt, App: *Zugang*). Er zeigt, welcher Zugang benutzt wird (Vaultwarden oder lokal, Passwort und TOTP
@@ -25,6 +25,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Bestätigung, beantwortet RIMPERIO sie mit dem Einmalkennwort aus dem Zugang (TOTP, *Bestätigung per App* des
   Box-Benutzers) über die Weboberfläche der Box und holt die Sicherung dann dort. Ohne TOTP sagt die Meldung, was zu
   tun ist; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
+
+## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
+
+- **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
+  DeepSeek und viele weitere Modelle. *Modelle laden* zeigt alle Modelle mit Preis; Vorgabe `openrouter/auto`.
+  Gilt für Logauswertung, Logzeile erklären, Update-Einschätzung, DB-Update-Prüfung und den Analyse-Chat.
+- **Websuche bei der Update-Einschätzung** jetzt auch mit OpenRouter (Web-Plugin, Quellen kommen mit).
+- Klarer Hinweis bei HTTP 402 (Guthaben aufgebraucht).
+- Einrichtung in [docs/integrations](../integrations/README.md#openrouter).
 
 ## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
 

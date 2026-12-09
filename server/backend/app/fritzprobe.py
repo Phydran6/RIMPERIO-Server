@@ -1608,7 +1608,7 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + FRITZ_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.19.0: zugeordnete Vaultwarden-Eintraege
+            for sql in vault.SCHEMA_SQL:             # 0.20.0: zugeordnete Vaultwarden-Eintraege
                 await conn.exec_driver_sql(sql)
             # Spalten, die nach der ersten Fassung dazukamen
             await conn.execute(text("ALTER TABLE fritz_devices ADD COLUMN IF NOT EXISTS export_secret_id INTEGER"))
