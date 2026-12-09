@@ -20,7 +20,9 @@ Vier Wege, und keiner davon ist Pflicht:
                    API-Schluessel genuegt.
 * `openrouter`   - ein Schluessel fuer viele Modelle (Claude, GPT, Gemini,
                    Llama, Mistral ...) ueber openrouter.ai. OpenAI-Schnittstelle,
-                   Modell als `anbieter/modell`, Websuche ueber das Plugin `web`.
+                   Modell als `anbieter/modell`. Vorgabe `openrouter/free`: nur
+                   kostenlose Modelle, geht ohne Guthaben. Websuche ueber das
+                   Plugin `web` (kostet - nur bei bezahlten Modellen).
 
 Warum alle vier: n8n kann mehr (Telegram, Ticketsystem, Datenbanken), ist aber
 ein weiteres System, das laufen und gepflegt werden muss. Wer nur "erklaer mir
@@ -91,15 +93,16 @@ PROVIDERS: Dict[str, dict] = {
     "openrouter": {
         "label": "OpenRouter — viele Modelle, ein Schlüssel",
         "label_en": "OpenRouter — many models, one key",
-        "hint": ("Über openrouter.ai an Claude, GPT, Gemini, Llama, Mistral, DeepSeek … – abgerechnet über "
-                 "das OpenRouter-Guthaben. Modell als „anbieter/modell“, „openrouter/auto“ wählt selbst."),
+        "hint": ("Über openrouter.ai an Claude, GPT, Gemini, Llama, Mistral, DeepSeek … Vorgabe „openrouter/free“: "
+                 "nur kostenlose Modelle, geht ohne Guthaben (mit Tageslimit; die Anbieter dürfen die Eingaben "
+                 "teils zum Training nutzen). Alle anderen Modelle kosten OpenRouter-Guthaben."),
         "needs_key": True,
         "needs_url": False,
-        "default_model": "openrouter/auto",
+        "default_model": "openrouter/free",
         "endpoint": "https://openrouter.ai/api/v1/chat/completions",
         "models_endpoint": "https://openrouter.ai/api/v1/models",
         "key_url": "https://openrouter.ai/settings/keys",
-        "key_hint": "Schlüssel beginnt mit sk-or-…",
+        "key_hint": "Schlüssel beginnt mit sk-or-… – für kostenlose Modelle ist kein Guthaben nötig.",
     },
     "n8n_external": {
         "label": "n8n — extern per Webhook",
@@ -422,8 +425,11 @@ async def list_models(config: dict) -> Dict[str, Any]:
                 # Die Liste ist oeffentlich; der Schluessel wird hier nicht gebraucht.
                 r = await c.get(PROVIDERS["openrouter"]["models_endpoint"])
                 data = _json_or_error(r, "OpenRouter")
-                items = [{"id": m["id"], "label": _openrouter_label(m)} for m in data.get("data", [])
-                         if isinstance(m, dict) and m.get("id")]
+                items = [{"id": m["id"], "label": _openrouter_label(m), "free": _openrouter_free(m)}
+                         for m in data.get("data", [])
+                         if isinstance(m, dict) and m.get("id")
+                         # Musik-/Bildmodelle (z. B. Lyria) liefern keinen Text und kosten je Stueck.
+                         and "audio" not in ((m.get("architecture") or {}).get("output_modalities") or [])]
             elif provider == "ollama":
                 r = await c.get(f"{normalize_base(config.get('webhook_url') or '')}/api/tags", headers=_auth_headers(config))
                 data = _json_or_error(r, "Ollama")
@@ -446,22 +452,44 @@ async def list_models(config: dict) -> Dict[str, Any]:
         return {"models": [], "error": "Keine Antwort innerhalb von 25 Sekunden – Adresse und Firewall prüfen."}
     except (httpx.HTTPError, RuntimeError, ValueError) as exc:
         return {"models": [], "error": str(exc)}
-    items.sort(key=lambda m: m["id"])
+    # Kostenlose zuerst (bei OpenRouter: openrouter/free ganz oben), dann nach Name.
+    items.sort(key=lambda m: (m["id"] != "openrouter/free", not m.get("free"), m["id"]))
     return {"models": items, "error": "" if items else "Die Gegenstelle meldet keine Modelle."}
 
 
-def _openrouter_label(model: dict) -> str:
-    """„Anthropic: Claude … (claude…) · 3 $ / 15 $ je 1 Mio. Token“ - der Preis hilft bei der Wahl."""
-    label = model.get("name") or model["id"]
+def _openrouter_prices(model: dict) -> Optional[tuple]:
+    """(Eingabe, Ausgabe) in $ je 1 Mio. Token - None, wenn unbekannt."""
     pricing = model.get("pricing") or {}
     try:
-        prompt = float(pricing.get("prompt") or 0) * 1_000_000
-        completion = float(pricing.get("completion") or 0) * 1_000_000
-    except (TypeError, ValueError):
+        return (float(pricing["prompt"]) * 1_000_000, float(pricing["completion"]) * 1_000_000)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def is_free_model(model_id: str) -> bool:
+    """Kostenlose OpenRouter-Modelle: `…:free` und der Router `openrouter/free`."""
+    return model_id == "openrouter/free" or model_id.endswith(":free")
+
+
+def _openrouter_free(model: dict) -> bool:
+    prices = _openrouter_prices(model)
+    return is_free_model(model["id"]) or prices == (0.0, 0.0)
+
+
+def _openrouter_label(model: dict) -> str:
+    """„Anthropic: Claude … · 3 $ / 15 $ je 1 Mio. Token“ - der Preis hilft bei der Wahl.
+
+    Router wie openrouter/auto melden -1: der Preis haengt vom gewaehlten Modell ab
+    (und kostet Guthaben) - das ist *nicht* kostenlos."""
+    label = model.get("name") or model["id"]
+    prices = _openrouter_prices(model)
+    if _openrouter_free(model):
+        return f"{label} · kostenlos"
+    if prices is None:
         return label
-    if prompt <= 0 and completion <= 0:
-        return f"{label} · kostenlos" if pricing else label
-    return f"{label} · {prompt:g} $ / {completion:g} $ je 1 Mio. Token"
+    if prices[0] < 0 or prices[1] < 0:
+        return f"{label} · Preis je nach Modell, braucht Guthaben"
+    return f"{label} · {prices[0]:g} $ / {prices[1]:g} $ je 1 Mio. Token"
 
 
 def _conn_hint(config: dict, exc: Exception) -> str:
@@ -717,7 +745,8 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
         if response.status_code == 401:
             hint = " Der API-Schlüssel stimmt nicht oder ist abgelaufen."
         elif response.status_code == 402:
-            hint = " Das Guthaben beim Anbieter reicht nicht (z. B. OpenRouter: Credits aufladen)."
+            hint = (" Das Guthaben beim Anbieter reicht nicht. Bei OpenRouter: Credits aufladen oder ein "
+                    "kostenloses Modell wählen (openrouter/free oder …:free).")
         elif response.status_code == 429:
             hint = " Zu viele Anfragen oder das Guthaben ist aufgebraucht."
         raise RuntimeError(f"{who} hat mit HTTP {response.status_code} geantwortet: "
@@ -901,7 +930,11 @@ async def chat(config: dict, system: str, messages: List[dict], max_tokens: int 
 
 
 def supports_native_web_search(config: dict) -> bool:
-    return config.get("provider") in ("anthropic", "openrouter")
+    # Das Web-Plugin von OpenRouter kostet je Suche Guthaben - bei kostenlosen
+    # Modellen also nicht, sonst scheitert die ganze Einschaetzung mit 402.
+    if config.get("provider") == "openrouter":
+        return not is_free_model(config.get("model") or PROVIDERS["openrouter"]["default_model"])
+    return config.get("provider") == "anthropic"
 
 
 async def _text_anthropic(config: dict, system: str, prompt: str, web_search: bool,

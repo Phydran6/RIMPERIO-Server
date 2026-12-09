@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Tests: KI-Anbieter OpenRouter (Anfrage, Modellliste, Websuche, Speichern)
+# Beschreibung: RIMPERIO - Tests: KI-Anbieter OpenRouter (Anfrage, Modellliste, kostenlose Modelle, Websuche, Speichern)
 # ==============================================================================
 """OpenRouter: python -m unittest discover -s tests (in server/backend).
 
@@ -43,7 +43,7 @@ class Catalog(unittest.TestCase):
         self.assertTrue(entry["needs_key"])
         self.assertFalse(entry["needs_url"])
         self.assertFalse(entry["local"])
-        self.assertEqual(entry["default_model"], "openrouter/auto")
+        self.assertEqual(entry["default_model"], "openrouter/free")
 
     def test_endpoint(self):
         self.assertEqual(ai._chat_endpoint(CFG), "https://openrouter.ai/api/v1/chat/completions")
@@ -107,21 +107,43 @@ class Requests(unittest.TestCase):
         self.assertIn("Insufficient credits", str(ctx.exception))
         self.assertIn("Guthaben", str(ctx.exception))
 
-    def test_models_with_price(self):
+    def test_models_with_price_free_first(self):
+        text = {"output_modalities": ["text"]}
         data = {"data": [
-            {"id": "openai/gpt-5", "name": "OpenAI: GPT-5",
+            {"id": "openai/gpt-5", "name": "OpenAI: GPT-5", "architecture": text,
              "pricing": {"prompt": "0.00000125", "completion": "0.00001"}},
-            {"id": "meta-llama/llama-3.3-70b-instruct:free", "name": "Llama 3.3 70B (free)",
+            {"id": "openrouter/auto", "name": "Auto Router", "architecture": {"output_modalities": ["text", "image"]},
+             "pricing": {"prompt": "-1", "completion": "-1"}},
+            {"id": "google/gemma-4-31b-it:free", "name": "Google: Gemma 4 31B (free)", "architecture": text,
+             "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "openrouter/free", "name": "Free Models Router", "architecture": text,
+             "pricing": {"prompt": "0", "completion": "0"}},
+            {"id": "google/lyria-3-pro-preview", "name": "Lyria", "architecture": {"output_modalities": ["text", "audio"]},
              "pricing": {"prompt": "0", "completion": "0"}},
             {"name": "ohne id"},
         ]}
         with _patched(lambda r: httpx.Response(200, json=data)):
             res = asyncio.run(ai.list_models({"provider": "openrouter"}))
         self.assertEqual(res["error"], "")
-        labels = {m["id"]: m["label"] for m in res["models"]}
-        self.assertEqual(set(labels), {"openai/gpt-5", "meta-llama/llama-3.3-70b-instruct:free"})
-        self.assertEqual(labels["openai/gpt-5"], "OpenAI: GPT-5 · 1.25 $ / 10 $ je 1 Mio. Token")
-        self.assertTrue(labels["meta-llama/llama-3.3-70b-instruct:free"].endswith("kostenlos"))
+        ids = [m["id"] for m in res["models"]]
+        # Kostenlose zuerst, der Router fuer kostenlose ganz oben; Musikmodelle raus.
+        self.assertEqual(ids, ["openrouter/free", "google/gemma-4-31b-it:free", "openai/gpt-5", "openrouter/auto"])
+        by_id = {m["id"]: m for m in res["models"]}
+        self.assertEqual(by_id["openai/gpt-5"]["label"], "OpenAI: GPT-5 · 1.25 $ / 10 $ je 1 Mio. Token")
+        self.assertFalse(by_id["openai/gpt-5"]["free"])
+        self.assertTrue(by_id["google/gemma-4-31b-it:free"]["free"])
+        self.assertTrue(by_id["google/gemma-4-31b-it:free"]["label"].endswith("kostenlos"))
+        # -1 heisst "je nach Modell" - kostet Guthaben, ist nicht kostenlos.
+        self.assertFalse(by_id["openrouter/auto"]["free"])
+        self.assertIn("braucht Guthaben", by_id["openrouter/auto"]["label"])
+
+    def test_no_paid_web_search_with_free_model(self):
+        self.assertFalse(ai.supports_native_web_search({"provider": "openrouter", "model": "openrouter/free"}))
+        self.assertFalse(ai.supports_native_web_search({"provider": "openrouter", "model": "x/y:free"}))
+        self.assertFalse(ai.supports_native_web_search({"provider": "openrouter", "model": ""}))
+        self.assertTrue(ai.supports_native_web_search(CFG))
+        self.assertTrue(ai.supports_native_web_search({"provider": "anthropic"}))
+        self.assertFalse(ai.supports_native_web_search({"provider": "openai"}))
 
 
 class Save(unittest.TestCase):
@@ -139,7 +161,7 @@ class Save(unittest.TestCase):
 
     def test_default_model(self):
         v = self._save({}, {"provider": "openrouter", "api_key": "sk-or-x"})
-        self.assertEqual(v["model"], "openrouter/auto")
+        self.assertEqual(v["model"], "openrouter/free")
         self.assertEqual(v["api_key"], "sk-or-x")
 
     def test_needs_key(self):

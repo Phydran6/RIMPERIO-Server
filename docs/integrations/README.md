@@ -161,21 +161,27 @@ Erklärung zu ein paar Logzeilen will, braucht das nicht.
 
 ### OpenRouter
 
-Ein Schlüssel (`sk-or-…`, unter <https://openrouter.ai/settings/keys>) für viele Modelle –
-abgerechnet über das Guthaben bei OpenRouter. *Modelle laden* zeigt alle Modelle mit Preis je
-1 Mio. Token (Eingabe / Ausgabe); der Name hat die Form `anbieter/modell`, z. B.
-`anthropic/claude-sonnet-4.5` oder `google/gemini-2.5-pro`. Vorgabe ist `openrouter/auto` – OpenRouter
-wählt dann selbst ein passendes Modell. Modelle mit `:free` kosten nichts, sind aber oft
-gedrosselt, und die Anbieter dürfen die Eingaben je nach Modell zum Training verwenden – für
-Logdaten ungeeignet.
+Ein Schlüssel (`sk-or-…`, unter <https://openrouter.ai/settings/keys>) für viele Modelle.
+*Modelle laden* zeigt alle Modelle mit Preis je 1 Mio. Token (Eingabe / Ausgabe), die
+kostenlosen stehen oben; der Name hat die Form `anbieter/modell`.
+
+**Kostenlos (Vorgabe):** `openrouter/free` nimmt jeweils eines der kostenlosen Modelle, dazu
+alle Modelle mit `:free` am Ende (z. B. `google/gemma-4-31b-it:free`). Dafür braucht der
+Schlüssel **kein Guthaben**. Es gilt ein Tageslimit für Anfragen, und die Anbieter dürfen die
+Eingaben je nach Modell zum Training verwenden – für vertrauliche Logdaten abwägen.
+
+**Bezahlt:** alle anderen Modelle, z. B. `anthropic/claude-sonnet-4.5`, auch der Router
+`openrouter/auto` (sucht selbst ein Modell aus, meist ein bezahltes). Dafür muss bei
+OpenRouter Guthaben (*Credits*) aufgeladen sein, sonst antwortet OpenRouter mit HTTP 402.
 
 - Die Logzeilen gehen an OpenRouter **und** an den Anbieter des Modells. Was dort gespeichert
   wird, legt man in den OpenRouter-Einstellungen fest (*Privacy*: Logging, Training).
 - RIMPERIO meldet sich bei OpenRouter nur mit dem Namen „RIMPERIO“ (`X-Title`), nicht mit der
   Adresse des Servers.
 - Websuche bei der Update-Einschätzung (*Update-Quellen → Websuche → über die KI*): läuft über
-  das Web-Plugin von OpenRouter, kostet je Anfrage extra, die Quellen kommen mit.
-- HTTP 402 heißt: Guthaben aufgebraucht.
+  das Web-Plugin von OpenRouter und kostet je Anfrage Guthaben – deshalb nur bei bezahlten
+  Modellen; bei kostenlosen wird ohne Websuche eingeschätzt.
+- HTTP 402 heißt: Guthaben aufgebraucht – Credits aufladen oder ein kostenloses Modell wählen.
 
 ### Was gesendet wird
 
