@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.19.0 — Härtung Geheimnis-Speicher
+## 0.20.0 — Härtung Geheimnis-Speicher
 
 ### Added
 - **`secretbox`:** Schlüssel aus `RIMPERIO_SECRET_KEY_FILE` (vor `RIMPERIO_SECRET_KEY`, vor `<DATA_DIR>/secret.key`), Altschlüssel nur zum Lesen (alte `secret.key`, früheres JWT-Derivat), `needs_rewrap`, `rewrap`, `status`, `reset_cache`, `retire_legacy_file`; `RIMPERIO_SECRETBOX_STRICT`.
@@ -17,6 +17,13 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Removed
 - Stiller Rückfall `sha256(JWT_SECRET)` in `secretbox` – jetzt `SecretBoxError`.
+## 0.19.0 — OpenRouter als KI-Anbieter
+
+### Added
+- **`app/ai.py`:** Anbieter `openrouter` (OpenAI-Schnittstelle unter `https://openrouter.ai/api/v1`, Vorgabemodell `openrouter/auto`, Kopfzeile `X-Title: RIMPERIO`, kein `HTTP-Referer`). Modellliste aus `/api/v1/models` mit Preis je 1 Mio. Token (`_openrouter_label`). Gilt für `ask`, `chat`, `ask_text` und `test_connection`.
+- **Websuche:** `supports_native_web_search()` auch für `openrouter`; `ask_text(web_search=True)` hängt das Plugin `web` an, Quellen aus `message.annotations` (`url_citation`).
+- `_json_or_error`: Hinweis bei HTTP 402 (Guthaben).
+- Tests: `tests/test_ai_openrouter.py`.
 
 ## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update, Meldungsziel
 

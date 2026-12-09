@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Logs von einer KI auswerten lassen (nativ oder ueber n8n)
+# Beschreibung: RIMPERIO - Logs von einer KI auswerten lassen (nativ, ueber OpenRouter oder n8n)
 # ==============================================================================
 """
 Logs an eine KI geben - auf dem Weg, den man selbst waehlt.
@@ -18,6 +18,9 @@ Vier Wege, und keiner davon ist Pflicht:
                    intern und verlaesst den Server gar nicht.
 * `anthropic` / `openai` - direkt an die KI, ohne Zwischenstation. Ein
                    API-Schluessel genuegt.
+* `openrouter`   - ein Schluessel fuer viele Modelle (Claude, GPT, Gemini,
+                   Llama, Mistral ...) ueber openrouter.ai. OpenAI-Schnittstelle,
+                   Modell als `anbieter/modell`, Websuche ueber das Plugin `web`.
 
 Warum alle vier: n8n kann mehr (Telegram, Ticketsystem, Datenbanken), ist aber
 ein weiteres System, das laufen und gepflegt werden muss. Wer nur "erklaer mir
@@ -84,6 +87,19 @@ PROVIDERS: Dict[str, dict] = {
         "default_model": "gpt-4o-mini",
         "endpoint": "https://api.openai.com/v1/chat/completions",
         "key_url": "https://platform.openai.com/api-keys",
+    },
+    "openrouter": {
+        "label": "OpenRouter — viele Modelle, ein Schlüssel",
+        "label_en": "OpenRouter — many models, one key",
+        "hint": ("Über openrouter.ai an Claude, GPT, Gemini, Llama, Mistral, DeepSeek … – abgerechnet über "
+                 "das OpenRouter-Guthaben. Modell als „anbieter/modell“, „openrouter/auto“ wählt selbst."),
+        "needs_key": True,
+        "needs_url": False,
+        "default_model": "openrouter/auto",
+        "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+        "models_endpoint": "https://openrouter.ai/api/v1/models",
+        "key_url": "https://openrouter.ai/settings/keys",
+        "key_hint": "Schlüssel beginnt mit sk-or-…",
     },
     "n8n_external": {
         "label": "n8n — extern per Webhook",
@@ -358,8 +374,8 @@ def _chat_endpoint(config: dict) -> str:
     """Wohin die Chat-Anfrage geht (OpenAI-Format)."""
     provider = config.get("provider")
     base = normalize_base(config.get("webhook_url") or "")
-    if provider == "openai":
-        return PROVIDERS["openai"]["endpoint"]
+    if provider in ("openai", "openrouter"):
+        return PROVIDERS[provider]["endpoint"]
     if not base:
         raise ValueError("Für diesen Anbieter fehlt die Adresse.")
     if provider == "openwebui":
@@ -369,8 +385,13 @@ def _chat_endpoint(config: dict) -> str:
 
 def _auth_headers(config: dict) -> dict:
     key = (config.get("api_key") or "").strip()
-    return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"} if key \
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"} if key \
         else {"Content-Type": "application/json"}
+    if config.get("provider") == "openrouter":
+        # Nur der Name fuer die Statistik bei OpenRouter - bewusst keine
+        # Adresse (HTTP-Referer), die verriete den eigenen Server.
+        headers["X-Title"] = "RIMPERIO"
+    return headers
 
 
 async def list_models(config: dict) -> Dict[str, Any]:
@@ -397,6 +418,12 @@ async def list_models(config: dict) -> Dict[str, Any]:
                 items = [{"id": m["id"], "label": m["id"]} for m in data.get("data", []) if m.get("id")]
                 if provider == "openai":
                     items = [m for m in items if m["id"].startswith(("gpt", "o1", "o3", "o4", "chatgpt"))]
+            elif provider == "openrouter":
+                # Die Liste ist oeffentlich; der Schluessel wird hier nicht gebraucht.
+                r = await c.get(PROVIDERS["openrouter"]["models_endpoint"])
+                data = _json_or_error(r, "OpenRouter")
+                items = [{"id": m["id"], "label": _openrouter_label(m)} for m in data.get("data", [])
+                         if isinstance(m, dict) and m.get("id")]
             elif provider == "ollama":
                 r = await c.get(f"{normalize_base(config.get('webhook_url') or '')}/api/tags", headers=_auth_headers(config))
                 data = _json_or_error(r, "Ollama")
@@ -421,6 +448,20 @@ async def list_models(config: dict) -> Dict[str, Any]:
         return {"models": [], "error": str(exc)}
     items.sort(key=lambda m: m["id"])
     return {"models": items, "error": "" if items else "Die Gegenstelle meldet keine Modelle."}
+
+
+def _openrouter_label(model: dict) -> str:
+    """„Anthropic: Claude … (claude…) · 3 $ / 15 $ je 1 Mio. Token“ - der Preis hilft bei der Wahl."""
+    label = model.get("name") or model["id"]
+    pricing = model.get("pricing") or {}
+    try:
+        prompt = float(pricing.get("prompt") or 0) * 1_000_000
+        completion = float(pricing.get("completion") or 0) * 1_000_000
+    except (TypeError, ValueError):
+        return label
+    if prompt <= 0 and completion <= 0:
+        return f"{label} · kostenlos" if pricing else label
+    return f"{label} · {prompt:g} $ / {completion:g} $ je 1 Mio. Token"
 
 
 def _conn_hint(config: dict, exc: Exception) -> str:
@@ -578,8 +619,9 @@ async def _ask_openwebui(config: dict, payload: dict) -> dict:
     der Unterschied zwischen "geht" und "geht nicht".
     """
     endpoint = _chat_endpoint(config)
-    who = PROVIDERS.get(config.get("provider"), {}).get("label", "KI").split(" —")[0]
-    model = config.get("model") or ""
+    spec = PROVIDERS.get(config.get("provider"), {})
+    who = spec.get("label", "KI").split(" —")[0]
+    model = config.get("model") or spec.get("default_model") or ""
     if not model:
         raise ValueError(f"{who}: Bitte ein Modell auswählen (Liste laden) oder den Namen eintragen.")
     system = prompt_for(config, "log_analysis", DEFAULT_SYSTEM_PROMPT)
@@ -674,6 +716,8 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
         hint = ""
         if response.status_code == 401:
             hint = " Der API-Schlüssel stimmt nicht oder ist abgelaufen."
+        elif response.status_code == 402:
+            hint = " Das Guthaben beim Anbieter reicht nicht (z. B. OpenRouter: Credits aufladen)."
         elif response.status_code == 429:
             hint = " Zu viele Anfragen oder das Guthaben ist aufgebraucht."
         raise RuntimeError(f"{who} hat mit HTTP {response.status_code} geantwortet: "
@@ -702,6 +746,7 @@ async def ask(config: dict, logs: List[Any], question: str = "") -> dict:
         "openwebui": _ask_openwebui,
         "ollama": _ask_openwebui,
         "openai_compatible": _ask_openwebui,
+        "openrouter": _ask_openwebui,
         "n8n_external": _ask_n8n,
         "n8n_local": _ask_n8n,
     }
@@ -817,12 +862,13 @@ async def chat(config: dict, system: str, messages: List[dict], max_tokens: int 
                 raise RuntimeError("Das Modell hat die Anfrage abgelehnt.")
             text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
             result = {"answer": text.strip(), "model": data.get("model", model), "usage": data.get("usage", {})}
-        elif provider in ("openai", "openwebui", "ollama", "openai_compatible"):
+        elif provider in ("openai", "openwebui", "ollama", "openai_compatible", "openrouter"):
             if provider == "openai":
                 endpoint, model, who = PROVIDERS["openai"]["endpoint"], \
                     config.get("model") or PROVIDERS["openai"]["default_model"], "OpenAI"
             else:
-                endpoint, model = _chat_endpoint(config), config.get("model") or ""
+                endpoint = _chat_endpoint(config)
+                model = config.get("model") or PROVIDERS[provider].get("default_model") or ""
                 who = PROVIDERS[provider]["label"].split(" —")[0]
             if not model:
                 raise ValueError(f"{who}: kein Modell gewählt.")
@@ -855,7 +901,7 @@ async def chat(config: dict, system: str, messages: List[dict], max_tokens: int 
 
 
 def supports_native_web_search(config: dict) -> bool:
-    return config.get("provider") == "anthropic"
+    return config.get("provider") in ("anthropic", "openrouter")
 
 
 async def _text_anthropic(config: dict, system: str, prompt: str, web_search: bool,
@@ -900,12 +946,17 @@ async def _text_anthropic(config: dict, system: str, prompt: str, web_search: bo
 
 
 async def _text_openai_like(config: dict, system: str, prompt: str, endpoint: str,
-                            default_model: str, who: str) -> dict:
+                            default_model: str, who: str, web_search: bool = False) -> dict:
     model = config.get("model") or default_model
     if not model:
         raise ValueError(f"{who}: kein Modell gewählt.")
-    body = {"model": model, "stream": False, "messages": [{"role": "system", "content": system},
-                                                          {"role": "user", "content": prompt}]}
+    body: Dict[str, Any] = {"model": model, "stream": False,
+                            "messages": [{"role": "system", "content": system},
+                                         {"role": "user", "content": prompt}]}
+    if web_search and config.get("provider") == "openrouter":
+        # OpenRouter-Plugin "web": sucht vor der Antwort und liefert die
+        # Quellen als Anmerkungen (url_citation) mit. Kostet je Suche extra.
+        body["plugins"] = [{"id": "web", "max_results": 5}]
     try:
         async with _client(config, TEXT_TIMEOUT) as client:
             response = await client.post(endpoint, json=body, headers=_auth_headers(config))
@@ -913,14 +964,20 @@ async def _text_openai_like(config: dict, system: str, prompt: str, endpoint: st
     except httpx.ConnectError as exc:
         raise RuntimeError(_conn_hint(config, exc)) from exc
     choices = data.get("choices") or [{}]
-    return {"answer": ((choices[0].get("message") or {}).get("content") or "").strip(),
-            "model": data.get("model", model), "usage": data.get("usage", {}), "sources": []}
+    message = choices[0].get("message") or {}
+    sources: List[dict] = []
+    for note in message.get("annotations") or []:
+        cite = note.get("url_citation") if isinstance(note, dict) else None
+        if isinstance(cite, dict) and cite.get("url") and cite["url"] not in [s["url"] for s in sources]:
+            sources.append({"title": cite.get("title", ""), "url": cite["url"]})
+    return {"answer": (message.get("content") or "").strip(),
+            "model": data.get("model", model), "usage": data.get("usage", {}), "sources": sources[:20]}
 
 
 async def ask_text(config: dict, system: str, prompt: str, web_search: bool = False,
                    max_tokens: int = 8000) -> dict:
-    """Eine freie Frage an die eingestellte KI. `web_search` nutzt - nur bei
-    Claude - die eingebaute Websuche des Modells."""
+    """Eine freie Frage an die eingestellte KI. `web_search` nutzt bei Claude
+    (Anthropic) die eingebaute Websuche des Modells, bei OpenRouter das Plugin `web`."""
     provider = config.get("provider", "off")
     if provider == "off":
         raise ValueError("Die KI-Anbindung ist ausgeschaltet.")
@@ -931,6 +988,10 @@ async def ask_text(config: dict, system: str, prompt: str, web_search: bool = Fa
         elif provider == "openai":
             result = await _text_openai_like(config, system, prompt, PROVIDERS["openai"]["endpoint"],
                                              PROVIDERS["openai"]["default_model"], "OpenAI")
+        elif provider == "openrouter":
+            result = await _text_openai_like(config, system, prompt, PROVIDERS["openrouter"]["endpoint"],
+                                             PROVIDERS["openrouter"]["default_model"], "OpenRouter",
+                                             web_search=web_search)
         elif provider in ("openwebui", "ollama", "openai_compatible"):
             result = await _text_openai_like(config, system, prompt, _chat_endpoint(config), "",
                                              PROVIDERS[provider]["label"].split(" —")[0])

@@ -398,7 +398,7 @@ fetch_sources() {
     return $rc
 }
 
-# Schluessel fuer lokale Geheimnisse ausserhalb des Volumes (seit 0.19, siehe
+# Schluessel fuer lokale Geheimnisse ausserhalb des Volumes (seit 0.20, siehe
 # RIMPERIO_SECRET_KEY_FILE in docker-compose.yml). Fehlt er, wird er angelegt;
 # das Backend schreibt beim Start alles vom alten secret.key auf ihn um. Ein
 # vorhandener Schluessel wird nie ersetzt.

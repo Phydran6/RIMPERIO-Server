@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.19.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
+## v0.20.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
 
 Ziel: Wer eine RIMPERIO-Sicherung oder das Volume `app_data` erbeutet, kommt nicht mehr an das
 Vaultwarden-Master-Passwort.
@@ -30,6 +30,14 @@ Vaultwarden-Master-Passwort.
 - **Klartext-Altbestand** wird beim Start verschlüsselt; `RIMPERIO_SECRETBOX_STRICT=true` lehnt ihn ab.
 - **Eigenes Vaultwarden-Konto:** Hinweis in der Oberfläche; *Verbinden*/*Testen* warnt, wenn das Konto Einträge
   außerhalb des RIMPERIO-Ordners bzw. der Sammlung enthält.
+## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
+
+- **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
+  DeepSeek und viele weitere Modelle. *Modelle laden* zeigt alle Modelle mit Preis; Vorgabe `openrouter/auto`.
+  Gilt für Logauswertung, Logzeile erklären, Update-Einschätzung, DB-Update-Prüfung und den Analyse-Chat.
+- **Websuche bei der Update-Einschätzung** jetzt auch mit OpenRouter (Web-Plugin, Quellen kommen mit).
+- Klarer Hinweis bei HTTP 402 (Guthaben aufgebraucht).
+- Einrichtung in [docs/integrations](../integrations/README.md#openrouter).
 
 ## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
 

@@ -66,7 +66,7 @@ und `client_secret` liegen mit AES-256-GCM verschlüsselt in der Datenbank. Der 
 Ohne Vaultwarden liegen auch alle anderen Zugänge so – lokal, aber nie im Klartext.
 
 > **Schlüssel (`secrets/secret_key` bzw. `RIMPERIO_SECRET_KEY`) separat sichern!** Die Sicherung von RIMPERIO
-> enthält ihn seit 0.19.0 bewusst **nicht** mehr: wer eine Sicherung erbeutet, soll nicht an das
+> enthält ihn seit 0.20.0 bewusst **nicht** mehr: wer eine Sicherung erbeutet, soll nicht an das
 > Vaultwarden-Master-Passwort kommen. Ohne den Schlüssel sind die lokal abgelegten Zugänge einer Sicherung
 > nach dem Zurückspielen nicht lesbar (RIMPERIO meldet dann „Schlüssel fehlt, bitte hinterlegen“).
 
@@ -78,7 +78,7 @@ alte Datei als `RIMPERIO_SECRET_KEY` (oder im Volume) lassen, neue als `secrets/
 Backend neu starten, *Neu verschlüsseln*. Einen stillen Rückfall auf ein aus `JWT_SECRET` abgeleitetes
 Geheimnis gibt es nicht mehr. `RIMPERIO_SECRETBOX_STRICT=true` lehnt unverschlüsselten Altbestand ab.
 
-> **Rückfall auf eine Version vor 0.19.0** kennt den externen Schlüssel nicht. Das Wartungsskript spielt beim
+> **Rückfall auf eine Version vor 0.20.0** kennt den externen Schlüssel nicht. Das Wartungsskript spielt beim
 > Rückfall den Datenbank-Abzug von vor dem Update zurück – das passt. Später von Hand zurückgehen geht nur,
 > solange die alte `secret.key` im Volume noch liegt und die Datenbank von davor stammt.
 
@@ -104,17 +104,18 @@ gelesen. Entfernt RIMPERIO einen Zugang (NAS entfernt), landet der Eintrag im **
 
 *Automatisierung → KI-Auswertung* — einrichten dürfen nur Administratoren.
 
-Vier Wege, keiner davon voreingestellt:
+Mehrere Wege, keiner davon voreingestellt (eigene KI wie Open WebUI oder Ollama: [weiter unten](#in-rimperio-einrichten)):
 
 | Weg | Was passiert | Wann sinnvoll |
 |-----|--------------|---------------|
 | **Aus** | nichts verlässt den Server | Voreinstellung |
 | **Claude (Anthropic)** | direkt an die API | „Erklär mir diese 200 Zeilen“ |
 | **ChatGPT (OpenAI)** | direkt an die API | dasselbe, anderer Anbieter |
+| **OpenRouter** | über openrouter.ai an das gewählte Modell | ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral, DeepSeek … |
 | **n8n extern** | an einen Webhook außerhalb | wenn n8n schon läuft |
 | **n8n als Container** | an das n8n daneben | alles auf einer Maschine |
 
-**Warum alle vier?** n8n kann mehr — Telegram, Ticketsystem, Datenbanken. Es ist
+**Warum so viele?** n8n kann mehr — Telegram, Ticketsystem, Datenbanken. Es ist
 aber ein weiteres System, das laufen und gepflegt werden muss. Wer nur eine
 Erklärung zu ein paar Logzeilen will, braucht das nicht.
 
@@ -136,6 +137,24 @@ Erklärung zu ein paar Logzeilen will, braucht das nicht.
    echten Daten.
 5. Optional für alle angemeldeten Benutzer freigeben. Standardmäßig dürfen nur
    Administratoren fragen.
+
+### OpenRouter
+
+Ein Schlüssel (`sk-or-…`, unter <https://openrouter.ai/settings/keys>) für viele Modelle –
+abgerechnet über das Guthaben bei OpenRouter. *Modelle laden* zeigt alle Modelle mit Preis je
+1 Mio. Token (Eingabe / Ausgabe); der Name hat die Form `anbieter/modell`, z. B.
+`anthropic/claude-sonnet-4.5` oder `google/gemini-2.5-pro`. Vorgabe ist `openrouter/auto` – OpenRouter
+wählt dann selbst ein passendes Modell. Modelle mit `:free` kosten nichts, sind aber oft
+gedrosselt, und die Anbieter dürfen die Eingaben je nach Modell zum Training verwenden – für
+Logdaten ungeeignet.
+
+- Die Logzeilen gehen an OpenRouter **und** an den Anbieter des Modells. Was dort gespeichert
+  wird, legt man in den OpenRouter-Einstellungen fest (*Privacy*: Logging, Training).
+- RIMPERIO meldet sich bei OpenRouter nur mit dem Namen „RIMPERIO“ (`X-Title`), nicht mit der
+  Adresse des Servers.
+- Websuche bei der Update-Einschätzung (*Update-Quellen → Websuche → über die KI*): läuft über
+  das Web-Plugin von OpenRouter, kostet je Anfrage extra, die Quellen kommen mit.
+- HTTP 402 heißt: Guthaben aufgebraucht.
 
 ### Was gesendet wird
 
@@ -168,7 +187,7 @@ es sein: …“*, belegt mit den passenden Logzeilen (`[#ID]`) und sagt, was zu 
 
 Der Zeitraum ist 24 h – oder steht in der Frage („letzte 3 Stunden“, „seit 2 Tagen“,
 „heute Nacht“, „diese Woche“). Die KI ist die oben eingestellte (Claude, ChatGPT,
-Open WebUI, Ollama … oder ein n8n-Workflow); die Anweisung lässt sich unter
+OpenRouter, Open WebUI, Ollama … oder ein n8n-Workflow); die Anweisung lässt sich unter
 *KI-Auswertung → Anweisungen → Analyse-Chat* anpassen. Wer fragen darf: wie bei der
 KI-Auswertung (Admins, oder alle, wenn freigegeben). Kunden-Konten bekommen nur
 ihren eigenen Lagebericht.

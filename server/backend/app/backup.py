@@ -794,7 +794,7 @@ async def restore_backup(
 
     await session.commit()
 
-    # Lokale Geheimnisse pruefen: der Schluessel steckt (seit 0.19) nicht mehr in
+    # Lokale Geheimnisse pruefen: der Schluessel steckt (seit 0.20) nicht mehr in
     # der Sicherung. Fehlt er hier, sind die Zugaenge zwar zurueck, aber nicht
     # lesbar - das muss laut gesagt werden, nicht erst beim naechsten NAS-Login.
     key_problem: Optional[dict] = None
