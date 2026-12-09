@@ -183,14 +183,29 @@ RIMPERIO wartet, bis das NAS wieder antwortet, und vergleicht die Version).
 
 | Einstellung | |
 |---|---|
-| DSM-Updates / Paket-Updates | `aus` · `nur melden` · `im Fenster installieren` |
+| DSM-Updates / Paket-Updates / Container | `aus` · `nur melden` · `nach Stufe installieren` (Standard) |
 | Tage, Beginn, Dauer, Zeitzone | das Wartungsfenster |
 | Hauptversionen automatisch | Standard **aus** (7.2 → 8.0 nie ohne dich) |
 | Pakete nie automatisch | Liste von Paket-IDs |
 | vorher Konfiguration sichern | läuft der Backup-Auftrag „NAS-Konfiguration“ vor dem Update |
+| Dienste-Check nach jedem Update | Standard **an**, Prüfzeit 5 Minuten |
+| nach Fehlschlag Freigabe | Standard **an**: was einmal schiefging, fragt beim nächsten Mal |
 
-Im Fenster laufen erst die Pakete, an einem späteren Fenster-Tag DSM. Neue Updates werden einmal je Stand
-gemeldet (*NAS: Updates verfügbar*), Ergebnis und Fehlschlag ebenso.
+**Stufen** – wie bei den Rechnern ([Patchmanagement](patching.md)):
+
+| Stufe | NAS | Verhalten |
+|---|---|---|
+| **Grundpatch** | Paket-Updates, kleine DSM-Updates (Update 1 → 2), gewöhnliche Container | im Fenster von selbst |
+| **Wichtig** | DSM-Minor (7.2 → 7.3), Hauptversion, wenn *Hauptversionen automatisch* an ist | im Fenster von selbst |
+| **Kritisch** | DSM-Hauptversion, Datenbank-/Web-/Login-Container, Pakete und Container auf der Ausnahmeliste, was vorher fehlschlug | wartet auf **Freigeben** (auf der NAS-Seite oder in der App, je Update oder *Alle freigeben*); eine Meldung je Stand |
+
+**Dienste-Check:** Vor dem Update merkt sich RIMPERIO den Zustand von Paketen, Containern und Volumes, danach
+fragt es so lange nach (alle 15 s, bis zur Prüfzeit; bei DSM das Dreifache), bis alles wieder läuft. Erst dann
+gilt das Update als erledigt („erledigt und geprüft“); sonst kommt eine Meldung mit dem Befund, und dieses Update
+braucht beim nächsten Mal eine Freigabe. Das Ergebnis steht je Vorgang auf der NAS-Seite.
+
+Im Fenster laufen erst die Pakete, dann Container, dann DSM. Neue Updates werden einmal je Stand
+gemeldet (*NAS: Updates verfügbar*, bei `nur melden`), Ergebnis und Fehlschlag ebenso.
 
 > **Hinweis:** Die DSM-Web-API ist nicht vollständig dokumentiert. Jeder Vorgang schreibt deshalb sein
 > Protokoll (welcher Aufruf, welche Antwort) – zu sehen unter *Vorgänge* auf der NAS-Seite. Klappt das

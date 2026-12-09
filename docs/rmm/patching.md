@@ -2,7 +2,7 @@
 
 Windows, Linux und Docker patchen: täglich suchen, im Wartungsfenster installieren (was sofort drauf
 muss, auch außerhalb), vorher per Proxmox sichern, danach prüfen. Freigeben muss man nur, was wirklich eine
-Freigabe braucht – Kritisches immer, Wichtiges nur bei einem Warnsignal, Normales nie. In der Oberfläche unter **Patchmanagement → Patch-Center**, in der App unter
+Freigabe braucht – Kritisches immer, Wichtiges nur bei einem Warnsignal, **Grundpatches nie**. In der Oberfläche unter **Patchmanagement → Patch-Center**, in der App unter
 *Freigaben*.
 
 ← [Fernwartung](README.md) · [SNMP](snmp.md) · [Dokumentation](../README.md)
@@ -16,7 +16,7 @@ Die Standardrichtlinie gilt für alle Rechner mit RIMPERIO-Agent:
 | Systemliste | der Agent erkennt Dienste, Container und Proxmox-Gäste; **erst nach einmaliger Bestätigung gibt es Updates** |
 | Suche | täglich 12:00 (Windows Update, apt/dnf/yum, Docker-Images) |
 | Einstufung | Stufe und Dringlichkeit nach Regeln, siehe unten |
-| KI-Prüfung | an, entscheidet mit (bei „Wichtig“ und „Normal“; kann die Dringlichkeit anheben) |
+| KI-Prüfung | an, entscheidet bei „Wichtig“ mit (kann die Dringlichkeit anheben); Grundpatches warten nicht auf sie |
 | Meldung | Freigabe nötig → App, Glocke, Mail/Telegram/Webhook (falls eingerichtet); „sofort“ als kritische Meldung |
 | Installation | im Wartungsfenster, täglich 02:00–05:00 (Europe/Berlin); „sofort“ auch außerhalb |
 | Sicherung | Proxmox-Snapshot vor dem Lauf, sofern die VM zugeordnet ist |
@@ -35,14 +35,16 @@ Jedes Update bekommt zwei Eigenschaften – sie gelten für Betriebssystem-Updat
 
 | Stufe | Verhalten | Typisch |
 |---|---|---|
-| **Normal** | läuft immer von selbst, ohne Rückfrage | gewöhnliche Pakete, Container-Neubauten, Defender-Definitionen |
-| **Wichtig** | läuft von selbst – Freigabe **nur**, wenn es Fehler auslösen könnte | Sicherheitsupdates, Kernel, systemd/libc/OpenSSL, Docker-Engine, Windows-Sicherheitsupdates, Treiber |
+| **Grundpatch** | läuft **immer von selbst**, ohne Rückfrage und ohne auf die KI zu warten | Sicherheitsupdates, die monatlichen Sicherheits- und kritischen Windows-Updates, Defender-Definitionen, Tool zum Entfernen bösartiger Software, Edge/WebView2, Zeitzonen und Zertifikate, gewöhnliche Pakete, Container-Neubauten |
+| **Wichtig** | läuft von selbst – Freigabe **nur**, wenn es Fehler auslösen könnte | Kernel, systemd/libc/OpenSSL, Docker-Engine, Treiber, Vorschau-Updates |
 | **Kritisch** | **nie** ohne Freigabe – außer eine Sicherheitskorrektur ohne Versionssprung (dann wie *Wichtig*, abschaltbar) | Datenbanken, Webserver/Reverse-Proxys, Anmeldung und Zugang (SSH, PAM, LDAP, SSO, VPN), Proxmox, Windows-Funktionsupdates, Sprung der Hauptversion |
 
-„Könnte Fehler auslösen“ heißt bei **Wichtig** (einzeln abschaltbar): die KI hält es für riskant, die KI kennt
-Probleme, Sprung der Hauptversion, oder dasselbe Update ist auf einem anderen Rechner fehlgeschlagen.
-Ein **normales** Update, bei dem die KI ein hohes Risiko sieht oder das anderswo fehlschlug, wird auf „Wichtig“
-hochgestuft (↑, abschaltbar).
+„Könnte Fehler auslösen“ heißt bei **Wichtig** (einzeln einstellbar): die KI sieht ein hohes Risiko oder rät zum
+Zurückhalten, oder dasselbe Update ist auf einem anderen Rechner fehlgeschlagen. Bekannte Probleme und ein
+Versionssprung lassen sich als weitere Signale zuschalten.
+Ein **Grundpatch** fragt nur, wenn derselbe Patch auf einem anderen Rechner fehlgeschlagen ist (↑, abschaltbar).
+Grundpatches laufen auch, solange die **Systemliste** eines Rechners noch nicht bestätigt ist
+(*Grundpatches auch vor der Bestätigung*, Standard an).
 
 **Dringlichkeit – wie schnell muss es drauf?**
 
@@ -52,7 +54,7 @@ hochgestuft (↑, abschaltbar).
 | **zeitnah** | im nächsten Wartungsfenster | Sicherheitsupdates, Wichtiges und Kritisches |
 | **irgendwann** | nach einer Rückstellung (Standard 3 Tage) im Wartungsfenster | alles andere |
 
-Beides zusammen ergibt, was passiert: *Normal + irgendwann* läuft nach drei Tagen nachts von selbst;
+Beides zusammen ergibt, was passiert: *Grundpatch + irgendwann* läuft nach drei Tagen nachts von selbst;
 *Wichtig + zeitnah* läuft in der nächsten Nacht, außer es gibt ein Warnsignal; *Kritisch + sofort* (z. B. eine
 ausgenutzte Lücke in OpenSSH) kommt als kritische Meldung aufs Handy und wird **direkt nach der Freigabe**
 installiert, ohne aufs Fenster zu warten.
@@ -67,12 +69,13 @@ auf eine Freigabe – damit ein kaputtes Update nicht nachts durch alle Rechner 
 ## Regeln
 
 Die erste passende Regel entscheidet über Stufe und Dringlichkeit; passt keine, gilt der Standard je Plattform
-(„Normal“). Dringlichkeit leer = automatisch (Sicherheitsupdates, Wichtiges und Kritisches zeitnah, sonst
+(„Grundpatch“). Dringlichkeit leer = automatisch (Sicherheitsupdates, Wichtiges und Kritisches zeitnah, sonst
 irgendwann). Eine aktiv ausgenutzte Lücke ist immer „sofort“; die KI darf die Dringlichkeit anheben, nie senken.
 
 | Regel | Stufe | Dringlichkeit |
 |---|---|---|
-| Windows: Definitionsupdates (Defender) | Normal | zeitnah |
+| Windows: Definitionsupdates (Defender) | Grundpatch | zeitnah |
+| Windows: Tool zum Entfernen bösartiger Software | Grundpatch | zeitnah |
 | Windows: Funktionsupdates, Upgrades | Kritisch | |
 | Linux: Datenbankserver (PostgreSQL, MariaDB, MySQL, MongoDB, Redis, Valkey) | Kritisch | |
 | Docker: Datenbank-Container | Kritisch | |
@@ -82,12 +85,14 @@ irgendwann). Eine aktiv ausgenutzte Lücke ist immer „sofort“; die KI darf d
 | Docker: Anmeldung / Zugang (Keycloak, Authentik, Authelia, Vaultwarden, oauth2-proxy, VPN …) | Kritisch | |
 | Linux: Proxmox-Pakete | Kritisch | |
 | alle: Sprung der Hauptversion (1.x → 2.x) | Kritisch | |
-| Windows: Sicherheits- und kritische Updates | Wichtig | zeitnah |
 | Windows: Treiber, Vorschau-Updates | Wichtig | irgendwann |
 | Linux: Docker-Engine, containerd, runc | Wichtig | |
 | Linux: Kernel | Wichtig | |
 | Linux: systemd, libc, OpenSSL, Bootloader, sudo | Wichtig | |
-| alle: Sicherheitsupdates | Wichtig | zeitnah |
+| Windows: monatliche Sicherheits- und kritische Updates, Update-Rollups | Grundpatch | zeitnah |
+| Windows: Microsoft Edge / WebView2 | Grundpatch | zeitnah |
+| alle: Zeitzonen, Zertifikate, Länderdaten | Grundpatch | |
+| alle: Sicherheitsupdates | Grundpatch | zeitnah |
 
 Regeln prüfen ein Feld (`category`, `title`, `package`, `image`, `container`, `kind`,
 `severity`, `kb`, `security`, `major`, `reboot`) mit `equals`, `contains`, `in`, `glob`,

@@ -2,7 +2,8 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Fernwartung: Liste der Rechner mit RIMPERIO-Agent
+     Beschreibung: RIMPERIO - Fernwartung: Liste der Rechner mit RIMPERIO-Agent,
+                   Agent-Update (von Hand oder automatisch, app/agentupdate.py)
      ============================================================================== -->
 <template>
   <div class="page">
@@ -151,6 +152,47 @@
       </div>
     </section>
 
+    <!-- Agent-Update: Agents auf die Version des Servers bringen -->
+    <section v-if="upd" class="card mb-4">
+      <div class="card-header">
+        <h2 class="card-title">Agent-Update</h2>
+        <div class="rmm-actions">
+          <span class="rmm-muted">Zielversion <strong>{{ upd.target }}</strong></span>
+          <button v-if="auth.isAdmin && upd.paused" class="btn btn-secondary btn-sm" :disabled="updBusy" @click="resumeUpdates">
+            Automatik fortsetzen
+          </button>
+          <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="updBusy || !upd.outdated" @click="updateAll">
+            <AppIcon name="download" :size="14" /> {{ upd.outdated ? `${upd.outdated} veraltete jetzt aktualisieren` : 'Alle aktuell' }}
+          </button>
+        </div>
+      </div>
+      <div class="card-body">
+        <p class="rmm-muted">
+          Ändert sich etwas am Agent, bringt RIMPERIO die Rechner auf die neue Version: erst einen als Vorreiter, danach in
+          Gruppen. Fertig ist ein Update erst, wenn sich der Agent mit der neuen Version zurückmeldet. Linux über das
+          Hilfsskript (Prüfsumme ist Pflicht), Windows per MSI bzw. Programmdatei (Prüfsumme und Signatur),
+          Synology-Pakete über das DSM-Paket.
+          <span v-if="!upd.release_ready"> Die Dateien zu {{ upd.target }} liegen noch nicht im Release – die Automatik wartet.</span>
+        </p>
+        <p v-if="upd.paused" class="rmm-note is-error mt-2">Automatik angehalten: {{ upd.paused_reason }}</p>
+        <div class="upd-counts mt-2">
+          <span v-for="(n, k) in upd.counts" :key="k" class="badge" :class="UPD_BADGE[k] || 'badge-neutral'">{{ UPD_LABEL[k] || k }}: {{ n }}</span>
+        </div>
+        <div v-if="auth.isAdmin" class="rmm-form mt-3">
+          <label class="pol-check"><input v-model="updCfg.auto" type="checkbox" @change="saveUpd" /> automatisch aktualisieren</label>
+          <label class="pol-check"><input v-model="updCfg.only_changed" type="checkbox" @change="saveUpd" /> nur, wenn sich am Agent etwas geändert hat</label>
+          <label>gleichzeitig (nach dem Vorreiter)
+            <input v-model.number="updCfg.batch" type="number" min="1" max="50" class="input" style="max-width: 6rem" @change="saveUpd" /></label>
+          <label class="pol-check"><input v-model="updCfg.window.enabled" type="checkbox" @change="saveUpd" /> nur im Zeitfenster</label>
+          <template v-if="updCfg.window.enabled">
+            <label>von<input v-model="updCfg.window.start" type="time" class="input" style="max-width: 8rem" @change="saveUpd" /></label>
+            <label>bis<input v-model="updCfg.window.end" type="time" class="input" style="max-width: 8rem" @change="saveUpd" /></label>
+          </template>
+        </div>
+        <p v-if="updNote" class="rmm-muted mt-2">{{ updNote }}</p>
+      </div>
+    </section>
+
     <section class="card">
       <div class="card-header">
         <input v-model="filter" class="input" style="max-width: 18rem" placeholder="Suchen (Name, Standort, OS, IP)" />
@@ -162,11 +204,11 @@
       <div class="rmm-table-wrap">
         <table class="table table-clickable">
           <thead>
-            <tr><th></th><th>Rechner</th><th>Standort</th><th>System</th><th>CPU</th><th>RAM</th><th>Platte</th><th>Zuletzt</th></tr>
+            <tr><th></th><th>Rechner</th><th>Standort</th><th>System</th><th>Agent</th><th>CPU</th><th>RAM</th><th>Platte</th><th>Zuletzt</th></tr>
           </thead>
           <tbody>
             <tr v-if="!shown.length">
-              <td colspan="8" class="rmm-muted" style="text-align:center; padding: 2rem">
+              <td colspan="9" class="rmm-muted" style="text-align:center; padding: 2rem">
                 {{ loading ? 'Lade …' : 'Noch keine Rechner. Über „Agent hinzufügen“ den ersten anbinden.' }}
               </td>
             </tr>
@@ -179,6 +221,12 @@
               </td>
               <td>{{ a.site }}</td>
               <td>{{ a.os || PLATFORM_LABEL[a.platform] || '–' }}</td>
+              <td>
+                {{ a.version || '–' }}
+                <span v-if="updOf(a) && !['current', 'unchanged', 'unknown'].includes(updOf(a).status)"
+                      class="badge" :class="UPD_BADGE[updOf(a).status] || 'badge-neutral'"
+                      :title="updOf(a).error || ''">{{ updOf(a).label }}</span>
+              </td>
               <td :class="loadClass(a.last_cpu)">{{ fmtPct(a.last_cpu) }}</td>
               <td :class="loadClass(a.last_mem)">{{ fmtPct(a.last_mem) }}</td>
               <td :class="loadClass(a.last_disk)">{{ fmtPct(a.last_disk) }}</td>
@@ -208,6 +256,45 @@ const key = ref('')
 const keyBusy = ref(false)
 const keyNote = ref('')
 const copied = ref('')
+const upd = ref(null)
+const updCfg = ref({ auto: true, only_changed: true, batch: 5, window: { enabled: false, start: '22:00', end: '05:00' } })
+const updBusy = ref(false)
+const updNote = ref('')
+const UPD_LABEL = { current: 'aktuell', unchanged: 'aktuell (Agent unverändert)', outdated: 'Update verfügbar',
+  queued: 'eingereiht', running: 'läuft', restarting: 'startet neu', failed: 'fehlgeschlagen',
+  unsupported: 'über DSM-Paket', unknown: 'Version unbekannt' }
+const UPD_BADGE = { current: 'badge-success', unchanged: 'badge-success', outdated: 'badge-warning',
+  queued: 'badge-primary', running: 'badge-primary', restarting: 'badge-primary', failed: 'badge-danger' }
+const updByUid = computed(() => Object.fromEntries((upd.value?.agents || []).map(r => [r.agent_uid, r])))
+const updOf = a => updByUid.value[a.agent_uid]
+
+async function loadUpd() {
+  try {
+    upd.value = await auth.api('/api/agent-update')
+    updCfg.value = JSON.parse(JSON.stringify(upd.value.config))
+  } catch { upd.value = null }
+}
+async function saveUpd() {
+  try {
+    await auth.api('/api/agent-update/config', { method: 'PUT', body: updCfg.value })
+    updNote.value = 'Gespeichert.'
+    await loadUpd()
+  } catch (e) { updNote.value = 'Nicht gespeichert: ' + e.message }
+}
+async function updateAll() {
+  updBusy.value = true
+  try {
+    const r = await auth.api('/api/agent-update/all', { method: 'POST', body: {} })
+    updNote.value = `Angestoßen: ${r.started.length}` + (r.skipped.length
+      ? ` · übersprungen: ${r.skipped.map(x => `${x.hostname} (${x.reason})`).join(', ')}` : '')
+    await loadUpd()
+  } catch (e) { updNote.value = e.message } finally { updBusy.value = false }
+}
+async function resumeUpdates() {
+  updBusy.value = true
+  try { await auth.api('/api/agent-update/resume', { method: 'POST' }); await loadUpd() }
+  catch (e) { updNote.value = e.message } finally { updBusy.value = false }
+}
 const INVITE_DAYS = 7
 const INVITE_USES = 25
 let timer = null
@@ -389,7 +476,7 @@ async function load() {
   }
 }
 
-onMounted(() => { load(); timer = setInterval(load, 30000) })
+onMounted(() => { load(); loadUpd(); timer = setInterval(() => { load(); loadUpd() }, 30000) })
 onUnmounted(() => clearInterval(timer))
 </script>
 
@@ -398,6 +485,7 @@ onUnmounted(() => clearInterval(timer))
 .agent-key label { display: flex; flex-direction: column; gap: .25rem; min-width: 16rem; }
 .cmd-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .cmd-pre { cursor: copy; }
+.upd-counts { display: flex; flex-wrap: wrap; gap: .4rem; }
 .cmd-pre:hover { border-color: var(--color-primary); }
 .pol-check { flex-direction: row !important; align-items: center; gap: .5rem !important; }
 </style>

@@ -2,11 +2,21 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.18.0 — OpenRouter
+## 0.19.0 — OpenRouter
 
 ### Changed
 - **KI-Auswertung:** Anbieter *OpenRouter* erscheint über den Katalog des Backends (Schlüssel, Modellliste mit Preisen).
 - **Update-Quellen → Websuche:** „über die KI“ nennt jetzt Claude und OpenRouter.
+
+## 0.18.0 — Grundpatches, NAS nach Stufe, Agent-Update
+
+### Added
+- **RMM → Rechner:** Karte *Agent-Update* (Zielversion, Zustände, automatisch an/aus, nur bei Änderungen, Gruppengröße, Zeitfenster, *veraltete jetzt aktualisieren*, *Automatik fortsetzen*) und Spalte *Agent* mit Version und Zustand. Detailseite: Zustand und Knopf *Agent aktualisieren*.
+- **NAS-Detail:** Update-Plan mit Stufe, *Freigeben* / *Alle freigeben*, Ergebnis des Dienste-Checks je Auftrag; Automatik „nach Stufe installieren“, Dienste-Check, Prüfzeit, „nach Fehlschlag Freigabe“. Liste: Abzeichen *Freigabe nötig*.
+- **Patch-Richtlinien:** *Grundpatches auch vor der Bestätigung der Systemliste*.
+
+### Changed
+- Stufe *Normal* heißt *Grundpatch* („läuft immer von selbst – keine Freigabe“).
 
 ## 0.17.0 — Autopilot und Patch-Richtlinien
 

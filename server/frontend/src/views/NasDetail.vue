@@ -119,6 +119,38 @@
         </div>
         <div class="card-body space-y-3">
           <p v-for="(e, k) in upd.errors || {}" :key="k" class="rmm-note is-error">{{ k }}: {{ e }}</p>
+          <!-- Stufen: was laeuft von selbst, was braucht eine Freigabe (app/nasplan.py) -->
+          <div v-if="plan.length" class="rmm-table-wrap">
+            <table class="table">
+              <thead><tr><th>Update</th><th>Stufe</th><th>Was passiert</th><th v-if="auth.isAdmin"></th></tr></thead>
+              <tbody>
+                <tr v-for="i in plan" :key="i.key">
+                  <td><span class="rmm-muted">{{ AREA[i.area] }}</span> <strong>{{ i.name }}</strong>
+                    <div class="rmm-muted rmm-code">{{ i.installed || '–' }} → {{ i.available }}</div></td>
+                  <td><span class="badge" :class="TIER_BADGE[i.tier]">{{ i.tier_label }}</span></td>
+                  <td>
+                    <span v-if="i.mode === 'off'" class="rmm-muted">Automatik aus</span>
+                    <span v-else-if="i.mode === 'notify'" class="rmm-muted">nur melden</span>
+                    <span v-else-if="i.needs_approval && !i.approved" class="badge badge-warning">Freigabe nötig</span>
+                    <span v-else-if="i.approved" class="badge badge-success">freigegeben – im nächsten Fenster</span>
+                    <span v-else class="badge badge-neutral">läuft im nächsten Fenster von selbst</span>
+                    <div class="rmm-muted">{{ i.reason }}</div>
+                    <div v-if="verified[i.key]" class="rmm-muted">zuletzt bestätigt: {{ verified[i.key].version }} ({{ fmtAgo(verified[i.key].at) }})</div>
+                  </td>
+                  <td v-if="auth.isAdmin"><button v-if="i.needs_approval && !i.approved && i.mode !== 'off'" class="btn btn-secondary btn-sm"
+                    :disabled="busy" @click="approve([i.key])">Freigeben</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="auth.isAdmin && waiting.length > 1" class="rmm-actions">
+            <button class="btn btn-primary btn-sm" :disabled="busy" @click="approve(waiting.map(i => i.key))">Alle {{ waiting.length }} freigeben</button>
+          </div>
+          <p class="rmm-muted"><strong>Grundpatch</strong> (Pakete, kleine DSM-Updates, gewöhnliche Container) und
+            <strong>Wichtig</strong> (neue Unterversion der Firmware) laufen im Wartungsfenster von selbst;
+            <strong>Kritisch</strong> (Hauptversion, Datenbank-/Webserver-/Anmelde-Container) nie ohne Freigabe. Nach jedem
+            Update prüft RIMPERIO, ob alle Pakete, Container und Volumes wieder laufen wie vorher – erst dann gilt es als
+            bestätigt. Schlägt das fehl, braucht das nächste Update desselben Teils eine Freigabe.</p>
           <div class="nd-way">
             <div>
               <strong>{{ n.vendor === 'synology' ? 'DSM' : 'Firmware' }}</strong>
@@ -237,35 +269,42 @@
       <section class="card">
         <div class="card-header"><h2 class="card-title">Automatik & Wartungsfenster</h2></div>
         <div class="card-body rmm-form">
-          <label>DSM-Updates
+          <label>{{ n.vendor === 'synology' ? 'DSM-Updates' : 'Firmware-Updates' }}
             <select v-model="autoForm.dsm" class="select" :disabled="!auth.isAdmin">
-              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">im Fenster installieren</option>
+              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">nach Stufe installieren</option>
             </select></label>
           <label>Paket-Updates
             <select v-model="autoForm.packages" class="select" :disabled="!auth.isAdmin">
-              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">im Fenster installieren</option>
+              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">nach Stufe installieren</option>
             </select></label>
           <label v-if="['synology', 'truenas'].includes(n.vendor)">Container-Updates
             <select v-model="autoForm.containers" class="select" :disabled="!auth.isAdmin">
-              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">im Fenster installieren</option>
+              <option value="off">aus</option><option value="notify">nur melden</option><option value="auto">nach Stufe installieren</option>
             </select></label>
+          <label class="pol-check is-wide"><input v-model="autoForm.service_check" type="checkbox" :disabled="!auth.isAdmin" />
+            Dienste-Check nach jedem Update: laufen alle Pakete, Container und Volumes wieder wie vorher?</label>
+          <label v-if="autoForm.service_check">Warten auf den Start (Minuten, nach DSM-Neustart das Dreifache)
+            <input v-model.number="autoForm.check_minutes" type="number" min="1" max="60" class="input" :disabled="!auth.isAdmin" /></label>
+          <label class="pol-check is-wide"><input v-model="autoForm.escalate_failed" type="checkbox" :disabled="!auth.isAdmin" />
+            nach einem Fehlschlag (auch Dienste-Check) braucht das nächste Update desselben Teils eine Freigabe</label>
           <div class="is-wide nd-days">
             <span class="rmm-muted">Tage:</span>
             <label v-for="(dn, i) in DAYS" :key="i" class="pol-check"><input v-model="autoForm.days" type="checkbox" :value="i" :disabled="!auth.isAdmin" /> {{ dn }}</label>
           </div>
           <label>Beginn<input v-model="autoForm.start" type="time" class="input" :disabled="!auth.isAdmin" /></label>
           <label>Dauer (Minuten)<input v-model.number="autoForm.duration_min" type="number" min="30" class="input" :disabled="!auth.isAdmin" /></label>
-          <label class="pol-check"><input v-model="autoForm.dsm_major" type="checkbox" :disabled="!auth.isAdmin" /> auch Hauptversionen automatisch (nicht empfohlen)</label>
+          <label class="pol-check"><input v-model="autoForm.dsm_major" type="checkbox" :disabled="!auth.isAdmin" /> auch Hauptversionen automatisch (nicht empfohlen – sonst „Kritisch“)</label>
           <label class="pol-check"><input v-model="autoForm.backup_config_first" type="checkbox" :disabled="!auth.isAdmin" /> vorher Konfiguration sichern (Backup-Auftrag „NAS-Konfiguration“)</label>
-          <label class="is-wide">Pakete nie automatisch (IDs, Komma)<input v-model="excludeText" class="input" placeholder="z. B. Docker, SynologyDrive" :disabled="!auth.isAdmin" /></label>
+          <label class="is-wide">Pakete nie automatisch – immer mit Freigabe (IDs, Komma)<input v-model="excludeText" class="input" placeholder="z. B. Docker, SynologyDrive" :disabled="!auth.isAdmin" /></label>
           <template v-if="['synology', 'truenas'].includes(n.vendor)">
-            <label class="is-wide">Container nie automatisch (Namen, Komma)<input v-model="ctExcludeText" class="input" placeholder="z. B. plex, homeassistant" :disabled="!auth.isAdmin" /></label>
+            <label class="is-wide">Container nie automatisch – immer mit Freigabe (Namen, Komma)<input v-model="ctExcludeText" class="input" placeholder="z. B. plex, homeassistant" :disabled="!auth.isAdmin" /></label>
             <label v-if="n.vendor === 'synology'" class="pol-check is-wide"><input v-model="autoForm.container_recreate" type="checkbox" :disabled="!auth.isAdmin" />
               einzelne Container (ohne Projekt) neu erzeugen, falls Container Manager das nicht selbst kann: Einstellungen
               exportieren, löschen, neu anlegen – Daten in eingebundenen Ordnern bleiben</label>
           </template>
           <p class="is-wide rmm-muted">Reihenfolge im Fenster: zuerst Pakete, dann Container, danach DSM. Nach einem DSM-Update wartet RIMPERIO
-            den Neustart ab und prüft die Version. Ergebnis als Meldung (auch in der App).</p>
+            den Neustart ab, prüft die Version und danach die Dienste. Gemeldet wird nur, was eine Freigabe braucht oder schiefging
+            (auch in der App) – „nur melden“ meldet jedes neue Update.</p>
           <div v-if="auth.isAdmin" class="is-wide rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy" @click="saveAuto">Speichern</button></div>
         </div>
       </section>
@@ -358,7 +397,9 @@
                 <td>{{ fmtTime(j.started_at) }}<div class="rmm-muted">{{ j.created_by }} · {{ j.trigger === 'schedule' ? 'Zeitplan' : 'von Hand' }}</div></td>
                 <td>{{ JOB[j.kind] || j.kind }}</td>
                 <td><span class="badge" :class="j.status === 'done' ? 'badge-success' : j.status === 'error' ? 'badge-danger' : 'badge-primary'">{{ j.status === 'done' ? 'fertig' : j.status === 'error' ? 'Fehler' : 'läuft' }}</span>
-                  <div v-if="j.error" class="rmm-muted" style="color:var(--color-danger)">{{ j.error }}</div></td>
+                  <div v-if="j.error" class="rmm-muted" style="color:var(--color-danger)">{{ j.error }}</div>
+                  <div v-for="r in j.target?.results || []" :key="r.key" class="rmm-muted">
+                    {{ r.ok ? (r.checked ? '✓ bestätigt' : '✓') : '✗' }} {{ r.name }} {{ r.to }}<span v-if="!r.ok && r.problems?.length"> – {{ r.problems.slice(0, 2).join('; ') }}</span></div></td>
                 <td><details><summary class="rmm-muted" style="cursor:pointer">{{ (j.log || []).length }} Zeilen</summary>
                   <pre class="rmm-pre">{{ (j.log || []).map(l => l.at.slice(11, 19) + '  ' + l.text).join('\n') }}</pre></details></td>
               </tr>
@@ -482,6 +523,19 @@ const upd = computed(() => d.value?.updates || {})
 const auto = computed(() => d.value?.automation || {})
 const ct = computed(() => st.value.containers || {})
 const ctUpdates = computed(() => (ct.value.items || []).filter(c => c.update && !c.package))
+const plan = computed(() => d.value?.update_plan || [])
+const waiting = computed(() => plan.value.filter(i => i.needs_approval && !i.approved && i.mode !== 'off'))
+const verified = computed(() => d.value?.update_results?.verified || {})
+const AREA = { packages: 'Paket', containers: 'Container', dsm: 'Firmware' }
+const TIER_BADGE = { normal: 'badge-neutral', important: 'badge-primary', critical: 'badge-danger' }
+
+async function approve(keys) {
+  await guard(async () => {
+    const r = await auth.api(`/api/nas/${n.value.id}/approve`, { method: 'POST', body: { keys } })
+    notice.value = r.approved.length ? `${r.approved.length} Update(s) freigegeben – sie laufen im nächsten Wartungsfenster, mit Dienste-Check.` : 'Nichts freizugeben.'
+    await loadData()
+  })
+}
 
 function fmtBytes(v) {
   if (v == null || isNaN(v)) return '–'

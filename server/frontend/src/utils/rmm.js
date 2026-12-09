@@ -134,7 +134,7 @@ export const PATCH_STATUS = {
 
 // Stufe: wie viel Mensch ein Update braucht; Dringlichkeit: wie schnell es drauf muss.
 export const TIER = {
-  normal: ['badge-neutral', 'Normal', 'läuft immer von selbst'],
+  normal: ['badge-neutral', 'Grundpatch', 'läuft immer von selbst – keine Freigabe'],
   important: ['badge-warning', 'Wichtig', 'läuft von selbst – Freigabe nur, wenn es Fehler auslösen könnte'],
   critical: ['badge-danger', 'Kritisch', 'nie ohne Freigabe'],
 }
