@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import dsmpackage, journal, nas, relay, tenancy, tokens, vault
+from .. import dsmpackage, journal, nas, nasplan, relay, tenancy, tokens, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Agent, NasDevice, NasJob, User
@@ -78,6 +78,10 @@ class UpdateIn(BaseModel):
     packages: Optional[List[str]] = None
     containers: Optional[List[str]] = Field(default=None, description="what=containers: Namen (leer = alle mit Update)")
     confirm: str = Field(default="", description="Bei DSM-Update: 'UPDATE'")
+
+
+class ApproveIn(BaseModel):
+    keys: List[str] = Field(default_factory=list, description="Schlüssel aus update_plan (leer = alle, die warten)")
 
 
 class ContainerActionIn(BaseModel):
@@ -301,10 +305,19 @@ def _job(j: NasJob) -> dict:
 async def update(nas_id: int, data: NasIn, db: AsyncSession = Depends(get_db),
                  user: User = Depends(get_current_admin)) -> dict:
     n = await _get(db, nas_id)
-    auto = {**nas.DEFAULT_AUTOMATION, **(n.automation or {}), **data.automation}
-    for k in ("dsm", "packages", "containers"):
-        if auto.get(k) not in ("off", "notify", "auto"):
+    auto = {**nasplan.effective(n.automation), **data.automation}
+    for k in nasplan.AREAS:
+        if auto.get(k) not in nasplan.AREA_MODES:
             raise HTTPException(status_code=422, detail=f"automation.{k}: off, notify oder auto")
+    auto["rev"] = nasplan.AUTOMATION_REV
+    auto["service_check"] = bool(auto.get("service_check", True))
+    auto["escalate_failed"] = bool(auto.get("escalate_failed", True))
+    auto["dsm_major"] = bool(auto.get("dsm_major"))
+    try:
+        auto["check_minutes"] = max(1, min(int(auto.get("check_minutes") or 5), 60))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="automation.check_minutes: Minuten (1–60)")
+    auto["exclude"] = [str(x).strip() for x in auto.get("exclude") or [] if str(x).strip()]
     auto["container_exclude"] = [str(x).strip() for x in auto.get("container_exclude") or [] if str(x).strip()]
     auto["container_recreate"] = bool(auto.get("container_recreate"))
     auto["days"] = sorted({int(d) for d in auto.get("days") or [] if 0 <= int(d) <= 6})
@@ -374,6 +387,16 @@ async def run_update(nas_id: int, data: UpdateIn, db: AsyncSession = Depends(get
     journal.fire(category="rmm", event="nas.update.start", actor=user.username,
                  message=f"{label} auf NAS „{n.name}“ gestartet.")
     return {"job_id": job_id}
+
+
+@router.post("/{nas_id}/approve")
+async def approve(nas_id: int, data: ApproveIn, db: AsyncSession = Depends(get_db),
+                  user: User = Depends(get_current_admin)) -> dict:
+    """Updates freigeben, die nicht von selbst laufen (Kritisch, nach einem
+    Fehlschlag): Sie laufen im nächsten Wartungsfenster – mit Dienste-Check."""
+    n = await _get(db, nas_id)
+    done = await nas.approve(db, n, data.keys, user.username)
+    return {"approved": done, "update_plan": nas.update_plan(n)}
 
 
 # -----------------------------------------------------------------------------

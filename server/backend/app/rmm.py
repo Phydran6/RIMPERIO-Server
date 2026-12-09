@@ -318,7 +318,7 @@ async def raise_alert(db: AsyncSession, agent: Agent, kind: str, severity: str, 
     await alerts.dispatch(_event(kind), f"RIMPERIO: {agent.hostname}", message, level=level,
                           key=f"rmm:{agent.id}:{kind}",
                           detail={"agent_uid": agent.agent_uid, "hostname": agent.hostname,
-                                  "kind": kind, "severity": severity})
+                                  "kind": kind, "severity": severity, "link": f"/rmm/agents/{agent.agent_uid}"})
 
 
 async def resolve_alert(db: AsyncSession, agent: Agent, kind: str, quiet: bool = False) -> None:
@@ -334,7 +334,9 @@ async def resolve_alert(db: AsyncSession, agent: Agent, kind: str, quiet: bool =
         return
     await alerts.dispatch("recovered", f"RIMPERIO: {agent.hostname}",
                           f"Behoben: {existing.message}", level="info",
-                          key=f"rmm:{agent.id}:{kind}:ok")
+                          key=f"rmm:{agent.id}:{kind}:ok",
+                          detail={"agent_uid": agent.agent_uid, "hostname": agent.hostname,
+                                  "link": f"/rmm/agents/{agent.agent_uid}"})
 
 
 async def evaluate_thresholds(db: AsyncSession, agent: Agent, cpu: float, mem: float,

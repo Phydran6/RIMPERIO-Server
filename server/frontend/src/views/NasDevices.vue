@@ -60,6 +60,7 @@
             <span v-if="n.updates_summary.dsm" class="badge badge-warning">DSM {{ n.updates_summary.dsm }}</span>
             <span v-if="n.updates_summary.packages" class="badge badge-primary">{{ n.updates_summary.packages }} Pakete</span>
             <span v-if="n.updates_summary.containers" class="badge badge-primary">{{ n.updates_summary.containers }} Container</span>
+            <span v-if="n.updates_summary.needs_approval" class="badge badge-danger">{{ n.updates_summary.needs_approval }} Freigabe nötig</span>
             <span v-if="!n.updates_summary.dsm && !n.updates_summary.packages && !n.updates_summary.containers" class="rmm-muted">{{ n.updates_summary.checked_at ? 'aktuell' : 'ungeprüft' }}</span>
           </dd></div>
           <div><dt>Zuletzt</dt><dd>{{ fmtAgo(n.last_ok_at) }}<span v-if="n.temperature" class="rmm-muted"> · {{ n.temperature }} °C</span></dd></div>

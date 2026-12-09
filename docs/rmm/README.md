@@ -33,7 +33,8 @@ SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.
 
 | Seite | Inhalt |
 |---|---|
-| **Rechner** | Liste mit Status, Standort, System, CPU/RAM/Platte; Detail mit Befehlen, Skripten, Patches, Checks, Platten/Prozessen und Inventur |
+| **Rechner** | Liste mit Status, Standort, System, Agent-Version, CPU/RAM/Platte; Detail mit Befehlen, Skripten, Patches, Checks, Platten/Prozessen und Inventur |
+| **Agent-Update** (auf *Rechner*) | Agents auf die Version des Servers bringen – von Hand (je Rechner, alle veralteten) oder **automatisch** (Standard an; Vorreiter, dann Gruppen; optional Zeitfenster und nur bei Änderungen am Agent). Linux über das Hilfsskript, Windows per MSI/Programmdatei, jeweils mit Prüfsumme; fertig, wenn sich der Agent mit der neuen Version meldet. Auch in der App (*Mehr → Agent-Update*). Linux-Agents vor 0.18.0 einmal mit dem Installer aktualisieren |
 | **Skripte** | Bibliothek (PowerShell, cmd, bash, sh), Ausführung je Rechner |
 | **Checks** | Prüfungen, die der Agent selbst im Takt ausführt: CPU, RAM, Platte, Dienst, Port, Ping, Skript (Exit-Code) – global, je Standort oder je Rechner |
 | **NAS** | Synology DSM und TrueNAS über HTTPS – Zustand, Updates, SNMP, Hyper Backup; an anderen Standorten über einen Agent dort (auch als Paket „RIMPERIO Agent“ auf dem NAS) – siehe [NAS und Spezialsysteme](nas.md) |
@@ -54,8 +55,9 @@ Lesen darf jeder angemeldete Benutzer, **Eingriffe nur Administratoren**. Jeder 
 Alarme gehen über dasselbe Meldesystem wie alles andere: *Benachrichtigungen* (Mail,
 Telegram, Webhook/n8n). Je Art ein- und ausschaltbar: *Rechner offline*, *über Schwelle*,
 *Check fehlgeschlagen*, *Updates verfügbar*, *Freigabe nötig*, *Patch-Lauf fehlgeschlagen/
-erfolgreich*, *SNMP-Gerät meldet ein Problem*; bei Behebung kommt eine Entwarnung.
-Freigaben und Fehlschläge stehen zusätzlich im **Eingang** (Glocke oben rechts, App).
+erfolgreich*, *Agent-Update fehlgeschlagen*, *SNMP-Gerät meldet ein Problem*; bei Behebung kommt eine Entwarnung.
+Freigaben und Fehlschläge stehen zusätzlich im **Eingang** (Glocke oben rechts, App). Jede Meldung nennt ihr
+Ziel (`target`: Rechner, NAS, FRITZ!Box, Patch-Lauf …) – in der App führt Antippen direkt dorthin.
 
 ## Sicherung
 

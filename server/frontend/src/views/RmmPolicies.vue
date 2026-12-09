@@ -99,9 +99,11 @@
             (CISA KEV) sind immer „sofort“; die KI darf die Dringlichkeit anheben, nie senken.</p>
           <div class="pol-grid">
             <div class="pol-box">
-              <h3><span class="badge" :class="TIER.normal[0]">Normal</span></h3>
-              <p class="rmm-muted">{{ TIER.normal[2] }} – ohne Rückfrage.</p>
-              <label class="pol-check"><input v-model="s.tiers.normal.escalate" type="checkbox" /> bei erkanntem Risiko (KI: hoch, anderswo fehlgeschlagen) wie „Wichtig“ behandeln</label>
+              <h3><span class="badge" :class="TIER.normal[0]">Grundpatch</span></h3>
+              <p class="rmm-muted">{{ TIER.normal[2] }}, wartet nicht auf die KI – Virendefinitionen, die monatlichen
+                Sicherheits- und kritischen Windows-Updates, Sicherheitsupdates gewöhnlicher Linux-Pakete, Zeitzonen,
+                Zertifikate, gewöhnliche Container.</p>
+              <label class="pol-check"><input v-model="s.tiers.normal.escalate" type="checkbox" /> ist dasselbe Update auf einem anderen Rechner fehlgeschlagen: wie „Wichtig“ behandeln</label>
             </div>
             <div class="pol-box">
               <h3><span class="badge" :class="TIER.important[0]">Wichtig</span></h3>
@@ -230,6 +232,7 @@
           <router-link to="/rmm/patches?tab=systems" class="btn btn-ghost btn-sm">Systeme →</router-link></div>
         <div class="card-body rmm-form">
           <label class="pol-check"><input v-model="s.systems.require_confirmation" type="checkbox" /> Updates erst nach bestätigter Systemliste</label>
+          <label v-if="s.systems.require_confirmation" class="pol-check"><input v-model="s.systems.baseline_first" type="checkbox" /> Grundpatches schon vorher (geprüft wird dann gegen den Zustand vor dem Update)</label>
           <label class="pol-check"><input v-model="s.systems.check_before_delete" type="checkbox" /> Sicherung erst löschen, wenn alle Systeme laufen</label>
           <div class="is-wide rmm-muted">Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden Gäste. Die Liste wird einmal bestätigt und nach jedem Update sowie vor dem Löschen der Sicherung geprüft.</div>
         </div>

@@ -299,7 +299,7 @@ class AutomationTest(unittest.TestCase):
         s = nas._upd_summary({"containers": [{"name": "plex"}], "packages": []})
         self.assertEqual(s["containers"], 1)
         self.assertIn("containers", nas.DEFAULT_AUTOMATION)
-        self.assertEqual(nas.DEFAULT_AUTOMATION["containers"], "notify")
+        self.assertEqual(nas.DEFAULT_AUTOMATION["containers"], "auto")   # ab 0.17.0 nach Stufe
         self.assertFalse(nas.DEFAULT_AUTOMATION["container_recreate"])
 
 

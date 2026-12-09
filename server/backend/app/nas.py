@@ -75,27 +75,15 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import journal, nascontainers, relay, vault
+from . import journal, nascontainers, nasplan, relay, vault
 from .models import (Agent, DiscoveredDevice, NasDevice, NasJob, SnmpCredential, SnmpDevice)
 
 logger = logging.getLogger("rimperio.nas")
 
 VENDOR_LABELS = {"synology": "Synology DSM", "truenas": "TrueNAS", "qnap": "QNAP QTS", "generic": "Weboberfläche"}
 PROBE_PORTS = ((5001, "https"), (5000, "http"), (443, "https"), (80, "http"))
-DEFAULT_AUTOMATION: Dict[str, Any] = {
-    "dsm": "notify",            # off | notify | auto
-    "packages": "notify",       # off | notify | auto
-    "dsm_major": False,         # Hauptversionen (7.2 -> 8.0) nie automatisch
-    "days": [6],                # 0 = Montag … 6 = Sonntag
-    "start": "03:00",
-    "duration_min": 180,
-    "tz": "Europe/Berlin",
-    "exclude": [],              # Paket-IDs, die nie automatisch aktualisiert werden
-    "containers": "notify",     # off | notify | auto - Container-Images (Container Manager, TrueNAS-Apps)
-    "container_exclude": [],    # Container-/App-Namen, die nie automatisch aktualisiert werden
-    "container_recreate": False,  # Synology: einzelne Container (ohne Projekt) loeschen und neu anlegen
-    "backup_config_first": True,
-}
+# Automatik und Stufen der Updates: app/nasplan.py
+DEFAULT_AUTOMATION: Dict[str, Any] = nasplan.DEFAULT_AUTOMATION
 UPDATE_CHECK_HOURS = 12
 
 # Raspberry-Pi-Hersteller-Kennungen (MAC-OUI): Raspberry Pi Foundation / Trading.
@@ -962,12 +950,16 @@ def public(nas: NasDevice, detail: bool = False) -> dict:
            "serial": nas.serial, "firmware": nas.firmware, "secret_id": nas.secret_id,
            "snmp_device_id": nas.snmp_device_id, "poll_interval_sec": nas.poll_interval_sec,
            "last_poll_at": _iso(nas.last_poll_at), "last_ok_at": _iso(nas.last_ok_at), "last_error": nas.last_error,
-           "problems": st.get("problems", []), "automation": {**DEFAULT_AUTOMATION, **(nas.automation or {})},
-           "updates_summary": _upd_summary(nas.updates or {}),
+           "problems": st.get("problems", []), "automation": nasplan.effective(nas.automation),
+           "updates_summary": _upd_summary(nas.updates or {}, update_plan(nas)),
            "url": base_url(nas.scheme, nas.host, nas.port),
            "via_agent_id": nas.via_agent_id, "relay": relay.status(nas.via_agent_id) if nas.via_agent_id else None}
     if detail:
-        out.update({"state": st, "checks": nas.checks or [], "updates": nas.updates or {}})
+        out.update({"state": {k: v for k, v in st.items() if not k.startswith("_upd_")}, "checks": nas.checks or [],
+                    "updates": nas.updates or {}, "update_plan": update_plan(nas),
+                    "update_results": {"verified": st.get("_upd_verified") or {}, "failed": st.get("_upd_failed") or {}},
+                    "tiers": [{"key": k, "label": nasplan.TIER_LABEL[k], "hint": nasplan.TIER_HINT[k]}
+                              for k in nasplan.TIERS]})
     else:
         vols = st.get("volumes") or []
         out["volumes"] = [{"name": v.get("name"), "percent": v.get("percent"), "status": v.get("status")} for v in vols]
@@ -976,10 +968,18 @@ def public(nas: NasDevice, detail: bool = False) -> dict:
     return out
 
 
-def _upd_summary(u: dict) -> dict:
+def update_plan(nas: NasDevice) -> List[dict]:
+    """Anstehende Updates mit Stufe und Freigabebedarf (app/nasplan.py)."""
+    return nasplan.plan(nas.updates, nasplan.effective(nas.automation), nas.state, nas.firmware or "", nas.vendor)
+
+
+def _upd_summary(u: dict, plan: Optional[List[dict]] = None) -> dict:
     dsm = u.get("dsm") or {}
+    plan = plan or []
     return {"dsm": dsm.get("version") if dsm.get("available") else None,
             "packages": len(u.get("packages") or []), "containers": len(u.get("containers") or []),
+            "needs_approval": sum(1 for i in plan if i["needs_approval"] and not i["approved"]),
+            "automatic": sum(1 for i in plan if i["auto"]),
             "checked_at": u.get("checked_at")}
 
 
@@ -1061,6 +1061,10 @@ async def refresh(db: AsyncSession, nas: NasDevice, with_updates: bool = False) 
             problems.append({"level": "warning", "what": "cert", "text": f"Zertifikat läuft in {cert['days_left']} Tagen ab"})
             level = "warning" if level == "ok" else level
         st["problems"] = problems
+        # Was RIMPERIO selbst am NAS fuehrt (Ergebnisse, Freigaben, gemeldeter
+        # Stand), ueberlebt das Neulesen - sonst kaeme dieselbe Meldung bei
+        # jeder Abfrage neu.
+        st.update({k: v for k, v in (nas.state or {}).items() if k.startswith("_")})
         nas.state = st
         if st.get("containers", {}).get("supported"):
             nas.updates = {**(nas.updates or {}), "containers": nascontainers.pending(st["containers"])}
@@ -1103,7 +1107,7 @@ async def _notify_change(nas: NasDevice, old: str) -> None:
     elif rank.get(new, 0) == 0 and rank.get(old, 0) > 0:
         alerts.forget(f"nas:{nas.id}")
         await alerts.dispatch("recovered", f"RIMPERIO: NAS „{nas.name}“ wieder in Ordnung", "", level="info",
-                              key=f"nas-ok:{nas.id}", detail={"link": f"/devices/nas/{nas.id}"})
+                              key=f"nas-ok:{nas.id}", detail={"link": f"/devices/nas/{nas.id}", "nas_id": nas.id})
 
 
 # -----------------------------------------------------------------------------
@@ -1326,7 +1330,7 @@ async def connect(db: AsyncSession, *, actor: str, host: str, username: str, pas
         nas.vendor, nas.port, nas.scheme = vendor, info["port"], info["scheme"]
         nas.verify_tls, nas.secret_id, nas.site, nas.enabled = verify_tls, secret.id, site or "Standard", True
         nas.via_agent_id = via_agent_id
-        nas.automation = {**DEFAULT_AUTOMATION, **(nas.automation or {})}
+        nas.automation = nasplan.effective(nas.automation)
         disc = None if via_agent_id else (await db.execute(
             select(DiscoveredDevice).where(DiscoveredDevice.ip_address == host))).scalars().first()
         if disc:
@@ -1408,6 +1412,74 @@ async def run_update(nas_id: int, what: str, packages: Optional[List[str]], acto
     return job_id
 
 
+async def synology_snapshot(dsm: Synology) -> dict:
+    """Was laeuft gerade (Pakete, Container, Volumes)? Fuer den Dienste-Check."""
+    pk, _ = await dsm.try_call("SYNO.Core.Package", "list", additional=["status"]) \
+        if dsm.has("SYNO.Core.Package") else (None, None)
+    packages = [{"id": p.get("id"), "name": p.get("name") or p.get("id"),
+                 "status": (p.get("additional") or {}).get("status") or ""}
+                for p in ((pk or {}).get("packages") or []) if isinstance(p, dict)]
+    storage, _ = await dsm.try_call("SYNO.Storage.CGI.Storage", "load_info", version=1) \
+        if dsm.has("SYNO.Storage.CGI.Storage") else (None, None)
+    volumes = [{"id": v.get("id"), "status": v.get("status", "")}
+               for v in ((storage or {}).get("volumes") or []) if isinstance(v, dict)]
+    try:
+        cont = await nascontainers.synology_read(dsm)
+    except Exception:                                               # defensiv - ohne Container Manager
+        cont = None
+    if pk is None and storage is None:
+        raise NasError("Pakete und Speicher nicht lesbar.")
+    return nasplan.snapshot_from(packages, cont, volumes)
+
+
+async def truenas_snapshot(t: TrueNas) -> dict:
+    """TrueNAS: laufende Dienste, Pools und Apps."""
+    services: Dict[str, str] = {}
+    for svc in await t.req("GET", "/service") or []:
+        if isinstance(svc, dict) and svc.get("service"):
+            services[str(svc["service"])] = str(svc.get("state") or "")
+    volumes = [{"id": p.get("name") or p.get("id"), "status": "normal" if p.get("healthy") else (p.get("status") or "")}
+               for p in await t.req("GET", "/pool") or [] if isinstance(p, dict)]
+    try:
+        apps = await nascontainers.truenas_read(t)
+    except Exception:                                               # defensiv
+        apps = None
+    return nasplan.snapshot_from([], apps, volumes, services)
+
+
+async def _service_check(read, before: Optional[dict], log, minutes: float, focus: Optional[List[str]] = None,
+                         updated_containers: Optional[List[str]] = None) -> List[str]:
+    """Dienste-Check: so lange nachsehen, bis wieder alles laeuft, was vorher lief
+    (hoechstens ``minutes``). Leere Liste = bestanden."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(0.5, minutes) * 60
+    problems: List[str] = []
+    while True:
+        try:
+            after = await read()
+            problems = nasplan.compare(before, after, focus, updated_containers)
+        except (NasError, vault.VaultError) as exc:
+            problems = [f"Zustand nicht lesbar: {exc}"]
+        if not problems or loop.time() >= deadline:
+            return problems
+        await _wait(15)
+
+
+async def _synology_read_fresh(db: AsyncSession, nas: NasDevice) -> dict:
+    dsm = await synology_session(db, nas)
+    try:
+        return await synology_snapshot(dsm)
+    finally:
+        await dsm.__aexit__(None, None, None)
+
+
+def _check_log(log, label: str, problems: List[str]) -> None:
+    if problems:
+        log(f"{label}: Dienste-Check NICHT bestanden – " + "; ".join(problems[:6]))
+    else:
+        log(f"{label}: Dienste-Check bestanden – alles läuft wieder, Update bestätigt.")
+
+
 async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[str]]) -> None:
     from . import alerts
     from .database import async_session
@@ -1415,29 +1487,74 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
         nas = await db.get(NasDevice, nas_id)
         job = await db.get(NasJob, job_id)
         log = _logger(job)
+        auto = nasplan.effective(nas.automation)
+        check = bool(auto.get("service_check", True))
+        minutes = float(auto.get("check_minutes") or 5)
+        results: List[dict] = []                    # je Update: Schluessel, Version, ok, Probleme
         ok = False
+
+        def result(key: str, name: str, cur: str, new: str, good: bool, problems: List[str]) -> None:
+            results.append({"key": key, "name": name, "from": cur, "to": new, "ok": good,
+                            "checked": check, "problems": problems[:10]})
+
         try:
             if nas.vendor == "truenas":
                 cred = await vault.get(db, nas.secret_id)
                 t = TrueNas(base_url(nas.scheme, nas.host, nas.port), cred.get("password", ""), bool(nas.verify_tls),
-                        via_agent=nas.via_agent_id)
+                            via_agent=nas.via_agent_id)
+                new = ((nas.updates or {}).get("dsm") or {}).get("version", "")
                 try:
+                    before = None
+                    if check:
+                        try:
+                            before = await truenas_snapshot(t)
+                        except NasError as exc:
+                            log(f"Stand vor dem Update nicht lesbar ({exc}) – Dienste-Check nur eingeschränkt.")
                     log("TrueNAS-Update starten (mit Neustart)")
                     await t.req("POST", "/update/update", json={"reboot": True})
                 finally:
                     await t.close()
                 await _await_back(db, nas, log, old_version=nas.firmware)
+                problems: List[str] = []
+                if check:
+                    log("Dienste-Check nach dem Neustart …")
+
+                    async def read_truenas() -> dict:
+                        c = await vault.get(db, nas.secret_id)
+                        t2 = TrueNas(base_url(nas.scheme, nas.host, nas.port), c.get("password", ""),
+                                     bool(nas.verify_tls), via_agent=nas.via_agent_id)
+                        try:
+                            return await truenas_snapshot(t2)
+                        finally:
+                            await t2.close()
+                    problems = await _service_check(read_truenas, before, log, minutes * 3)
+                    _check_log(log, "Firmware", problems)
+                result(nasplan.key_of("dsm", "firmware"), "Firmware", nas.firmware or "", new, not problems, problems)
+                if problems:
+                    raise NasError("Update eingespielt, aber der Dienste-Check ist nicht bestanden: "
+                                   + "; ".join(problems[:4]))
                 ok = True
             elif nas.vendor != "synology":
                 raise NasError("Updates gehen nur bei Synology und TrueNAS.")
             else:
-                if (nas.automation or {}).get("backup_config_first", True):
+                if auto.get("backup_config_first", True):
                     await _config_backup_before(db, nas, log)
                 dsm = await synology_session(db, nas)
+                before: Optional[dict] = None
+                dsm_started = False
+                info: dict = {}
                 try:
                     upd = await synology_updates(dsm)
                     nas.updates = upd
                     await db.commit()
+                    if check:
+                        try:
+                            before = await synology_snapshot(dsm)
+                            log(f"Stand vor dem Update: {sum(1 for v in before['packages'].values() if v in nasplan.RUNNING)} "
+                                f"Pakete und {sum(1 for v in before['containers'].values() if v in nasplan.RUNNING)} "
+                                "Container laufen.")
+                        except NasError as exc:
+                            log(f"Stand vor dem Update nicht lesbar ({exc}) – Dienste-Check nur eingeschränkt.")
                     if what == "dsm":
                         info = upd.get("dsm") or {}
                         if not info.get("available"):
@@ -1446,32 +1563,71 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
                         else:
                             log(f"DSM {nas.firmware} → {info.get('version')}")
                             await synology_start_dsm_update(dsm, log)
+                            dsm_started = True
                     else:
                         todo = [p for p in upd.get("packages") or [] if not packages or p["id"] in packages]
                         if not todo:
                             log("Keine Paket-Updates (mehr) verfügbar.")
                         failed = []
                         for p in todo:
+                            key = nasplan.key_of("packages", p["id"])
                             try:
                                 await synology_update_package(dsm, p, log)
                             except NasError as exc:
                                 failed.append(p["id"])
                                 log(f"{p['id']}: FEHLER {exc}")
+                                result(key, p.get("name") or p["id"], p.get("installed", ""), p.get("available", ""),
+                                       False, [str(exc)])
+                                continue
+                            problems = []
+                            if check:
+                                log(f"{p['id']}: Dienste-Check …")
+                                problems = await _service_check(lambda: synology_snapshot(dsm), before, log, minutes,
+                                                                focus=[p["id"]])
+                                _check_log(log, p["id"], problems)
+                                # Der naechste Check misst am Stand danach - ein Fehler
+                                # dieses Pakets wird dem naechsten nicht angelastet.
+                                try:
+                                    before = await synology_snapshot(dsm)
+                                except NasError:
+                                    pass
+                            if problems:
+                                failed.append(p["id"])
+                            result(key, p.get("name") or p["id"], p.get("installed", ""), p.get("available", ""),
+                                   not problems, problems)
                         if failed:
-                            raise NasError(f"Nicht aktualisiert: {', '.join(failed)}")
+                            raise NasError(f"Nicht aktualisiert oder Dienste-Check nicht bestanden: {', '.join(failed)}")
                         ok = True
                 finally:
                     await dsm.__aexit__(None, None, None)
-                if what == "dsm" and not ok:
+                if what == "dsm" and dsm_started:
                     await _await_back(db, nas, log, old_version=nas.firmware)
+                    problems = []
+                    if check:
+                        log("Dienste-Check nach dem Neustart …")
+                        problems = await _service_check(lambda: _synology_read_fresh(db, nas), before, log, minutes * 3)
+                        _check_log(log, "DSM", problems)
+                    result(nasplan.key_of("dsm", "firmware"), "DSM", nas.firmware or "", info.get("version", ""),
+                           not problems, problems)
+                    if problems:
+                        raise NasError("DSM-Update eingespielt, aber der Dienste-Check ist nicht bestanden: "
+                                       + "; ".join(problems[:4]))
                     ok = True
             job.status = "done"
         except (NasError, vault.VaultError) as exc:
             log(f"Abgebrochen: {exc}")
             job.status, job.error = "error", str(exc)
+            if what == "dsm" and not any(r["key"].startswith("dsm:") for r in results):
+                new = ((nas.updates or {}).get("dsm") or {}).get("version", "")
+                result(nasplan.key_of("dsm", "firmware"), "Firmware", nas.firmware or "", new, False, [str(exc)])
         except Exception as exc:                                    # defensiv
             logger.exception("NAS-Update fehlgeschlagen")
             job.status, job.error = "error", str(exc)
+        job.target = {**(job.target or {}), "results": results, "service_check": check}
+        st = nas.state
+        for r in results:
+            st = nasplan.record_result(st, [(r["key"], r["to"])], r["ok"], "; ".join(r["problems"][:2]), job.id)
+        nas.state = st
         job.finished_at = datetime.utcnow()
         await db.commit()
         try:
@@ -1479,17 +1635,22 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
         except Exception:                                           # defensiv
             pass
         label = "DSM-Update" if what == "dsm" else "Paket-Updates"
+        verified = [r for r in results if r["ok"]]
+        summary = "\n".join(f"{'✓' if r['ok'] else '✗'} {r['name']} {r['to']}"
+                             + ("" if r["ok"] else f" – {'; '.join(r['problems'][:2])}") for r in results[:12])
         if job.status == "done":
-            await alerts.dispatch("nas_update", f"RIMPERIO: {label} auf „{nas.name}“ erledigt",
-                                  "\n".join(e["text"] for e in (job.log or [])[-6:]), level="info",
-                                  key=f"nas-upd:{job.id}", detail={"link": f"/devices/nas/{nas.id}"})
+            await alerts.dispatch("nas_update", f"RIMPERIO: {label} auf „{nas.name}“ erledigt und geprüft"
+                                  if check else f"RIMPERIO: {label} auf „{nas.name}“ erledigt",
+                                  summary or "\n".join(e["text"] for e in (job.log or [])[-6:]), level="info",
+                                  key=f"nas-upd:{job.id}", detail={"link": f"/devices/nas/{nas.id}", "nas_id": nas.id})
         else:
             await alerts.dispatch("nas_update_failed", f"RIMPERIO: {label} auf „{nas.name}“ fehlgeschlagen",
-                                  job.error or "", level="warning", key=f"nas-upd:{job.id}",
-                                  detail={"link": f"/devices/nas/{nas.id}"})
+                                  (summary + "\n\n" if summary else "") + (job.error or ""), level="warning",
+                                  key=f"nas-upd:{job.id}", detail={"link": f"/devices/nas/{nas.id}", "nas_id": nas.id})
         journal.fire(category="rmm", event=f"nas.{job.kind}", actor=job.created_by or "system",
                      level="info" if job.status == "done" else "warning", ok=job.status == "done",
-                     message=f"{label} auf NAS „{nas.name}“: {'erledigt' if job.status == 'done' else job.error}")
+                     message=f"{label} auf NAS „{nas.name}“: {'erledigt' if job.status == 'done' else job.error}"
+                             + (f" ({len(verified)} bestätigt)" if check and verified else ""))
 
 
 # -----------------------------------------------------------------------------
@@ -1535,7 +1696,19 @@ async def _execute_containers(nas_id: int, job_id: int, spec: dict) -> None:
         job = await db.get(NasJob, job_id)
         log = _logger(job)
         op = spec.get("op")
-        auto = {**DEFAULT_AUTOMATION, **(nas.automation or {})}
+        auto = nasplan.effective(nas.automation)
+        check = op == "update" and bool(auto.get("service_check", True))
+        minutes = float(auto.get("check_minutes") or 5)
+        results: List[dict] = []
+
+        def results_for(items: List[dict], failed: List[str], problems: List[str]) -> None:
+            for it in items:
+                bad = it["name"] in failed
+                results.append({"key": nasplan.key_of("containers", it["name"]), "name": it["name"],
+                                "from": it.get("version", ""),
+                                "to": it.get("available") or (it.get("remote_digest") or "")[:19] or "neues Image",
+                                "ok": not bad and not problems, "checked": check,
+                                "problems": (["Update fehlgeschlagen"] if bad else []) + problems[:10]})
 
         def keep(name: str, profile: Any) -> None:
             tgt = dict(job.target or {})
@@ -1558,10 +1731,24 @@ async def _execute_containers(nas_id: int, job_id: int, spec: dict) -> None:
                         items = _find_items(nas, spec.get("names") or [])
                         if not items:
                             log("Keine Container-Updates (mehr) verfügbar.")
+                        before = nasplan.snapshot_from([], cont, []) if check else None
                         failed = await nascontainers.synology_update(
                             dsm, items, projects, log, recreate_single=bool(auto.get("container_recreate")), keep=keep)
+                        problems: List[str] = []
+                        if check and items:
+                            log("Dienste-Check der Container …")
+
+                            async def read_ct() -> dict:
+                                return nasplan.snapshot_from([], await nascontainers.synology_read(dsm), [])
+                            problems = await _service_check(read_ct, before, log, minutes,
+                                                            updated_containers=[i["name"] for i in items])
+                            _check_log(log, "Container", problems)
+                        results_for(items, failed, problems)
                         if failed:
                             raise NasError(f"Nicht aktualisiert: {', '.join(failed)}")
+                        if problems:
+                            raise NasError("Container aktualisiert, aber der Dienste-Check ist nicht bestanden: "
+                                           + "; ".join(problems[:4]))
                     elif op == "action":
                         await nascontainers.synology_action(dsm, spec["name"], spec["action"], log)
                     elif op in ("project", "save"):
@@ -1589,9 +1776,23 @@ async def _execute_containers(nas_id: int, job_id: int, spec: dict) -> None:
                         items = _find_items(nas, spec.get("names") or [])
                         if not items:
                             log("Keine App-Updates (mehr) verfügbar.")
+                        before = nasplan.snapshot_from([], cont, []) if check else None
                         failed = await nascontainers.truenas_update(t, items, log)
+                        problems = []
+                        if check and items:
+                            log("Dienste-Check der Apps …")
+
+                            async def read_apps() -> dict:
+                                return nasplan.snapshot_from([], await nascontainers.truenas_read(t), [])
+                            problems = await _service_check(read_apps, before, log, minutes,
+                                                            updated_containers=[i["name"] for i in items])
+                            _check_log(log, "Apps", problems)
+                        results_for(items, failed, problems)
                         if failed:
                             raise NasError(f"Nicht aktualisiert: {', '.join(failed)}")
+                        if problems:
+                            raise NasError("Apps aktualisiert, aber der Dienste-Check ist nicht bestanden: "
+                                           + "; ".join(problems[:4]))
                     elif op == "action":
                         await nascontainers.truenas_action(t, spec["name"], spec["action"], log)
                     else:
@@ -1605,6 +1806,12 @@ async def _execute_containers(nas_id: int, job_id: int, spec: dict) -> None:
         except Exception as exc:                                    # defensiv
             logger.exception("NAS-Container-Vorgang fehlgeschlagen")
             job.status, job.error = "error", str(exc)
+        if op == "update":
+            job.target = {**(job.target or {}), "results": results, "service_check": check}
+            st = nas.state
+            for r in results:
+                st = nasplan.record_result(st, [(r["key"], r["to"])], r["ok"], "; ".join(r["problems"][:2]), job.id)
+            nas.state = st
         job.finished_at = datetime.utcnow()
         await db.commit()
         try:
@@ -1620,7 +1827,7 @@ async def _execute_containers(nas_id: int, job_id: int, spec: dict) -> None:
                                   f"RIMPERIO: {what} auf „{nas.name}“ {'erledigt' if ok else 'fehlgeschlagen'}",
                                   "\n".join(e["text"] for e in (job.log or [])[-6:]) if ok else (job.error or ""),
                                   level="info" if ok else "warning", key=f"nas-ct:{job.id}",
-                                  detail={"link": f"/devices/nas/{nas.id}"})
+                                  detail={"link": f"/devices/nas/{nas.id}", "nas_id": nas.id})
         journal.fire(category="rmm", event=f"nas.{job.kind}", actor=job.created_by or "system",
                      level="info" if ok else "warning", ok=ok,
                      message=f"{what} auf NAS „{nas.name}“: {'erledigt' if ok else job.error}")
@@ -1942,44 +2149,86 @@ async def tick() -> None:
 
 
 async def _automation(db: AsyncSession, nas: NasDevice, now: datetime) -> None:
-    from . import alerts
-    auto = {**DEFAULT_AUTOMATION, **(nas.automation or {})}
-    upd = nas.updates or {}
-    dsm = upd.get("dsm") or {}
-    pk = [p for p in upd.get("packages") or [] if p["id"] not in (auto.get("exclude") or [])]
-    ct = [c for c in upd.get("containers") or [] if c["name"] not in (auto.get("container_exclude") or [])] \
-        if auto.get("containers") != "off" else []
-    # Hinweis auf neue Updates (einmal je Version)
-    fp = f"{dsm.get('version') if dsm.get('available') else ''}|{','.join(sorted(p['id'] + p['available'] for p in pk))}"
-    if ct:
-        fp += "|" + ",".join(sorted(f"{c['name']}{c.get('digest') or c.get('available') or ''}" for c in ct))
-    modes = (auto["dsm"], auto["packages"], auto.get("containers", "notify"))
-    if fp.strip("|") and (nas.state or {}).get("_notified_updates") != fp and ("notify" in modes or "auto" in modes):
-        st = dict(nas.state or {})
-        st["_notified_updates"] = fp
+    """Je Takt: Freigaben anfragen (nur Kritisches und nach Fehlschlaegen),
+    „nur melden“ melden, im Wartungsfenster installieren, was nach Stufe darf."""
+    from . import alerts, notify
+    auto = nasplan.effective(nas.automation)
+    plan = [i for i in update_plan(nas) if i["mode"] != "off"]
+    st = dict(nas.state or {})
+
+    # 1. Freigaben: einmal je Stand eine Meldung (App, Glocke, Mail …) - mit Weg zum NAS.
+    waiting = [i for i in plan if i["needs_approval"] and not i["approved"]]
+    fp = nasplan.fingerprint(waiting)
+    if waiting and st.get("_approval_asked") != fp:
+        st["_approval_asked"] = fp
         nas.state = st
         await db.commit()
-        lines = ([f"DSM {dsm['version']}"] if dsm.get("available") else []) + [f"{p['name']} {p['available']}" for p in pk]
-        lines += [f"Container {c['name']} ({c.get('image') or c.get('available') or 'neues Image'})" for c in ct]
+        lines = [f"{i['name']} {i['available']} – {i['tier_label']}: {i['reason']}" for i in waiting[:10]]
+        await notify.push(db, category="nas", level="warning",
+                          title=f"NAS „{nas.name}“: {len(waiting)} Update(s) brauchen eine Freigabe",
+                          body="\n".join(lines), link=f"/devices/nas/{nas.id}", action="nas_approve",
+                          data={"nas_id": nas.id, "nas_name": nas.name, "keys": [i["key"] for i in waiting]},
+                          event="patch_approval", key=f"nas-approve:{nas.id}:{fp}",
+                          tenant_id=getattr(nas, "tenant_id", None))
+    elif not waiting and st.get("_approval_asked"):
+        st.pop("_approval_asked", None)
+        nas.state = st
+        await notify.resolve(db, action="nas_approve", match={"nas_id": nas.id}, commit=False)
+        await db.commit()
+
+    # 2. „Nur melden“: Hinweis auf neue Updates (einmal je Stand) - alles andere
+    #    laeuft nach Stufe und meldet sich erst mit dem Ergebnis.
+    only_notify = [i for i in plan if i["mode"] == "notify"]
+    fp2 = nasplan.fingerprint(only_notify)
+    if only_notify and st.get("_notified_updates") != fp2:
+        st = dict(nas.state or {})
+        st["_notified_updates"] = fp2
+        nas.state = st
+        await db.commit()
+        lines = [f"{nasplan.AREA_LABEL[i['area']]} {i['name']} {i['available']}" for i in only_notify[:12]]
         await alerts.dispatch("nas_update_available", f"RIMPERIO: Updates für NAS „{nas.name}“",
-                              "\n".join(lines[:12]), level="info", key=f"nas-avail:{nas.id}:{fp}",
-                              detail={"link": f"/devices/nas/{nas.id}"})
+                              "\n".join(lines), level="info", key=f"nas-avail:{nas.id}:{fp2}",
+                              detail={"link": f"/devices/nas/{nas.id}", "nas_id": nas.id})
+
     if not in_window(auto, now):
         return
     day = now.strftime("%Y-%m-%d")
-    if auto["packages"] == "auto" and pk and _last_auto.get((nas.id, "pkg")) != day:
-        _last_auto[(nas.id, "pkg")] = day
-        await run_update(nas.id, "packages", [p["id"] for p in pk], "Zeitplan", trigger="schedule")
+    # Reihenfolge im Fenster: Pakete, Container, Firmware (Neustart zuletzt).
+    for area in ("packages", "containers", "dsm"):
+        todo = [i for i in plan if i["area"] == area and i["auto"]]
+        if not todo or _last_auto.get((nas.id, area)) == day:
+            continue
+        _last_auto[(nas.id, area)] = day
+        await run_update(nas.id, area, [i["id"] for i in todo] if area != "dsm" else None, "Zeitplan",
+                         trigger="schedule")
         return
-    if auto.get("containers") == "auto" and ct and _last_auto.get((nas.id, "ct")) != day:
-        _last_auto[(nas.id, "ct")] = day
-        await run_update(nas.id, "containers", [c["name"] for c in ct], "Zeitplan", trigger="schedule")
-        return
-    if auto["dsm"] == "auto" and dsm.get("available") and _last_auto.get((nas.id, "dsm")) != day:
-        if dsm.get("major") and not auto.get("dsm_major"):
-            return
-        _last_auto[(nas.id, "dsm")] = day
-        await run_update(nas.id, "dsm", None, "Zeitplan", trigger="schedule")
+
+
+async def approve(db: AsyncSession, nas: NasDevice, keys: List[str], user: str) -> List[str]:
+    """Updates freigeben: sie laufen im naechsten Wartungsfenster (Firmware,
+    Kritisches, nach einem Fehlschlag). Gibt die freigegebenen Schluessel zurueck."""
+    from . import notify
+    plan = {i["key"]: i for i in update_plan(nas)}
+    st = dict(nas.state or {})
+    approved = dict(st.get("_upd_approved") or {})
+    done = []
+    for key in keys or list(plan):
+        it = plan.get(key)
+        if it is None or not it["needs_approval"]:
+            continue
+        approved[key] = it["available"]
+        done.append(key)
+    st["_upd_approved"] = approved
+    nas.state = st
+    if not [i for i in update_plan(nas) if i["needs_approval"] and not i["approved"]]:
+        st.pop("_approval_asked", None)
+        nas.state = st
+        await notify.resolve(db, action="nas_approve", match={"nas_id": nas.id}, commit=False)
+    await db.commit()
+    if done:
+        journal.fire(category="rmm", event="nas.update.approved", actor=user,
+                     message=f"{user}: {len(done)} Update(s) auf NAS „{nas.name}“ freigegeben ({', '.join(done[:8])}).")
+    return done
 
 
 async def ensure_schema() -> None:
@@ -1991,6 +2240,17 @@ async def ensure_schema() -> None:
             # 0.5.0: NAS an einem anderen Standort, ueber einen Agent dort
             await conn.exec_driver_sql("ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS via_agent_id INTEGER "
                                        "REFERENCES agents(id) ON DELETE SET NULL")
+        # 0.17.0: Updates nach Stufe statt „nur melden“ (app/nasplan.py)
+        from .database import async_session
+        async with async_session() as db:
+            changed = 0
+            for n in (await db.execute(select(NasDevice))).scalars().all():
+                new, did = nasplan.upgrade_automation(n.automation)
+                if did:
+                    n.automation, changed = new, changed + 1
+            if changed:
+                await db.commit()
+                logger.info("NAS-Automatik auf Stufen umgestellt: %s NAS", changed)
         logger.info("NAS-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("NAS-Schema nicht angelegt: %s", exc)

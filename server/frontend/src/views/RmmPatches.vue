@@ -11,8 +11,8 @@
         <h1 class="page-title">Patch-Center</h1>
         <p class="page-subtitle">
           Windows, Linux und Docker. Gesucht wird täglich, installiert im Wartungsfenster der
-          <router-link to="/rmm/policies">Richtlinie</router-link> – „sofort“ auch außerhalb. <strong>Normal</strong> läuft
-          von selbst, <strong>Wichtig</strong> nur bei erkanntem Risiko mit Freigabe, <strong>Kritisch</strong> nie ohne.
+          <router-link to="/rmm/policies">Richtlinie</router-link> – „sofort“ auch außerhalb. <strong>Grundpatches</strong> laufen
+          immer von selbst, ohne Freigabe, <strong>Wichtig</strong> nur bei erkanntem Risiko mit Freigabe, <strong>Kritisch</strong> nie ohne.
           Was eine Freigabe braucht, steht unter „Freigaben“ — und in der App.
         </p>
       </div>
