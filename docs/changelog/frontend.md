@@ -10,6 +10,10 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - **Sicherung:** sensible Bereiche erzwingen Verschlüsselung und Passwort; Zurückspielen mit Server-Backup-Schlüssel ohne Passwort; Meldung „Schlüssel fehlt“. *Vorher sichern?* erklärt den Server-Backup-Schlüssel.
 - **Backup-Aufträge:** *verschlüsseln* bleibt bei sensiblen Bereichen an.
+## 0.19.1 — Bestätigung an der FRITZ!Box
+
+### Added
+- **Backup → Aufträge** und **FRITZ!Box → Sicherung:** Wartet ein Lauf auf eine Bestätigung an der Box, steht der Hinweis (Taste drücken / Code wählen) am Auftrag bzw. Lauf; beim Herunterladen ein Hinweis, dass die Box nachfragen kann.
 ## 0.19.0 — OpenRouter
 
 ### Changed

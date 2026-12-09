@@ -65,6 +65,13 @@ Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
 - **Regelmäßig:** *Backup → Aufträge → Neu → FRITZ!Box-Konfiguration* (oder *Sicherung → Backup-Auftrag anlegen*):
   Zeitplan, Ort außerhalb von RIMPERIO (NAS, SFTP, S3), Aufbewahrung, Verschlüsselung wie jeder Backup-Auftrag.
   Vor einem FRITZ!OS-Update aus RIMPERIO läuft er automatisch.
+- **Bestätigung an der Box:** Neuere FRITZ!OS verlangen für die Sicherung eine zusätzliche Bestätigung
+  (TR-064 `X_AVM-DE_Auth`, Fehler 866). RIMPERIO fragt sie an und wartet bis zu 2 Minuten; der Hinweis steht am
+  laufenden Auftrag (App und Oberfläche), dazu kommt die Meldung *FRITZ!Box: Bestätigung an der Box nötig*:
+  **eine Taste an der Box drücken** oder **an einem Telefon der Box den genannten Code wählen** (z. B. `*18136`).
+  Nachts läuft so ein Auftrag ohne Bestätigung auf einen Fehler – Zeitplan dann auf eine Zeit legen, zu der
+  jemand an der Box ist, oder in der Box unter *System → FRITZ!Box-Benutzer → Anmeldung im Heimnetz* die
+  zusätzliche Bestätigung prüfen.
 - **Kennwort der Sicherung:** Zugangsdaten in der Datei sind damit verschlüsselt. RIMPERIO legt es beim ersten
   Sichern an und verwahrt es im Tresor („FRITZ!Box … · Sicherung“); es bleibt dort, auch wenn die Box entfernt wird.
 - **Wiederherstellen:** Datei herunterladen (Backup-Läufe entschlüsseln dabei), *Oberfläche der Box öffnen →

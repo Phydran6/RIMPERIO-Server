@@ -60,6 +60,7 @@
                   <span class="badge" :class="RUN[j.last_run.status]?.[0]">{{ RUN[j.last_run.status]?.[1] || j.last_run.status }}</span>
                   {{ fmtAgo(j.last_run.started_at) }}
                   <div class="rmm-muted">{{ fmtBytes(j.last_run.size_bytes) }}</div>
+                  <div v-if="j.last_run.status === 'running' && j.last_run.detail?.confirm" class="bj-confirm">{{ j.last_run.detail.confirm }}</div>
                   <div v-if="j.last_run.error" class="rmm-muted bj-err">{{ j.last_run.error }}</div>
                 </template>
                 <span v-else class="rmm-muted">noch nie</span>
@@ -384,6 +385,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 .bj-tile .is-warn { color: var(--color-warning); }
 .bj-src { max-width: 22rem; overflow-wrap: anywhere; }
 .bj-err { color: var(--color-danger); max-width: 18rem; overflow-wrap: anywhere; }
+.bj-confirm { color: var(--color-warning); font-weight: 600; max-width: 18rem; overflow-wrap: anywhere; }
 .bj-scopes, .bj-days { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
 td .badge + .badge { margin-left: .25rem; }
 </style>

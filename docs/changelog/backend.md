@@ -18,6 +18,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Removed
 - Stiller Rückfall `sha256(JWT_SECRET)` in `secretbox` – jetzt `SecretBoxError`.
+## 0.19.1 — Konfigurationssicherung von FRITZ!Box und Synology
+
+### Fixed
+- **`app/fritzprobe.py`:** Zusätzliche Bestätigung an der Box (2FA) nach AVM „TR-064 Support – Authentication“: `FritzBox.soap(token=…)` setzt `<avm:token>` in den SOAP-Kopf, `soap_confirmed()` holt bei 866 die Bestätigung ein (`second_factor()`: `X_AVM-DE_Auth#SetConfig(start)`, `GetState` mit Token bis `authenticated`, höchstens `CONFIRM_WAIT` = 120 s, sonst `SetConfig(stop)`) und wiederholt die Aktion mit Token. `confirm_hint()` macht aus `NewMethods` („button,dtmf;*18136“) eine Anweisung. `export_config()` nutzt das, meldet `fritzbox_confirm` und läuft je Box nacheinander (Sperre). Fehler aus SOAP tragen ihren UPnP-Code (`exc.code`).
+- **`app/backupjobs.py`:** FRITZ!Box-Auftrag schreibt den Hinweis zur Bestätigung in `run.detail.confirm` (+ `confirm_until`) und ins Protokoll, solange er wartet.
+- **`app/nas.py`:** `config_backup()` mit `SYNO.Backup.Config.Backup` Version 1: `start` → `task_id`, `status` bis `finish` (höchstens `CONFIG_BACKUP_WAIT` = 600 s), `download` mit `task_id`. Version 2 ohne Aufgabe ergab 103.
+
+### Added
+- **`app/alerts.py`:** Ereignis `fritzbox_confirm` („FRITZ!Box: Bestätigung an der Box nötig“, per Vorgabe an, auch in der App).
+- Tests: Bestätigung mit Token im SOAP-Kopf, Zeitüberschreitung, `confirm_hint`; DSM-Konfigurationssicherung mit Aufgabe.
 ## 0.19.0 — OpenRouter als KI-Anbieter
 
 ### Added

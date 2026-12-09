@@ -900,10 +900,23 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
     if dev is None:
         raise BackupError("Die FRITZ!Box gibt es nicht mehr.")
     _log(run, f"Konfiguration von „{dev.name}“ wird geholt …")
+
+    async def confirm(how: str) -> None:
+        # Sichtbar machen, solange der Lauf wartet (App und Oberflaeche zeigen detail.confirm)
+        until = datetime.utcnow() + timedelta(seconds=fritzprobe.CONFIRM_WAIT)
+        run.detail = {**(run.detail or {}), "confirm": f"Bitte an der FRITZ!Box bestätigen: {how}.",
+                      "confirm_until": _iso(until)}
+        _log(run, f"Die Box verlangt eine Bestätigung: {how} – wartet bis "
+                  f"{int(fritzprobe.CONFIRM_WAIT // 60)} Minuten.")
+        await db.commit()
+
     try:
-        data = await fritzprobe.export_config(db, dev, actor=run.created_by or "Zeitplan")
+        data = await fritzprobe.export_config(db, dev, actor=run.created_by or "Zeitplan", on_confirm=confirm)
     except fritzprobe.FritzError as exc:
         raise BackupError(str(exc)) from exc
+    finally:
+        if (run.detail or {}).get("confirm"):
+            run.detail = {k: v for k, v in run.detail.items() if k not in ("confirm", "confirm_until")}
     run.detail = {"fritz_id": dev.id, "firmware": dev.firmware, "model": dev.model,
                   "export_secret_id": dev.export_secret_id}
     _log(run, "Das Kennwort der .export-Datei liegt im Tresor („FRITZ!Box … · Sicherung“).")
