@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.21.2 (2026-12-10) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump js-yaml from 4.3.2 to 4.3.3 in /server/frontend in the frontend group (#72)
+- Sicherheit: Bump golang.org/x/sys from 0.50.0 to 0.51.0 in /agent in the agent group (#71)
+
 ## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
 
 - **OpenRouter ohne Guthaben:** Vorgabe ist jetzt `openrouter/free` (nur kostenlose Modelle) statt `openrouter/auto`,
