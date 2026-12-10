@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.1 — OpenRouter kostenlos
+
+### Changed
+- **Update-Quellen → Websuche:** Hinweis, dass die OpenRouter-Websuche nur bei bezahlten Modellen läuft.
+
 ## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen
 
 ### Added

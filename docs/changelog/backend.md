@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.21.1 — FRITZ!Box-Sicherung: TOTP auch aus anderem Vaultwarden-Eintrag, Grund für die Taste
+## 0.21.2 — FRITZ!Box-Sicherung: TOTP auch aus anderem Vaultwarden-Eintrag, Grund für die Taste
 
 ### Added
 - **`app/vault.py`:** `vault_find_totp` / `find_totp` – Anmelde-Eintrag mit TOTP für ein Gerät suchen (gleicher Benutzer, Host in einer Adresse, sonst Name im Eintrag; eindeutig oder gar nicht; der eigene Eintrag des Systems und der Papierkorb zählen nicht). Fehler der Suche halten den Lauf nicht an.
@@ -10,6 +10,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - **`app/backupjobs.py`:** Hinweis am laufenden FRITZ!Box-Auftrag (`detail.confirm`) mit Grund, zusätzlich `detail.confirm_why`.
+
+## 0.21.1 — OpenRouter kostenlos
+
+### Changed
+- **`app/ai.py`:** OpenRouter-Vorgabemodell `openrouter/free`. Modellliste: Feld `free`, kostenlose zuerst (`openrouter/free` ganz oben), Modelle mit Audio-Ausgabe (Lyria) entfallen. `supports_native_web_search()` bei OpenRouter nur für bezahlte Modelle. Hinweis bei HTTP 402 nennt kostenlose Modelle.
+
+### Fixed
+- `_openrouter_label`: Router mit Preis `-1` (z. B. `openrouter/auto`) galten als „kostenlos“ – jetzt „Preis je nach Modell, braucht Guthaben“.
 
 ## 0.21.0 — Zugang ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-2FA per TOTP
 

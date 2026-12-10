@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.21.1 (2026-12-09) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
+## v0.21.2 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
 
 - **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen
   eigenen Eintrag angelegt hat), sucht RIMPERIO vor der Sicherung in Vaultwarden einen anderen Eintrag dieser Box mit
@@ -21,6 +21,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Sagen, warum doch eine Taste nötig ist:** Muss jemand an der Box bestätigen, steht am laufenden Auftrag (App und
   Oberfläche), in der Meldung und in der Fehlermeldung jetzt der Grund – kein TOTP im Zugang bzw. in Vaultwarden
   gefunden, oder die Box hat das Einmalkennwort abgelehnt (mit deren Begründung).
+
+## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
+
+- **OpenRouter ohne Guthaben:** Vorgabe ist jetzt `openrouter/free` (nur kostenlose Modelle) statt `openrouter/auto`,
+  das meist an bezahlte Modelle weitergibt und deshalb Guthaben braucht. In der Modellliste stehen die kostenlosen
+  oben und sind markiert; `openrouter/auto` stand dort fälschlich als „kostenlos“.
+- Websuche bei der Update-Einschätzung über OpenRouter nur noch mit bezahlten Modellen (das Web-Plugin kostet
+  Guthaben); Musikmodelle (Lyria) fallen aus der Liste. HTTP 402 nennt jetzt den kostenlosen Ausweg.
+- Wer schon mit `openrouter/auto` verbunden ist: unter *KI-Auswertung* bzw. in der App *KI verbinden → OpenRouter*
+  das Modell `openrouter/free` wählen.
 
 ## v0.21.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
 

@@ -81,7 +81,7 @@
         <label>Treffer je Suche<input v-model.number="cfg.websearch.max_results" type="number" min="1" max="10" class="input" /></label>
         <label class="pol-check"><input v-model="cfg.github_auto" type="checkbox" /> Release-Notizen für Container-Images automatisch anlegen</label>
         <div class="is-wide rmm-muted">
-          „Über die KI“ nutzt die eingebaute Websuche von Claude (Anbieter Anthropic) bzw. das Web-Plugin von OpenRouter (unter <router-link to="/ai">KI-Auswertung</router-link>).
+          „Über die KI“ nutzt die eingebaute Websuche von Claude (Anbieter Anthropic) bzw. das Web-Plugin von OpenRouter, nur bei bezahlten Modellen (unter <router-link to="/ai">KI-Auswertung</router-link>).
           Bei anderen KI-Anbietern bitte SearXNG oder Brave wählen.
         </div>
         <div v-if="auth.isAdmin" class="is-wide rmm-actions">

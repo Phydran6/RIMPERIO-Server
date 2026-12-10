@@ -134,7 +134,7 @@ bewertet (7 Tage zwischengespeichert). Ist keine KI eingerichtet, gilt die Regel
 außer „ohne KI-Einschätzung nichts automatisch“ ist gesetzt.
 
 **Websuche:** mit Claude (Anbieter Anthropic) über die eingebaute Websuche des Modells,
-mit OpenRouter über dessen Web-Plugin (kostet je Suche extra, Quellen kommen mit);
+mit OpenRouter über dessen Web-Plugin (kostet je Suche Guthaben, daher nur bei bezahlten Modellen; Quellen kommen mit);
 sonst über eine eigene SearXNG-Instanz oder die Brave Search API (*Update-Quellen*).
 
 ## Update-Quellen
