@@ -16,7 +16,8 @@ Zwei Dinge sind bewusst getrennt:
   darf und soll oft passieren.
 * **Einspielen** (``/{component}/update``) holt ein Image und erzeugt genau
   einen Container neu. Das passiert nur auf Klick, verlangt vorher eine
-  Antwort auf die Sicherungsfrage und landet im Systemtagebuch.
+  Antwort auf die Sicherungsfrage und landet im Systemtagebuch. Es laeuft als
+  Auftrag im Hintergrund; ``/jobs`` zeigt, wie weit er ist.
 
 Es gibt hier keinen Schalter "automatisch aktualisieren". Das ist kein
 Versehen: auf einem Log-Server will niemand, dass sich nachts die Datenbank
@@ -32,7 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import containers, journal
 from ..auth import get_current_admin
-from ..database import get_db
+from ..database import async_session, get_db
 from ..events import STACK_CHANGED, bus
 from ..guard import BackupDecision, ensure_backup_decision
 from ..limiter import client_ip as real_client_ip
@@ -69,7 +70,9 @@ async def check(force: bool = Query(False, description="Zwischenspeicher überge
     Es wird nichts heruntergeladen und nichts ausgetauscht — nur nachgesehen.
     """
     data = await containers.check_updates(force=force)
-    if data.get("available"):
+    # Nur das ausdrueckliche Pruefen kommt ins Tagebuch - das Nachsehen im
+    # Zwischenspeicher beim Oeffnen der Seite waere nur Rauschen.
+    if data.get("available") and force:
         pending = data.get("updates_pending") or []
         await journal.record(
             db, category="container", event="containers.checked",
@@ -92,16 +95,24 @@ async def container_logs(name: str, lines: int = Query(200, ge=10, le=2000),
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/{component}/update")
-async def update_container(component: str, data: UpdateRequest, request: Request,
-                           db: AsyncSession = Depends(get_db),
-                           admin=Depends(get_current_admin)):
-    """Holt ein neueres Image und erzeugt diesen einen Container damit neu."""
-    if data.confirm.strip() != component:
+async def begin_update(component: str, backup: Optional[BackupDecision], *,
+                       actor: str, source_ip: str = "", via: str = "") -> dict:
+    """Prueft, ob der Container ein Image-Update kann, und startet den Auftrag.
+
+    Sicherung, Holen und Neu-Erzeugen laufen im Hintergrund - das Image von
+    Open WebUI ist mehrere GB gross, darauf wartet weder Browser noch App.
+    Gemeinsam fuer die Oberflaeche und die App (/api/app/server/containers).
+    """
+    operation = f"Container-Update ({component})"
+    if backup is None or backup.create is None:
+        # Wie ensure_backup_decision: ohne Antwort auf die Sicherungsfrage
+        # laeuft nichts an. Hier vorab, damit der Fehler sofort kommt und
+        # nicht erst im Auftrag.
         raise HTTPException(
             status_code=400,
-            detail=(f"Bestätigung fehlt: 'confirm' muss '{component}' lauten. "
-                    f"Ein Container wird nicht aus Versehen ausgetauscht."))
+            detail=(f"Vor '{operation}' muss die Sicherungsfrage beantwortet werden. "
+                    "Erwartet wird 'backup': {'create': true, ...} für eine Sicherung "
+                    "oder 'backup': {'create': false} für den bewussten Verzicht."))
 
     inventory = await containers.inventory()
     if not inventory.get("available"):
@@ -111,35 +122,63 @@ async def update_container(component: str, data: UpdateRequest, request: Request
                    if item["component"] == component), None)
     if target is None:
         raise HTTPException(status_code=404, detail=f"Container '{component}' gibt es hier nicht.")
-    if target["update_path"] != "image":
+    if target["update_path"] != "image" or not target.get("service"):
         raise HTTPException(
             status_code=409,
             detail=("Dieser Container wird aus dem Quellcode gebaut — es gibt kein Image "
-                    "zu holen. Aktualisiert wird er unter RIMPERIO-Server → Updates."))
+                    "zu holen. Aktualisiert wird er unter RIMPERIO-Server → Updates."
+                    if target["update_path"] != "image" else
+                    "Dieser Container gehört nicht zu RIMPERIO — angefasst wird er hier nicht."))
 
-    # Erst sichern, dann anfassen. Besonders bei PostgreSQL ist das keine
-    # Formalie: ein Major-Upgrade ohne Sicherung ist ein Wagnis.
-    pre = await ensure_backup_decision(
-        db, data.backup, f"Container-Update ({component})", created_by=admin.username)
+    before = await containers.probe_version(component) or target.get("version_label") or ""
+
+    async def prepare() -> dict:
+        # Erst sichern, dann anfassen. Besonders bei PostgreSQL ist das keine
+        # Formalie: ein Major-Upgrade ohne Sicherung ist ein Wagnis.
+        async with async_session() as db:
+            return await ensure_backup_decision(db, backup, operation, created_by=actor)
+
+    async def finish(state: dict) -> None:
+        if state["status"] == "done":
+            journal.fire(
+                category="container", event="container.updated", level="warning",
+                message=f"Container '{component}' mit einem neueren Image neu erzeugt{via}.",
+                actor=actor, source_ip=source_ip, target=component,
+                detail={"image": target["image"], "version_before": before,
+                        "backup": (state.get("pre_backup") or {}).get("created")})
+            bus.publish(STACK_CHANGED, {"component": component, "action": "updated"}, sticky=False)
+        else:
+            journal.fire(
+                category="container", event="container.update.failed", level="error",
+                message=f"Update von '{component}' fehlgeschlagen{via}: {state['message'][:500]}",
+                actor=actor, source_ip=source_ip, target=component, ok=False)
 
     try:
-        result = await containers.pull_and_recreate(component)
-    except (ValueError, RuntimeError) as exc:
-        await journal.record(
-            db, category="container", event="container.update.failed", level="error",
-            message=f"Update von '{component}' fehlgeschlagen: {exc}",
-            actor=admin.username, source_ip=real_client_ip(request), target=component, ok=False)
+        return containers.start_update(component, actor=actor, prepare=prepare, on_finish=finish)
+    except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    await journal.record(
-        db, category="container", event="container.updated", level="warning",
-        message=f"Container '{component}' mit einem neueren Image neu erzeugt.",
-        actor=admin.username, source_ip=real_client_ip(request), target=component,
-        detail={"image": target["image"], "backup": pre.get("created")})
-    bus.publish(STACK_CHANGED, {"component": component, "action": "updated"}, sticky=False)
 
-    result["pre_backup"] = pre
-    return result
+@router.get("/jobs")
+async def update_jobs(_=Depends(get_current_admin)):
+    """Laufende und kürzlich beendete Container-Updates."""
+    return {"jobs": containers.jobs()}
+
+
+@router.post("/{component}/update", status_code=202)
+async def update_container(component: str, data: UpdateRequest, request: Request,
+                           admin=Depends(get_current_admin)):
+    """Holt ein neueres Image und erzeugt diesen einen Container damit neu.
+
+    Antwortet sofort mit dem Auftrag; den Fortschritt liefert ``/jobs``.
+    """
+    if data.confirm.strip() != component:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Bestätigung fehlt: 'confirm' muss '{component}' lauten. "
+                    f"Ein Container wird nicht aus Versehen ausgetauscht."))
+    return await begin_update(component, data.backup, actor=admin.username,
+                              source_ip=real_client_ip(request))
 
 
 @router.post("/{component}/lifecycle")

@@ -266,6 +266,7 @@ export default {
     showCredentials: 'Zugangsdaten anzeigen',
     newPassword: 'Neues Passwort setzen',
     openService: 'Öffnen',
+    updates: 'Version & Update',
     capacity: 'Reicht die Maschine?',
     logs: 'Protokoll',
     notAvailable: 'Zusatzdienste lassen sich hier nicht schalten.',
