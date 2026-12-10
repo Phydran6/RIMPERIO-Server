@@ -2,10 +2,11 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.08.23.45.00
+# Version:     2026.12.09.19.30.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
 #               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
-#               Vaultwarden-Eintraege lassen sich einem System zuordnen
+#               Vaultwarden-Eintraege lassen sich einem System zuordnen; TOTP
+#               eines Geraets auch in einem anderen Eintrag finden
 # ==============================================================================
 """
 Alle Zugaenge, die RIMPERIO braucht - NAS-Anmeldungen samt TOTP, Passwoerter
@@ -711,6 +712,61 @@ async def vault_list(cfg: dict, query: str = "", limit: int = 200) -> list:
     return out[:limit]
 
 
+def _uri_host(uri: str) -> str:
+    uri = (uri or "").strip()
+    if not uri:
+        return ""
+    try:
+        return (urlsplit(uri if "://" in uri else f"//{uri}").hostname or "").lower().strip("[]")
+    except ValueError:
+        return ""
+
+
+async def vault_find_totp(cfg: dict, username: str, hosts: list, names: list = (),
+                          skip_ids: tuple = ()) -> Tuple[Optional[dict], list]:
+    """TOTP fuer ein Geraet in einem anderen Vaultwarden-Eintrag suchen.
+
+    Gedacht fuer den Fall, dass im Tresor schon ein eigener Eintrag des
+    Geraets samt TOTP liegt (z. B. der, mit dem bisher n8n gearbeitet hat),
+    das System in RIMPERIO aber einen anderen Eintrag ohne TOTP benutzt.
+    Treffer: Anmelde-Eintrag mit TOTP, gleicher Benutzer und eine Adresse mit
+    dem Host des Geraets - oder, wenn keiner per Adresse passt, der Name des
+    Systems im Namen des Eintrags. Liefert (Treffer oder None, Namen aller
+    Kandidaten); ``None`` auch, wenn mehrere gleich gut passen.
+    """
+    user = (username or "").strip().casefold()
+    want_hosts = {h.lower().strip("[]") for h in hosts if h}
+    want_names = [n.casefold() for n in names if n and len(n) >= 3]
+    if not user or not (want_hosts or want_names):
+        return None, []
+    data = await _sync(cfg)
+    by_host, by_name = [], []
+    for c in _g(data, "ciphers") or []:
+        if int(_g(c, "type", 0) or 0) != 1 or _g(c, "deletedDate") or _g(c, "id") in skip_ids:
+            continue
+        login = _g(c, "login") or {}
+        if not _g(login, "totp"):
+            continue
+        try:
+            key = await _key_for(cfg, c)
+            if dec_text(_g(login, "username"), key).strip().casefold() != user:
+                continue
+            item = _decrypt_cipher(c, key)
+        except VaultError:
+            continue
+        if not item.get("totp"):
+            continue
+        uri_hosts = {_uri_host(dec_text(_g(u, "uri"), key)) for u in (_g(login, "uris") or []) if _g(u, "uri")}
+        if want_hosts & uri_hosts:
+            by_host.append(item)
+        elif any(n in (item.get("name") or "").casefold() for n in want_names):
+            by_name.append(item)
+    for found in (by_host, by_name):
+        if found:
+            return (found[0] if len(found) == 1 else None), [i.get("name") or i["id"] for i in found]
+    return None, []
+
+
 async def test_connection(cfg: dict, totp: str = "") -> dict:
     """Anmelden, Ordner/Sammlung pruefen. Aktualisiert remember_token/device_id in cfg."""
     async with _lock:
@@ -852,6 +908,27 @@ async def get(db: AsyncSession, secret_id: Optional[int], fresh: bool = False) -
         await _save_cfg_tokens(db, cfg)
         return item
     return {"name": row.name, **_local(row)}
+
+
+async def find_totp(db: AsyncSession, secret_id: Optional[int], username: str, hosts: list,
+                    names: list = ()) -> Tuple[Optional[dict], list]:
+    """Wie ``vault_find_totp`` - mit der Vaultwarden-Anbindung aus der Datenbank.
+
+    Ohne Vaultwarden (oder gesperrt, nicht erreichbar) ``(None, [])`` - die
+    Suche ist ein Zusatz, ein Fehler darf den eigentlichen Lauf nicht stoppen.
+    """
+    try:
+        cfg = await load_config(db)
+        if not cfg.get("url"):
+            return None, []
+        row = await db.get(StoredSecret, secret_id) if secret_id else None
+        skip = (row.external_id,) if row is not None and row.backend == "vaultwarden" and row.external_id else ()
+        found = await vault_find_totp(cfg, username, hosts, names, skip_ids=skip)
+        await _save_cfg_tokens(db, cfg)
+        return found
+    except Exception as exc:                                    # defensiv - die Suche ist Beiwerk
+        logger.info("Vaultwarden: Suche nach TOTP für %s nicht möglich: %s", username, exc)
+        return None, []
 
 
 async def set_field(db: AsyncSession, secret_id: int, name: str, value: str) -> None:

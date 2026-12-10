@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.21.2 — Tägliche Backup-Aufträge
+## 0.21.4 — Tägliche Backup-Aufträge
 
 ### Fixed
 - **Backup → Aufträge:** Wochentage werden nur bei „wöchentlich“ gespeichert.

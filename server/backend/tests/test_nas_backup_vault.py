@@ -82,7 +82,7 @@ class BackupFormat(unittest.TestCase):
         self.assertEqual(bj.next_run({"type": "hourly", "every_hours": 4}, after), datetime(2026, 11, 26, 16, 0))
 
     def test_schedule_daily_ignores_days(self):
-        # Die Weboberflaeche speicherte bis 0.21.1 "days": [6] auch bei "daily" mit.
+        # Die Weboberflaeche speicherte bis 0.21.3 "days": [6] auch bei "daily" mit.
         after = datetime(2026, 11, 26, 12, 0)                 # Donnerstag
         daily = {"type": "daily", "time": "02:30", "days": [6], "tz": "Europe/Berlin"}
         self.assertEqual(bj.next_run(daily, after), datetime(2026, 11, 27, 1, 30))   # Freitag, nicht Sonntag

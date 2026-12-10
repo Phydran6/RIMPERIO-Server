@@ -578,7 +578,7 @@ def next_run(schedule: dict, after: datetime) -> Optional[datetime]:
     except ValueError:
         hh, mm = 2, 30
     # Wochentage gelten nur bei "weekly". Die Weboberflaeche speicherte sie bis
-    # 0.21.1 auch bei "daily" mit ([6]) - "taeglich" lief dann nur sonntags.
+    # 0.21.3 auch bei "daily" mit ([6]) - "taeglich" lief dann nur sonntags.
     days = (schedule.get("days") or [6]) if typ == "weekly" else [0, 1, 2, 3, 4, 5, 6]
     local = after.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
     for add in range(0, 8):
@@ -902,13 +902,16 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
         raise BackupError("Die FRITZ!Box gibt es nicht mehr.")
     _log(run, f"Konfiguration von „{dev.name}“ wird geholt …")
 
-    async def confirm(how: str) -> None:
-        # Sichtbar machen, solange der Lauf wartet (App und Oberflaeche zeigen detail.confirm)
+    async def confirm(how: str, why: str = "") -> None:
+        # Sichtbar machen, solange der Lauf wartet (App und Oberflaeche zeigen detail.confirm).
+        # ``why``: warum RIMPERIO nicht selbst per Einmalkennwort bestaetigt hat.
         until = datetime.utcnow() + timedelta(seconds=fritzprobe.CONFIRM_WAIT)
-        run.detail = {**(run.detail or {}), "confirm": f"Bitte an der FRITZ!Box bestätigen: {how}.",
-                      "confirm_until": _iso(until)}
+        text = f"Bitte an der FRITZ!Box bestätigen: {how}." + (f" {why}" if why else "")
+        run.detail = {**(run.detail or {}), "confirm": text, "confirm_why": why, "confirm_until": _iso(until)}
         _log(run, f"Die Box verlangt eine Bestätigung: {how} – wartet bis "
                   f"{int(fritzprobe.CONFIRM_WAIT // 60)} Minuten.")
+        if why:
+            _log(run, why)
         await db.commit()
 
     try:
@@ -917,7 +920,7 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
         raise BackupError(str(exc)) from exc
     finally:
         if (run.detail or {}).get("confirm"):
-            run.detail = {k: v for k, v in run.detail.items() if k not in ("confirm", "confirm_until")}
+            run.detail = {k: v for k, v in run.detail.items() if k not in ("confirm", "confirm_why", "confirm_until")}
     run.detail = {"fritz_id": dev.id, "firmware": dev.firmware, "model": dev.model,
                   "export_secret_id": dev.export_secret_id}
     _log(run, "Das Kennwort der .export-Datei liegt im Tresor („FRITZ!Box … · Sicherung“).")
@@ -1281,7 +1284,7 @@ async def tick() -> None:
         for job in jobs:
             typ = (job.schedule or {}).get("type") or "daily"
             # "taeglich" liegt nie mehr als einen Tag voraus. Weiter weg = Termin
-            # aus der Zeit vor 0.21.2 (Wochentage galten auch bei "daily").
+            # aus der Zeit vor 0.21.4 (Wochentage galten auch bei "daily").
             stale = typ == "daily" and job.next_run_at is not None and job.next_run_at - now > timedelta(hours=25)
             if (job.next_run_at is None or stale) and typ != "manual":
                 job.next_run_at = next_run(job.schedule or {}, now)

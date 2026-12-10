@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.21.2 (2026-12-09) – Tägliche Backup-Aufträge laufen wieder täglich
+## v0.21.4 (2026-12-10) – Tägliche Backup-Aufträge laufen wieder täglich
 
 - **„Täglich“ lief nur sonntags:** Die Weboberfläche speicherte beim Anlegen und Ändern eines Auftrags die
   Wochentage (Vorgabe: Sonntag) auch bei „täglich“ mit, und der Zeitplan wertete sie aus. Jetzt gelten Wochentage
@@ -19,6 +19,24 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   bei „täglich“ mehr als einen Tag entfernt liegt, wird neu berechnet.
 - „Überfällig“ für tägliche Aufträge wieder nach 30 Stunden statt nach 8 Tagen.
 - Backup-Aufträge bearbeiten jetzt auch in der App (App 0.13.0, nutzt die vorhandene Schnittstelle).
+
+## v0.21.3 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
+
+- **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen
+  eigenen Eintrag angelegt hat), sucht RIMPERIO vor der Sicherung in Vaultwarden einen anderen Eintrag dieser Box mit
+  TOTP – gleicher Benutzer und eine Adresse mit dem Host der Box, sonst der Name der Box im Eintrag (z. B. der Eintrag,
+  mit dem bisher n8n gesichert hat). Passt genau einer, bestätigt RIMPERIO mit dessen Einmalkennwort; das Protokoll
+  nennt den Eintrag. Passen mehrere, nennt der Hinweis sie zum Zuordnen.
+- **Sagen, warum doch eine Taste nötig ist:** Muss jemand an der Box bestätigen, steht am laufenden Auftrag (App und
+  Oberfläche), in der Meldung und in der Fehlermeldung jetzt der Grund – kein TOTP im Zugang bzw. in Vaultwarden
+  gefunden, oder die Box hat das Einmalkennwort abgelehnt (mit deren Begründung).
+
+## v0.21.2 (2026-12-10) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump js-yaml from 4.3.2 to 4.3.3 in /server/frontend in the frontend group (#72)
+- Sicherheit: Bump golang.org/x/sys from 0.50.0 to 0.51.0 in /agent in the agent group (#71)
 
 ## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
 

@@ -2,10 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.21.2 — Tägliche Backup-Aufträge
+## 0.21.4 — Tägliche Backup-Aufträge
 
 ### Fixed
 - **`app/backupjobs.py`:** `next_run` wertet `schedule.days` nur bei `weekly` aus (bisher auch bei `daily` – mit `days: [6]` aus der Weboberfläche lief „täglich“ nur sonntags). `expected_hours`: tägliche Aufträge wieder 30 h statt 8 Tage. `tick` rechnet einen gespeicherten `next_run_at` neu, der bei `daily` mehr als 25 h voraus liegt.
+
+## 0.21.3 — FRITZ!Box-Sicherung: TOTP auch aus anderem Vaultwarden-Eintrag, Grund für die Taste
+
+### Added
+- **`app/vault.py`:** `vault_find_totp` / `find_totp` – Anmelde-Eintrag mit TOTP für ein Gerät suchen (gleicher Benutzer, Host in einer Adresse, sonst Name im Eintrag; eindeutig oder gar nicht; der eigene Eintrag des Systems und der Papierkorb zählen nicht). Fehler der Suche halten den Lauf nicht an.
+- **`app/fritzprobe.py`:** `totp_for_export` (TOTP des Zugangs, sonst aus Vaultwarden; liefert Hinweis und Quelle), `FritzBox.confirm_note` (warum keine Bestätigung per Einmalkennwort). `export_config` ruft `on_confirm(how, why)`; die Meldung `fritzbox_confirm` und die Fehlermeldung ohne TOTP nennen den Grund.
+
+### Changed
+- **`app/backupjobs.py`:** Hinweis am laufenden FRITZ!Box-Auftrag (`detail.confirm`) mit Grund, zusätzlich `detail.confirm_why`.
 
 ## 0.21.1 — OpenRouter kostenlos
 

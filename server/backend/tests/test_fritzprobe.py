@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.08.23.45.00
+# Version:     2026.12.09.19.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box ueber einen Agent als Sonde
 #               (app/fritzprobe.py) - ohne Datenbank, ohne Netz; Sicherung mit
@@ -432,6 +432,7 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
             async with fritzprobe.FritzBox("fritz.box", USER, PASSWORD, via_agent=AGENT) as box:
                 await box.describe()
                 box.on_confirm = on_confirm
+                self.box = box
                 return await fritzprobe.export_with_box(box, "sicher!", totp)
         finally:
             await agent.stop()
@@ -481,6 +482,26 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data, EXPORT)
         self.assertIn("Bestätigung an der Box", way)
         self.assertEqual(len(hints), 1)
+
+    async def test_wrong_totp_says_why_the_button_is_needed(self):
+        async def told(how):
+            pass
+
+        await self._export(TwoFactorBox(button=True), "GEZDGNBVGY3TQOJQ", told)
+        self.assertIn("Einmalkennwort hat nicht geklappt", self.box.confirm_note)
+        self.assertIn("abgelehnt", self.box.confirm_note)
+
+    async def test_without_totp_error_names_the_reason(self):
+        agent = FakeAgent(handler=TwoFactorBox(), agent_id=AGENT).start()
+        try:
+            async with fritzprobe.FritzBox("fritz.box", USER, PASSWORD, via_agent=AGENT) as box:
+                await box.describe()
+                box.confirm_note = "Im Zugang ist kein TOTP hinterlegt."
+                with self.assertRaises(fritzprobe.FritzAuthError) as cm:
+                    await fritzprobe.export_with_box(box, "sicher!", "")
+        finally:
+            await agent.stop()
+        self.assertIn("kein TOTP hinterlegt", str(cm.exception))
 
     async def test_wrong_totp_is_rejected(self):
         with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
