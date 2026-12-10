@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.21.2 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
+## v0.21.3 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
 
 - **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen
   eigenen Eintrag angelegt hat), sucht RIMPERIO vor der Sicherung in Vaultwarden einen anderen Eintrag dieser Box mit
@@ -21,6 +21,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Sagen, warum doch eine Taste nötig ist:** Muss jemand an der Box bestätigen, steht am laufenden Auftrag (App und
   Oberfläche), in der Meldung und in der Fehlermeldung jetzt der Grund – kein TOTP im Zugang bzw. in Vaultwarden
   gefunden, oder die Box hat das Einmalkennwort abgelehnt (mit deren Begründung).
+
+## v0.21.2 (2026-12-10) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump js-yaml from 4.3.2 to 4.3.3 in /server/frontend in the frontend group (#72)
+- Sicherheit: Bump golang.org/x/sys from 0.50.0 to 0.51.0 in /agent in the agent group (#71)
 
 ## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
 
