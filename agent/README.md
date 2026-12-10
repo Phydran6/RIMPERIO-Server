@@ -84,7 +84,7 @@ Code: [`internal/core/relay.go`](internal/core/relay.go), Server: `server/backen
 
 ### Geschwindigkeitstest (Provider-Check)
 
-Ab 0.22.0 kommt auf demselben Weg der Geschwindigkeitstest der Internetleitung (Art
+Ab 0.23.0 kommt auf demselben Weg der Geschwindigkeitstest der Internetleitung (Art
 `speedtest`, Fähigkeit `"speedtest"`): Ping, Download und Upload gegen einen Dienst mit der
 Schnittstelle von `speed.cloudflare.com`. Nur HTTPS, höchstens 30 s je Richtung und 8
 Verbindungen, immer nur ein Test zur Zeit; Proxy wie im System eingestellt. Abschalten:

@@ -221,7 +221,7 @@ SPEEDTEST = "speedtest"
 
 
 def speedtest_capable(agent_id: Optional[int]) -> bool:
-    """Kann der Agent die Leitung messen (ab Agent 0.22.0, nicht abgeschaltet)?"""
+    """Kann der Agent die Leitung messen (ab Agent 0.23.0, nicht abgeschaltet)?"""
     return bool(agent_id) and SPEEDTEST in _caps.get(agent_id, set())
 
 
@@ -237,7 +237,7 @@ async def speedtest(agent_id: int, *, url: str = "", seconds: int = 8, streams: 
     if not agent_id or not agentwake.is_live(agent_id):
         raise RelayUnavailable("Der Agent für die Messung ist gerade nicht verbunden.")
     if not speedtest_capable(agent_id):
-        raise RelayUnavailable("Der Agent kann die Leitung noch nicht messen – bitte auf Version 0.22.0 "
+        raise RelayUnavailable("Der Agent kann die Leitung noch nicht messen – bitte auf Version 0.23.0 "
                                "oder neuer aktualisieren (oder in agent.json ist \"speedtest\": \"off\").")
     seconds = max(2, min(int(seconds or 8), 30))
     passes = 1 if direction in ("down", "up") else 2

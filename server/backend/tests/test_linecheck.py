@@ -237,7 +237,7 @@ class SpeedtestRelayTests(unittest.IsolatedAsyncioTestCase):
         agentwake.mark_waiting(AGENT)
         with self.assertRaises(relay.RelayUnavailable) as ctx:
             await relay.speedtest(AGENT)
-        self.assertIn("0.22.0", str(ctx.exception))
+        self.assertIn("0.23.0", str(ctx.exception))
 
 
 if __name__ == "__main__":

@@ -394,7 +394,7 @@ def install() -> None:
     # Mandanten; Vorgaenge und Laeufe haengen daran.
     _strict.extend([m.NasDevice, m.BackupTarget, m.BackupJob, m.FritzDevice])
     _via_parent[:] = [(m.NasJob, "nas_id", m.NasDevice), (m.BackupRun, "job_id", m.BackupJob)]
-    # Provider-Check (seit 0.22.0): gehoert dem Mandanten seines Modems.
+    # Provider-Check (seit 0.23.0): gehoert dem Mandanten seines Modems.
     _strict.append(m.LineCheck)
     _via_parent.append((m.LineSample, "check_id", m.LineCheck))
     _owned = tuple(_strict + _shared)

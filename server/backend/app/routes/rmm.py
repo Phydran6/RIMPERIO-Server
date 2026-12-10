@@ -396,7 +396,7 @@ async def wait(payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = De
     Ab 0.5.0 kündigt der Agent im Körper an, was er kann (``{"caps":
     ["relay"]}``). Dann kommen hier auch HTTP-Anfragen für die Weiterleitung
     mit (``relay``, siehe app/relay.py) - etwa an ein NAS in seinem Netz.
-    Ab 0.22.0 auf demselben Weg: Geschwindigkeitstests der Leitung
+    Ab 0.23.0 auf demselben Weg: Geschwindigkeitstests der Leitung
     (``"speedtest"``, Provider-Check, app/linecheck.py)."""
     agent_id = agent.id
     if isinstance(payload, dict) and "caps" in payload:

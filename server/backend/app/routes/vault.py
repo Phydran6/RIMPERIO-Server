@@ -2,10 +2,11 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.08.23.45.00
+# Version:     2026.12.10.21.30.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
-#               Tresor anbinden, Eintraege durchsuchen und den Zugang eines
-#               Systems (FRITZ!Box, NAS) jederzeit aendern oder zuordnen
+#               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
+#               Zugang eines Systems (FRITZ!Box, NAS) jederzeit aendern oder
+#               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen
 # ==============================================================================
 """
 `/api/vault/…` - nur Administratoren. Geheimnisse (Master-Passwort,
@@ -20,6 +21,13 @@ Zugang eines Systems
 zuordnen** (``cipher_id``; RIMPERIO liest ihn dann bei jedem Gebrauch, samt
 TOTP) oder Benutzer, Passwort, TOTP-Schluessel direkt setzen. Bei einer
 FRITZ!Box prueft RIMPERIO die Anmeldung vorher an der Box.
+
+``GET /api/vault/systems/{art}/{id}/suggest`` schlaegt den passenden
+Vaultwarden-Eintrag vor (Adresse, Name, bei der FRITZ!Box mit TOTP) - die
+App zeigt ihn zum Bestaetigen, jeder andere Eintrag bleibt waehlbar.
+
+Gespeichert wird in RIMPERIO nur die verschluesselte Referenz auf den
+Eintrag; Benutzer, Passwort und TOTP liest RIMPERIO bei jedem Gebrauch live.
 """
 
 from datetime import datetime
@@ -273,14 +281,19 @@ async def items(q: str = Query("", max_length=200), db: AsyncSession = Depends(g
     cfg = await vault.load_config(db)
     if not cfg.get("url"):
         raise HTTPException(status_code=422, detail="Vaultwarden ist nicht eingerichtet (Integrationen → Vaultwarden).")
+    stats: dict = {}
     try:
-        found = await vault.vault_list(cfg, q)
+        found = await vault.vault_list(cfg, q, stats=stats)
     except vault.VaultError as exc:
         raise _vault_error(exc) from exc
     await vault._save_cfg_tokens(db, cfg)
-    linked = {r.external_id: r.id for r in (await db.execute(
-        select(StoredSecret).where(StoredSecret.backend == "vaultwarden"))).scalars()}
-    return {"items": [{**i, "secret_id": linked.get(i["id"])} for i in found]}
+    linked = await vault.ref_map(db)
+    out = {"items": [{**i, "secret_id": linked.get(i["id"])} for i in found],
+           "total": stats.get("total", len(found)), "unreadable": stats.get("unreadable", 0)}
+    if out["unreadable"]:
+        out["message"] = (f"{out['unreadable']} Einträge lassen sich mit diesem Vaultwarden-Konto nicht "
+                          "entschlüsseln (z. B. Organisation ohne Zugriff) und fehlen in der Liste.")
+    return out
 
 
 @router.post("/entries", status_code=201)
@@ -350,12 +363,14 @@ async def _describe(db: AsyncSession, secret_id: Optional[int]) -> dict:
         out["message"] = "Kein Zugang hinterlegt."
         return out
     try:
-        data = await vault.get(db, row.id, fresh=True)
+        data = await vault.get(db, row.id)
     except vault.VaultError as exc:
         out["message"] = str(exc)
         return out
+    # Alles live aus dem Tresor - RIMPERIO selbst hat nur die Referenz.
     out.update(readable=True, has_password=bool(data.get("password")), has_totp=bool(data.get("totp")),
-               username=data.get("username") or "")
+               username=data.get("username") or "", uri=data.get("uri") or "",
+               entry_name=data.get("name") or row.name, read_at=datetime.utcnow().isoformat(timespec="seconds") + "Z")
     if data.get("totp"):
         try:
             vault.totp_for(data["totp"])
@@ -385,7 +400,7 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
             cfg = await vault.load_config(db)
             if not cfg.get("url"):
                 raise vault.VaultError("Vaultwarden ist nicht eingerichtet (Integrationen → Vaultwarden).")
-            eff = await vault.vault_get(cfg, data.cipher_id.strip(), fresh=True)
+            eff = await vault.vault_get(cfg, data.cipher_id.strip())
             await vault._save_cfg_tokens(db, cfg)
         else:
             if data.username is None and not data.password and data.totp is None:
@@ -393,7 +408,7 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
             cur = {}
             if old is not None:
                 try:
-                    cur = await vault.get(db, old.id, fresh=True)
+                    cur = await vault.get(db, old.id)
                 except vault.VaultError:
                     cur = {}
             eff = {"username": cur.get("username", "") if data.username is None else data.username.strip(),
@@ -442,3 +457,40 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
     out = await _describe(db, row.id)
     out["tested"] = tested
     return out
+
+
+@router.get("/systems/{kind}/{system_id}/suggest")
+async def system_suggest(kind: str, system_id: int, db: AsyncSession = Depends(get_db),
+                         _: User = Depends(get_current_admin)) -> dict:
+    """Passende Vaultwarden-Eintraege fuer dieses System - der beste als Vorschlag zum Bestaetigen.
+
+    Bewertet werden Adresse (Host des Systems), Name des Systems im Eintrag,
+    der Geraetetyp und - bei der FRITZ!Box, deren Sicherung eine Bestaetigung
+    verlangt - ein hinterlegtes TOTP. ``best`` ist nur gesetzt, wenn ein
+    Eintrag klar vorne liegt; geaendert werden kann es immer (``items`` bzw.
+    die freie Suche ``/items``).
+    """
+    obj, label = await _system(db, kind, system_id)
+    cfg = await vault.load_config(db)
+    if not cfg.get("url"):
+        raise HTTPException(status_code=422, detail="Vaultwarden ist nicht eingerichtet (Integrationen → Vaultwarden).")
+    try:
+        found = await vault.vault_list(cfg)
+    except vault.VaultError as exc:
+        raise _vault_error(exc) from exc
+    await vault._save_cfg_tokens(db, cfg)
+    row = await db.get(StoredSecret, obj.secret_id) if obj.secret_id else None
+    current = ""
+    if row is not None and row.backend == "vaultwarden":
+        try:
+            current = vault.ref(row)
+        except vault.VaultError:
+            current = ""
+    words = ("fritz",) if kind == "fritzbox" else ("nas", "synology", "dsm", "truenas")
+    ranked = vault.rank(found, [obj.host], [obj.name], words, want_totp=(kind == "fritzbox"))[:10]
+    for i in ranked:
+        i["current"] = i["id"] == current
+    best = None
+    if ranked and (len(ranked) == 1 or ranked[0]["score"] > ranked[1]["score"]):
+        best = ranked[0]
+    return {"system": label, "current": current, "best": best, "items": ranked}

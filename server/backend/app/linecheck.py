@@ -17,7 +17,7 @@ Fuer jedes Modem legt RIMPERIO von selbst einen Check an (Standard-Check):
 jede FRITZ!Box und jedes SNMP-Geraet mit der Vorlage *DSL-Leitung*
 (Digitalisierungsbox Smart 4 und andere bintec-elmeg-Router). Alle 30 Minuten
 misst ein RIMPERIO-Agent im Netz des Modems Ping, Download und Upload
-(``relay.speedtest``, Agent ab 0.22.0).
+(``relay.speedtest``, Agent ab 0.23.0).
 
 **Erwartung.** Vertragswerte, wenn eingetragen - sonst die Leitung laut Modem
 (Synchronisation bei DSL, bereitgestellte Rate bei Kabel und Glasfaser). Haengt
@@ -679,7 +679,7 @@ async def tick() -> None:
                 st = dict(c.state or {})
                 st["hint"] = (f"Agent „{agent.hostname}“ ist nicht verbunden." if not _live(agent.id) else
                               f"Agent „{agent.hostname}“ kann die Leitung noch nicht messen – bitte auf "
-                              f"Version 0.22.0 oder neuer aktualisieren.")
+                              f"Version 0.23.0 oder neuer aktualisieren.")
                 c.state = st
                 if c.status == "unknown":
                     c.status = "error"

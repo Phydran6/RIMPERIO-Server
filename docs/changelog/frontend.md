@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.22.0 — Provider-Check
+## 0.23.0 — Provider-Check
 
 ### Added
 - **Geräte → Provider-Check** (`views/LineChecks.vue`): alle Leitungen mit Status, letzter Messung gegen die Erwartung und messendem Agent; Detail je Leitung; *Leitung ohne Modem* anlegen.

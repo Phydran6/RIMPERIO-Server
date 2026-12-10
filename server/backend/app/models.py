@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.12.00.00
+# Version:     2026.12.10.21.45.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -888,8 +888,10 @@ class StoredSecret(Base):
 
     Andere Tabellen zeigen nur auf diese Zeile (``secret_id``). Wo der Inhalt
     liegt, entscheidet ``backend``: ``vaultwarden`` = als Eintrag im Tresor
-    (``external_id`` = Cipher-ID, hier steht nichts Geheimes), ``local`` =
-    hier in ``data`` mit secretbox verschluesselt.
+    (``external_id`` = Cipher-ID, mit secretbox verschluesselt - das ist alles,
+    was RIMPERIO davon speichert; Benutzer und Adresse bleiben leer und werden
+    bei jedem Gebrauch live gelesen), ``local`` = hier in ``data`` mit
+    secretbox verschluesselt.
     """
     __tablename__ = "stored_secrets"
     id = Column(Integer, primary_key=True)
@@ -899,9 +901,9 @@ class StoredSecret(Base):
     # True = ein vorhandener Eintrag in Vaultwarden, nur zugeordnet: RIMPERIO
     # benennt ihn nicht um und legt ihn beim Entfernen nicht in den Papierkorb.
     linked = Column(Boolean, default=False, nullable=False, server_default="false")
-    external_id = Column(String(64), default="")             # Cipher-ID in Vaultwarden
+    external_id = Column(String(512), default="")            # Cipher-ID in Vaultwarden (secretbox)
     data = Column(Text, default="")                          # secretbox-Chiffrat (nur local)
-    username = Column(String(255), default="")               # nicht geheim, fuer die Anzeige
+    username = Column(String(255), default="")               # nur lokal (Anzeige); Vaultwarden: leer
     uri = Column(String(512), default="")
     last_error = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

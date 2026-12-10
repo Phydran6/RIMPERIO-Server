@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.09.19.30.00
+# Version:     2026.12.10.21.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box ueber einen Agent als Sonde
 #               (app/fritzprobe.py) - ohne Datenbank, ohne Netz; Sicherung mit
@@ -385,7 +385,10 @@ class TwoFactorBox(FakeBox):
                 self.confirmed = self.confirmed or ok
                 return _resp(200, json.dumps({"err": 0 if ok else 1}), "application/json")
             if "tfa_active" in f:
-                return _resp(200, json.dumps({"done": self.confirmed, "active": self.confirmed}), "application/json")
+                # Wie FRITZ!OS: nach der Bestaetigung ist der Vorgang abgeschlossen (done) und
+                # laeuft nicht mehr (active: false) - das ist KEINE Ablehnung.
+                return _resp(200, json.dumps({"done": self.confirmed, "active": not self.confirmed}),
+                             "application/json")
             return _resp(200, json.dumps({"methods": "button,googleauth"}), "application/json")
         if u.path == "/cgi-bin/firmwarecfg":
             ctype = headers.get("content-type", "")
@@ -447,6 +450,20 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(boxsim.export_form.get("ImportExportPassword"), "sicher!")
         self.assertEqual(len(boxsim.codes), 1)
 
+    async def test_done_and_inactive_is_not_a_rejection(self):
+        # 0.21.3: "active: false" nach angenommenem Code galt als Ablehnung -> Taste -> Sperre 867
+        boxsim = TwoFactorBox(button=True)
+        hints = []
+
+        async def told(how):
+            hints.append(how)
+
+        data, way = await self._export(boxsim, SEED, told)
+        self.assertEqual(data, EXPORT)
+        self.assertIn("Weboberfläche + Einmalkennwort", way)
+        self.assertEqual(hints, [])                       # niemand musste an die Box
+        self.assertNotIn("SetConfig", boxsim.calls)
+
     async def test_export_with_otpauth_uri(self):
         data, _ = await self._export(TwoFactorBox(), f"otpauth://totp/FRITZ!Box:{USER}?secret={SEED}&issuer=FRITZ")
         self.assertEqual(data, EXPORT)
@@ -507,7 +524,8 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
             await self._export(TwoFactorBox(), "GEZDGNBVGY3TQOJQ")
         self.assertIn("abgelehnt", str(cm.exception))
-        self.assertEqual(len(self.slept), 1)          # einmal aufs naechste Zeitfenster gewartet
+        # kurz nach tfa_start, dann einmal aufs naechste Zeitfenster gewartet
+        self.assertEqual(len([x for x in self.slept if x >= 1]), 1)
 
     async def test_app_not_set_up_for_user(self):
         with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:

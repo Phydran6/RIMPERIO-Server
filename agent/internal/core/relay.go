@@ -57,7 +57,7 @@ type RelayRequest struct {
 	Insecure bool              `json:"insecure"` // Zertifikat nicht prüfen (NAS mit Selbstzertifikat)
 	Cert     bool              `json:"cert"`     // Zertifikat der Gegenstelle mitschicken
 	// Art: leer = HTTP-Anfrage im lokalen Netz, "speedtest" = Geschwindigkeitstest
-	// der Internetleitung (speedtest.go, ab Agent 0.22.0).
+	// der Internetleitung (speedtest.go, ab Agent 0.23.0).
 	Kind      string         `json:"kind,omitempty"`
 	Speedtest *SpeedtestSpec `json:"speedtest,omitempty"`
 }

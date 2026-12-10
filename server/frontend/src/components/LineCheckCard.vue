@@ -50,7 +50,7 @@
               <div class="rmm-muted">nächste {{ c.next_run_at ? fmtTime(c.next_run_at) : '–' }} · alle {{ c.interval_min }} min</div></dd></div>
             <div><dt>Misst</dt><dd>
               <template v-if="c.agent"><span class="rmm-dot" :class="c.agent.ready ? 'is-online' : 'is-offline'" /> {{ c.agent.hostname }}
-                <div class="rmm-muted">{{ !c.agent.live ? 'nicht verbunden' : (c.agent.capable ? 'bereit' : 'Agent zu alt (ab 0.22.0)') }}</div></template>
+                <div class="rmm-muted">{{ !c.agent.live ? 'nicht verbunden' : (c.agent.capable ? 'bereit' : 'Agent zu alt (ab 0.23.0)') }}</div></template>
               <span v-else class="rmm-muted">kein Agent</span></dd></div>
             <div><dt>Meldet</dt><dd>unter {{ c.threshold_pct }} % länger als {{ fmtNum(c.window_hours) }} h
               <div class="rmm-muted">{{ c.booked_down_mbps || c.booked_up_mbps ? `Vertrag ${mb(c.booked_down_mbps)} / ${mb(c.booked_up_mbps)}` : 'Erwartung: Leitung laut Modem' }}</div></dd></div>

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.09.19.30.00
+# Version:     2026.12.10.21.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
@@ -49,10 +49,13 @@ nur Taste und Telefon (``X_AVM-DE_Auth``, ``soap_confirmed``): RIMPERIO meldet
 es an die App und wartet bis zu zwei Minuten. Ohne Menschen geht es mit
 einem Einmalkennwort (Authenticator-App, *System -> FRITZ!Box-Benutzer ->
 Bestaetigung per App*) geht es ueber die Weboberflaeche: anmelden,
-``twofactor.lua`` mit dem aktuellen Code, dann die Sicherung ueber
-``/cgi-bin/firmwarecfg``. Den TOTP-Schluessel liest RIMPERIO bei jedem Lauf
-aus dem Zugang der Box - am einfachsten ein zugeordneter Vaultwarden-Eintrag
-mit TOTP. Scheitert das Einmalkennwort, bleibt der Weg ueber die Taste.
+``twofactor.lua`` (``tfa_start``, dann ``tfa_googleauth`` mit dem aktuellen
+Code), dann die Sicherung ueber ``/cgi-bin/firmwarecfg``. TR-064 selbst kennt
+kein Einmalkennwort (AVM: X_AVM-DE_Auth nur ``button`` und ``dtmf``). Den
+Zugang samt TOTP-Schluessel liest RIMPERIO bei jedem Lauf live aus
+Vaultwarden - in RIMPERIO liegt nur die verschluesselte Referenz auf den
+Eintrag. Scheitert das Einmalkennwort, bleibt der Weg ueber die Taste - ausser
+die Box sperrt schon (867): dann verlaengert jeder Versuch nur die Sperre.
 """
 
 from __future__ import annotations
@@ -843,12 +846,21 @@ class FritzBox:
         ``code_now`` liefert den aktuellen Code (z. B. ``pyotp.TOTP.now``). Die
         Weboberflaeche merkt sich die Bestaetigung fuer die naechste Aktion
         dieser Sitzung - wie ein Tastendruck an der Box.
+
+        Ablauf wie die Oberflaeche der Box: ``tfa_start``, kurz warten,
+        ``tfa_googleauth`` mit dem Code. Ob die Box den Code nimmt, sagt allein
+        ``err`` dieser Antwort. ``tfa_active`` meldet danach nur, ob noch ein
+        Vorgang *laeuft*: ``active: false`` heisst "abgeschlossen" - nicht
+        "abgelehnt" (bis 0.21.3 falsch gelesen: RIMPERIO brach nach einer
+        angenommenen Bestaetigung ab, wich auf die Taste aus und lief so in die
+        Sperre 867).
         """
         if not self.sid:
             await self.login()
         url, where = "/twofactor.lua", "Bestätigung per Einmalkennwort"
         base = {"xhr": "1", "sid": self.sid, "no_sidrenew": ""}
         await self._web_json(url, {**base, "tfa_start": ""}, where)
+        await _sleep(0.5)
         info = await self._web_json(url, {**base, "tfa_googleauth_info": ""}, where)
         ga = info.get("googleauth") if isinstance(info, dict) else None
         if isinstance(ga, dict) and ga.get("isConfigured") is False:
@@ -859,7 +871,8 @@ class FritzBox:
         accepted = False
         for attempt in range(2):
             res = await self._web_json(url, {**base, "tfa_googleauth": str(code_now())}, where)
-            if not (isinstance(res, dict) and str(res.get("err", "")) == "1"):
+            err = str(res.get("err", "0")).strip() if isinstance(res, dict) else "0"
+            if err in ("", "0", "false", "False"):
                 accepted = True
                 break
             if attempt == 0:
@@ -868,15 +881,14 @@ class FritzBox:
         if not accepted:
             raise FritzSecondFactor("Die Box hat das Einmalkennwort abgelehnt – stimmt der TOTP-Schlüssel im Zugang "
                                     f"(gehört er zum Benutzer „{self.username}“ dieser Box) und die Uhrzeit des Servers?")
-        for _ in range(10):
+        # Warten, bis die Box den Vorgang abgeschlossen hat (done). "active" ist
+        # dabei egal - nach dem Abschluss laeuft eben kein Vorgang mehr.
+        for _ in range(5):
             st = await self._web_json(url, {**base, "tfa_active": ""}, where)
-            if not isinstance(st, dict) or "done" not in st:
-                return
-            if st.get("done"):
-                if st.get("active") is False:
-                    raise FritzSecondFactor("Die Box hat die Bestätigung per Einmalkennwort nicht angenommen.")
-                return
+            if not isinstance(st, dict) or "done" not in st or st.get("done"):
+                break
             await _sleep(1)
+        await _sleep(0.5)
 
     async def export_config_web(self, password: str) -> bytes:
         """Konfiguration ueber die Weboberflaeche sichern (``/cgi-bin/firmwarecfg``).
@@ -1604,7 +1616,9 @@ async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple
     try:
         return await _export_totp(box, password, totp, first)
     except FritzError as totp_exc:
-        if not box.on_confirm:
+        if not box.on_confirm or getattr(totp_exc, "code", "") == "867" or "867" in str(totp_exc):
+            # Ohne jemanden an der Box - oder die Box sperrt schon: jeder weitere
+            # Versuch verlaengert nur die Sperre (bis zu 60 Minuten).
             raise
         logger.warning("FRITZ!Box %s: Einmalkennwort gescheitert (%s) – Bestätigung an der Box", box.host, totp_exc)
         # Sagen, warum doch jemand an die Box muss (App, Oberflaeche, Meldung)

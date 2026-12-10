@@ -30,7 +30,7 @@ Gerätebeschreibung vor (sonst von Hand anhaken). *Abfrage durch* auf einen Agen
 Box stellen; derselbe Agent misst dann auch die Leitung. Nennt die Box per SNMP keine
 Leitungsrate, bitte die **Vertragswerte** im Check eintragen.
 
-Voraussetzung ist ein **RIMPERIO-Agent ab Version 0.22.0** im Netz des Modems (Windows oder
+Voraussetzung ist ein **RIMPERIO-Agent ab Version 0.23.0** im Netz des Modems (Windows oder
 Linux; das Agent-Update bringt bestehende Agents automatisch auf den Stand).
 
 ## Wie gemessen wird

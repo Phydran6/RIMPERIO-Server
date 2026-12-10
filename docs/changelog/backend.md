@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.22.0 — Provider-Check
+## 0.23.0 — Provider-Check
 
 ### Added
 - **`app/linecheck.py`:** Provider-Check je Modem. `sync_defaults` legt für jede FRITZ!Box und jedes SNMP-Gerät mit Vorlage `dsl` einen Check an; `tick` misst im Intervall (Standard 30 min, höchstens 4 gleichzeitig, ein Test je Agent). Erwartung: Vertragswerte, sonst Leitung laut Modem (FRITZ!Box nur bei DSL/Kabel/Glasfaser; SNMP: VDSL2-/ADSL-LINE-MIB), gedeckelt auf die Anbindung des messenden Rechners laut FRITZ!Box-Heimnetz. Messwert: das Höhere aus Agent und Byte-Zählern der Box (`GetAddonInfos`, 64 Bit, sonst 32 Bit mit Überlauf). Bewertung `assess`: Beobachtung ab der ersten zu langsamen Messung, Störung nach `window_hours` (4 h) mit ≥ 3 gültigen Messungen und ≥ 75 % zu langsam, Entwarnung nach zwei guten Messungen; Fehler/übersprungen zählen nicht. Meldung `provider_fault` mit Klartext für den Anbieter, Entwarnung über `recovered`, Systemtagebuch. Messungen 90 Tage.
@@ -15,6 +15,24 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - **`routes/rmm.py` `/wait`:** liefert Aufträge auch an Agents, die nur `speedtest` ankündigen (`relay=off`).
+
+## 0.22.0 — FRITZ!Box-Sicherung mit TOTP repariert, Vaultwarden nur noch als Referenz und live
+
+### Fixed
+- **`app/fritzprobe.py`:** `FritzBox.confirm_totp` las `tfa_active` falsch: `{"done": true, "active": false}` heißt „Vorgang abgeschlossen“, nicht „abgelehnt“. RIMPERIO brach nach einer **angenommenen** Bestätigung ab, wich auf die Taste aus und lief in die Sperre 867. Ob der Code passt, entscheidet jetzt allein `err` der Antwort auf `tfa_googleauth`; danach direkt `/cgi-bin/firmwarecfg`. Kurze Pause nach `tfa_start` (wie die Oberfläche der Box).
+- **`export_with_box`:** Sperrt die Box schon (867), kein Ausweichen auf die Taste mehr – jeder weitere Versuch verlängert die Sperre (AVM: bis zu 60 Minuten).
+- **`app/vault.py`:** Einträge mit **eigenem Schlüssel** (Feld `key`, neuere Bitwarden-Clients) fehlten still in der Auswahl und waren nicht lesbar – `item_key` entschlüsselt sie, `vault_update` behält den Schlüssel. `vault_list` ohne Grenze von 200; nicht entschlüsselbare Einträge werden gezählt (`stats`), `GET /api/vault/items` liefert `total`, `unreadable` und einen Hinweis.
+- **Kein Zwischenspeicher mehr:** `vault_get` liest jeden Eintrag bei jedem Gebrauch per HTTPS (bisher bis zu 5 Minuten zwischengespeichert – ein geändertes Passwort galt nicht sofort). `CACHE_SECONDS` entfällt; `fresh` bleibt nur aus Kompatibilität.
+
+### Changed
+- **Nur eine verschlüsselte Referenz:** Für Zugänge in Vaultwarden speichert RIMPERIO nur noch die Cipher-ID, mit secretbox verschlüsselt (`StoredSecret.external_id`, jetzt `VARCHAR(512)` per `SCHEMA_SQL`). Benutzer, Adresse und der Name des zugeordneten Eintrags werden nicht mehr kopiert. `reencrypt_all` schreibt Altbestand beim Start um; `unreadable` meldet unlesbare Referenzen. Neu: `ref`, `find_ref`, `ref_map`.
+- **`vault.put`:** Ist Vaultwarden aktiv, zieht ein bisher lokaler Zugang beim Ändern nach Vaultwarden – lokal bleibt nichts.
+- **`routes/vault.py`:** `GET /api/vault/systems/{art}/{id}` liefert zusätzlich live `entry_name`, `uri`, `read_at`.
+- **`routes/backupjobs.py`:** Benutzer eines Backup-Orts in Vaultwarden wird für die Liste live gelesen; leerer Benutzer beim Speichern = unverändert.
+
+### Added
+- **`GET /api/vault/systems/{fritzbox|nas}/{id}/suggest`:** passende Vaultwarden-Einträge (Adresse, Name des Systems, Gerätetyp, bei der FRITZ!Box TOTP) mit Begründung; `best`, wenn einer klar vorne liegt – zum Bestätigen in der App, änderbar. `vault.rank`.
+- Tests: Eintragsschlüssel, keine Grenze, unlesbare gezählt, live lesen, verschlüsselte Referenz, Vorschlag; FRITZ!OS-Antwort `done/active:false` nach angenommenem Code.
 
 ## 0.21.4 — Tägliche Backup-Aufträge
 
