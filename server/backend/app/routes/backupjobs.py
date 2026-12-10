@@ -95,7 +95,14 @@ async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
     for t in rows:
         secret = await db.get(StoredSecret, t.secret_id) if t.secret_id else None
         used = (await db.execute(select(func.count()).select_from(BackupJob).where(BackupJob.target_id == t.id))).scalar()
-        out.append({**bj.public_target(t, secret), "jobs": used})
+        item = {**bj.public_target(t, secret), "jobs": used}
+        if secret is not None and secret.backend == "vaultwarden":
+            # RIMPERIO kennt nur die Referenz - den Benutzer fuer die Anzeige live lesen.
+            try:
+                item["username"] = (await vault.get(db, secret.id)).get("username", "")
+            except vault.VaultError:
+                item["username"] = ""
+        out.append(item)
     return out
 
 
@@ -132,8 +139,10 @@ async def _save_target(db: AsyncSession, t: BackupTarget, data: TargetIn) -> Bac
                                      uri=f"{data.kind}://{t.host}" + (f"/{t.share}" if t.share else ""))
             t.secret_id = secret.id
         else:
+            # Leerer Benutzer = unveraendert (die Anzeige liest ihn live; war Vaultwarden kurz
+            # nicht erreichbar, darf ein leeres Feld den Benutzer im Tresor nicht loeschen).
             secret = await vault.put(db, secret_id=t.secret_id, kind="backup_target", name=f"Backup-Ort {t.name}",
-                                     username=data.username, password=None,
+                                     username=data.username.strip() or None, password=None,
                                      uri=f"{data.kind}://{t.host}" + (f"/{t.share}" if t.share else ""))
     await db.commit()
     await db.refresh(t)

@@ -11,6 +11,24 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.22.0 (2026-12-10) – FRITZ!Box-Sicherung mit TOTP repariert, Zugänge nur noch als Referenz auf Vaultwarden
+
+- **FRITZ!Box-Sicherung per Einmalkennwort klappt wieder:** Die Box hatte den Code angenommen, RIMPERIO las ihre
+  Rückmeldung („Vorgang abgeschlossen“) aber als Ablehnung, wich auf die Taste aus und lief so in die Sperre
+  (Fehler 867). Jetzt: Zugang live aus Vaultwarden, Code aus dem TOTP berechnen, an der Box bestätigen, Sicherung
+  holen, am Ziel speichern – ohne Tastendruck. Sperrt die Box schon, versucht RIMPERIO nichts weiter (sonst
+  verlängert sich die Sperre auf bis zu 60 Minuten).
+- **Alle Vaultwarden-Einträge in der Auswahl:** Einträge, die neuere Bitwarden-Apps mit eigenem Schlüssel
+  speichern, fehlten still. Keine Grenze von 200 Einträgen mehr; was sich nicht entschlüsseln lässt, wird gezählt
+  und genannt.
+- **Immer live:** RIMPERIO liest den Zugang bei jedem Gebrauch per HTTPS aus Vaultwarden – kein Zwischenspeicher
+  mehr; ein geändertes Passwort oder TOTP gilt sofort.
+- **In RIMPERIO nur eine verschlüsselte Referenz:** Für Zugänge in Vaultwarden steht in der Datenbank nur noch die
+  verschlüsselte ID des Eintrags – kein Benutzer, keine Adresse, kein Passwort. Altbestand wird beim Start
+  umgeschrieben. Ein bisher lokal gespeicherter Zugang zieht beim nächsten Ändern nach Vaultwarden.
+- **Vorschlag beim Einrichten:** Für FRITZ!Box und NAS schlägt RIMPERIO den passenden Vaultwarden-Eintrag vor
+  (Adresse, Name, bei der FRITZ!Box mit TOTP) – in der App *Übernehmen* oder einen anderen wählen.
+
 ## v0.21.4 (2026-12-10) – Tägliche Backup-Aufträge laufen wieder täglich
 
 - **„Täglich“ lief nur sonntags:** Die Weboberfläche speicherte beim Anlegen und Ändern eines Auftrags die
