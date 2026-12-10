@@ -1,10 +1,12 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.09.19.30.00
+# Version:     2026.12.10.21.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: Vaultwarden-Eintraege auflisten und zuordnen,
-#               TOTP-Schluessel lesen (app/vault.py) - ohne Datenbank, ohne Netz
+#               TOTP-Schluessel lesen, Eintraege mit eigenem Schluessel, immer
+#               live lesen, nur verschluesselte Referenz, Vorschlag fuer ein
+#               System (app/vault.py) - ohne Datenbank, ohne Netz
 # ==============================================================================
 """python -m unittest discover -s tests (in server/backend)."""
 
@@ -138,7 +140,136 @@ class Schema(unittest.TestCase):
     def test_linked_column(self):
         from app.models import StoredSecret
         self.assertIn("linked", StoredSecret.__table__.columns)
-        self.assertTrue(all("IF NOT EXISTS" in sql for sql in vault.SCHEMA_SQL))
+        # wiederholbar: jede Anweisung darf bei jedem Start laufen
+        self.assertTrue(all("IF NOT EXISTS" in sql or "ALTER COLUMN" in sql for sql in vault.SCHEMA_SQL))
+
+    def test_reference_column_holds_ciphertext(self):
+        from app.models import StoredSecret
+        self.assertGreaterEqual(StoredSecret.__table__.columns["external_id"].type.length, 256)
+
+
+def _with_item_key(base: bytes, cid: str, name: str, user: str, uri: str = "", totp: str = "") -> dict:
+    """Eintrag wie von neueren Bitwarden-Clients: eigener Schluessel im Feld ``key``."""
+    own = secrets.token_bytes(64)
+    c = _cipher(own, cid, name, user, uri, totp)
+    c["key"] = vault.enc_string(own, base)
+    return c
+
+
+class ItemKeys(_VaultData):
+    """Bis 0.21.3 fehlten Eintraege mit eigenem Schluessel still in der Auswahl."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.data["ciphers"].append(_with_item_key(self.key, "c5", "Praxis FRITZ!Box", "Backup",
+                                                   "http://192.168.10.1", "JBSWY3DPEHPK3PXP"))
+
+    async def test_listed(self):
+        stats = {}
+        items = await vault.vault_list({}, stats=stats)
+        self.assertIn("c5", [i["id"] for i in items])
+        self.assertEqual(stats, {"total": 3, "unreadable": 0})
+        five = next(i for i in items if i["id"] == "c5")
+        self.assertEqual(five["username"], "Backup")
+        self.assertTrue(five["has_totp"])
+
+    async def test_decrypt_with_item_key(self):
+        c = self.data["ciphers"][-1]
+        item = vault._decrypt_cipher(c, vault.item_key(c, self.key))
+        self.assertEqual(item["totp"], "JBSWY3DPEHPK3PXP")
+        self.assertEqual(item["password"], "pw")
+
+    async def test_find_totp_reads_item_key(self):
+        found, _ = await vault.vault_find_totp({}, "Backup", ["192.168.10.1"], [])
+        self.assertEqual(found["id"], "c5")
+
+    async def test_unreadable_counted_not_hidden(self):
+        bad = _cipher(secrets.token_bytes(64), "c6", "Fremd", "x")
+        self.data["ciphers"].append(bad)
+        stats = {}
+        items = await vault.vault_list({}, stats=stats)
+        self.assertNotIn("c6", [i["id"] for i in items])
+        self.assertEqual(stats["unreadable"], 1)
+
+    async def test_no_limit(self):
+        for n in range(250):
+            self.data["ciphers"].append(_cipher(self.key, f"n{n}", f"Eintrag {n:03d}", "u"))
+        self.assertEqual(len(await vault.vault_list({})), 253)
+
+
+class LiveRead(unittest.IsolatedAsyncioTestCase):
+    """Jeder Gebrauch liest den Eintrag per HTTPS - ein geaendertes Passwort gilt sofort."""
+
+    async def test_every_get_asks_the_vault(self):
+        key = secrets.token_bytes(64)
+        vault._SESSION.clear()
+        vault._SESSION.token, vault._SESSION.expires, vault._SESSION.user_key = "x", time.time() + 600, key
+        pw = ["alt"]
+        calls = []
+
+        async def fake_request(cfg, method, path, **kw):
+            calls.append(path)
+            c = _cipher(key, "c1", "FRITZ!Box", "Backup")
+            c["login"]["password"] = vault.enc_text(pw[0], key)
+            return c
+
+        orig = vault._request
+        vault._request = fake_request
+        try:
+            self.assertEqual((await vault.vault_get({}, "c1"))["password"], "alt")
+            pw[0] = "neu"
+            self.assertEqual((await vault.vault_get({}, "c1", fresh=False))["password"], "neu")
+        finally:
+            vault._request = orig
+            vault._SESSION.clear()
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(hasattr(vault, "CACHE_SECONDS"))
+
+
+class Reference(unittest.TestCase):
+    """In RIMPERIO liegt nur die verschluesselte Referenz auf den Eintrag."""
+
+    def test_ref_is_encrypted(self):
+        from app import secretbox
+        from app.models import StoredSecret
+        row = StoredSecret(kind="fritzbox", name="FRITZ!Box Homelab", backend="vaultwarden")
+        vault._set_ref(row, "0b6f3c1e-1111-2222-3333-444455556666")
+        self.assertTrue(secretbox.is_encrypted(row.external_id))
+        self.assertNotIn("0b6f3c1e", row.external_id)
+        self.assertEqual(vault.ref(row), "0b6f3c1e-1111-2222-3333-444455556666")
+        self.assertLessEqual(len(row.external_id), 512)
+
+    def test_legacy_plain_ref_still_readable(self):
+        from app.models import StoredSecret
+        row = StoredSecret(kind="nas", name="NAS", backend="vaultwarden", external_id="c1")
+        self.assertEqual(vault.ref(row), "c1")
+
+    def test_public_secret_shows_plain_ref(self):
+        from app.models import StoredSecret
+        row = StoredSecret(id=3, kind="nas", name="NAS", backend="vaultwarden", linked=True)
+        vault._set_ref(row, "c9")
+        self.assertEqual(vault.public_secret(row)["external_id"], "c9")
+
+
+class Rank(unittest.TestCase):
+    ITEMS = [
+        {"id": "a", "name": "Fritz!Box User", "username": "Philipp", "uri": "", "has_password": True,
+         "has_totp": False},
+        {"id": "b", "name": "FRITZ!Box Homelab", "username": "Backup", "uri": "http://192.168.10.1",
+         "has_password": True, "has_totp": True},
+        {"id": "c", "name": "Videos User", "username": "Videos", "uri": "", "has_password": True,
+         "has_totp": False},
+    ]
+
+    def test_best_for_fritzbox(self):
+        r = vault.rank(self.ITEMS, ["192.168.10.1"], ["Homelab"], ("fritz",), want_totp=True)
+        self.assertEqual([i["id"] for i in r], ["b", "a"])
+        self.assertIn("Adresse passt", r[0]["why"])
+        self.assertIn("mit TOTP", r[0]["why"])
+
+    def test_unrelated_not_suggested(self):
+        r = vault.rank(self.ITEMS, ["10.9.9.9"], ["Keller"], ("fritz",))
+        self.assertNotIn("c", [i["id"] for i in r])
 
 
 if __name__ == "__main__":
