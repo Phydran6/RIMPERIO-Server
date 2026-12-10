@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.21.4 — Tägliche Backup-Aufträge
+
+### Fixed
+- **`app/backupjobs.py`:** `next_run` wertet `schedule.days` nur bei `weekly` aus (bisher auch bei `daily` – mit `days: [6]` aus der Weboberfläche lief „täglich“ nur sonntags). `expected_hours`: tägliche Aufträge wieder 30 h statt 8 Tage. `tick` rechnet einen gespeicherten `next_run_at` neu, der bei `daily` mehr als 25 h voraus liegt.
+
 ## 0.21.3 — FRITZ!Box-Sicherung: TOTP auch aus anderem Vaultwarden-Eintrag, Grund für die Taste
 
 ### Added
