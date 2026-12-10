@@ -229,6 +229,21 @@ class LiveRead(unittest.IsolatedAsyncioTestCase):
 class Reference(unittest.TestCase):
     """In RIMPERIO liegt nur die verschluesselte Referenz auf den Eintrag."""
 
+    def setUp(self):
+        # Eigener Testschluessel - die CI hat kein /app/data und keinen Server-Schluessel.
+        import os
+        from unittest import mock
+        from app import secretbox
+        self._env = mock.patch.dict(os.environ, {"RIMPERIO_SECRET_KEY": "t" * 40, "RIMPERIO_SECRET_KEY_FILE": "",
+                                                 "RIMPERIO_SECRETBOX_STRICT": ""})
+        self._env.start()
+        secretbox.reset_cache()
+
+    def tearDown(self):
+        from app import secretbox
+        self._env.stop()
+        secretbox.reset_cache()
+
     def test_ref_is_encrypted(self):
         from app import secretbox
         from app.models import StoredSecret
