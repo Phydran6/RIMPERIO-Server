@@ -335,6 +335,9 @@ async function save() {
     body.source.paths = pathsText.value.split('\n').map(s => s.trim()).filter(Boolean)
     body.source.excludes = excludesText.value.split('\n').map(s => s.trim()).filter(Boolean)
   }
+  // Wochentage nur bei „wöchentlich“ – sonst lief „täglich“ früher nur sonntags.
+  body.schedule = { ...f.schedule }
+  if (body.schedule.type !== 'weekly') delete body.schedule.days
   if (needsEncrypt.value) body.encrypt = true
   if (['nas_task', 'pve'].includes(f.kind)) { body.target_id = null; body.encrypt = false }
   else if (!body.target_id || !usableTargets.value.some(t => t.id === body.target_id)) {

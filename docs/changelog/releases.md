@@ -29,6 +29,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Vorschlag beim Einrichten:** Für FRITZ!Box und NAS schlägt RIMPERIO den passenden Vaultwarden-Eintrag vor
   (Adresse, Name, bei der FRITZ!Box mit TOTP) – in der App *Übernehmen* oder einen anderen wählen.
 
+## v0.21.4 (2026-12-10) – Tägliche Backup-Aufträge laufen wieder täglich
+
+- **„Täglich“ lief nur sonntags:** Die Weboberfläche speicherte beim Anlegen und Ändern eines Auftrags die
+  Wochentage (Vorgabe: Sonntag) auch bei „täglich“ mit, und der Zeitplan wertete sie aus. Jetzt gelten Wochentage
+  nur bei „wöchentlich“. Bestehende Aufträge werden ohne Zutun richtig geplant: ein gespeicherter nächster Termin, der
+  bei „täglich“ mehr als einen Tag entfernt liegt, wird neu berechnet.
+- „Überfällig“ für tägliche Aufträge wieder nach 30 Stunden statt nach 8 Tagen.
+- Backup-Aufträge bearbeiten jetzt auch in der App (App 0.13.0, nutzt die vorhandene Schnittstelle).
+
 ## v0.21.3 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
 
 - **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen

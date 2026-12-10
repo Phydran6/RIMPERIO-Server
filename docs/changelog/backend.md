@@ -20,6 +20,11 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`GET /api/vault/systems/{fritzbox|nas}/{id}/suggest`:** passende Vaultwarden-Einträge (Adresse, Name des Systems, Gerätetyp, bei der FRITZ!Box TOTP) mit Begründung; `best`, wenn einer klar vorne liegt – zum Bestätigen in der App, änderbar. `vault.rank`.
 - Tests: Eintragsschlüssel, keine Grenze, unlesbare gezählt, live lesen, verschlüsselte Referenz, Vorschlag; FRITZ!OS-Antwort `done/active:false` nach angenommenem Code.
 
+## 0.21.4 — Tägliche Backup-Aufträge
+
+### Fixed
+- **`app/backupjobs.py`:** `next_run` wertet `schedule.days` nur bei `weekly` aus (bisher auch bei `daily` – mit `days: [6]` aus der Weboberfläche lief „täglich“ nur sonntags). `expected_hours`: tägliche Aufträge wieder 30 h statt 8 Tage. `tick` rechnet einen gespeicherten `next_run_at` neu, der bei `daily` mehr als 25 h voraus liegt.
+
 ## 0.21.3 — FRITZ!Box-Sicherung: TOTP auch aus anderem Vaultwarden-Eintrag, Grund für die Taste
 
 ### Added
