@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.21.3 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
+
+- **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen
+  eigenen Eintrag angelegt hat), sucht RIMPERIO vor der Sicherung in Vaultwarden einen anderen Eintrag dieser Box mit
+  TOTP – gleicher Benutzer und eine Adresse mit dem Host der Box, sonst der Name der Box im Eintrag (z. B. der Eintrag,
+  mit dem bisher n8n gesichert hat). Passt genau einer, bestätigt RIMPERIO mit dessen Einmalkennwort; das Protokoll
+  nennt den Eintrag. Passen mehrere, nennt der Hinweis sie zum Zuordnen.
+- **Sagen, warum doch eine Taste nötig ist:** Muss jemand an der Box bestätigen, steht am laufenden Auftrag (App und
+  Oberfläche), in der Meldung und in der Fehlermeldung jetzt der Grund – kein TOTP im Zugang bzw. in Vaultwarden
+  gefunden, oder die Box hat das Einmalkennwort abgelehnt (mit deren Begründung).
+
 ## v0.21.2 (2026-12-10) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:

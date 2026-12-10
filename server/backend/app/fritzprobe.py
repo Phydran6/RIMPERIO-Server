@@ -1,14 +1,15 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.08.23.45.00
+# Version:     2026.12.09.19.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
 #               WLAN, Portfreigaben, Anrufliste, alle TR-064-Aktionen (Katalog),
 #               Konfigurationssicherung (.export) - verlangt die Box dafuer
 #               eine zusaetzliche Bestaetigung (2FA), beantwortet RIMPERIO sie
-#               mit dem Einmalkennwort (TOTP) aus dem Zugang der Box
+#               mit dem Einmalkennwort (TOTP) aus dem Zugang der Box - oder
+#               aus einem anderen Vaultwarden-Eintrag derselben Box
 # ==============================================================================
 """
 FRITZ!Box ansprechen - ueber einen RIMPERIO-Agent als Sonde.
@@ -532,6 +533,8 @@ class FritzBox:
         self._auth: Optional[httpx.DigestAuth] = None
         # Wird gerufen, wenn die Box eine Bestaetigung verlangt (Text: was zu tun ist)
         self.on_confirm: Optional[Callable[[str], Awaitable[None]]] = None
+        # Warum es keine Bestaetigung per Einmalkennwort gab (kein TOTP, abgelehnt, …)
+        self.confirm_note = ""
 
     async def __aenter__(self) -> "FritzBox":
         if self.via_agent and not relay.ready(self.via_agent):
@@ -1590,7 +1593,7 @@ async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple
             return await box.export_config(password), "TR-064"
         except FritzAuthError as exc:
             if getattr(exc, "code", "") in SECOND_FACTOR_CODES or "nicht bestätigt" in str(exc):
-                raise exc.__class__(f"{exc} {second_factor_hint(box.username)}") from exc
+                raise exc.__class__(f"{exc} {box.confirm_note or second_factor_hint(box.username)}") from exc
             raise
     try:
         return await box.export_config(password, confirm=False), "TR-064"
@@ -1604,6 +1607,8 @@ async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple
         if not box.on_confirm:
             raise
         logger.warning("FRITZ!Box %s: Einmalkennwort gescheitert (%s) – Bestätigung an der Box", box.host, totp_exc)
+        # Sagen, warum doch jemand an die Box muss (App, Oberflaeche, Meldung)
+        box.confirm_note = f"Das Einmalkennwort hat nicht geklappt: {totp_exc}"
         try:
             return await box.export_config(password), "TR-064 + Bestätigung an der Box"
         except FritzError as exc:
@@ -1615,7 +1620,7 @@ _export_locks: Dict[int, asyncio.Lock] = {}
 
 
 async def export_config(db: AsyncSession, dev: FritzDevice, actor: str = "system",
-                        on_confirm: Optional[Callable[[str], Awaitable[None]]] = None) -> bytes:
+                        on_confirm: Optional[Callable[[str, str], Awaitable[None]]] = None) -> bytes:
     """Konfigurationssicherung der Box (Inhalt der .export-Datei).
 
     Der Zugang wird frisch gelesen - eine Aenderung in Vaultwarden (Passwort,
@@ -1627,22 +1632,56 @@ async def export_config(db: AsyncSession, dev: FritzDevice, actor: str = "system
     from . import alerts
     pw = await export_password(db, dev)
     cred = await _credential(db, dev, fresh=True)
-
-    async def confirm(how: str) -> None:
-        await alerts.dispatch("fritzbox_confirm", f"RIMPERIO: FRITZ!Box „{dev.name}“ – bitte bestätigen",
-                              f"Für die Konfigurationssicherung: {how} (innerhalb von "
-                              f"{int(CONFIRM_WAIT // 60)} Minuten).", level="warning",
-                              key=f"fritz-confirm:{dev.id}:{datetime.utcnow().isoformat()}",
-                              detail={"link": f"/devices/fritzbox/{dev.id}", "fritz_id": dev.id})
-        if on_confirm:
-            await on_confirm(how)
+    totp, note, source = await totp_for_export(db, dev, cred)
 
     async with _export_locks.setdefault(dev.id, asyncio.Lock()), opened(db, dev, cred) as box:
+        box.confirm_note = note
+
+        async def confirm(how: str) -> None:
+            why = box.confirm_note
+            await alerts.dispatch("fritzbox_confirm", f"RIMPERIO: FRITZ!Box „{dev.name}“ – bitte bestätigen",
+                                  f"Für die Konfigurationssicherung: {how} (innerhalb von "
+                                  f"{int(CONFIRM_WAIT // 60)} Minuten)." + (f"\n\n{why}" if why else ""),
+                                  level="warning", key=f"fritz-confirm:{dev.id}:{datetime.utcnow().isoformat()}",
+                                  detail={"link": f"/devices/fritzbox/{dev.id}", "fritz_id": dev.id})
+            if on_confirm:
+                await on_confirm(how, why)
+
         box.on_confirm = confirm
-        data, way = await export_with_box(box, pw or "", cred.get("totp") or "")
+        data, way = await export_with_box(box, pw or "", totp)
+    if source:
+        way += f" (TOTP aus dem Vaultwarden-Eintrag „{source}“)"
     journal.fire(category="backup", event="fritzbox.export", actor=actor,
                  message=f"FRITZ!Box „{dev.name}“: Konfiguration gesichert ({len(data) // 1024} KB, über {way}).")
     return data
+
+
+async def totp_for_export(db: AsyncSession, dev: FritzDevice, cred: dict) -> Tuple[str, str, str]:
+    """TOTP fuer die Bestaetigung der Sicherung. Liefert (TOTP, Hinweis, Quelle).
+
+    Zuerst der Zugang der Box. Hat der keins, sucht RIMPERIO in Vaultwarden
+    einen anderen Eintrag dieser Box mit TOTP (gleicher Benutzer, Adresse mit
+    dem Host der Box oder Name der Box im Eintrag) - etwa den, mit dem bisher
+    n8n die Sicherung gemacht hat. Passt genau einer, wird sein TOTP benutzt
+    (Quelle = dessen Name). Der Hinweis erklaert, warum ggf. doch jemand an die
+    Box muss.
+    """
+    totp = (cred.get("totp") or "").strip()
+    if totp:
+        return totp, "", ""
+    user = cred.get("username") or ""
+    found, names = await vault.find_totp(db, dev.secret_id, user, [dev.host], [dev.name])
+    if found:
+        logger.info("FRITZ!Box %s: TOTP aus dem Vaultwarden-Eintrag „%s“", dev.name, found.get("name"))
+        return found["totp"], "", found.get("name") or "Vaultwarden"
+    entry = f"„{cred['name']}“" if cred.get("name") else "der Box"
+    if names:
+        return "", (f"Im Zugang {entry} ist kein TOTP hinterlegt, und in Vaultwarden passen mehrere Einträge "
+                    f"mit TOTP ({', '.join(f'„{n}“' for n in names[:5])}) – bitte den richtigen unter "
+                    "FRITZ!Box → Zugang zuordnen, dann bestätigt RIMPERIO selbst."), ""
+    return "", (f"Im Zugang {entry} (Benutzer „{user}“) ist kein TOTP hinterlegt, und in Vaultwarden fand sich "
+                f"kein Eintrag mit TOTP für „{user}“ und {dev.host}. Unter FRITZ!Box → Zugang den Eintrag mit "
+                "TOTP zuordnen, dann bestätigt RIMPERIO selbst."), ""
 
 
 async def wlan(db: AsyncSession, dev: FritzDevice, with_keys: bool = False) -> List[dict]:

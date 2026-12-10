@@ -901,13 +901,16 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
         raise BackupError("Die FRITZ!Box gibt es nicht mehr.")
     _log(run, f"Konfiguration von „{dev.name}“ wird geholt …")
 
-    async def confirm(how: str) -> None:
-        # Sichtbar machen, solange der Lauf wartet (App und Oberflaeche zeigen detail.confirm)
+    async def confirm(how: str, why: str = "") -> None:
+        # Sichtbar machen, solange der Lauf wartet (App und Oberflaeche zeigen detail.confirm).
+        # ``why``: warum RIMPERIO nicht selbst per Einmalkennwort bestaetigt hat.
         until = datetime.utcnow() + timedelta(seconds=fritzprobe.CONFIRM_WAIT)
-        run.detail = {**(run.detail or {}), "confirm": f"Bitte an der FRITZ!Box bestätigen: {how}.",
-                      "confirm_until": _iso(until)}
+        text = f"Bitte an der FRITZ!Box bestätigen: {how}." + (f" {why}" if why else "")
+        run.detail = {**(run.detail or {}), "confirm": text, "confirm_why": why, "confirm_until": _iso(until)}
         _log(run, f"Die Box verlangt eine Bestätigung: {how} – wartet bis "
                   f"{int(fritzprobe.CONFIRM_WAIT // 60)} Minuten.")
+        if why:
+            _log(run, why)
         await db.commit()
 
     try:
@@ -916,7 +919,7 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
         raise BackupError(str(exc)) from exc
     finally:
         if (run.detail or {}).get("confirm"):
-            run.detail = {k: v for k, v in run.detail.items() if k not in ("confirm", "confirm_until")}
+            run.detail = {k: v for k, v in run.detail.items() if k not in ("confirm", "confirm_why", "confirm_until")}
     run.detail = {"fritz_id": dev.id, "firmware": dev.firmware, "model": dev.model,
                   "export_secret_id": dev.export_secret_id}
     _log(run, "Das Kennwort der .export-Datei liegt im Tresor („FRITZ!Box … · Sicherung“).")
