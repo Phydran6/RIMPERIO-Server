@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.02.10.00.00
+# Version:     2026.12.10.12.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1093,3 +1093,63 @@ class BackupRun(Base):
 
 
 BACKUP_TABLES = [BackupTarget.__table__, BackupJob.__table__, BackupRun.__table__]
+
+
+# ==============================================================================
+# Provider-Check: Leistung der Internetleitung je Modem (app/linecheck.py)
+# ==============================================================================
+class LineCheck(Base):
+    """Regelmaessiger Geschwindigkeitstest einer Internetleitung, verglichen mit
+    dem, was das Modem (FRITZ!Box, Digitalisierungsbox) bzw. der Vertrag sagt.
+    Liegt die Leitung laenger als ``window_hours`` deutlich darunter, meldet
+    RIMPERIO eine Provider-Stoerung."""
+    __tablename__ = "line_checks"
+    id = Column(Integer, primary_key=True)
+    # Mandant (app/tenancy.py). NULL = Betreiber bzw. fuer alle Mandanten.
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    name = Column(String(128), nullable=False)
+    # Woher die Werte des Modems kommen: fritzbox | snmp | none (nur Vertragswerte)
+    source = Column(String(16), nullable=False, default="none")
+    fritz_id = Column(Integer, ForeignKey("fritz_devices.id", ondelete="CASCADE"), nullable=True, index=True)
+    snmp_device_id = Column(Integer, ForeignKey("snmp_devices.id", ondelete="CASCADE"), nullable=True, index=True)
+    # Wer misst: ein Agent im Netz des Modems. NULL = der Agent der Sonde/des SNMP-Pollers.
+    agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    auto = Column(Boolean, default=True)                     # von RIMPERIO angelegt (Standard-Check)
+    enabled = Column(Boolean, default=True)
+    interval_min = Column(Integer, default=30)
+    window_hours = Column(Float, default=4.0)                # so lange muss es schlecht sein
+    threshold_pct = Column(Integer, default=50)              # unter so viel % des Erwarteten = schlecht
+    booked_down_mbps = Column(Float, nullable=True)          # Vertrag (optional)
+    booked_up_mbps = Column(Float, nullable=True)
+    test_seconds = Column(Integer, default=8)                # je Richtung
+    test_url = Column(String(255), default="")               # leer = Vorgabe des Servers
+    status = Column(String(16), default="unknown")           # ok | degraded | fault | unknown | error
+    state = Column(JSON, default=dict)                       # letzte Bewertung (Text, Zahlen)
+    bad_since = Column(DateTime, nullable=True)
+    fault_since = Column(DateTime, nullable=True)
+    last_run_at = Column(DateTime, nullable=True)
+    last_ok_at = Column(DateTime, nullable=True)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class LineSample(Base):
+    """Eine Messung: was der Agent geschafft hat, was das Modem sagt."""
+    __tablename__ = "line_samples"
+    id = Column(Integer, primary_key=True)
+    check_id = Column(Integer, ForeignKey("line_checks.id", ondelete="CASCADE"), index=True, nullable=False)
+    ts = Column(DateTime, default=datetime.utcnow, index=True)
+    verdict = Column(String(16), default="ok")               # ok | bad | error | skipped
+    down_mbps = Column(Float, nullable=True)                 # gemessen (Agent bzw. Zaehler des Modems, das Hoehere)
+    up_mbps = Column(Float, nullable=True)
+    ping_ms = Column(Float, nullable=True)
+    jitter_ms = Column(Float, nullable=True)
+    expected_down_mbps = Column(Float, nullable=True)        # Vertrag oder Leitung laut Modem
+    expected_up_mbps = Column(Float, nullable=True)
+    sync_down_mbps = Column(Float, nullable=True)            # Leitung laut Modem
+    sync_up_mbps = Column(Float, nullable=True)
+    detail = Column(JSON, default=dict)
+    error = Column(Text, nullable=True)
+
+
+LINE_TABLES = [LineCheck.__table__, LineSample.__table__]

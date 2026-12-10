@@ -166,6 +166,12 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Eine Sicherung wartet darauf, dass jemand an der Box eine Taste drückt oder am Telefon einen Code wählt.",
         "default": True,
     },
+    "provider_fault": {
+        "label": "Provider-Störung (Leitung zu langsam)",
+        "hint": "Die Internetleitung liefert seit mehreren Stunden deutlich weniger als Modem bzw. Vertrag sagen "
+                "(Provider-Check, Standard: unter 50 % länger als 4 h).",
+        "default": True,
+    },
     "backup_failed": {
         "label": "Sicherung fehlgeschlagen",
         "hint": "Ein Backup-Auftrag ist schiefgegangen.",
@@ -574,7 +580,7 @@ _APP_CATEGORY = {
     "flood": "logs", "recovered": "system", "license": "system",
     "nas_problem": "nas", "nas_update_available": "nas", "nas_update": "nas", "nas_update_failed": "nas",
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
-    "fritzbox_confirm": "fritzbox",
+    "fritzbox_confirm": "fritzbox", "provider_fault": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
     "vault_locked": "system",
 }

@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.22.0 — Provider-Check
+
+### Added
+- **`app/linecheck.py`:** Provider-Check je Modem. `sync_defaults` legt für jede FRITZ!Box und jedes SNMP-Gerät mit Vorlage `dsl` einen Check an; `tick` misst im Intervall (Standard 30 min, höchstens 4 gleichzeitig, ein Test je Agent). Erwartung: Vertragswerte, sonst Leitung laut Modem (FRITZ!Box nur bei DSL/Kabel/Glasfaser; SNMP: VDSL2-/ADSL-LINE-MIB), gedeckelt auf die Anbindung des messenden Rechners laut FRITZ!Box-Heimnetz. Messwert: das Höhere aus Agent und Byte-Zählern der Box (`GetAddonInfos`, 64 Bit, sonst 32 Bit mit Überlauf). Bewertung `assess`: Beobachtung ab der ersten zu langsamen Messung, Störung nach `window_hours` (4 h) mit ≥ 3 gültigen Messungen und ≥ 75 % zu langsam, Entwarnung nach zwei guten Messungen; Fehler/übersprungen zählen nicht. Meldung `provider_fault` mit Klartext für den Anbieter, Entwarnung über `recovered`, Systemtagebuch. Messungen 90 Tage.
+- **`app/routes/linecheck.py`:** `/api/linechecks` – Liste, Übersicht, Agents, Detail mit Messungen, anlegen (ohne Modem), ändern, jetzt messen, entfernen (nur ohne Modem).
+- **`app/relay.py`:** `speedtest()` und `speedtest_capable()` – Geschwindigkeitstest über die Warte-Verbindung (Art `speedtest`); gemeinsames `_submit` für Weiterleitung und Test.
+- **`app/models.py`:** `LineCheck`, `LineSample` (`LINE_TABLES`); Mandanten-Trennung über das Modem (`tenancy.py`).
+- **`app/snmp_templates.py`:** Vorlage `dsl` („DSL-Leitung“: `xdsl2ChStatusActDataRate`, `adslAtucChanCurrTxRate`, `adslAturChanCurrTxRate`); `snmpmon.probe` schlägt Vorlagen auch über `descr` (sysDescr/sysName) vor.
+- **`app/alerts.py`:** Ereignis `provider_fault` (Standard an, App-Kategorie `fritzbox`).
+- **Tests:** `tests/test_linecheck.py`.
+
+### Changed
+- **`routes/rmm.py` `/wait`:** liefert Aufträge auch an Agents, die nur `speedtest` ankündigen (`relay=off`).
+
 ## 0.21.4 — Tägliche Backup-Aufträge
 
 ### Fixed

@@ -2,6 +2,16 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.22.0 — Geschwindigkeitstest (Provider-Check)
+
+### Added
+- **`internal/core/speedtest.go`:** Ping (Median, Schwankung), Download und Upload gegen einen Dienst mit der Schnittstelle von `speed.cloudflare.com` (`/__down?bytes=N`, `/__up`). Je Strom eine eigene HTTP/1.1-Verbindung, Paketgröße passt sich an, Anlaufzeit zählt nicht, Upload zählt nur Bestätigtes. Nur HTTPS, höchstens 30 s je Richtung und 8 Verbindungen, ein Test zur Zeit. Liefert auch lokale Adresse und Standort des Testservers.
+- Auftrag über die Warte-Verbindung (`RelayRequest.kind = "speedtest"`), eigene Sperre statt der Plätze der Weiterleitung. Fähigkeit `speedtest`, abschaltbar mit `"speedtest": "off"` in `agent.json` bzw. `RIMPERIO_SPEEDTEST=off`.
+- **Tests:** `speedtest_test.go`.
+
+### Changed
+- `Capabilities`: `relay` und `speedtest` getrennt – `relay=off` schaltet den Test nicht mit ab.
+
 ## 0.18.0 — Agent-Update
 
 ### Added

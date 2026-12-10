@@ -395,7 +395,9 @@ async def wait(payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = De
 
     Ab 0.5.0 kündigt der Agent im Körper an, was er kann (``{"caps":
     ["relay"]}``). Dann kommen hier auch HTTP-Anfragen für die Weiterleitung
-    mit (``relay``, siehe app/relay.py) - etwa an ein NAS in seinem Netz."""
+    mit (``relay``, siehe app/relay.py) - etwa an ein NAS in seinem Netz.
+    Ab 0.22.0 auf demselben Weg: Geschwindigkeitstests der Leitung
+    (``"speedtest"``, Provider-Check, app/linecheck.py)."""
     agent_id = agent.id
     if isinstance(payload, dict) and "caps" in payload:
         relay.set_caps(agent_id, payload.get("caps"))
@@ -407,7 +409,7 @@ async def wait(payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = De
         ev.clear()
         commands = await _claim_pending(db, agent_id, live=True)
         await db.commit()
-        forwards = relay.take(agent_id) if relay.capable(agent_id) else []
+        forwards = relay.take(agent_id) if relay.capable(agent_id) or relay.speedtest_capable(agent_id) else []
         if commands or forwards:
             return {"commands": commands, "relay": forwards}
         left = deadline - loop.time()

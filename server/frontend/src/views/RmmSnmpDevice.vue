@@ -2,7 +2,8 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - SNMP-Gerät: Messwerte, Verlauf, Schwellen, Einstellungen, Alarme
+     Beschreibung: RIMPERIO - SNMP-Gerät: Messwerte, Verlauf, Schwellen, Einstellungen, Alarme,
+                   Provider-Check bei DSL-Leitung (Digitalisierungsbox)
      ============================================================================== -->
 <template>
   <div class="page">
@@ -37,6 +38,9 @@
           <p v-if="d.last_error" class="rmm-note is-error mt-4">{{ d.last_error }}</p>
         </div>
       </section>
+
+      <!-- DSL-Leitung (Digitalisierungsbox …): Provider-Check gegen die Leitungsrate -->
+      <LineCheckCard v-if="(d.templates || []).includes('dsl')" :snmp-device-id="d.id" class="mb-4" />
 
       <section v-if="edit" class="card mb-4">
         <div class="card-header"><h2 class="card-title">Einstellungen</h2></div>
@@ -126,6 +130,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import MetricChart from '../components/MetricChart.vue'
+import LineCheckCard from '../components/LineCheckCard.vue'
 import { fmtAgo, fmtRate, fmtTime, fmtUptime, SNMP_STATUS } from '../utils/rmm'
 
 const auth = useAuthStore()

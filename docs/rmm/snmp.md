@@ -32,6 +32,7 @@ einem anderen Standort. Der Agent kann zusätzlich AES-192/256.
 | MikroTik | Temperaturen, Spannung, RouterOS-Version |
 | FortiGate | FortiOS, CPU, Speicher, Sitzungen, Platte |
 | Net-SNMP | Load, Swap (Linux, Synology, QNAP, pfSense) |
+| DSL-Leitung | Leitungsrate je Richtung (VDSL2-LINE-MIB, ADSL-LINE-MIB) – Digitalisierungsbox, bintec elmeg; erkannt an der Gerätebeschreibung. Damit bekommt das Gerät den [Provider-Check](provider-check.md) |
 
 Mitgelieferte Vorlagen sind fest; *Als eigene kopieren* macht eine bearbeitbare daraus.
 Eigene Werte gehen auch direkt am Gerät (Einstellungen → Eigene Werte).

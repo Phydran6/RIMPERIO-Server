@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.08.12.00.00
+# Version:     2026.12.10.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -57,6 +57,7 @@ from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
 from .routes.agentupdate import router as agentupdate_router
 from .routes.fritzbox import router as fritzbox_router
+from .routes.linecheck import router as linecheck_router
 from .routes.dsmsource import router as dsmsource_router
 from .routes.backupjobs import router as backupjobs_router, upload_router as backup_upload_router
 from .routes.vault import router as vault_router
@@ -66,7 +67,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
-from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, loghandling, nas, patchmgmt, pvepatch, snmpmon
+from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon
 
 # =============================================================================
 # Security-Headers Middleware
@@ -219,6 +220,7 @@ app.include_router(dbmigrate_router)
 app.include_router(nas_router)
 app.include_router(agentupdate_router)
 app.include_router(fritzbox_router)
+app.include_router(linecheck_router)
 app.include_router(dsmsource_router)
 app.include_router(backupjobs_router)
 app.include_router(backup_upload_router)
@@ -1236,6 +1238,10 @@ async def start_background_tasks():
     # Zustand per TR-064, Ereignisprotokoll in die Logs.
     await fritzprobe.ensure_schema()
     _spawn(fritzprobe.loop())
+    # Provider-Check: Leitung je Modem alle 30 min messen, Stoerung nach 4 h melden
+    # (app/linecheck.py) - braucht fritz_devices und snmp_devices.
+    await linecheck.ensure_schema()
+    _spawn(linecheck.loop())
     # Lizenz: Geraete zaehlen und lizenzieren, Lizenz pruefen, Monatsabrechnung
     # festschreiben (app/licensing.py, app/billing.py). Ohne Lizenz: Community.
     await licensing.ensure_schema()

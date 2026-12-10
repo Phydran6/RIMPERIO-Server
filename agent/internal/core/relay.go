@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.27.21.00.00
+// Version:      2026.12.10.12.00.00
 //
 // Beschreibung: HTTPS-Weiterleitung für Geräte am Standort des Agents — vor
 //               allem ein NAS an einem anderen Ort als der RIMPERIO-Server.
@@ -21,6 +21,9 @@
 //               Proxy ins Internet. In agent.json "relay": "lan" (Standard),
 //               "any" (auch öffentliche Adressen) oder "off" (abgeschaltet);
 //               RIMPERIO_RELAY überschreibt den Wert.
+//
+//               Auf demselben Weg kommt der Geschwindigkeitstest der
+//               Internetleitung (Art "speedtest", siehe speedtest.go).
 // ---------------------------------------------------------------------------
 
 package core
@@ -53,6 +56,10 @@ type RelayRequest struct {
 	Timeout  int               `json:"timeout"`
 	Insecure bool              `json:"insecure"` // Zertifikat nicht prüfen (NAS mit Selbstzertifikat)
 	Cert     bool              `json:"cert"`     // Zertifikat der Gegenstelle mitschicken
+	// Art: leer = HTTP-Anfrage im lokalen Netz, "speedtest" = Geschwindigkeitstest
+	// der Internetleitung (speedtest.go, ab Agent 0.22.0).
+	Kind      string         `json:"kind,omitempty"`
+	Speedtest *SpeedtestSpec `json:"speedtest,omitempty"`
 }
 
 // RelayResult geht an den Server zurück.
@@ -99,10 +106,14 @@ func RelayPolicy(cfg *Config) string {
 
 // Capabilities kündigt der Agent bei der Warte-Anfrage an.
 func Capabilities(cfg *Config) []string {
-	if RelayPolicy(cfg) == "off" {
-		return []string{}
+	caps := []string{}
+	if RelayPolicy(cfg) != "off" {
+		caps = append(caps, "relay")
 	}
-	return []string{"relay"}
+	if SpeedtestPolicy(cfg) != "off" {
+		caps = append(caps, "speedtest")
+	}
+	return caps
 }
 
 var cgnat = mustCIDR("100.64.0.0/10") // Carrier-NAT, auch Tailscale/WireGuard-Netze
@@ -275,9 +286,15 @@ func executeRelay(policy string, r RelayRequest) RelayResult {
 // handleRelay führt eine Anfrage nebenher aus und meldet das Ergebnis.
 func (p *program) handleRelay(client *Client, r RelayRequest) {
 	go func() {
-		relaySem <- struct{}{} // höchstens relayParallel gleichzeitig
-		defer func() { <-relaySem }()
-		res := executeRelay(RelayPolicy(p.cfg), r)
+		var res RelayResult
+		if r.Kind == "speedtest" {
+			// Eigene Sperre (immer nur ein Test), belegt keinen Platz der Weiterleitung.
+			res = executeSpeedtest(SpeedtestPolicy(p.cfg), r)
+		} else {
+			relaySem <- struct{}{} // höchstens relayParallel gleichzeitig
+			res = executeRelay(RelayPolicy(p.cfg), r)
+			<-relaySem
+		}
 		for attempt := 0; attempt < 3; attempt++ {
 			err := client.SendRelayResults([]RelayResult{res})
 			if err == nil {

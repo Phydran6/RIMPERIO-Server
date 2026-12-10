@@ -45,8 +45,14 @@ func TestRelayPolicy(t *testing.T) {
 	if p := RelayPolicy(&Config{Relay: "OFF"}); p != "off" {
 		t.Fatalf("off: %s", p)
 	}
-	if len(Capabilities(&Config{Relay: "off"})) != 0 {
-		t.Fatal("relay=off darf nichts ankündigen")
+	t.Setenv("RIMPERIO_SPEEDTEST", "")
+	for _, c := range Capabilities(&Config{Relay: "off"}) {
+		if c == "relay" {
+			t.Fatal("relay=off darf keine Weiterleitung ankündigen")
+		}
+	}
+	if len(Capabilities(&Config{Relay: "off", Speedtest: "off"})) != 0 {
+		t.Fatal("relay=off und speedtest=off dürfen nichts ankündigen")
 	}
 	t.Setenv("RIMPERIO_RELAY", "any")
 	if p := RelayPolicy(&Config{Relay: "off"}); p != "any" {

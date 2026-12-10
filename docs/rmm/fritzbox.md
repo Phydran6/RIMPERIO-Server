@@ -78,6 +78,10 @@ Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
   System → Sicherung → Wiederherstellen*, Kennwort der Sicherung eingeben. Die Box verlangt dabei meist eine
   Bestätigung direkt am Gerät – das geht nur vor Ort.
 
+**Provider-Check:** Für jede Box misst die Sonde alle 30 Minuten Download und Upload und vergleicht mit der
+Leitung laut Box (und deren Byte-Zählern); liegt die Leitung länger als 4 Stunden deutlich darunter, meldet RIMPERIO
+eine Provider-Störung – Reiter *Provider-Check*, siehe [Provider-Check](provider-check.md).
+
 Meldungen: *FRITZ!Box meldet ein Problem* (nicht erreichbar, Leitung nicht synchron,
 Internet getrennt – Standard an) und *FRITZ!OS-Update verfügbar* (Standard aus), unter
 *Überwachung → Meldungen* und in der App.

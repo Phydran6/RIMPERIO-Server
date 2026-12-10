@@ -1,14 +1,15 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.08.23.45.00
+     Version:     2026.12.10.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
                    Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
                    Sonde und Einstellungen; Reiter Protokolle (Ereignisse,
                    Anrufliste), Einstellungen (WLAN, Portfreigaben), Sicherung
                    (.export), Zugang (aendern, Vaultwarden-Eintrag zuordnen) und
-                   Alle Funktionen (TR-064); dazu die komplette
+                   Alle Funktionen (TR-064), Provider-Check (Leitung
+                   gemessen gegen die Box); dazu die komplette
                    Weboberflaeche der Box im Browser.
      ============================================================================== -->
 <template>
@@ -52,6 +53,7 @@
     <FritzBackup v-if="b && tab === 'backup'" :box="b" @open-web="openWeb" />
     <SystemAccess v-if="b && tab === 'access' && auth.isAdmin" kind="fritzbox" :id="b.id" @changed="load" />
     <FritzTr064 v-if="b && tab === 'functions' && auth.isAdmin" :box="b" @open-web="openWeb" />
+    <LineCheckCard v-if="b && tab === 'line'" :fritz-id="b.id" />
 
     <template v-if="b && tab === 'overview'">
       <section v-if="b.problems.length" class="card">
@@ -88,7 +90,8 @@
               <div class="rmm-muted">{{ wan.uptime ? 'seit ' + fmtUptime(wan.uptime) : '' }}</div></dd></div>
             <div><dt>Anschluss</dt><dd>{{ wan.access_type || '–' }}<div class="rmm-muted">Leitung {{ wan.link_status || '–' }}</div></dd></div>
             <div><dt>Externe IP</dt><dd class="rmm-code">{{ wan.external_ip || '–' }}</dd></div>
-            <div><dt>Leitung</dt><dd>{{ fmtRate(wan.max_down_bps, 'bit/s') }} ↓ · {{ fmtRate(wan.max_up_bps, 'bit/s') }} ↑</dd></div>
+            <div><dt>Leitung</dt><dd>{{ fmtRate(wan.max_down_bps, 'bit/s') }} ↓ · {{ fmtRate(wan.max_up_bps, 'bit/s') }} ↑
+              <div><a href="#" class="rmm-muted" @click.prevent="setTab('line')">Provider-Check: gemessen gegen die Leitung</a></div></dd></div>
             <div><dt>Gesendet</dt><dd>{{ fmtBytes(wan.bytes_sent) }}</dd></div>
             <div><dt>Empfangen</dt><dd>{{ fmtBytes(wan.bytes_received) }}</dd></div>
           </dl>
@@ -211,6 +214,7 @@ import FritzBackup from '../components/fritz/FritzBackup.vue'
 import FritzLogs from '../components/fritz/FritzLogs.vue'
 import FritzSettings from '../components/fritz/FritzSettings.vue'
 import FritzTr064 from '../components/fritz/FritzTr064.vue'
+import LineCheckCard from '../components/LineCheckCard.vue'
 import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtRate, fmtUptime } from '../utils/rmm'
 
@@ -232,6 +236,7 @@ let timer = null
 const tabs = computed(() => [
   { key: 'overview', label: 'Übersicht' },
   { key: 'logs', label: 'Protokolle' },
+  { key: 'line', label: 'Provider-Check' },
   ...(auth.isAdmin ? [{ key: 'settings', label: 'Einstellungen' }] : []),
   { key: 'backup', label: 'Sicherung' },
   ...(auth.isAdmin ? [{ key: 'access', label: 'Zugang' }] : []),

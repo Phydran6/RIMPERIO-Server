@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.22.0 — Provider-Check
+
+### Added
+- **Geräte → Provider-Check** (`views/LineChecks.vue`): alle Leitungen mit Status, letzter Messung gegen die Erwartung und messendem Agent; Detail je Leitung; *Leitung ohne Modem* anlegen.
+- **`components/LineCheckCard.vue`:** Status, Störungstext, letzte Messung, Median 24 h, Leitung laut Modem, Verlauf Download/Upload (7 Tage), letzte Messungen, *Jetzt messen*, Einstellungen (Vertrag, Schwelle, Dauer, Intervall, Messdauer, Agent, Speedtest-Dienst).
+- **FRITZ!Box:** Reiter *Provider-Check*; **SNMP-Gerät:** Karte bei Vorlage „DSL-Leitung“.
+
 ## 0.21.4 — Tägliche Backup-Aufträge
 
 ### Fixed

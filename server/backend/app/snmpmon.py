@@ -236,6 +236,14 @@ async def probe(host: str, kw: dict, catalog: Dict[str, dict]) -> dict:
         return {"ok": False, "error": "Gerät antwortet nicht mit Systemdaten (Community/Benutzer prüfen)."}
     suggested = [k for k, t in catalog.items() if t.get("always")]
     suggested += [k for k, oid in probes.items() if values.get(oid) not in (None, snmp.END)]
+    # Ohne feste OID (Tabellen, z. B. DSL-Leitung): am Namen bzw. der Beschreibung erkennen.
+    ident = f"{_t(values.get(snmp.SYS_DESCR))} {_t(values.get(snmp.SYS_NAME))}"
+    for k, t in catalog.items():
+        try:
+            if t.get("descr") and re.search(t["descr"], ident):
+                suggested.append(k)
+        except re.error:
+            continue
     return {"ok": True, "system": _system(values), "suggested": sorted(set(suggested), key=lambda k: list(catalog).index(k))}
 
 
