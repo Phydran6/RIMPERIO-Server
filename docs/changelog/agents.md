@@ -2,12 +2,21 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.24.2 — Windows: gesperrte agent.json
+## 0.24.3 — Windows: gesperrte agent.json
 
 ### Fixed
 - **`config.go` / `config_windows.go`:** `PrepareConfig` legt das Verzeichnis an, setzt die Rechte und prüft ohne Änderung, ob `agent.json` beschreibbar ist. Bei „Zugriff verweigert“ auf eine vorhandene Datei: `takeown /f … /a`, `icacls … /reset`, Schreibschutz weg, erneute Prüfung. Meldung mit Hinweis auf Adminrechte bzw. Virenschutz.
 - **`EnrollAndSave`** (`setup`, `enroll`): ruft `PrepareConfig` vor der Anmeldung – scheitert das Schreiben, bleibt der Server unberührt und die Einladung gültig.
 - **Tests:** `config_test.go`.
+
+## 0.24.2 — Linux-Installer: erster Check-in, Selbst-Deinstallation, getcwd
+
+### Fixed
+- **`install-agent.sh`:** wartet nach dem Start bis zu 20 s auf „Erster Check-in ok“ (ältere Agents: 5 s). Führt der Agent dabei eine noch eingereihte Deinstallation aus („Deinstallation vom Server angefordert“ im Journal oder Programm weg), bricht der Installer mit genau diesem Grund ab statt mit „Der Dienst startet nicht“. Läuft der Dienst nicht, stehen die Journal-Zeilen seit dem Start in der Ausgabe; „Check-in fehlgeschlagen“ ist nur ein Hinweis.
+- **`install-agent.sh`:** `cd /` gleich am Anfang (relatives `--binary` wird vorher aufgelöst) – kein „getcwd“ je Unterbefehl, wenn das Arbeitsverzeichnis gelöscht ist. Übersicht: `sudo journalctl -u rimperio-agent -f`.
+
+### Added
+- **Agent:** Logzeile „Erster Check-in ok — mit dem Server verbunden.“ nach dem ersten Check-in samt Befehlen. `rimperio-agent uninstall` weist auf `cd /` hin, wenn die Shell im gelöschten Installationsordner stand.
 
 ## 0.23.0 — Geschwindigkeitstest (Provider-Check)
 

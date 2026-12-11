@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.11.14.00.00
+// Version:      2026.12.11.16.00.00
 //
 // Beschreibung: Zugriffsrechte für C:\ProgramData\RIMPERIO, und die Reparatur
 //               einer gesperrten agent.json.

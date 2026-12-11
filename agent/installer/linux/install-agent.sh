@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.08.12.00.00
+# Version:      2026.12.11.15.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -41,6 +41,13 @@
 #               bleibt (dann geht es auch ohne --secret). Ältere Installationen
 #               (root, /usr/local/bin, /etc/rimperio) werden dabei übernommen.
 #
+#               Nach dem Start wartet das Skript auf den ersten Check-in. Hat
+#               der Server für den Rechner noch eine Deinstallation eingereiht
+#               (bisherige Anmeldung), führt der Agent sie dabei aus — das
+#               Skript sagt dann genau das, statt "startet nicht". Das Skript
+#               arbeitet in / : Ein gelöschtes Arbeitsverzeichnis (z. B. nach
+#               einer Deinstallation aus /opt/RMM/rimperio heraus) stört nicht.
+#
 # Aufruf:
 #   curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer/linux/install-agent.sh \
 #     | sudo bash -s -- --server https://rmm.example.de --secret SCHLÜSSEL [--site Buero] [--user rimperio]
@@ -54,6 +61,12 @@
 # ---------------------------------------------------------------------------
 set -euo pipefail
 umask 022
+
+# Stand die Shell in einem gelöschten Ordner (etwa /opt/RMM/rimperio nach einer
+# Deinstallation), meldet sonst jeder Unterbefehl "getcwd". Relative Pfade
+# (--binary) werden vorher gegen den alten Ort aufgelöst.
+START_DIR="$(pwd -P 2>/dev/null || true)"
+cd /
 
 BASE="/opt/RMM/rimperio"
 SERVICE="rimperio-agent"
@@ -143,6 +156,10 @@ while [ $# -gt 0 ]; do
         *)             die "Unbekannte Option: $1 (--help zeigt alle)" ;;
     esac
 done
+if [ -n "$LOCAL_BINARY" ] && [[ "$LOCAL_BINARY" != /* ]]; then
+    [ -n "$START_DIR" ] || die "--binary $LOCAL_BINARY: das aktuelle Verzeichnis gibt es nicht mehr — bitte den vollen Pfad angeben."
+    LOCAL_BINARY="$START_DIR/$LOCAL_BINARY"
+fi
 
 # ===========================================================================
 # Prüfen
@@ -922,17 +939,47 @@ EOF
     mv -f "$UNIT.new" "$UNIT"
 }
 
+# Hat sich der Agent eben selbst entfernt? Dann lag auf dem Server noch eine
+# Deinstallation für die bisherige Anmeldung (Oberfläche: "Agent deinstallieren").
+agent_removed_itself() {
+    [[ "$1" == *"Deinstallation vom Server angefordert"* ]] || [ ! -e "$BIN" ]
+}
+
 start_service() {
     # SELinux (RHEL & Co.): Kennzeichnung der neuen Dateien richten.
     if command -v restorecon >/dev/null 2>&1; then
         restorecon -R "$BASE" "$UNIT" "$SUDOERS" 2>/dev/null || true
     fi
+    local since log="" i
+    since="$(date '+%Y-%m-%d %H:%M:%S')"
     systemctl daemon-reload
     systemctl enable "$SERVICE" >/dev/null 2>&1
     systemctl restart "$SERVICE"
-    sleep 3
-    systemctl is-active --quiet "$SERVICE" \
-        || die "Der Dienst startet nicht. Ursache: journalctl -u $SERVICE -n 50"
+    # Auf den ersten Check-in warten (höchstens 20 s): Erst dann ist klar, dass
+    # der Server den Agent annimmt — und ob er gleich eine Deinstallation
+    # verlangt. Ältere Agents schreiben die Zeile nicht; dann zählt nur, dass
+    # der Dienst läuft.
+    for i in $(seq 1 20); do
+        sleep 1
+        log="$(journalctl -u "$SERVICE" --since "$since" --no-pager -o cat 2>/dev/null || true)"
+        if agent_removed_itself "$log" || ! systemctl is-active --quiet "$SERVICE"; then break; fi
+        if [[ "$log" == *"Erster Check-in ok"* || "$log" == *"Check-in fehlgeschlagen"* ]]; then break; fi
+        if [ "$i" -ge 5 ] && ! version_ge "$AGENT_VERSION" 0.24.2; then break; fi
+    done
+    if agent_removed_itself "$log"; then
+        sleep 2   # das Hilfsskript räumt in einer eigenen Unit auf
+        printf '\n' >&2
+        die "Der Server hatte für diesen Rechner noch eine Deinstallation eingereiht (bisherige Anmeldung, in der Oberfläche \"Agent deinstallieren\"). Der Agent hat sie beim ersten Check-in ausgeführt und sich wieder entfernt. Einfach noch einmal installieren — mit --secret, dann meldet er sich neu an."
+    fi
+    if ! systemctl is-active --quiet "$SERVICE"; then
+        printf '\n--- journalctl -u %s (seit dem Start) ---\n' "$SERVICE" >&2
+        journalctl -u "$SERVICE" --since "$since" --no-pager -n 25 >&2 2>/dev/null || true
+        printf -- '---\n' >&2
+        die "Der Dienst startet nicht (Meldungen oben). Mehr: sudo journalctl -u $SERVICE -n 50 --no-pager"
+    fi
+    if [[ "$log" == *"Check-in fehlgeschlagen"* ]]; then
+        warn "Der Dienst läuft, aber der Check-in am Server klappt noch nicht: $(printf '%s\n' "$log" | grep -m1 'Check-in fehlgeschlagen' || true)"
+    fi
     local pid uid
     pid="$(systemctl show -p MainPID "$SERVICE" 2>/dev/null | cut -d= -f2)"
     uid="$(awk '/^Uid:/{print $2}' "/proc/${pid:-0}/status" 2>/dev/null || true)"
@@ -975,7 +1022,7 @@ summary() {
  Logs:           $LOGS_NOTE
 
    systemctl status $SERVICE
-   journalctl -u $SERVICE -f
+   sudo journalctl -u $SERVICE -f      # ohne sudo nur mit Gruppe systemd-journal/adm
    sudo $BIN status
    sudo $BIN uninstall            # alles weg, auch der Eintrag auf dem Server
 
