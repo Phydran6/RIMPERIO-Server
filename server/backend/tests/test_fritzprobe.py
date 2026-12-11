@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.21.30.00
+# Version:     2026.12.11.18.11.09
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box ueber einen Agent als Sonde
 #               (app/fritzprobe.py) - ohne Datenbank, ohne Netz; Sicherung mit
@@ -339,10 +339,13 @@ FAULT_866 = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s
 class TwoFactorBox(FakeBox):
     """Box, die die Sicherung nur nach einer Bestaetigung per Einmalkennwort herausgibt."""
 
-    def __init__(self, configured: bool = True, button: bool = False):
+    def __init__(self, configured: bool = True, button: bool = False, bind_action: bool = False):
         super().__init__()
         self.configured = configured
         self.button = button            # Bestaetigung an der Box (X_AVM-DE_Auth): Taste wird gedrueckt
+        # Box, die die Bestaetigung nur fuer eine vorher angeforderte Aktion annimmt
+        self.bind_action = bind_action
+        self.pending = False
         self.confirmed = False
         self.codes = []
         self.export_form = {}
@@ -382,7 +385,8 @@ class TwoFactorBox(FakeBox):
             if "tfa_googleauth" in f:
                 self.codes.append(f["tfa_googleauth"])
                 ok = f["tfa_googleauth"] == pyotp.TOTP(SEED).now()
-                self.confirmed = self.confirmed or ok
+                if ok and (not self.bind_action or self.pending):
+                    self.confirmed = True
                 return _resp(200, json.dumps({"err": 0 if ok else 1}), "application/json")
             if "tfa_active" in f:
                 # Wie FRITZ!OS: nach der Bestaetigung ist der Vorgang abgeschlossen (done) und
@@ -403,7 +407,9 @@ class TwoFactorBox(FakeBox):
                 self.confirmed = False
                 return {"status": 200, "headers": {"Content-Type": ["application/octet-stream"]},
                         "body": base64.b64encode(EXPORT).decode()}
-            return _resp(200, "<html>Bitte bestätigen</html>", "text/html")
+            self.pending = True
+            return _resp(200, "<html><head><title>FRITZ!Box</title></head><body>Bitte bestätigen sid=abcdef0123456789"
+                              "</body></html>", "text/html")
         return super().__call__(method, url, headers, body)
 
 
@@ -489,24 +495,44 @@ class SecondFactorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(way, "TR-064")
         self.assertEqual(hints, ["eine Taste an der Box drücken"])
 
-    async def test_wrong_totp_falls_back_to_button(self):
+    async def test_wrong_totp_never_asks_for_the_button(self):
+        # Mit TOTP kein Tastendruck: sofort eine Fehlermeldung (vorher: zwei Minuten "Bitte bestaetigen")
         hints = []
+        boxsim = TwoFactorBox(button=True)
 
         async def told(how):
             hints.append(how)
 
-        data, way = await self._export(TwoFactorBox(button=True), "GEZDGNBVGY3TQOJQ", told)
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(boxsim, "GEZDGNBVGY3TQOJQ", told)
+        self.assertEqual(hints, [])
+        self.assertNotIn("SetConfig", boxsim.calls)
+        self.assertIn("abgelehnt", str(cm.exception))
+        self.assertIn("Antworten der Box", str(cm.exception))
+        self.assertIn('tfa_googleauth → {"err":1}', str(cm.exception))
+
+    async def test_box_that_binds_confirmation_to_the_action(self):
+        # Weg 2: erst Sicherung anfordern, dann bestaetigen, dann erneut anfordern
+        boxsim = TwoFactorBox(bind_action=True)
+        data, way = await self._export(boxsim, SEED)
         self.assertEqual(data, EXPORT)
-        self.assertIn("Bestätigung an der Box", way)
-        self.assertEqual(len(hints), 1)
+        self.assertIn("Aktion zuerst", way)
+        self.assertNotIn("SetConfig", boxsim.calls)
 
-    async def test_wrong_totp_says_why_the_button_is_needed(self):
-        async def told(how):
-            pass
+    async def test_no_file_despite_confirmation_names_box_answers(self):
+        class Never(TwoFactorBox):
+            def __call__(self, method, url, headers, body):
+                if urlparse(url).path == "/cgi-bin/firmwarecfg":
+                    return _resp(200, "<html><title>Anmeldung</title>sid=abcdef0123456789</html>", "text/html")
+                return super().__call__(method, url, headers, body)
 
-        await self._export(TwoFactorBox(button=True), "GEZDGNBVGY3TQOJQ", told)
-        self.assertIn("Einmalkennwort hat nicht geklappt", self.box.confirm_note)
-        self.assertIn("abgelehnt", self.box.confirm_note)
+        with self.assertRaises(fritzprobe.FritzSecondFactor) as cm:
+            await self._export(Never(), SEED)
+        msg = str(cm.exception)
+        self.assertIn("liefert die Sicherung trotzdem nicht", msg)
+        self.assertIn("firmwarecfg → keine Sicherung", msg)
+        self.assertIn("Anmeldung", msg)
+        self.assertNotIn("abcdef0123456789", msg)              # keine SID in der Meldung
 
     async def test_without_totp_error_names_the_reason(self):
         agent = FakeAgent(handler=TwoFactorBox(), agent_id=AGENT).start()

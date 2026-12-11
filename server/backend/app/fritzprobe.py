@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.21.30.00
+# Version:     2026.12.11.18.11.09
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
@@ -10,6 +10,8 @@
 #               eine zusaetzliche Bestaetigung (2FA), beantwortet RIMPERIO sie
 #               mit dem Einmalkennwort (TOTP) aus dem Zugang der Box - oder
 #               aus einem anderen Vaultwarden-Eintrag derselben Box
+#               - mit TOTP nie ein Tastendruck, sondern Fehler mit den Antworten
+#               der Box (ohne SID/Code)
 # ==============================================================================
 """
 FRITZ!Box ansprechen - ueber einen RIMPERIO-Agent als Sonde.
@@ -171,6 +173,27 @@ class FritzSecondFactor(FritzAuthError):
 SECOND_FACTOR_CODES = {"866", "867", "868"}
 TOTP_STEP = 30
 _sleep = asyncio.sleep          # in Tests ersetzbar
+
+
+def _scrub(v: Any) -> Any:
+    """SID und Codes aus einer Antwort der Box entfernen (fuer Protokoll und Fehlermeldung)."""
+    if isinstance(v, dict):
+        return {k: ("…" if k.lower() in ("sid", "token", "tfa_googleauth", "code") else _scrub(x)) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_scrub(x) for x in v[:10]]
+    return v
+
+
+def _snippet(text: str) -> str:
+    """Kurzer, lesbarer Auszug aus einer HTML-/Textantwort der Box (Titel oder Anfang)."""
+    text = text or ""
+    m = re.search(r"<title[^>]*>(.*?)</title>", text, re.I | re.S)
+    plain = re.sub(r"<script.*?</script>|<style.*?</style>", " ", text, flags=re.I | re.S)
+    plain = re.sub(r"<[^>]+>", " ", plain)
+    plain = re.sub(r"\bsid=[0-9a-f]+", "sid=…", plain)
+    plain = re.sub(r"\s+", " ", plain).strip()
+    head = (m.group(1).strip() + " | ") if m else ""
+    return (head + plain)[:120] or "leer"
 
 
 def _with_code(exc: FritzError, code: str) -> FritzError:
@@ -538,6 +561,8 @@ class FritzBox:
         self.on_confirm: Optional[Callable[[str], Awaitable[None]]] = None
         # Warum es keine Bestaetigung per Einmalkennwort gab (kein TOTP, abgelehnt, …)
         self.confirm_note = ""
+        # Was die Box bei der Bestaetigung per Einmalkennwort geantwortet hat (ohne SID/Code)
+        self.tfa_trace: List[str] = []
 
     async def __aenter__(self) -> "FritzBox":
         if self.via_agent and not relay.ready(self.via_agent):
@@ -827,18 +852,36 @@ class FritzBox:
 
     async def _web_json(self, path: str, data: Dict[str, str], where: str) -> Any:
         assert self._c
+        step = next((k for k in data if k.startswith("tfa_")), path)
         try:
             r = await self._c.post(self.web + path, data=data)
         except httpx.HTTPError as exc:
+            self._trace(step, f"nicht erreichbar ({exc.__class__.__name__})")
             raise _net_error(f"{self.host} ({where})", exc) from exc
         if r.status_code in (401, 403):
+            self._trace(step, f"HTTP {r.status_code}")
             raise FritzAuthError(f"{where}: die Box hat die Sitzung abgelehnt (HTTP {r.status_code}).")
         if r.status_code != 200:
+            self._trace(step, f"HTTP {r.status_code}")
             raise FritzError(f"{where}: HTTP {r.status_code}")
         try:
-            return r.json()
+            body = r.json()
         except ValueError:
+            self._trace(step, "keine JSON-Antwort: " + _snippet(r.text))
             return {}
+        self._trace(step, body)
+        return body
+
+    def _trace(self, step: str, answer: Any) -> None:
+        """Antwort der Box fuer die Fehlermeldung merken - ohne SID, ohne Code."""
+        if isinstance(answer, (dict, list)):
+            import json as _json
+            answer = _json.dumps(_scrub(answer), ensure_ascii=False, separators=(",", ":"))
+        self.tfa_trace.append(f"{step} → {str(answer)[:160]}")
+        del self.tfa_trace[:-12]
+
+    def trace_text(self) -> str:
+        return "; ".join(self.tfa_trace) if self.tfa_trace else "keine"
 
     async def confirm_totp(self, code_now) -> None:
         """Zusaetzliche Bestaetigung (2FA) mit einem Einmalkennwort der Authenticator-App.
@@ -847,20 +890,18 @@ class FritzBox:
         Weboberflaeche merkt sich die Bestaetigung fuer die naechste Aktion
         dieser Sitzung - wie ein Tastendruck an der Box.
 
-        Ablauf wie die Oberflaeche der Box: ``tfa_start``, kurz warten,
-        ``tfa_googleauth`` mit dem Code. Ob die Box den Code nimmt, sagt allein
-        ``err`` dieser Antwort. ``tfa_active`` meldet danach nur, ob noch ein
-        Vorgang *laeuft*: ``active: false`` heisst "abgeschlossen" - nicht
-        "abgelehnt" (bis 0.21.3 falsch gelesen: RIMPERIO brach nach einer
-        angenommenen Bestaetigung ab, wich auf die Taste aus und lief so in die
-        Sperre 867).
+        Ablauf wie die Oberflaeche der Box: ``tfa_googleauth_info`` (ist die
+        App fuer den Benutzer eingerichtet?), ``tfa_start``, kurz warten,
+        ``tfa_googleauth`` mit dem Code, dann ``tfa_active`` abfragen, bis der
+        Vorgang abgeschlossen ist. Ob die Box den Code nimmt, sagt ``err`` der
+        Antwort auf den Code. ``active: false`` heisst "abgeschlossen" - nicht
+        "abgelehnt". Jede Antwort landet (ohne SID/Code) in ``tfa_trace``.
         """
         if not self.sid:
             await self.login()
         url, where = "/twofactor.lua", "Bestätigung per Einmalkennwort"
         base = {"xhr": "1", "sid": self.sid, "no_sidrenew": ""}
-        await self._web_json(url, {**base, "tfa_start": ""}, where)
-        await _sleep(0.5)
+        # Erst fragen, dann starten: die Abfrage soll den gestarteten Vorgang nicht stoeren.
         info = await self._web_json(url, {**base, "tfa_googleauth_info": ""}, where)
         ga = info.get("googleauth") if isinstance(info, dict) else None
         if isinstance(ga, dict) and ga.get("isConfigured") is False:
@@ -868,6 +909,8 @@ class FritzBox:
                 f"Für den Benutzer „{self.username}“ ist an der Box keine Bestätigung per App eingerichtet "
                 "(System → FRITZ!Box-Benutzer → Benutzer bearbeiten → „Bestätigung per App (Einmalkennwort)“ → "
                 "Authenticator einrichten).")
+        await self._web_json(url, {**base, "tfa_start": ""}, where)
+        await _sleep(0.5)
         accepted = False
         for attempt in range(2):
             res = await self._web_json(url, {**base, "tfa_googleauth": str(code_now())}, where)
@@ -883,7 +926,7 @@ class FritzBox:
                                     f"(gehört er zum Benutzer „{self.username}“ dieser Box) und die Uhrzeit des Servers?")
         # Warten, bis die Box den Vorgang abgeschlossen hat (done). "active" ist
         # dabei egal - nach dem Abschluss laeuft eben kein Vorgang mehr.
-        for _ in range(5):
+        for _ in range(10):
             st = await self._web_json(url, {**base, "tfa_active": ""}, where)
             if not isinstance(st, dict) or "done" not in st or st.get("done"):
                 break
@@ -905,10 +948,14 @@ class FritzBox:
         except httpx.HTTPError as exc:
             raise _net_error(f"{self.host} (Sicherung über die Weboberfläche)", exc) from exc
         if r.status_code != 200:
+            self._trace("firmwarecfg", f"HTTP {r.status_code}")
             raise FritzError(f"Sicherung über die Weboberfläche: HTTP {r.status_code}")
         if EXPORT_MARK not in r.content[:400]:
+            self._trace("firmwarecfg", f"keine Sicherung ({r.headers.get('content-type', '?')}): "
+                                       + _snippet(r.content[:4000].decode("utf-8", "replace")))
             raise FritzError("Sicherung über die Weboberfläche: die Box hat keine Konfigurationssicherung geliefert "
                              "(Bestätigung nicht angenommen?).")
+        self._trace("firmwarecfg", f"Sicherung erhalten ({len(r.content) // 1024} KB)")
         return r.content
 
     # --- Anrufliste -------------------------------------------------------------
@@ -1572,32 +1619,62 @@ def second_factor_hint(username: str) -> str:
             "RIMPERIO bestätigt dann bei jedem Lauf selbst.")
 
 
+async def _next_totp_window() -> None:
+    """Bis ins naechste TOTP-Zeitfenster warten - einen Code nimmt die Box nur einmal."""
+    await _sleep(TOTP_STEP - (datetime.now(timezone.utc).timestamp() % TOTP_STEP) + 1)
+
+
 async def _export_totp(box: FritzBox, password: str, totp: str, first: FritzError) -> Tuple[bytes, str]:
-    """Bestaetigung per Einmalkennwort ueber die Weboberflaeche, dann die Sicherung dort holen."""
+    """Bestaetigung per Einmalkennwort ueber die Weboberflaeche, dann die Sicherung dort holen.
+
+    Weg 1 (wie Skripte, die das seit FRITZ!OS 7.39 tun): bestaetigen, dann
+    ``firmwarecfg``. Liefert die Box danach keine Sicherung, Weg 2: erst die
+    Sicherung anfordern (die Box merkt sich die Aktion, die bestaetigt werden
+    muss), im naechsten Zeitfenster bestaetigen, dann erneut anfordern.
+    Scheitert beides, nennt die Fehlermeldung jede Antwort der Box.
+    """
     try:
         gen = vault.totp_for(totp)
     except vault.VaultError as vexc:
         raise FritzSecondFactor(f"{first} – {vexc}") from vexc
     logger.info("FRITZ!Box %s: Sicherung verlangt Bestätigung – per Einmalkennwort über die Weboberfläche", box.host)
+    box.tfa_trace = []
     try:
         await box.confirm_totp(gen.now)
     except FritzAuthError as exc:
-        raise FritzSecondFactor(f"{first} – Bestätigung per Einmalkennwort gescheitert: {exc}") from exc
+        raise FritzSecondFactor(f"{first} – Bestätigung per Einmalkennwort gescheitert: {exc} "
+                                f"[Antworten der Box: {box.trace_text()}]") from exc
     try:
         return await box.export_config_web(password), "Weboberfläche + Einmalkennwort"
+    except FritzAuthError:
+        raise
     except FritzError as web_exc:
+        logger.warning("FRITZ!Box %s: nach dem Einmalkennwort keine Sicherung (%s) – zweiter Weg: Sicherung "
+                       "anfordern, dann bestätigen. Box: %s", box.host, web_exc, box.trace_text())
+    # Weg 2
+    try:
+        await _next_totp_window()
         try:
-            return await box.export_config(password, confirm=False), "TR-064 + Einmalkennwort"
+            return await box.export_config_web(password), "Weboberfläche + Einmalkennwort"
+        except FritzAuthError:
+            raise
         except FritzError:
-            raise FritzError(f"Einmalkennwort angenommen, Sicherung aber nicht abholbar: {web_exc}") from web_exc
+            pass                                    # erwartet: die Box will erst die Bestaetigung
+        await box.confirm_totp(gen.now)
+        return await box.export_config_web(password), "Weboberfläche + Einmalkennwort (Aktion zuerst)"
+    except FritzError as exc:
+        raise FritzSecondFactor(
+            f"{first} – Bestätigung per Einmalkennwort: die Box liefert die Sicherung trotzdem nicht ({exc}). "
+            f"Antworten der Box: {box.trace_text()}") from exc
 
 
 async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple[bytes, str]:
     """Sicherung holen. Liefert (Daten, Weg).
 
     Verlangt die Box eine Bestaetigung (866): mit TOTP im Zugang bestaetigt
-    RIMPERIO selbst per Einmalkennwort (kein Warten). Ohne TOTP - oder wenn das
-    scheitert - bittet RIMPERIO um einen Tastendruck bzw. die Wahl am Telefon
+    RIMPERIO selbst per Einmalkennwort (kein Warten, nie ein Tastendruck -
+    scheitert es, kommt die Fehlermeldung samt Antworten der Box). Nur ohne
+    TOTP bittet RIMPERIO um einen Tastendruck bzw. die Wahl am Telefon
     (``box.on_confirm`` meldet es) und wartet darauf.
     """
     if not totp:
@@ -1613,20 +1690,15 @@ async def export_with_box(box: FritzBox, password: str, totp: str = "") -> Tuple
         if exc.code != "866":
             raise
         first: FritzError = exc
+    # Mit TOTP gibt es KEINEN Tastendruck: scheitert das Einmalkennwort, kommt
+    # sofort eine Fehlermeldung mit den Antworten der Box (statt zwei Minuten
+    # "Bitte an der Box bestaetigen" und weiterer Versuche, die die Box bis zu
+    # 60 Minuten sperren koennen).
     try:
         return await _export_totp(box, password, totp, first)
     except FritzError as totp_exc:
-        if not box.on_confirm or getattr(totp_exc, "code", "") == "867" or "867" in str(totp_exc):
-            # Ohne jemanden an der Box - oder die Box sperrt schon: jeder weitere
-            # Versuch verlaengert nur die Sperre (bis zu 60 Minuten).
-            raise
-        logger.warning("FRITZ!Box %s: Einmalkennwort gescheitert (%s) – Bestätigung an der Box", box.host, totp_exc)
-        # Sagen, warum doch jemand an die Box muss (App, Oberflaeche, Meldung)
-        box.confirm_note = f"Das Einmalkennwort hat nicht geklappt: {totp_exc}"
-        try:
-            return await box.export_config(password), "TR-064 + Bestätigung an der Box"
-        except FritzError as exc:
-            raise FritzError(f"{totp_exc} – auch die Bestätigung an der Box blieb aus: {exc}") from exc
+        logger.warning("FRITZ!Box %s: Sicherung per Einmalkennwort gescheitert: %s", box.host, totp_exc)
+        raise
 
 
 # Je Box nur eine Sicherung zugleich - die Box fuehrt nur eine Bestaetigung zugleich.

@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.24.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
+
+- **Kein Warten auf den Tastendruck mehr:** Ist im Zugang der FRITZ!Box ein TOTP hinterlegt, bittet RIMPERIO nie mehr
+  um eine Bestätigung an der Box (*11581/Taste). Bisher wartete der Lauf dann zwei Minuten auf „Bitte bestätigen“, und
+  danach war die Box oft gesperrt (Fehler 867).
+- **Zweiter Ablauf:** Liefert die Box nach dem Einmalkennwort keine Sicherung, fordert RIMPERIO im nächsten 30-Sekunden-
+  Fenster erst die Sicherung an, bestätigt dann mit dem Einmalkennwort und holt die Sicherung erneut.
+- **Fehlermeldung mit den Antworten der Box:** Scheitert beides, steht im Lauf, was die Box auf jeden Schritt geantwortet
+  hat (`tfa_start`, `tfa_googleauth`, `tfa_active`, `firmwarecfg`). Sitzungs-ID und Code sind darin unkenntlich gemacht.
 ## v0.24.0 (2026-12-11) – Open WebUI & Co. selbst aktualisieren, im Web und in der App
 
 - **Versionen statt Abdrücke:** Unter *RIMPERIO-Server → Container* steht je Zusatzdienst, welche Version läuft
