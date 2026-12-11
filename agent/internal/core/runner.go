@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.02.13.30.00
+// Version:      2026.12.11.15.00.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -15,7 +15,8 @@
 //               der Agent dem Server kurz Bescheid (Goodbye) — so gilt ein
 //               ausgeschalteter Arbeitsplatz nicht als ausgefallen.
 //               Unter Windows legt er nach jedem Check-in seinen Zustand für
-//               das Tray-Programm ab (internal/status).
+//               das Tray-Programm ab (internal/status). Nach dem ersten
+//               Check-in steht "Erster Check-in ok" im Log (für den Installer).
 // ---------------------------------------------------------------------------
 
 package core
@@ -342,6 +343,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		p.publish(status.StateError, err.Error())
 		return false
 	}
+	first := !p.checkedIn
 	p.checkedIn = true
 	p.lastOK = time.Now()
 	p.publish(status.StateOK, "")
@@ -374,6 +376,12 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		if err := client.SendResults(results); err != nil {
 			logf("Ergebnisse senden fehlgeschlagen: %v", err)
 		}
+	}
+
+	// Erst nach den Befehlen: Eine eingereihte Deinstallation kehrt oben schon
+	// zurück. install-agent.sh wartet auf diese Zeile.
+	if first {
+		logf("Erster Check-in ok — mit dem Server verbunden.")
 	}
 
 	// Fällige Checks ausführen.
