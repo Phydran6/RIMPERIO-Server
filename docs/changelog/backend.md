@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.23.1 — FRITZ!Box-Sicherung mit TOTP ohne Tastendruck
+
+### Changed
+- **`app/fritzprobe.py`:** `export_with_box` greift mit TOTP nicht mehr auf die Bestätigung an der Box (`X_AVM-DE_Auth`, Taste/*11581) zurück, sondern meldet den Fehler sofort. `confirm_totp`: erst `tfa_googleauth_info` (eingerichtet?), dann `tfa_start`, `tfa_googleauth` (bei `err` im nächsten Fenster noch einmal), `tfa_active` bis zu 10× abfragen. `_export_totp` versucht einen zweiten Weg („Aktion zuerst“): im nächsten TOTP-Fenster zuerst `firmwarecfg`, dann bestätigen, dann `firmwarecfg` erneut.
+- **Antworten der Box in der Meldung:** `FritzBox.tfa_trace` sammelt die letzten 12 Antworten der Weboberfläche (`_scrub`: `sid`, `token`, `tfa_googleauth` und Code unkenntlich; `_snippet`: Titel und Text der HTML-Antwort, höchstens 120 Zeichen). Die Fehlermeldung des Laufs enthält sie als „Antworten der Box: …“.
+
+### Tests
+- `tests/test_fritzprobe.py`: falsches TOTP → Fehler statt Tastendruck (kein `SetConfig`, kein Hinweis „Bitte bestätigen“), Box mit an die Aktion gebundener Bestätigung (Weg 2), keine Sicherung trotz Bestätigung → Meldung mit Antworten, ohne SID.
+
 ## 0.23.0 — Provider-Check
 
 ### Added
