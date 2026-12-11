@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.11.30.23.00.00
+ * Version:        2026.12.10.12.00.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -109,6 +109,8 @@ const routes = [
       { path: 'devices/nas/:id', name: 'NasDetail', component: () => import('../views/NasDetail.vue') },
       { path: 'devices/fritzbox', name: 'FritzBoxes', component: () => import('../views/FritzBoxes.vue') },
       { path: 'devices/fritzbox/:id', name: 'FritzBoxDetail', component: () => import('../views/FritzBoxDetail.vue') },
+      { path: 'devices/linechecks', name: 'LineChecks', component: () => import('../views/LineChecks.vue') },
+      { path: 'devices/linechecks/:id', name: 'LineCheckDetail', component: () => import('../views/LineChecks.vue') },
       { path: 'devices/special', name: 'SpecialSystems', component: () => import('../views/SpecialSystems.vue') },
       { path: 'devices/docker', name: 'DockerStacks', component: () => import('../views/DockerStacks.vue'), meta: { admin: true } },
       { path: 'backups', redirect: '/backups/jobs' },

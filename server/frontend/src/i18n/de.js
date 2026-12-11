@@ -98,6 +98,7 @@ export default {
     proxmox: 'Hosts & Gäste',
     nas: 'NAS (Synology …)',
     fritzbox: 'FRITZ!Box (über Agent)',
+    linechecks: 'Provider-Check',
     special: 'Raspberry Pi & Spezialsysteme',
     dockerStacks: 'Docker-Stacks',
     backupJobs: 'Aufträge (was & wann)',

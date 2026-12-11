@@ -44,6 +44,7 @@ sortiert, nicht nach Bauteilen.
 | Rechner fernwarten (Befehle, Skripte, Patches, Checks) | [Fernwartung](rmm/README.md) |
 | Windows, Linux und Docker patchen (Freigaben, KI, Proxmox-Snapshot) | [Patchmanagement](rmm/patching.md) |
 | Netzwerkgeräte per SNMP überwachen | [SNMP](rmm/snmp.md) |
+| prüfen, ob die Internetleitung liefert, was Modem und Vertrag sagen (Provider-Störung melden) | [Provider-Check](rmm/provider-check.md) |
 | Logs von Rechnern einsammeln | [Log-Agents](../agent/logship/README.md) |
 | PostgreSQL migrieren | [Datenbank](../server/db/README.md) |
 

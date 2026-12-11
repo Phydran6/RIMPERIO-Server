@@ -5,6 +5,7 @@ Rechner mit RIMPERIO-Agent aus der Ferne überwachen und steuern. In der Oberfl�
 
 ← [Dokumentation](../README.md) · [Agent](../../agent/README.md) · [Installer & Signatur](../../agent/installer/README.md)
 · [Patchmanagement](patching.md) · [SNMP](snmp.md) · [NAS & Raspberry Pi](nas.md) · [FRITZ!Box](fritzbox.md)
+· [Provider-Check](provider-check.md)
 · [Agent per Active Directory (GPO)](active-directory.md)
 
 ## Ein Gerät, eine Zeile
@@ -38,6 +39,7 @@ SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.
 | **Skripte** | Bibliothek (PowerShell, cmd, bash, sh), Ausführung je Rechner |
 | **Checks** | Prüfungen, die der Agent selbst im Takt ausführt: CPU, RAM, Platte, Dienst, Port, Ping, Skript (Exit-Code) – global, je Standort oder je Rechner |
 | **NAS** | Synology DSM und TrueNAS über HTTPS – Zustand, Updates, SNMP, Hyper Backup; an anderen Standorten über einen Agent dort (auch als Paket „RIMPERIO Agent“ auf dem NAS) – siehe [NAS und Spezialsysteme](nas.md) |
+| **Provider-Check** | Download und Upload jeder Internetleitung alle 30 min, verglichen mit dem Modem (FRITZ!Box, Digitalisierungsbox) bzw. dem Vertrag; Provider-Störung erst nach 4 h deutlich zu langsam – siehe [Provider-Check](provider-check.md) |
 | **FRITZ!Box** | über einen Agent im selben Netz als Sonde: Zustand, Internet, WLAN, Heimnetz, Ereignisprotokoll in die Logs, Neustart, FRITZ!OS-Update, Wake-on-LAN – siehe [FRITZ!Box über den Agent](fritzbox.md) |
 | **Raspberry Pi & Spezialsysteme** | Einplatinenrechner mit Agent (arm64, armv7, armv6): Modell, Temperatur, Drosselung |
 | **Patch-Center** | Windows-, Linux- und Docker-Updates: Freigaben mit KI-Einschätzung, Läufe mit Proxmox-Snapshot und Prüfung — siehe [Patchmanagement](patching.md) |

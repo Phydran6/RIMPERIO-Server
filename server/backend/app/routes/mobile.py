@@ -97,7 +97,7 @@ CAPABILITIES = [
     "notification-target",  # ab 0.18.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
     "system-access",     # ab 0.21.0: /api/vault/systems/{fritzbox|nas}/{id} - Zugang aendern (Benutzer, Passwort,
                          # TOTP) oder vorhandenen Vaultwarden-Eintrag zuordnen; /api/vault/items zum Suchen
-    "server-containers", # ab 0.23.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
+    "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]
 

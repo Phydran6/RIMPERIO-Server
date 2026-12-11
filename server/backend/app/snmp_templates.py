@@ -23,7 +23,8 @@ Schwellen: `warn`/`crit` mit `op` (">" Standard, "<" fuer "zu wenig"). Was
 `alert: false` traegt, wird angezeigt, loest aber keinen Alarm aus.
 
 `probe`: eine OID, die ein Geraet dieses Typs beantwortet - so schlaegt RIMPERIO
-beim Hinzufuegen die passenden Vorlagen selbst vor.
+beim Hinzufuegen die passenden Vorlagen selbst vor. `descr`: alternativ ein
+regulaerer Ausdruck auf sysDescr/sysName (fuer Tabellen ohne feste OID).
 """
 
 IF_LABEL = "1.3.6.1.2.1.31.1.1.1.1"          # ifName
@@ -239,5 +240,28 @@ BUILTIN_TEMPLATES = [
         ],
     },
 ]
+
+# DSL-Leitung (Modem/Router): Rate der Leitung je Richtung aus den Standard-MIBs.
+# Die Digitalisierungsbox (Smart 4, Premium …) und andere bintec-elmeg-Router
+# geben sie per SNMP heraus; der Provider-Check (app/linecheck.py) vergleicht die
+# gemessene Geschwindigkeit damit. VDSL2: je Leitung zwei Zeilen (Amt- und
+# Kundenseite), die groessere ist der Download.
+BUILTIN_TEMPLATES.append({
+    "key": "dsl", "name": "DSL-Leitung (Digitalisierungsbox, bintec elmeg, xDSL-MIB)", "vendor": "Standard",
+    "descr": r"(?i)digitalisierungsbox|bintec|be\.ip|elmeg|vdsl|adsl",
+    "description": "Leitungsrate (Sync) per VDSL2-LINE-MIB (RFC 5650) bzw. ADSL-LINE-MIB (RFC 2662) – "
+                   "Grundlage für den Provider-Check.",
+    "metrics": [
+        {"key": "dsl.rate", "label": "Leitungsrate", "group": "DSL", "type": "gauge", "scale": 0.000001,
+         "unit": "Mbit/s", "history": True, "alert": False,
+         "table": {"column": "1.3.6.1.2.1.10.251.1.2.2.1.2", "max_rows": 8}},
+        {"key": "dsl.adsl_down", "label": "Leitungsrate Download (ADSL)", "group": "DSL", "type": "gauge",
+         "scale": 0.000001, "unit": "Mbit/s", "history": True, "alert": False,
+         "table": {"column": "1.3.6.1.2.1.10.94.1.1.4.1.2", "max_rows": 8}},
+        {"key": "dsl.adsl_up", "label": "Leitungsrate Upload (ADSL)", "group": "DSL", "type": "gauge",
+         "scale": 0.000001, "unit": "Mbit/s", "history": True, "alert": False,
+         "table": {"column": "1.3.6.1.2.1.10.94.1.1.5.1.2", "max_rows": 8}},
+    ],
+})
 
 TEMPLATE_INDEX = {t["key"]: t for t in BUILTIN_TEMPLATES}
