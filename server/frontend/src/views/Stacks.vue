@@ -74,6 +74,15 @@
               rel="noopener"
             >{{ t('stacks.openService') }}</a>
 
+            <router-link
+              v-if="stack.enabled"
+              class="btn btn-ghost btn-sm"
+              to="/containers"
+            >
+              <AppIcon name="download" :size="15" />
+              {{ t('stacks.updates') }}
+            </router-link>
+
             <button
               v-if="stack.has_credentials"
               class="btn btn-ghost btn-sm"

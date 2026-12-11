@@ -14,6 +14,11 @@
      Vorher hiessen alle Container "rimperio-irgendwas", und damit sah es so aus,
      als gehoerte PostgreSQL zu RIMPERIO. Tut es nicht - und genau diese
      Verwechslung hat dazu gefuehrt, dass fremde Images nie aktualisiert wurden.
+
+     Wie in Open WebUI selbst: je Dienst die laufende und die neueste Version
+     samt "Was ist neu?". Das Update laeuft als Auftrag im Hintergrund
+     (Sicherung, Image holen, neu erzeugen); die Seite zeigt den Fortschritt
+     und darf zwischendurch geschlossen werden.
      ============================================================================== -->
 
 <template>
@@ -118,10 +123,52 @@
               </div>
             </dl>
 
+            <!-- Version: was läuft, was ist erschienen -->
+            <div v-if="versionOf(item)" class="text-sm space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span style="color: var(--color-text-muted)">Version</span>
+                <span class="font-medium" style="color: var(--color-text-primary)">
+                  {{ versionOf(item).installed || 'unbekannt' }}
+                </span>
+                <template v-if="versionOf(item).newer">
+                  <AppIcon name="chevronRight" :size="14" />
+                  <span class="badge badge-warning">{{ versionOf(item).latest }} erschienen</span>
+                </template>
+                <span v-else-if="versionOf(item).latest && versionOf(item).installed" class="badge badge-success">
+                  neueste
+                </span>
+              </div>
+              <p v-if="versionOf(item).release_url" class="text-xs" style="color: var(--color-text-muted)">
+                <a :href="versionOf(item).release_url" target="_blank" rel="noopener" class="link">
+                  {{ versionOf(item).release_name || 'Veröffentlichungen' }}
+                </a>
+                <template v-if="versionOf(item).published_at"> · {{ date(versionOf(item).published_at) }}</template>
+                <template v-if="versionOf(item).notes">
+                  ·
+                  <button class="link" @click="toggleNotes(item)">
+                    {{ notesOpen[item.component] ? 'Notizen ausblenden' : 'Was ist neu?' }}
+                  </button>
+                </template>
+              </p>
+              <pre v-if="notesOpen[item.component]" class="console notes">{{ versionOf(item).notes }}</pre>
+            </div>
+
+            <!-- Laufender oder gerade beendeter Auftrag -->
+            <div v-if="jobOf(item)" class="rounded p-3 text-sm" :style="jobStyle(jobOf(item))">
+              <p class="font-medium flex items-center gap-2" :style="{ color: jobColor(jobOf(item)) }">
+                <span v-if="jobOf(item).status === 'running'" class="spinner" />
+                {{ jobTitle(jobOf(item)) }}
+              </p>
+              <p class="text-xs mt-1 break-words" style="color: var(--color-text-secondary)">{{ jobOf(item).message }}</p>
+              <p v-if="jobOf(item).pre_backup?.message" class="text-xs mt-1" style="color: var(--color-text-muted)">
+                {{ jobOf(item).pre_backup.message }}
+              </p>
+            </div>
+
             <!-- Ergebnis der Registry-Abfrage -->
             <div v-if="item.update" class="rounded p-3 text-sm" :style="noteStyle(item)">
               <p v-if="item.update.update_available" class="font-medium" style="color: var(--color-warning)">
-                Ein neueres Image liegt bereit.
+                Ein neueres Image liegt bereit{{ versionOf(item)?.newer ? ` (${versionOf(item).latest})` : '' }}.
               </p>
               <p v-else-if="item.update.error" style="color: var(--color-text-muted)">
                 {{ item.update.error }}
@@ -137,11 +184,13 @@
               <button
                 v-if="item.update_path === 'image' && item.service"
                 class="btn btn-primary btn-sm"
-                :disabled="busy === item.component"
+                :disabled="busy === item.component || jobOf(item)?.status === 'running'"
                 @click="askUpdate(item)"
               >
                 <AppIcon name="download" :size="14" />
-                {{ busy === item.component ? 'Läuft…' : 'Image holen & neu starten' }}
+                {{ jobOf(item)?.status === 'running' || busy === item.component
+                  ? 'Läuft…'
+                  : (item.update?.update_available ? 'Jetzt aktualisieren' : 'Image holen & neu starten') }}
               </button>
               <button
                 v-if="item.service && item.component !== 'backend'"
@@ -205,7 +254,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
@@ -227,6 +276,10 @@ const promptWarning = ref('')
 const pendingTarget = ref(null)
 const backupScopes = ref([])
 
+const jobList = ref([])
+const notesOpen = ref({})
+let jobTimer = null
+
 const groups = computed(() => data.value?.groups || [])
 const pending = computed(() => data.value?.updates_pending || [])
 const summary = computed(() => data.value?.summary || '')
@@ -234,6 +287,60 @@ const summary = computed(() => data.value?.summary || '')
 function short(digest) {
   if (!digest) return ''
   return digest.replace('sha256:', '').slice(0, 12)
+}
+
+function date(value) {
+  try { return new Date(value).toLocaleDateString('de-DE') } catch { return value }
+}
+
+function versionOf(item) {
+  const v = item.version
+  if (!v || !(v.installed || v.latest || v.release_url)) return null
+  return v
+}
+
+function toggleNotes(item) {
+  notesOpen.value = { ...notesOpen.value, [item.component]: !notesOpen.value[item.component] }
+}
+
+function jobOf(item) {
+  return jobList.value.find((j) => j.component === item.component) || null
+}
+
+function jobTitle(job) {
+  if (job.status === 'running') return job.step === 'backup' ? 'Sicherung läuft…' : 'Update läuft…'
+  return job.status === 'done' ? 'Update fertig' : 'Update fehlgeschlagen'
+}
+
+function jobColor(job) {
+  if (job.status === 'failed') return 'var(--color-danger)'
+  return job.status === 'done' ? 'var(--color-success)' : 'var(--color-warning)'
+}
+
+function jobStyle(job) {
+  return { backgroundColor: job.status === 'failed' ? 'var(--danger-soft)' : 'var(--color-surface-elevated)' }
+}
+
+function setJobs(list) {
+  const before = jobList.value
+  jobList.value = list || []
+  const running = jobList.value.some((j) => j.status === 'running')
+  if (running && !jobTimer) jobTimer = setInterval(pollJobs, 3000)
+  if (!running && jobTimer) { clearInterval(jobTimer); jobTimer = null }
+  // Gerade fertig geworden: Stand neu holen (neue Version, neuer Abdruck).
+  const finished = jobList.value.some((j) => j.status !== 'running'
+    && before.some((b) => b.component === j.component && b.status === 'running'))
+  if (finished) check(true)
+}
+
+async function pollJobs() {
+  try {
+    const result = await auth.api('/api/containers/jobs')
+    setJobs(result.jobs)
+  } catch {
+    // Waehrend Caddy neu erzeugt wird, ist die Seite kurz nicht erreichbar.
+    // Einfach weiter fragen.
+  }
 }
 
 function borderFor(item) {
@@ -252,6 +359,7 @@ async function load() {
   error.value = ''
   try {
     data.value = await auth.api('/api/containers')
+    setJobs(data.value?.jobs)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -263,7 +371,8 @@ async function check(force = false) {
   checking.value = true
   error.value = ''
   try {
-    data.value = await auth.api(`/api/containers/check${force ? '?force=true' : ''}`)
+    data.value = await auth.api(`/api/containers/check${force ? '?force=true' : ''}`, { method: 'POST' })
+    setJobs(data.value?.jobs)
   } catch (e) {
     error.value = e.message
   } finally {
@@ -288,11 +397,11 @@ async function runUpdate(decision) {
   busy.value = item.component
   error.value = ''
   try {
-    await auth.api(`/api/containers/${item.component}/update`, {
+    const job = await auth.api(`/api/containers/${item.component}/update`, {
       method: 'POST',
       body: { confirm: item.component, backup: decision },
     })
-    await check(true)
+    setJobs([job, ...jobList.value.filter((j) => j.component !== item.component)])
   } catch (e) {
     error.value = e.message
   } finally {
@@ -350,13 +459,38 @@ async function loadBackupScopes() {
   }
 }
 
-onMounted(() => {
-  load()
+onMounted(async () => {
+  await load()
   loadBackupScopes()
+  // Versionen und Abdrücke aus dem Zwischenspeicher des Servers - schnell,
+  // nur beim allerersten Mal fragt er die Registries.
+  if (data.value?.available) check(false)
+})
+
+onBeforeUnmount(() => {
+  if (jobTimer) clearInterval(jobTimer)
 })
 </script>
 
 <style scoped>
+.notes {
+  max-height: 16rem;
+  margin-top: 0.25rem;
+}
+
+.spinner {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 .console {
   background-color: var(--color-surface-elevated);
   color: var(--color-text-secondary);

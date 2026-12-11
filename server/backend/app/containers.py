@@ -35,9 +35,19 @@ und vergleicht ihn mit dem Abdruck des lokal vorhandenen Images. Kein
 Herunterladen, kein Austauschen - nur nachsehen. Damit braucht es fuer die
 Frage "steht ein Update an?" keinen Zusatzdienst.
 
+**Versionen statt Abdruecken.** Ein Abdruck sagt "es gibt etwas Neues",
+aber nicht was. Deshalb fragt die Pruefung zusaetzlich, welche Version
+laeuft (bei Open WebUI und Portainer der Dienst selbst, sonst das Label
+``org.opencontainers.image.version``) und welche zuletzt erschienen ist
+(GitHub-Releases der Quelle, samt Notizen) - so wie Open WebUI es in seiner
+eigenen Oberflaeche anzeigt.
+
 **Von selbst aktualisiert dieses Modul nichts.** Eingespielt wird auf Klick
 oder vom Autopiloten (app/selfupdate.py), und jedes Einspielen landet im
-Systemtagebuch.
+Systemtagebuch. Ein Klick startet einen Auftrag im Hintergrund
+(``start_update``): Sicherung, Image holen, Container neu erzeugen. Das Image
+von Open WebUI ist mehrere GB gross - darauf soll weder der Browser noch die
+App warten muessen.
 """
 
 from __future__ import annotations
@@ -45,9 +55,10 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
@@ -99,6 +110,27 @@ SERVICE_BY_COMPONENT: Dict[str, str] = {
 # Diese Dienste liegen hinter einem Compose-Profil - ohne `--profile` tut sich
 # nichts.
 PROFILED = {"portainer", "postfix", "n8n", "openwebui", "tugtainer", "watchtower"}
+
+# Wo der Dienst selbst sagt, welche Version laeuft (im Netz des Stacks).
+# Das Image-Label hilft bei mitlaufenden Tags wie Open WebUI ":main" nicht -
+# dort steht nur "main".
+VERSION_PROBES: Dict[str, Tuple[str, str]] = {
+    "openwebui": ("http://openwebui:8080/api/version", "version"),
+    "portainer": ("http://portainer:9000/api/status", "Version"),
+}
+
+# GitHub-Repository der Quelle, falls das Image es nicht selbst verraet.
+KNOWN_REPOS: Dict[str, str] = {
+    "openwebui": "open-webui/open-webui",
+    "portainer": "portainer/portainer",
+    "n8n": "n8n-io/n8n",
+    "caddy": "caddyserver/caddy",
+}
+
+# Tags, die immer der neuesten Version folgen. Nur dann ist "neueste Version
+# bei GitHub" auch die, die ein Update bringen wuerde. Bei ":lts" oder ":16"
+# waere der Vergleich irrefuehrend.
+TRACKING_TAGS = {"latest", "main", "stable", "release", "ollama", "cuda"}
 
 
 # =============================================================================
@@ -197,8 +229,11 @@ async def inventory(include_foreign: bool = True) -> dict:
                      or ROLE_HINTS.get(kind["component"], "")),
             "critical": labels.get("de.rimperio.critical") == "true",
             "stack": labels.get("de.rimperio.stack") or ("core" if is_ours else ""),
+            "version_label": _version_from_label(labels),
+            "source_repo": _source_repo(row.get("Image") or "", labels, kind["component"]),
             # Wird erst durch check_updates() gefuellt.
             "update": None,
+            "version": None,
         })
 
     order = {"rimperio": 0, "upstream": 1, "foreign": 2}
@@ -239,6 +274,7 @@ async def inventory(include_foreign: bool = True) -> dict:
             },
         ],
         "counts": {"rimperio": len(own), "upstream": len(upstream), "foreign": len(foreign)},
+        "jobs": jobs(),
     }
 
 
@@ -416,6 +452,153 @@ async def check_image(image: str, force: bool = False) -> dict:
     return outcome
 
 
+# =============================================================================
+# Versionen: was laeuft, was ist erschienen
+# =============================================================================
+_VERSION_RE = re.compile(r"v?(\d+(?:\.\d+){1,3})")
+_RELEASE_TTL = 6 * 3600.0
+_RELEASE_ERROR_TTL = 1800.0
+_release_cache: Dict[str, Tuple[float, dict]] = {}
+_PROBE_TTL = 300.0
+_probe_cache: Dict[str, Tuple[float, str]] = {}
+
+
+def clean_version(value: str) -> str:
+    """'v0.6.32', 'n8n@1.2.3', '2.27.1-alpine' -> '0.6.32', '1.2.3', '2.27.1'."""
+    match = _VERSION_RE.search(value or "")
+    return match.group(1) if match else ""
+
+
+def version_tuple(value: str) -> Tuple[int, ...]:
+    version = clean_version(value)
+    return tuple(int(part) for part in version.split(".")) if version else ()
+
+
+def is_newer(latest: str, installed: str) -> bool:
+    """Ist `latest` wirklich neuer als `installed`? Unbekannt -> nein."""
+    a, b = version_tuple(latest), version_tuple(installed)
+    if not a or not b:
+        return False
+    width = max(len(a), len(b))
+    return a + (0,) * (width - len(a)) > b + (0,) * (width - len(b))
+
+
+def _version_from_label(labels: Dict[str, str]) -> str:
+    """Das OCI-Label, aber nur, wenn es nach einer Version aussieht ("main" nicht)."""
+    raw = (labels.get("org.opencontainers.image.version") or "").strip()
+    return clean_version(raw) if re.match(r"^v?\d", raw) else ""
+
+
+def _source_repo(image: str, labels: Dict[str, str], component: str) -> str:
+    source = labels.get("org.opencontainers.image.source", "")
+    match = re.match(r"https?://github\.com/([^/]+/[^/#?]+)", source or "")
+    if match:
+        return match.group(1).removesuffix(".git")
+    if component in KNOWN_REPOS:
+        return KNOWN_REPOS[component]
+    match = re.match(r"ghcr\.io/([^/:@]+/[^/:@]+)", image or "")
+    return match.group(1) if match else ""
+
+
+def tracks_latest(image: str, latest: str) -> bool:
+    """Folgt der benutzte Tag der neuesten Version (dann ist der Vergleich fair)?"""
+    parsed = parse_image(image) or {}
+    tag = (parsed.get("tag") or "").lower()
+    if tag in TRACKING_TAGS:
+        return True
+    # ":1" oder ":2.27" folgt allem, was mit 1. bzw. 2.27. anfaengt.
+    prefix = re.match(r"^v?(\d+(?:\.\d+)*)", tag)
+    return bool(prefix and clean_version(latest).startswith(prefix.group(1) + "."))
+
+
+async def probe_version(component: str) -> str:
+    """Fragt den laufenden Dienst nach seiner Version. Leer, wenn er es nicht sagt."""
+    probe = VERSION_PROBES.get(component)
+    if not probe:
+        return ""
+    cached = _probe_cache.get(component)
+    if cached and time.time() - cached[0] < _PROBE_TTL:
+        return cached[1]
+    url, key = probe
+    version = ""
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            response = await client.get(url)
+            if response.status_code == 200:
+                version = clean_version(str((response.json() or {}).get(key) or ""))
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.debug("Version von %s nicht lesbar: %s", component, exc)
+    _probe_cache[component] = (time.time(), version)
+    return version
+
+
+def _github_headers() -> dict:
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "RIMPERIO-Container-Updates"}
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
+async def latest_release(repo: str, force: bool = False) -> dict:
+    """Die neueste Veroeffentlichung eines GitHub-Repositorys (ohne Vorabversionen)."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo or ""):
+        return {"error": "Keine Quelle bekannt."}
+    cached = _release_cache.get(repo)
+    if cached and not force:
+        ttl = _RELEASE_ERROR_TTL if cached[1].get("error") else _RELEASE_TTL
+        if time.time() - cached[0] < ttl:
+            return cached[1]
+    info: dict
+    try:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+            response = await client.get(f"https://api.github.com/repos/{repo}/releases/latest",
+                                        headers=_github_headers())
+        if response.status_code == 200:
+            data = response.json()
+            info = {
+                "repo": repo,
+                "tag": data.get("tag_name") or "",
+                "version": clean_version(data.get("tag_name") or data.get("name") or ""),
+                "name": data.get("name") or data.get("tag_name") or "",
+                "url": data.get("html_url") or f"https://github.com/{repo}/releases",
+                "published_at": data.get("published_at") or "",
+                "notes": (data.get("body") or "").strip()[:4000],
+            }
+        elif response.status_code == 404:
+            info = {"repo": repo, "error": "Das Projekt veröffentlicht keine Releases auf GitHub."}
+        elif response.status_code in (403, 429):
+            info = {"repo": repo, "error": ("GitHub hat die Anfrage abgelehnt (Limit). Mit GITHUB_TOKEN "
+                                            "in der .env entfällt das.")}
+        else:
+            info = {"repo": repo, "error": f"GitHub antwortet mit HTTP {response.status_code}."}
+    except (httpx.HTTPError, ValueError) as exc:
+        info = {"repo": repo, "error": f"GitHub nicht erreichbar: {exc}"}
+    _release_cache[repo] = (time.time(), info)
+    return info
+
+
+async def version_info(item: dict, force: bool = False) -> dict:
+    """Welche Version laeuft, welche ist erschienen, und lohnt sich der Schritt?"""
+    installed = await probe_version(item.get("component") or "") or item.get("version_label") or ""
+    repo = item.get("source_repo") or ""
+    release = await latest_release(repo, force=force) if repo else {}
+    latest = release.get("version") or ""
+    comparable = bool(latest) and tracks_latest(item.get("image") or "", latest)
+    return {
+        "installed": installed,
+        "latest": latest if comparable else "",
+        "newest_upstream": latest,
+        "newer": comparable and is_newer(latest, installed),
+        "release_url": release.get("url") or (f"https://github.com/{repo}/releases" if repo else ""),
+        "release_name": release.get("name") or "",
+        "published_at": release.get("published_at") or "",
+        "notes": (release.get("notes") or "") if comparable else "",
+        "repo": repo,
+        "error": release.get("error") or "",
+    }
+
+
 async def check_updates(force: bool = False, include_foreign: bool = False) -> dict:
     """Prueft alle Container, deren Update ueber ein Image laeuft."""
     data = await inventory(include_foreign=include_foreign)
@@ -432,9 +615,14 @@ async def check_updates(force: bool = False, include_foreign: bool = False) -> d
     async def one(item: dict) -> None:
         async with gate:
             item["update"] = await check_image(item["image"], force=force)
+            if item["origin"] == "upstream":
+                item["version"] = await version_info(item, force=force)
 
     await asyncio.gather(*(one(item) for item in targets), return_exceptions=True)
 
+    # Ein Update steht an, wenn die Registry einen neuen Abdruck hat. Die
+    # Versionsnummern erklaeren es nur - Holen bringt erst etwas, wenn die
+    # Registry das neue Image auch ausliefert.
     pending = [item["name"] for item in targets
                if (item.get("update") or {}).get("update_available")]
     data["updates_pending"] = pending
@@ -545,3 +733,86 @@ async def prune_images() -> dict:
     return {"output": output[-2000:], "reclaimed": reclaimed,
             "message": (f"{reclaimed} freigegeben." if reclaimed
                         else "Es gab nichts wegzuräumen.")}
+
+
+# =============================================================================
+# Auftraege: Einspielen im Hintergrund
+# =============================================================================
+# Ein Auftrag je Container, nur im Speicher. Startet das Backend neu, ist der
+# Zustand weg - der Container selbst ist dann aber laengst fertig oder nicht
+# angefasst, und das Systemtagebuch weiss Bescheid.
+_jobs: Dict[str, dict] = {}
+_tasks: set = set()
+_JOB_KEEP_SECONDS = 6 * 3600.0
+
+
+def jobs() -> List[dict]:
+    """Laufende und kuerzlich beendete Auftraege, neueste zuerst."""
+    now = time.time()
+    for key in [k for k, j in _jobs.items()
+                if j["status"] != "running" and now - (j.get("finished_at") or now) > _JOB_KEEP_SECONDS]:
+        _jobs.pop(key, None)
+    return sorted((dict(j) for j in _jobs.values()), key=lambda j: j["started_at"], reverse=True)
+
+
+def job(component: str) -> Optional[dict]:
+    current = _jobs.get(component)
+    return dict(current) if current else None
+
+
+def start_update(component: str, *, actor: str,
+                 prepare: Optional[Callable[[], Awaitable[dict]]] = None,
+                 on_finish: Optional[Callable[[dict], Awaitable[Any]]] = None) -> dict:
+    """Startet das Einspielen im Hintergrund und kehrt sofort zurueck.
+
+    `prepare` laeuft zuerst (die Sicherung); wirft es, wird nichts angefasst.
+    `on_finish` bekommt den fertigen Auftrag (Tagebuch, Meldung).
+    """
+    if component not in SERVICE_BY_COMPONENT:
+        raise ValueError(f"Unbekannter Container '{component}'.")
+    current = _jobs.get(component)
+    if current and current["status"] == "running":
+        raise ValueError(f"Für '{component}' läuft schon ein Update (seit "
+                         f"{time.strftime('%H:%M', time.localtime(current['started_at']))}).")
+
+    state = {
+        "component": component,
+        "status": "running",
+        "step": "backup" if prepare else "pull",
+        "message": ("Sicherung wird angelegt …" if prepare
+                    else "Neues Image wird geholt – bei großen Images (Open WebUI) "
+                         "kann das einige Minuten dauern …"),
+        "started_at": time.time(),
+        "finished_at": None,
+        "actor": actor,
+        "output": "",
+        "pre_backup": None,
+    }
+    _jobs[component] = state
+
+    async def run() -> None:
+        try:
+            if prepare:
+                state["pre_backup"] = await prepare()
+                state["step"] = "pull"
+                state["message"] = ("Neues Image wird geholt – bei großen Images (Open WebUI) "
+                                    "kann das einige Minuten dauern …")
+            result = await pull_and_recreate(component)
+            state.update(status="done", step="done", message=result["message"],
+                         output=result.get("output", ""))
+        except Exception as exc:                                    # Auftrag darf nie haengen bleiben
+            detail = getattr(exc, "detail", None) or str(exc)
+            state.update(status="failed", step="failed", message=str(detail)[:2000])
+        finally:
+            state["finished_at"] = time.time()
+            _probe_cache.pop(component, None)
+            if on_finish:
+                try:
+                    await on_finish(dict(state))
+                except Exception as exc:                            # defensiv
+                    logger.warning("Nacharbeit zum Update von %s fehlgeschlagen: %s", component, exc)
+
+    task = asyncio.get_running_loop().create_task(run())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return dict(state)

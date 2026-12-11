@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.24.0 — Zusatzdienste selbst aktualisieren (Open WebUI & Co.)
+
+### Added
+- **`app/containers.py`:** Versionen je fremdem Image – `probe_version` (Open WebUI `/api/version`, Portainer `/api/status`), sonst Label `org.opencontainers.image.version` (nur, wenn es nach einer Version aussieht); `latest_release` (GitHub `releases/latest`, `GITHUB_TOKEN` wenn gesetzt, 6 h Zwischenspeicher); `version_info` vergleicht nur bei mitlaufenden Tags (`main`, `latest`, `2-alpine` …). Inventar trägt `version_label`, `source_repo`, `jobs`; `check_updates` füllt `version`.
+- **Aufträge:** `start_update` (Sicherung → `pull_and_recreate` im Hintergrund, nie zwei gleichzeitig je Container), `jobs`, `job`.
+- **`GET /api/containers/jobs`**, `routes/containers.begin_update` (gemeinsam für Web und App).
+- **App:** `GET /api/app/server/containers`, `POST /api/app/server/containers/{component}/update`, `GET …/jobs`, `GET …/{name}/logs`; Fähigkeit `server-containers`.
+- Tests: `tests/test_container_updates.py`.
+
+### Changed
+- **`POST /api/containers/{component}/update`** antwortet sofort mit `202` und dem Auftrag statt nach dem Pull; Sicherung läuft im Auftrag. Ohne Antwort auf die Sicherungsfrage weiter `400`.
+- **`POST /api/containers/check`** schreibt nur noch mit `force=true` ins Systemtagebuch.
+
 ## 0.23.0 — Provider-Check
 
 ### Added

@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.24.0 — Zusatzdienste selbst aktualisieren
+
+### Fixed
+- **Container:** *Auf Updates prüfen* schickt POST (bisher GET → HTTP 405).
+
+### Added
+- **Container:** Version läuft/erschienen, Link zur Veröffentlichung, *Was ist neu?*; Update als Auftrag mit Fortschritt (alle 3 s), danach neue Prüfung; beim Öffnen der zuletzt geprüfte Stand.
+- **Zusatzdienste:** Knopf *Version & Update* je eingeschaltetem Dienst.
+
 ## 0.23.0 — Provider-Check
 
 ### Added

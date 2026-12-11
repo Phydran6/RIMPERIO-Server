@@ -97,6 +97,8 @@ CAPABILITIES = [
     "notification-target",  # ab 0.18.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
     "system-access",     # ab 0.21.0: /api/vault/systems/{fritzbox|nas}/{id} - Zugang aendern (Benutzer, Passwort,
                          # TOTP) oder vorhandenen Vaultwarden-Eintrag zuordnen; /api/vault/items zum Suchen
+    "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
+                         # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]
 
 # Nur diese Spalten holen. `raw_message` bleibt draussen, bis jemand eine
@@ -947,6 +949,95 @@ async def app_autopilot_decide(data: AppAutopilotIn, admin=Depends(get_current_a
 async def app_server_update_log(lines: int = Query(80, ge=10, le=500), _=Depends(get_current_admin)):
     from .. import updater
     return {"lines": await updater.read_run_log(lines=lines)}
+
+
+# =============================================================================
+# Zusatzdienste und Container des Servers (Open WebUI, n8n, Portainer, Caddy …)
+# =============================================================================
+class AppContainerUpdateIn(BaseModel):
+    confirm: str = Field(..., min_length=1, max_length=64, description="Name der Komponente, z. B. openwebui")
+    backup: bool = True
+
+
+def _app_container(item: dict) -> dict:
+    from .. import containers
+    upd = item.get("update") or {}
+    ver = item.get("version") or {}
+    return {
+        "name": item["name"], "component": item["component"], "role": item.get("role") or "",
+        "image": item.get("image") or "", "running": bool(item.get("running")),
+        "state": item.get("state") or "", "status": item.get("status") or "",
+        "critical": bool(item.get("critical")), "origin": item.get("origin"),
+        "can_update": item.get("update_path") == "image" and bool(item.get("service"))
+        and item.get("origin") == "upstream",
+        "update_available": bool(upd.get("update_available")),
+        "update_error": upd.get("error") or "",
+        "checked_at": upd.get("checked_at"),
+        "installed": ver.get("installed") or item.get("version_label") or "",
+        "latest": ver.get("latest") or "",
+        "newer": bool(ver.get("newer")),
+        "release_url": ver.get("release_url") or "",
+        "release_name": ver.get("release_name") or "",
+        "published_at": ver.get("published_at") or "",
+        "notes": ver.get("notes") or "",
+        "job": containers.job(item["component"]),
+    }
+
+
+@router.get("/server/containers")
+async def app_containers(force: bool = Query(False, description="Registries und GitHub neu fragen"),
+                         _=Depends(get_current_admin)):
+    """Fremde Dienste des Servers mit Version und Update-Stand.
+
+    Ohne `force` kommen Abdruck und Version aus dem Zwischenspeicher (1 h bzw.
+    6 h) - die Seite oeffnet also schnell, ausser beim allerersten Mal.
+    """
+    from .. import containers
+    data = await containers.check_updates(force=force)
+    if not data.get("available"):
+        return {"available": False, "reason": data.get("reason") or "", "items": [], "own": [],
+                "pending": [], "summary": "", "jobs": containers.jobs()}
+    items = data.get("containers") or []
+    return {
+        "available": True,
+        "summary": data.get("summary") or "",
+        "checked_at": data.get("checked_at"),
+        "pending": data.get("updates_pending") or [],
+        "items": [_app_container(i) for i in items if i.get("origin") == "upstream"],
+        "own": [{"name": i["name"], "component": i["component"], "role": i.get("role") or "",
+                 "running": bool(i.get("running")), "status": i.get("status") or ""}
+                for i in items if i.get("origin") == "rimperio"],
+        "jobs": containers.jobs(),
+    }
+
+
+@router.post("/server/containers/{component}/update", status_code=202)
+async def app_container_update(component: str, data: AppContainerUpdateIn, request: Request,
+                               admin=Depends(get_current_admin)):
+    """Image holen und den Container neu erzeugen - im Hintergrund, vorher Sicherung."""
+    from ..guard import BackupDecision
+    from ..limiter import client_ip
+    from .containers import begin_update
+    if data.confirm.strip() != component:
+        raise HTTPException(status_code=400, detail=f"Bestätigung fehlt: 'confirm' muss '{component}' lauten.")
+    return await begin_update(
+        component, BackupDecision(create=bool(data.backup), note=f"Vor Update von {component} aus der App"),
+        actor=admin.username, source_ip=client_ip(request), via=" (App)")
+
+
+@router.get("/server/containers/jobs")
+async def app_container_jobs(_=Depends(get_current_admin)):
+    from .. import containers
+    return {"jobs": containers.jobs()}
+
+
+@router.get("/server/containers/{name}/logs")
+async def app_container_logs(name: str, lines: int = Query(150, ge=10, le=1000), _=Depends(get_current_admin)):
+    from .. import containers
+    try:
+        return {"name": name, "lines": await containers.logs(name, lines=lines)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # =============================================================================

@@ -266,6 +266,7 @@ export default {
     showCredentials: 'Show credentials',
     newPassword: 'Set a new password',
     openService: 'Open',
+    updates: 'Version & update',
     capacity: 'Can this machine take it?',
     logs: 'Log',
     notAvailable: 'Add-on services cannot be switched from here.',
