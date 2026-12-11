@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.11.08.17.00.00
+// Version:      2026.12.11.15.00.00
 //
 // Beschreibung: Kommandozeile des Agents. install meldet an und richtet den
 //               Dienst ein; run lässt ihn laufen (vom Dienstmanager gerufen);
@@ -14,7 +14,8 @@
 //               Dienstkonto, alles unter /opt/RMM/rimperio) — setup/install
 //               verweisen dorthin. enroll, once und run laufen nie als root:
 //               mit sudo gerufen, startet sich der Agent unter dem Dienstkonto
-//               neu.
+//               neu. uninstall weist darauf hin, wenn die Shell im
+//               gelöschten Installationsordner stand.
 // ---------------------------------------------------------------------------
 
 package main
@@ -23,6 +24,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Phydran6/RIMPERIO-Server/agent/internal/core"
 )
@@ -160,8 +162,17 @@ func keepRecordFlag(name string, args []string) bool {
 
 // doUninstall entfernt den Agent vom Rechner und (ohne -keep-record) vom Server.
 func doUninstall(args []string) {
-	for _, n := range core.Uninstall(keepRecordFlag("uninstall", args)) {
+	keep := keepRecordFlag("uninstall", args)
+	wd, _ := os.Getwd()
+	for _, n := range core.Uninstall(keep) {
 		fmt.Println(n)
+	}
+	// Stand die Shell im Installationsordner, steht sie jetzt im Nichts - jeder
+	// weitere Befehl (auch ein neuer Installer-Lauf) meckert über getcwd.
+	if wd != "" && (wd == core.HomeDir() || strings.HasPrefix(wd, core.HomeDir()+string(os.PathSeparator))) {
+		if _, err := os.Stat(wd); err != nil {
+			fmt.Printf("Hinweis: Die Shell stand in %s, das es nicht mehr gibt — bitte zuerst: cd /\n", wd)
+		}
 	}
 }
 

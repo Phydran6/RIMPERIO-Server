@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.24.2 (2026-12-11) – Linux-Agent: Neuinstallation nach „Agent deinstallieren“ klar gemeldet
+
+- **„Der Dienst startet nicht“ war oft gar kein Startfehler:** Lag auf dem Server für den Rechner noch eine
+  Deinstallation (in der Oberfläche *Agent deinstallieren*, während der Agent nicht lief), übernahm `install-agent.sh`
+  die bisherige Anmeldung. Der Agent bekam beim ersten Check-in den Auftrag, entfernte sich samt Dienstkonto und
+  `/opt/RMM/rimperio` – und der Installer meldete nur „startet nicht“. Jetzt wartet er auf den ersten Check-in (höchstens
+  20 s), erkennt die Selbst-Deinstallation und sagt, dass ein zweiter Lauf mit `--secret` reicht.
+- **Startet der Dienst wirklich nicht,** zeigt der Installer gleich die Meldungen aus dem Journal; klappt nur der
+  Check-in nicht, gibt es einen Hinweis statt eines Abbruchs.
+- **Keine `getcwd`-Flut mehr:** Der Installer arbeitet in `/`. Stand die Shell in einem gelöschten Ordner (etwa nach
+  `rimperio-agent uninstall` aus `/opt/RMM/rimperio` heraus), meldete bisher jeder Schritt „Kann das aktuelle Verzeichnis
+  nicht wiederfinden“. `rimperio-agent uninstall` weist jetzt selbst auf `cd /` hin.
+- Agent: Zeile „Erster Check-in ok“ im Journal; die Übersicht nennt `sudo journalctl …` (ohne sudo sieht ein normales
+  Konto die Meldungen des Dienstes nicht).
+
 ## v0.24.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
 
 - **Kein Warten auf den Tastendruck mehr:** Ist im Zugang der FRITZ!Box ein TOTP hinterlegt, bittet RIMPERIO nie mehr
