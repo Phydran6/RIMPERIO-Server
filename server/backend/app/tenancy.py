@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.02.10.00.00
+# Version:     2026.12.10.12.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -212,6 +212,7 @@ TENANT_PATHS = [
     r"/api/log-handling/explain/\d+",       # Klartext zu einer (eigenen) Logzeile
     r"/api/nas(/.*)?",                       # eigene NAS (anlegen: Betreiber)
     r"/api/fritzbox(/.*)?",                  # eigene FRITZ!Boxen (ueber den Agent am Standort)
+    r"/api/linechecks(/.*)?",                # Provider-Check der eigenen Leitungen
     r"/api/backups(/.*)?",                   # eigene Sicherungen (Ziele/Auftraege: Betreiber)
 ]
 # Ausnahmen innerhalb der erlaubten Bereiche: Einstellungen, die fuer die
@@ -393,6 +394,9 @@ def install() -> None:
     # Mandanten; Vorgaenge und Laeufe haengen daran.
     _strict.extend([m.NasDevice, m.BackupTarget, m.BackupJob, m.FritzDevice])
     _via_parent[:] = [(m.NasJob, "nas_id", m.NasDevice), (m.BackupRun, "job_id", m.BackupJob)]
+    # Provider-Check (seit 0.23.0): gehoert dem Mandanten seines Modems.
+    _strict.append(m.LineCheck)
+    _via_parent.append((m.LineSample, "check_id", m.LineCheck))
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
     event.listen(Session, "before_flush", _before_flush)
@@ -404,7 +408,7 @@ def install() -> None:
 # ------------------------------------------------------------------------------
 OWNED_TABLES = ("users", "agents", "agent_tokens", "scripts", "checks", "patch_policies",
                 "pve_hosts", "notifications", "snmp_credentials", "snmp_templates", "snmp_devices",
-                "nas_devices", "backup_targets", "backup_jobs", "fritz_devices")
+                "nas_devices", "backup_targets", "backup_jobs", "fritz_devices", "line_checks")
 
 
 async def ensure_schema(engine) -> None:

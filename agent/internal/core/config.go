@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.27.14.00.00
+// Version:      2026.12.10.12.00.00
 //
 // Beschreibung: Konfiguration des Agents: wo der Server steht, das persönliche
 //               Token, der Check-in-Takt. Liegt als JSON an einem festen,
@@ -70,6 +70,10 @@ type Config struct {
 	// Weiterleitung für Geräte am Standort (NAS): "lan" (Standard, nur lokale
 	// Adressen), "any" oder "off". Siehe relay.go.
 	Relay string `json:"relay,omitempty"`
+
+	// Geschwindigkeitstest der Internetleitung für den Provider-Check:
+	// "on" (Standard) oder "off". Siehe speedtest.go.
+	Speedtest string `json:"speedtest,omitempty"`
 
 	// Nur bis zur ersten erfolgreichen Anmeldung gesetzt: Mit diesem Geheimnis
 	// meldet sich der Agent beim ersten Dienststart selbst an (so braucht der

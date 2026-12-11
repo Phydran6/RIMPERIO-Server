@@ -174,26 +174,13 @@ async def forward(agent_id: int, *, method: str, url: str, headers: Optional[Dic
                                "Version 0.5.0 oder neuer aktualisieren.")
     if len(body) > MAX_BODY:
         raise RelayError("Anfrage zu groß für die Weiterleitung.")
-    rid = secrets.token_hex(12)
-    loop = asyncio.get_running_loop()
-    fut: asyncio.Future = loop.create_future()
-    _pending[rid] = (agent_id, fut)
     timeout = max(1.0, min(float(timeout or 30.0), 600.0))
-    item = {"id": rid, "method": method.upper(), "url": url,
+    item = {"method": method.upper(), "url": url,
             "headers": {k: v for k, v in (headers or {}).items() if k.lower() not in _DROP_REQUEST},
             "body": base64.b64encode(body).decode() if body else "",
-            "timeout": int(timeout + 0.999), "insecure": not verify, "cert": bool(want_cert),
-            "_queued": time.monotonic()}
-    _queues.setdefault(agent_id, []).append(item)
-    agentwake.notify(agent_id)
+            "timeout": int(timeout + 0.999), "insecure": not verify, "cert": bool(want_cert)}
     started = time.monotonic()
-    try:
-        res = await asyncio.wait_for(fut, timeout + REPLY_SLACK)
-    except asyncio.TimeoutError:
-        _stat(agent_id, None, "keine Antwort des Agents")
-        raise RelayUnavailable("Der Agent am Standort hat nicht rechtzeitig geantwortet.") from None
-    finally:
-        _pending.pop(rid, None)
+    res = await _submit(agent_id, item, timeout)
     ms = int((time.monotonic() - started) * 1000)
     out = dict(res)
     raw = out.get("body") or ""
@@ -208,6 +195,68 @@ async def forward(agent_id: int, *, method: str, url: str, headers: Optional[Dic
         out["cert"] = None
     _stat(agent_id, ms, out.get("error"))
     return out
+
+
+async def _submit(agent_id: int, item: dict, timeout: float) -> dict:
+    """Auftrag einreihen, den Agent wecken, auf seine Antwort warten."""
+    rid = secrets.token_hex(12)
+    loop = asyncio.get_running_loop()
+    fut: asyncio.Future = loop.create_future()
+    _pending[rid] = (agent_id, fut)
+    _queues.setdefault(agent_id, []).append({**item, "id": rid, "_queued": time.monotonic()})
+    agentwake.notify(agent_id)
+    try:
+        return await asyncio.wait_for(fut, timeout + REPLY_SLACK)
+    except asyncio.TimeoutError:
+        _stat(agent_id, None, "keine Antwort des Agents")
+        raise RelayUnavailable("Der Agent am Standort hat nicht rechtzeitig geantwortet.") from None
+    finally:
+        _pending.pop(rid, None)
+
+
+# =============================================================================
+# Geschwindigkeitstest der Internetleitung (Provider-Check, app/linecheck.py)
+# =============================================================================
+SPEEDTEST = "speedtest"
+
+
+def speedtest_capable(agent_id: Optional[int]) -> bool:
+    """Kann der Agent die Leitung messen (ab Agent 0.23.0, nicht abgeschaltet)?"""
+    return bool(agent_id) and SPEEDTEST in _caps.get(agent_id, set())
+
+
+async def speedtest(agent_id: int, *, url: str = "", seconds: int = 8, streams: int = 4,
+                    direction: str = "both", max_mb: int = 0) -> dict:
+    """Der Agent misst Ping, Download und Upload seiner Internetleitung.
+
+    Liefert das Ergebnis des Agents (``down_bps``, ``up_bps``, ``ping_ms``,
+    ``jitter_ms``, ``local_ip``, ``colo``, ``error`` …).
+    """
+    import json
+
+    if not agent_id or not agentwake.is_live(agent_id):
+        raise RelayUnavailable("Der Agent für die Messung ist gerade nicht verbunden.")
+    if not speedtest_capable(agent_id):
+        raise RelayUnavailable("Der Agent kann die Leitung noch nicht messen – bitte auf Version 0.23.0 "
+                               "oder neuer aktualisieren (oder in agent.json ist \"speedtest\": \"off\").")
+    seconds = max(2, min(int(seconds or 8), 30))
+    passes = 1 if direction in ("down", "up") else 2
+    # Ping (einige Sekunden), dann je Richtung die Messzeit, dazu Luft.
+    timeout = float(passes * seconds + 30)
+    item = {"kind": SPEEDTEST, "method": "GET", "url": "", "headers": {}, "body": "",
+            "timeout": int(timeout), "insecure": False, "cert": False,
+            "speedtest": {"url": url or "", "seconds": seconds, "streams": max(1, min(int(streams or 4), 8)),
+                          "direction": direction, "max_mb": max(0, int(max_mb or 0))}}
+    started = time.monotonic()
+    res = await _submit(agent_id, item, timeout)
+    _stat(agent_id, int((time.monotonic() - started) * 1000), res.get("error"))
+    if res.get("error"):
+        raise RelayError(str(res.get("error")))
+    try:
+        data = json.loads(base64.b64decode(res.get("body") or "") or b"{}")
+    except (ValueError, TypeError) as exc:
+        raise RelayError(f"Antwort des Agents unlesbar: {exc}") from None
+    return data if isinstance(data, dict) else {}
 
 
 # =============================================================================

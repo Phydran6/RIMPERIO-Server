@@ -11,6 +11,25 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.23.0 (2026-12-10) – Provider-Check: Leitung gegen Modem, Störung nach 4 Stunden
+
+- **Provider-Check für jedes Modem, von selbst:** Jede FRITZ!Box und jede Digitalisierungsbox (Smart 4 und andere
+  bintec-elmeg-Router als SNMP-Gerät mit der neuen Vorlage „DSL-Leitung“) bekommt einen Check. Alle 30 Minuten misst
+  ein RIMPERIO-Agent im Netz des Modems Ping, Download und Upload und vergleicht sie mit der Leitung laut Modem
+  (bzw. den eingetragenen Vertragswerten).
+- **Geduldig statt nervös:** Eine Provider-Störung wird erst gemeldet, wenn die Leitung länger als 4 Stunden unter
+  50 % der Erwartung liegt (mindestens 75 % der Messungen in dieser Zeit); zwei gute Messungen hintereinander geben
+  Entwarnung. Einzelne Ausreißer, Fehlmessungen und Latenz lösen nichts aus. Schwelle, Dauer und Intervall sind je
+  Leitung einstellbar. Die Meldung enthält alle Zahlen für die Störungsmeldung beim Anbieter.
+- **Keine falschen Störungen durch das eigene Netz:** Bei der FRITZ!Box zählen auch die Byte-Zähler der Box während
+  des Tests (belegte Leitung), und hängt der messende Rechner nur am WLAN oder an einem langsamen Port, wird die
+  Erwartung darauf gedeckelt.
+- **Oberfläche:** *Geräte → Provider-Check* (alle Leitungen, Verlauf, Leitung ohne Modem anlegen), Reiter
+  *Provider-Check* auf der FRITZ!Box-Seite, Karte beim SNMP-Gerät. Neue Meldung *Provider-Störung (Leitung zu
+  langsam)*, ab Werk an, auch in der App.
+- **Agent 0.23.0:** Geschwindigkeitstest über die vorhandene Warte-Verbindung (`speedtest`, abschaltbar). Das
+  automatische Agent-Update bringt bestehende Agents auf den Stand.
+
 ## v0.22.0 (2026-12-10) – FRITZ!Box-Sicherung mit TOTP repariert, Zugänge nur noch als Referenz auf Vaultwarden
 
 - **FRITZ!Box-Sicherung per Einmalkennwort klappt wieder:** Die Box hatte den Code angenommen, RIMPERIO las ihre
