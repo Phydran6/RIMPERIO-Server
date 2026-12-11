@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.24.2 (2026-12-11) – Windows-Agent: „Zugriff verweigert“ auf agent.json
+
+- **Gesperrte `agent.json` wird repariert:** Brach die Einrichtung mit `open C:\ProgramData\RIMPERIO\agent.json:
+  Zugriff verweigert` ab (Rest einer früheren Installation: fremder Besitzer, eigene Rechte oder Schreibschutz),
+  übernehmen jetzt die Administratoren die Datei (`takeown /a`), sie erbt wieder die Rechte des Verzeichnisses
+  (`icacls /reset`) und verliert den Schreibschutz. Danach wird erneut geprüft.
+- **Erst prüfen, dann anmelden:** `setup` und `enroll` prüfen vor der Anmeldung am Server, ob die Konfiguration
+  geschrieben werden kann. Bisher war das Gerät danach am Server angemeldet und die Einladung verbraucht, der Rechner
+  kannte sein Token aber nicht – ein zweiter Versuch scheiterte mit „bereits angemeldet“.
+- **Klarere Meldung:** Bleibt der Zugriff verweigert, nennt der Agent die verbleibende Ursache (nicht als
+  Administrator gestartet oder Virenschutz/EDR blockiert das unsignierte Programm).
+
 ## v0.24.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
 
 - **Kein Warten auf den Tastendruck mehr:** Ist im Zugang der FRITZ!Box ein TOTP hinterlegt, bittet RIMPERIO nie mehr

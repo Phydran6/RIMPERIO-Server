@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.10.12.00.00
+// Version:      2026.12.11.14.00.00
 //
 // Beschreibung: Konfiguration des Agents: wo der Server steht, das persönliche
 //               Token, der Check-in-Takt. Liegt als JSON an einem festen,
@@ -126,13 +126,10 @@ func Load() (*Config, error) {
 
 // Save schreibt die Konfiguration an ihren Ort — nur für den Besitzer lesbar.
 func (c *Config) Save() error {
-	if err := os.MkdirAll(ConfigDir(), 0o700); err != nil {
-		return fmt.Errorf("Verzeichnis anlegen: %w", err)
-	}
 	// Erst die Rechte festziehen, dann das Geheimnis hineinschreiben. Unter
 	// Windows wäre die Datei sonst für alle Benutzer lesbar (siehe
 	// config_windows.go).
-	if err := secureConfigDir(ConfigDir()); err != nil {
+	if err := PrepareConfig(); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(c, "", "  ")
@@ -142,7 +139,7 @@ func (c *Config) Save() error {
 	// 0600: Das Token darf nur der Dienstbenutzer lesen (unter Linux das
 	// Dienstkonto des Agents, unter Windows SYSTEM).
 	if err := os.WriteFile(ConfigPath(), data, 0o600); err != nil {
-		return fmt.Errorf("Konfiguration schreiben: %w", err)
+		return fmt.Errorf("Konfiguration schreiben: %w%s", err, permissionHint(err))
 	}
 	// WriteFile setzt die Rechte nur beim Anlegen, und unter Standard-ACLs
 	// gilt umask nicht - also ausdrücklich.
@@ -150,4 +147,58 @@ func (c *Config) Save() error {
 		return fmt.Errorf("Rechte der Konfiguration: %w", err)
 	}
 	return nil
+}
+
+// PrepareConfig legt das Verzeichnis an, zieht seine Rechte fest und prüft,
+// dass die Konfiguration geschrieben werden kann. Die Einrichtung ruft das
+// vor der Anmeldung am Server auf: Scheitert erst das Speichern, ist das
+// Gerät am Server angemeldet, der Rechner kennt sein Token aber nicht - und
+// eine Einladung ist dann schon verbraucht.
+//
+// Ist eine vorhandene agent.json gesperrt (fremder Besitzer, kaputte
+// Rechte, schreibgeschützt - etwa von einer früheren Installation), wird sie
+// einmal repariert (repairConfigFile) und dann erneut geprüft.
+func PrepareConfig() error {
+	dir := ConfigDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("Verzeichnis anlegen: %w", err)
+	}
+	if err := secureConfigDir(dir); err != nil {
+		return err
+	}
+	path := ConfigPath()
+	err := probeWritable(path)
+	if err == nil || !os.IsPermission(err) || !fileExists(path) {
+		if err != nil {
+			return fmt.Errorf("Konfiguration nicht beschreibbar: %w%s", err, permissionHint(err))
+		}
+		return nil
+	}
+	if rerr := repairConfigFile(path); rerr != nil {
+		return fmt.Errorf("Konfiguration nicht beschreibbar: %w; Reparatur: %v%s", err, rerr, permissionHint(err))
+	}
+	if err := probeWritable(path); err != nil {
+		return fmt.Errorf("Konfiguration nicht beschreibbar (auch nach Reparatur): %w%s", err, permissionHint(err))
+	}
+	return nil
+}
+
+// probeWritable prüft, ob path geschrieben werden kann, ohne etwas zu ändern:
+// eine vorhandene Datei wird zum Schreiben geöffnet (nicht geleert), sonst
+// eine Probedatei im Verzeichnis angelegt und wieder gelöscht.
+func probeWritable(path string) error {
+	if fileExists(path) {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		return f.Close()
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".probe-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	return os.Remove(name)
 }
