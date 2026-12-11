@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.23.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
+## v0.24.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
 
 - **Kein Warten auf den Tastendruck mehr:** Ist im Zugang der FRITZ!Box ein TOTP hinterlegt, bittet RIMPERIO nie mehr
   um eine Bestätigung an der Box (*11581/Taste). Bisher wartete der Lauf dann zwei Minuten auf „Bitte bestätigen“, und
@@ -20,6 +20,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Fenster erst die Sicherung an, bestätigt dann mit dem Einmalkennwort und holt die Sicherung erneut.
 - **Fehlermeldung mit den Antworten der Box:** Scheitert beides, steht im Lauf, was die Box auf jeden Schritt geantwortet
   hat (`tfa_start`, `tfa_googleauth`, `tfa_active`, `firmwarecfg`). Sitzungs-ID und Code sind darin unkenntlich gemacht.
+## v0.24.0 (2026-12-11) – Open WebUI & Co. selbst aktualisieren, im Web und in der App
+
+- **Versionen statt Abdrücke:** Unter *RIMPERIO-Server → Container* steht je Zusatzdienst, welche Version läuft
+  und welche erschienen ist – wie Open WebUI es selbst anzeigt (`0.6.32 → 0.6.34 erschienen`), mit Link zur
+  Veröffentlichung und *Was ist neu?* (Release-Notizen von GitHub). Open WebUI und Portainer fragt RIMPERIO
+  direkt nach ihrer Version, sonst gilt das Image-Label. Bei festen Linien (`:lts`, `:16`) wird bewusst nicht mit
+  der neuesten Version verglichen.
+- **„Auf Updates prüfen“ ging im Web nicht:** Die Seite fragte per GET, der Server erwartet POST (HTTP 405).
+  Behoben; beim Öffnen zeigt die Seite jetzt gleich den zuletzt geprüften Stand.
+- **Update läuft im Hintergrund:** Sicherung, Image holen und Container neu erzeugen laufen als Auftrag auf dem
+  Server – das Image von Open WebUI ist mehrere GB groß. Die Seite zeigt den Fortschritt und darf zwischendurch
+  geschlossen werden; Erfolg und Fehlschlag stehen im Systemtagebuch (mit der Version vorher).
+- **Unter *Zusatzdienste*** führt *Version & Update* bei jedem eingeschalteten Dienst direkt dorthin.
+- **App (ab App 0.14.0):** *Mehr → Zusatzdienste* – dieselbe Übersicht mit Version, *Was ist neu?*, *Jetzt
+  aktualisieren* (vorher Sicherung, abschaltbar) und Protokoll. Neu: `/api/app/server/containers`, Fähigkeit
+  `server-containers`. Nur Betreiber-Administratoren.
 
 ## v0.23.0 (2026-12-10) – Provider-Check: Leitung gegen Modem, Störung nach 4 Stunden
 

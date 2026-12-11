@@ -580,8 +580,23 @@ Windows und alle Optionen: [Log-Agents](../../agent/logship/README.md) ·
 Nur die Container, die aus diesem Quellcode gebaut werden: `rimperio-app-backend`,
 `-frontend` und `-syslog`. Die fremden Images — PostgreSQL, Caddy, n8n,
 Portainer, Open WebUI, Postfix — brauchen ihre eigenen Updates. Die laufen
-unter *RIMPERIO-Server → Container*; dort steht auch, für welches gerade etwas
-bereitliegt.
+unter *RIMPERIO-Server → Container* (in der App: *Mehr → Zusatzdienste*); dort
+steht auch, für welches gerade etwas bereitliegt.
+
+Wie Open WebUI es in seiner eigenen Oberfläche zeigt, nennt die Seite je Dienst
+die **laufende und die neueste Version** (`0.6.32 → 0.6.34 erschienen`) samt
+Link zur Veröffentlichung und *Was ist neu?* mit den Release-Notizen von GitHub.
+Die laufende Version fragt RIMPERIO bei Open WebUI und Portainer den Dienst
+selbst, sonst steht sie im Image-Label. Bei festen Linien (`:lts`, `:16`) wird
+nicht mit der neuesten Version verglichen – die gehört dann womöglich zu einer
+anderen Linie.
+
+*Jetzt aktualisieren* fragt nach der Sicherung und startet dann einen
+**Auftrag im Hintergrund**: Sicherung, Image holen, Container neu erzeugen.
+Das Image von Open WebUI ist mehrere GB groß; die Seite zeigt den Fortschritt
+und darf geschlossen werden. Ergebnis und Version vorher stehen im
+Systemtagebuch. Läuft der Autopilot mit *fremde Images*, kommt ein neuer Stand
+ohnehin binnen 6 Stunden von selbst.
 
 Das ist bewusst getrennt: Ein Update von RIMPERIO holt neuen Quellcode und baut
 Container neu. Ein Image-Update tauscht ein fertiges Image aus. Zwei
