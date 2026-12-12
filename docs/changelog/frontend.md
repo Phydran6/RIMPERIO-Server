@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.26.0 — Hardware
+
+### Added
+- **`components/HardwarePanel.vue`:** Zustand (Probleme), Platten mit SMART, alle Specs (System, BIOS, CPU,
+  RAM-Riegel, Grafik, Netzwerk, Betriebssystem, Sicherheit).
+- **`views/RmmHardware.vue`** (*Überwachung → Hardware*): Asset-Liste mit Suche, Sortierung, CSV-Export und Zählern.
+- **`RmmAgentDetail.vue`:** Reiter *Hardware* und Hinweis im Kopf; Seitenleiste zählt Rechner mit Hardware-Problem.
+
 ## 0.25.0 — Alarme quittieren, RAID
 
 ### Added

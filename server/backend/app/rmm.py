@@ -92,6 +92,8 @@ _AGENT_COLUMNS = [
     "goodbye_at TIMESTAMP", "goodbye_reason VARCHAR(16)", "offline_alert VARCHAR(16)",
     # RAID (app/raid.py)
     "raid JSON", "raid_at TIMESTAMP",
+    # Hardware-Zustand (app/hwhealth.py)
+    "hwhealth JSON", "hwhealth_at TIMESTAMP",
 ]
 
 # Neue Spalten an `rmm_alerts` — Quittieren, Erinnerungen, Zusatzangaben.
@@ -312,6 +314,8 @@ def agent_public(agent: Agent, th, detail: bool = False) -> dict:
         "offline_expected": state != "online" and offline_alarm(agent, th) is None,
         # RAID: schlechtester Zustand und Anzahl Verbünde (app/raid.py)
         "raid": (agent.raid or {}).get("summary") if isinstance(agent.raid, dict) else None,
+        # Hardware: schlechtester Zustand (app/hwhealth.py)
+        "hardware": (agent.hwhealth or {}).get("summary") if isinstance(agent.hwhealth, dict) else None,
     }
     if detail:
         out["boot_time"] = iso(agent.boot_time)
@@ -328,6 +332,8 @@ _EVENT_FOR_KIND = {"offline": "rmm_offline", "cpu": "rmm_threshold",
 def _event(kind: str) -> str:
     if kind.startswith("raid"):
         return "rmm_raid"
+    if kind.startswith("hw:"):
+        return "rmm_hardware"
     return "rmm_check" if kind.startswith("check:") else _EVENT_FOR_KIND.get(kind, "rmm_check")
 
 

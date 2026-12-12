@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, diskguard, gpopackage, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, diskguard, gpopackage, hwhealth, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -108,6 +108,8 @@ class CheckinIn(BaseModel):
     restarted: bool = False
     # RAID-Zustand (Agent ab 0.25.0, alle 5 Minuten) - app/raid.py
     raid: Optional[Dict[str, Any]] = None
+    # Hardware-Zustand (Agent ab 0.26.0, alle 15 Minuten) - app/hwhealth.py
+    hwhealth: Optional[Dict[str, Any]] = None
 
 
 class CommandResultIn(BaseModel):
@@ -463,6 +465,12 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                 await raid.ingest(db, agent, data.raid)
             except Exception as exc:                                # defensiv: Check-in geht vor
                 logger.warning("RAID-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
+    if data.hwhealth is not None:
+        if len(json.dumps(data.hwhealth, default=str)) <= MAX_RAID_BYTES:
+            try:
+                await hwhealth.ingest(db, agent, data.hwhealth)
+            except Exception as exc:                                # defensiv: Check-in geht vor
+                logger.warning("Hardware-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
     if data.restarted:
         await _abandon_running(db, agent.id)
@@ -1159,6 +1167,22 @@ async def raid_overview(db: AsyncSession = Depends(get_db),
     return out
 
 
+@router.get("/agents/{uid}/hardware")
+async def agent_hardware(uid: str, db: AsyncSession = Depends(get_db),
+                         _: User = Depends(get_current_user)) -> dict:
+    """Specs (aus der Inventur) und Hardware-Zustand eines Rechners."""
+    return hwhealth.public(await _agent(db, uid))
+
+
+@router.get("/specs")
+async def specs_overview(db: AsyncSession = Depends(get_db),
+                         _: User = Depends(get_current_user)) -> List[dict]:
+    """Asset-Liste: je Rechner Hersteller, Modell, Seriennummer, CPU, RAM, Platten …"""
+    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
+                               .order_by(Agent.hostname))).scalars().all()
+    return [hwhealth.fleet_row(a) for a in agents]
+
+
 @router.get("/summary")
 async def summary(db: AsyncSession = Depends(get_db),
                   _: User = Depends(get_current_user)) -> dict:
@@ -1187,6 +1211,8 @@ async def summary(db: AsyncSession = Depends(get_db),
             "agents_offline": len(agents) - online - expected, "agents_off": expected,
             "alerts_active": alerts_active, "alerts_unacknowledged": alerts_unacked,
             "raid_problems": raid_bad,
+            "hardware_problems": sum(1 for a in agents if isinstance(a.hwhealth, dict) and (
+                (a.hwhealth.get("summary") or {}).get("state") in ("warning", "critical"))),
             "commands_pending": pending, "patches_pending": int(patches or 0),
             "by_platform": by_platform, "by_site": by_site}
 

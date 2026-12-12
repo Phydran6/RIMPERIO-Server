@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.26.0 — Hardware-Zustand und Asset-Liste
+
+### Added
+- **`app/hwhealth.py`:** wertet den Hardware-Bericht des Agents aus (`evaluate`, Alarm-Art `hw:<art>:<schlüssel>`,
+  höchstens 128 Zeichen), entwarnt nur, wenn die Quelle gelesen wurde (`covered_by`). Gespeichert in
+  `agents.hwhealth`/`hwhealth_at`. `fleet_row` für die Asset-Liste.
+- **API:** `GET /api/rmm/agents/{uid}/hardware` (Specs + Zustand), `GET /api/rmm/specs` (Asset-Liste);
+  Check-in-Feld `hwhealth`; `/summary` zählt `hardware_problems`; `agent_public` enthält `hardware`.
+- **Ereignis `rmm_hardware`** (Hardware-Fehler, Standard an); App-Fähigkeit `rmm-hardware`.
+- **Tests:** `tests/test_hwhealth.py`.
+
 ## 0.25.0 — RAID-Überwachung, quittierbare Alarme
 
 ### Added
