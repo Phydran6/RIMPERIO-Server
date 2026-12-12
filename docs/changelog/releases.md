@@ -11,6 +11,28 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.25.0 (2026-12-12) – Cluster: zwei Knoten, eine Cluster-IP, Lastverteilung
+
+- **RIMPERIO lässt sich clustern – mit genau einer zweiten VM.** Eine Cluster-IP (keepalived/VRRP) liegt immer auf
+  einem Knoten, davor entscheidet HAProxy, wohin eine Anfrage geht. Beide Knoten bleiben über ihre eigene IP erreichbar.
+  Anleitung: [docs/cluster](../cluster/README.md).
+- **Active-Passive oder Active-Active** wählbar. Die Datenbank wird live gespiegelt (PostgreSQL-Streaming-Replikation);
+  API-Aufrufe landen immer beim Leader, Log-Annahme bleibt lokal – die Oberfläche ist über jede Adresse gleich.
+- **Übernimmt der Backup-Knoten, kommt genau eine Meldung** (Ereignis „Cluster: Backup übernimmt“) – nicht bei jedem
+  Neustart, bei Flattern höchstens eine je 30 Minuten.
+- **Abgleich der Einstellungen automatisch oder von Hand** (`.env`-Werte, Schlüssel, Zertifikate, Branding), umschaltbar
+  in der Oberfläche unter *RIMPERIO-Server → Cluster*.
+- **Alles zwischen den Knoten nur über SSH:** eigenes Konto ohne Passwort, zwei ed25519-Schlüssel mit getrennten Rechten,
+  fest hinterlegter Host-Schlüssel, Tunnel nur zu Datenbank- und API-Port. Partner per IP oder Hostname (DNS).
+  Zugänge mindestens 20 Zeichen, nur Buchstaben und Ziffern.
+- **Appliance-fähig:** eine NIC für alles oder eine eigene NIC für den Cluster-Sync.
+- **Schutz vor zwei Primaries:** Abschottung der Datenbank nach jedem Neustart, Selbst-Abschottung eines abgeschnittenen
+  Primary, Gateway-Prüfung, getestete Entscheidungsregeln (`server/cluster/tests/test_decide.sh`).
+- **Zu Beginn müssen beide VMs im selben Netz liegen.** Getrennte Netze und Rechenzentren (Abgleich übers Internet, dann
+  nur SSH/Port 22 zwischen den Standorten) sind geplant.
+- Einrichtung im Setup-Assistenten (`server/setup.sh` → *c) Cluster einrichten*) oder direkt mit
+  `server/cluster/rimperio-cluster.sh setup`.
+
 ## v0.24.2 (2026-12-11) – Linux-Agent: Neuinstallation nach „Agent deinstallieren“ klar gemeldet
 
 - **„Der Dienst startet nicht“ war oft gar kein Startfehler:** Lag auf dem Server für den Rechner noch eine

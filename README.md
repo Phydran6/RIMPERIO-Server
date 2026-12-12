@@ -32,6 +32,7 @@ alles im Browser.
 | **Lizenz & Abrechnung** | Server lizenzfrei (Community); Lizenz je Gerät, Instanz oder Mandant – gesteuert über ein GitHub-Lizenz-Repository oder eigenen Lizenz-Endpunkt; Geräte lizenzieren sich selbst; **Abrechnung je Gerät** mit eigenen Preisen (Klasse, Mandant, Gerät), Monatsabrechnung, CSV, Abrechnungs-API – [mehr](docs/license/README.md) |
 | **Mandanten** | Auf Wunsch **mandantenfähig**: eine Instanz, mehrere Kunden, sauber getrennt (eigene Konten, Geräte, Logs, Updates, Meldungen; Betreiber schaltet um) – beim Installieren (`--multi-tenant`) oder jederzeit später. Oder **eine Instanz je Kunde** auf demselben Server (`--instance kunde1`) – [Mandanten](docs/tenants/README.md) |
 | **Betrieb** | **Autopilot: RIMPERIO hält sich selbst aktuell** (kritische Updates per App freigeben), Updates per Klick, Sicherungen (auch verschlüsselt), Konsole im Browser, Container-Verwaltung (**Zusatzdienste wie Open WebUI selbst aktualisieren** – mit Version und Neuigkeiten, auch in der App), Plattenwächter, Systemtagebuch, TLS/Reverse Proxy |
+| **Cluster** | **Zwei Knoten, eine Cluster-IP**, Lastverteilung davor (Active-Active oder Active-Passive), Datenbank live gespiegelt, Abgleich der Einstellungen per SSH (automatisch oder von Hand), **genau eine Meldung, wenn der Backup-Knoten übernimmt**; beide Knoten auch über ihre eigene IP erreichbar. Zu Beginn im selben Netz – [Cluster](docs/cluster/README.md) |
 
 ## Schnellstart
 
@@ -66,6 +67,7 @@ nicht als root, und liegen unter `/opt/RMM/rimperio`
 |---|---|
 | installieren, aktualisieren, deinstallieren | [docs/install](docs/install/README.md) · [docs/updates](docs/updates/README.md) |
 | mehrere Kunden betreuen | [docs/tenants](docs/tenants/README.md) |
+| zwei Server als Cluster betreiben (Cluster-IP, Lastverteilung, Ausfallsicherheit) | [docs/cluster](docs/cluster/README.md) |
 | den Betrieb verstehen (Platte, Aufbewahrung, Wächter) | [docs/operate](docs/operate/README.md) · [docs/backup](docs/backup/README.md) |
 | Rechner fernwarten, Agent bauen und signieren | [agent](agent/README.md) · [agent/installer](agent/installer/README.md) |
 | den Agent per Active Directory (GPO) verteilen | [docs/rmm/active-directory](docs/rmm/active-directory.md) |

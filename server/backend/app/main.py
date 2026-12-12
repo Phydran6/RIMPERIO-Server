@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.12.00.00
+# Version:     2026.12.12.14.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -49,6 +49,8 @@ from .routes import (auth_router, mfa_router, health_router, users_router, agent
                      caddy as caddy_router, network as network_router)
 from .branding import branding_router
 from .routes.rmm import router as rmm_router, agent_router as rmm_agent_router
+from .routes.cluster import router as cluster_router
+from . import cluster
 from .routes.patching import router as patching_router, notifications_router
 from .routes.snmp import router as snmp_router
 from .routes.loghandling import router as loghandling_router
@@ -232,6 +234,7 @@ app.include_router(licensing_router)
 app.include_router(tenants_router)
 app.include_router(caddy_router.router)
 app.include_router(network_router.router)
+app.include_router(cluster_router)
 
 
 # =============================================================================
@@ -1193,6 +1196,20 @@ def _spawn(coro) -> None:
 
 @app.on_event("startup")
 async def start_background_tasks():
+    """Ohne Cluster sofort; im Cluster nur auf dem Leader (app/cluster.py).
+
+    Sonst liefen Zeitplaene, Updates und Meldungen auf beiden Knoten doppelt.
+    """
+    if not cluster.ENABLED:
+        await _start_background_tasks_now()
+        return
+    _spawn(cluster.leader_watch(_start_background_tasks_now))
+    # Caddy auf der gespeicherten Config halten - im Cluster haengt sie auch an
+    # den Adressen der Knoten (PROXY-Protokoll) und muss nachgezogen werden.
+    _spawn(caddy_router.watch_caddy())
+
+
+async def _start_background_tasks_now():
     # RMM: Tabellen/Spalten anlegen, dann Offline-Waechter starten (app/rmm.py).
     await rmm.ensure_schema()
     _spawn(rmm.sweep_loop())

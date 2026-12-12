@@ -3,13 +3,16 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.30.12.00.00
+# Version:      2026.12.12.14.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
-#   scripts/check.sh            alles: Version, Backend, Agent, Frontend
+#   scripts/check.sh            alles: Version, Backend, Agent, Cluster, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich:
-#   scripts/check.sh backend agent        version backend agent frontend)
+#   scripts/check.sh backend agent        version backend agent cluster frontend)
+#
+# cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
+# Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
 #
 # Nicht enthalten: MSI (braucht Windows) und Smoke (kompletter Stack per
 # docker compose) - die laufen nur in der CI.
@@ -24,7 +27,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 parts=("$@")
-[ ${#parts[@]} -eq 0 ] && parts=(version backend agent frontend)
+[ ${#parts[@]} -eq 0 ] && parts=(version backend agent cluster frontend)
 
 fail=()
 step() { echo; echo "=== $1"; }
@@ -67,6 +70,29 @@ check_agent() {
     fi
 }
 
+check_cluster() {
+    local f
+    for f in server/cluster/rimperio-cluster.sh server/cluster/pg-entry.sh \
+             server/cluster/peer/link.sh server/cluster/tests/test_decide.sh; do
+        bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
+    done
+    if command -v shellcheck >/dev/null; then
+        shellcheck -S error server/cluster/rimperio-cluster.sh server/cluster/pg-entry.sh \
+            server/cluster/peer/link.sh server/cluster/tests/test_decide.sh || return 1
+    else
+        echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
+    fi
+    bash server/cluster/tests/test_decide.sh || return 1
+    if command -v docker >/dev/null && docker compose version >/dev/null 2>&1; then
+        DB_PASSWORD=x JWT_SECRET=x PUBLISH_IP=192.0.2.10 \
+            docker compose --env-file /dev/null -f docker-compose.yml -f server/deploy/cluster.yml config -q \
+            || { echo "Compose-Overlay server/deploy/cluster.yml ungültig"; return 1; }
+        echo "Compose-Overlay ok"
+    else
+        echo "(docker compose nicht da - Overlay nicht geprüft, die CI prüft es)"
+    fi
+}
+
 check_frontend() {
     (
         cd server/frontend &&
@@ -77,8 +103,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, frontend)"; exit 2 ;;
+        version|backend|agent|cluster|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, cluster, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")

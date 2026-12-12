@@ -1,0 +1,141 @@
+# ==============================================================================
+# Name:        Phydran6
+# Kontakt:     Phydran6
+# Version:     2026.12.12.14.00.00
+# Changelog:   docs/changelog/releases.md
+# Beschreibung: RIMPERIO im Cluster (zwei Knoten) - Ergaenzung zur docker-compose.yml
+# ==============================================================================
+#
+# Wird NICHT von Hand eingebunden: `rimperio-cluster setup` bzw. `join` traegt
+# die Datei in COMPOSE_FILE der .env ein und setzt die Werte unten
+# (PUBLISH_IP, CLUSTER_*). Alles dazu: docs/cluster/README.md
+#
+# Was sich gegenueber dem Einzelbetrieb aendert:
+#
+#   postgres      Startet erst, wenn das Cluster sagt, in welcher Rolle
+#                 (server/cluster/pg-entry.sh) - Schutz vor zwei Primaries.
+#                 Replikation eingeschaltet, pg_rewind moeglich (wal_log_hints).
+#   cluster-peer  Neuer Dienst: SSH-Tunnel zum Partner (Port 22). Darueber laufen
+#                 Replikation und die Weitergabe von API-Aufrufen an den Leader.
+#   backend       Verbindet sich mit dem Primary, wo immer er gerade ist
+#                 (target_session_attrs=read-write ueber beide Knoten); API fuer
+#                 den Partner nur auf 127.0.0.1 des Hosts (nur per Tunnel).
+#   syslog        dito.
+#   caddy         Ports nur auf der eigenen IP des Knotens - die Cluster-IP
+#                 bedient HAProxy auf dem Host. Port 8099: Gesundheitspruefung
+#                 fuer den Loadbalancer.
+#
+# Braucht Docker Compose 2.24.4 oder neuer (!override).
+# ==============================================================================
+
+services:
+
+  postgres:
+    # Ueber bash gestartet: so braucht die Datei kein Ausfuehrungsrecht
+    # (Download als ZIP, Kopie ohne Rechte).
+    entrypoint: ["bash", "/rimperio-cluster-bin/pg-entry.sh"]
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=10
+      - -c
+      - max_replication_slots=10
+      # pg_rewind braucht das: ein zurueckkehrender alter Primary wird so in
+      # Sekunden statt per Vollabgleich wieder zum Standby.
+      - -c
+      - wal_log_hints=on
+      - -c
+      - hot_standby=on
+      - -c
+      - hot_standby_feedback=on
+      - -c
+      - wal_keep_size=512MB
+      # Obergrenze fuer zurueckgehaltenes WAL, wenn der Partner lange weg ist -
+      # sonst liefe die Platte voll. Danach baut der Partner neu auf.
+      - -c
+      - max_slot_wal_keep_size=${CLUSTER_MAX_WAL_KEEP:-4096MB}
+      - -c
+      - wal_sender_timeout=30s
+      - -c
+      - wal_receiver_timeout=30s
+      - -c
+      - hba_file=/rimperio-cluster-bin/pg_hba.conf
+    volumes:
+      - ./server/cluster/pg-entry.sh:/rimperio-cluster-bin/pg-entry.sh:ro
+      - ./server/cluster/pg_hba.conf:/rimperio-cluster-bin/pg_hba.conf:ro
+      - ${CLUSTER_SHARE_DIR:-/var/lib/rimperio-cluster/share}:/run/rimperio-cluster:ro
+      - ${CLUSTER_PG_SECRET_DIR:-/etc/rimperio-cluster/pg}:/run/rimperio-cluster-pg:ro
+    # Ein frisch gestoppter Primary faehrt sauber herunter (SIGINT = fast) -
+    # nur dann klappt pg_rewind ohne Vollabgleich.
+    stop_grace_period: 120s
+    labels:
+      de.rimperio.cluster: "true"
+
+  cluster-peer:
+    build: ./server/cluster/peer
+    image: rimperio/cluster-peer:local
+    container_name: ${RIMPERIO_NAME:-rimperio}-app-cluster-peer
+    hostname: cluster-peer
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      de.rimperio.stack: "core"
+      de.rimperio.origin: "rimperio"
+      de.rimperio.update: "source"
+      de.rimperio.component: "cluster-peer"
+      de.rimperio.role: "Cluster: verschluesselter Tunnel zum Partnerknoten (SSH)"
+      de.rimperio.critical: "true"
+    environment:
+      PEER_DB_PORT: ${CLUSTER_PEER_DB_PORT:-5432}
+      PEER_API_PORT: ${CLUSTER_PEER_API_PORT:-18000}
+    volumes:
+      - ${CLUSTER_LINK_DIR:-/etc/rimperio-cluster/link}:/link:ro
+    networks:
+      rimperio:
+        aliases:
+          - cluster-peer
+
+  backend:
+    environment:
+      RIMPERIO_CLUSTER: "true"
+      RIMPERIO_CLUSTER_STATE_DIR: /run/rimperio-cluster
+      # Beide Knoten, genommen wird der, der gerade schreiben darf.
+      DATABASE_URL: postgresql+asyncpg://${DB_USER:-rimperio}:${DB_PASSWORD}@/${DB_NAME:-rimperio}?host=postgres:5432&host=cluster-peer:5432&target_session_attrs=read-write
+      # Der eigene PostgreSQL - fuer die Frage "bin ich Leader?".
+      RIMPERIO_CLUSTER_LOCAL_DB: postgresql://${DB_USER:-rimperio}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-rimperio}
+    ports:
+      # Nur fuer den Tunnel des Partners. Nie nach aussen.
+      - "127.0.0.1:${CLUSTER_API_PORT:-18000}:8000"
+    volumes:
+      # Zustand lesen, Auftraege (Jetzt abgleichen, Abgleich-Modus) ablegen.
+      - ${CLUSTER_SHARE_DIR:-/var/lib/rimperio-cluster/share}:/run/rimperio-cluster:ro
+      - ${CLUSTER_SHARE_DIR:-/var/lib/rimperio-cluster/share}/requests:/run/rimperio-cluster/requests
+    depends_on: !override
+      postgres:
+        condition: service_started
+
+  syslog:
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-rimperio}:${DB_PASSWORD}@postgres:5432,cluster-peer:5432/${DB_NAME:-rimperio}?target_session_attrs=read-write
+    depends_on: !override
+      postgres:
+        condition: service_started
+
+  caddy:
+    ports: !override
+      - "${PUBLISH_IP:?PUBLISH_IP fehlt - rimperio-cluster setup erneut ausfuehren}:${HTTP_PORT:-80}:80"
+      - "${PUBLISH_IP:?PUBLISH_IP fehlt}:${HTTPS_PORT:-443}:443"
+      - "${PUBLISH_IP:?PUBLISH_IP fehlt}:${CLUSTER_CHECK_PORT:-8099}:8099"

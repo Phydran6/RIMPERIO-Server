@@ -123,6 +123,7 @@ export default {
     containers: 'Containers',
     stacks: 'Add-on services',
     storage: 'Disk space',
+    cluster: 'Cluster',
     journal: 'System journal',
     license: 'License & devices',
     billing: 'Billing',

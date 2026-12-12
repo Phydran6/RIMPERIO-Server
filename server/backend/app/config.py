@@ -1,11 +1,12 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.08.14.12.00.00
+# Version:     2026.12.12.14.00.00
 # Beschreibung: RIMPERIO - Backend Konfiguration
 # ==============================================================================
 
 import logging
+import os
 import sys
 from typing import List
 from urllib.parse import quote_plus
@@ -29,7 +30,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
-    app_version: str = "0.24.2"
+    app_version: str = "0.25.0"
     caddy_admin_url: str = "http://caddy:2019"
     caddy_certs_dir: str = "/caddy-certs"
     # Notausstieg ohne Web-UI: CADDY_FORCE_HTTP=true startet mit reinem HTTP auf
@@ -88,6 +89,10 @@ class Settings(BaseSettings):
     @property
     def database_is_external(self) -> bool:
         """True, wenn die Datenbank nicht der mitgelieferte Container ist."""
+        # Im Cluster steht eine Liste von Hosts in der URL (eigener Container
+        # und der Partner ueber den Tunnel) - beides ist die mitgelieferte DB.
+        if os.getenv("RIMPERIO_CLUSTER", "").strip().lower() in ("1", "true", "yes"):
+            return False
         if (self.database_url_override or "").strip():
             return "@postgres:" not in self.database_url_override
         return self.db_host not in ("postgres", "localhost", "127.0.0.1")

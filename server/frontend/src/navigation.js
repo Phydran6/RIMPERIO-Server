@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.10.12.00.00
+// Version:     2026.12.12.14.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -195,6 +195,7 @@ export const NAV_SECTIONS = [
       { key: 'containers', to: '/containers', name: 'Containers', icon: 'container', label: 'containers', admin: true },
       { key: 'stacks', to: '/stacks', name: 'Stacks', icon: 'stacks', label: 'stacks', admin: true },
       { key: 'storage', to: '/storage', name: 'Storage', icon: 'archive', label: 'storage', admin: true },
+      { key: 'cluster', to: '/cluster', name: 'Cluster', icon: 'network', label: 'cluster', admin: true },
       { key: 'journal', to: '/journal', name: 'Journal', icon: 'logs', label: 'journal', admin: true },
       { key: 'terminal', to: '/terminal', name: 'Terminal', icon: 'terminal', label: 'console', admin: true },
       { key: 'maintenance', to: '/settings/maintenance', name: 'Settings', tab: 'maintenance', icon: 'power', label: 'maintenance', admin: true },

@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.25.0 — Cluster aus zwei Knoten
+
+### Added
+- **`app/cluster.py`:** Leader = eigene Datenbank ist Primary (`pg_is_in_recovery()` über `RIMPERIO_CLUSTER_LOCAL_DB`, 1,5 s zwischengespeichert). `leader_watch` startet die Hintergrundaufgaben erst auf dem Leader und beendet den Prozess (SIGTERM, Docker startet neu), wenn der Knoten ~9 s nicht mehr Leader ist – nichts läuft doppelt. `read_state` liest `state.json` des Hostdienstes.
+- **Caddy-Umbau** (`transform_caddyfile`, eingehängt in `caddy_admin.enforce_admin`, nur mit `RIMPERIO_CLUSTER=true`): `/api/*` zum Leader (`backend:8000` und `cluster-peer:18000`, `lb_policy first`, Health-Check `/api/cluster/leader`, `lb_try_duration 20s`), `/api/agents/ingest`, `/api/health`, `/api/cluster/leader` lokal; Prüfport `:8099` nur mit den zwei Prüfpfaden; PROXY-Protokoll nur von den Knoten-IPs, der Cluster-IP und dem Docker-Gateway (`trusted_sources`). Idempotent; ergänzt einen vorhandenen `servers`-Block.
+- **Einmalige Meldung bei Übernahme** (`_notify_takeover`): neues Ereignis `cluster_failover`; gemerkt in der Einstellung `cluster_takeover_notified` (repliziert), höchstens eine Meldung je 30 min, weitere nur im Systemtagebuch (`cluster.takeover`).
+- **`routes/cluster.py`:** `GET /api/cluster/leader` (ohne Anmeldung, 200/503, ohne Einzelheiten), `GET /api/cluster/status`, `POST /api/cluster/sync`, `PUT /api/cluster/sync-mode` (Admins; legen nur feste Bitten `requests/*.req` für den Hostdienst ab).
+- Tests: `tests/test_cluster.py`.
+
+### Changed
+- **`main.start_background_tasks`:** im Cluster über `cluster.leader_watch`; dort läuft auch `caddy.watch_caddy` (die Caddy-Config hängt an den Knoten-Adressen).
+- **`routes/caddy.py`:** im Cluster ohne gespeicherte Config die Grundkonfiguration laden (Leader-Routing und Prüfport auch ohne eigene Einstellungen).
+- **`config.database_is_external`:** im Cluster `False` (Liste aus eigenem Container und Partner-Tunnel).
+- **`POST /api/database/switch`:** im Cluster `409` – der Umzug würde den Cluster auflösen.
+
 ## 0.24.1 — FRITZ!Box-Sicherung mit TOTP ohne Tastendruck
 
 ### Changed

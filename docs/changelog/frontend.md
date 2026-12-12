@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.25.0 — Cluster
+
+### Added
+- **RIMPERIO-Server → Cluster** (`views/Cluster.vue`, nur Admins): Gesamtzustand, beide Knoten (eigene Adresse als Link, Cluster-IP, Datenbankrolle, Replikation, Version, Erreichbarkeit), Abgleich *Automatisch*/*Von Hand* und *Jetzt abgleichen*, letzte Übernahme, Ereignisse; ohne Cluster ein Hinweis zur Einrichtung. Lädt alle 10 s neu.
+
 ## 0.24.0 — Zusatzdienste selbst aktualisieren
 
 ### Fixed

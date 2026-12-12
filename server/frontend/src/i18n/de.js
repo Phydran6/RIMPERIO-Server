@@ -123,6 +123,7 @@ export default {
     containers: 'Container',
     stacks: 'Zusatzdienste',
     storage: 'Speicherplatz',
+    cluster: 'Cluster',
     journal: 'Systemtagebuch',
     license: 'Lizenz & Geräte',
     billing: 'Abrechnung',
