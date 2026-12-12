@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.11.15.00.00
+// Version:      2026.12.11.16.00.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -448,6 +448,13 @@ func enrollRequest(secret, site, desc string) EnrollRequest {
 // EnrollAndSave meldet den Agent am Server an und legt die Konfiguration mit
 // dem erhaltenen Token ab. Für die manuelle/PowerShell-Einrichtung.
 func EnrollAndSave(server, secret, site, desc string, insecure bool) (*EnrollResponse, error) {
+	// Erst prüfen, ob die Konfiguration geschrieben werden kann: Nach der
+	// Anmeldung gilt das Gerät am Server als angemeldet, und die Einladung ist
+	// verbraucht - scheitert dann das Speichern, kommt man nur noch über die
+	// Oberfläche weiter.
+	if err := PrepareConfig(); err != nil {
+		return nil, fmt.Errorf("vor der Anmeldung: %w", err)
+	}
 	client := NewClient(server, "", insecure)
 	res, err := client.Enroll(enrollRequest(secret, site, desc))
 	if err != nil {
