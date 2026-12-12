@@ -3,7 +3,7 @@
 # Datei:        server/iso/test-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.19.36.21
+# Version:      2026.12.12.19.43.54
 # Beschreibung: QEMU-Boottest des RIMPERIO-ISO (Release-Workflow).
 #
 #   1. Installation: ISO + zwei leere Platten (30 GB System, 50 GB Daten),
@@ -37,8 +37,15 @@ accel=(-machine accel=tcg)
 [ -w /dev/kvm ] && accel=(-machine accel=kvm -cpu host)
 fw=()
 if [ "$FW" = uefi ]; then
-    code="$(ls /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd 2>/dev/null | head -n1)"
-    vars="$(ls /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd 2>/dev/null | head -n1)"
+    # Erste vorhandene Datei nehmen (nicht "ls a b | head": fehlt eine, endet
+    # ls mit 2 und pipefail + set -e beenden das Skript ohne Meldung).
+    code="" vars=""
+    for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd; do
+        [ -f "$f" ] && { code="$f"; break; }
+    done
+    for f in /usr/share/OVMF/OVMF_VARS_4M.fd /usr/share/OVMF/OVMF_VARS.fd; do
+        [ -f "$f" ] && { vars="$f"; break; }
+    done
     [ -n "$code" ] && [ -n "$vars" ] || die "OVMF fehlt (apt-get install ovmf)"
     cp "$vars" "$WORK/vars.fd"
     fw=(-drive "if=pflash,format=raw,readonly=on,file=$code" -drive "if=pflash,format=raw,file=$WORK/vars.fd")
