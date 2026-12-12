@@ -123,6 +123,6 @@ bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso bios   # QEMU-Boottest (mi
 | `server/iso/autoinstall/` | `user-data` (Autoinstall), `early.py` (Plattenwahl, Prüfung, BIOS/UEFI) |
 | `server/iso/grub/` | Bootmenü und Theme |
 | `server/iso/appliance/` | `rimperio-appliance` (Backend), `webwizard.py`, systemd-Dienste |
-| `.github/workflows/iso-release.yml` | baut, testet (BIOS und UEFI) und hängt das ISO bei jedem Release an |
+| `.github/workflows/iso-release.yml` | baut, testet (BIOS und UEFI) und hängt das ISO bei jedem Release an; bei Pull Requests, die `server/iso/` ändern, nur Bau und Test |
 
 Das Bootmenü läuft unter BIOS und UEFI über GRUB (Ubuntu 24.04 hat kein isolinux mehr).

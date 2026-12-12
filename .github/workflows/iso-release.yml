@@ -2,10 +2,11 @@
 # Datei:        .github/workflows/iso-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.19.28.46
 # Beschreibung: Baut das RIMPERIO-ISO (Ubuntu Server LTS + Autoinstall +
 #               Appliance-Assistent), testet es in QEMU (BIOS und UEFI) und
-#               haengt es mit SHA256 an das Release.
+#               haengt es mit SHA256 an das Release. Bei Pull Requests, die
+#               das ISO betreffen, nur Bau und Test (ohne Upload).
 #
 # Ablauf (server/iso/):
 #   1. build-iso.sh   Ubuntu-ISO holen und pruefen, verkleinern, RIMPERIO
@@ -13,9 +14,12 @@
 #   2. test-iso.sh    Installation in QEMU/KVM auf zwei leere Platten, danach
 #                     erster Start bis "RIMPERIO-FIRSTBOOT-OK" - BIOS und UEFI
 #   3. Release        ISO + .sha256 ans Release des Tags (nur auf einem Tag;
-#                     von Hand auf einem Branch: als Artefakt, 3 Tage)
+#                     von Hand auf einem Branch: als Artefakt, 3 Tage;
+#                     im Pull Request: kein Upload)
 #
-# Ausloeser: Tag v* und von Hand. Tags, die auto-release.yml mit dem
+# Ausloeser: Tag v*, von Hand und Pull Requests mit Aenderungen am ISO
+# (server/iso/**, dieser Workflow) - so faellt ein kaputtes ISO vor dem
+# Merge auf und nicht erst beim Release. Tags, die auto-release.yml mit dem
 # GITHUB_TOKEN anlegt, starten keine Workflows - auto-release.yml startet
 # diesen hier darum ausdruecklich auf dem Tag.
 # ---------------------------------------------------------------------------
@@ -25,13 +29,18 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'server/iso/**'
+      - '.github/workflows/iso-release.yml'
 
 permissions:
   contents: write
 
 concurrency:
   group: iso-${{ github.ref }}
-  cancel-in-progress: false
+  # Im PR bricht ein neuer Commit den alten Lauf ab, Tags laufen immer durch.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   iso:
@@ -77,7 +86,7 @@ jobs:
           gh release upload "$TAG" dist/rimperio-*-amd64.iso dist/rimperio-*-amd64.iso.sha256 --clobber
 
       - name: Als Artefakt (Lauf von Hand auf einem Branch)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: github.event_name == 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v7
         with:
           name: rimperio-iso

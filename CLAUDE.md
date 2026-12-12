@@ -34,6 +34,8 @@ danach erneut `scripts/version.sh check` laufen lassen.
 
 - `CI` und `Smoke` laufen bei jedem Pull Request und bei jedem Push auf `main`.
 - Ein neuer Commit im selben PR bricht den laufenden Lauf ab.
+- `ISO Release` (Bau + QEMU-Installationstest, dauert lange) läuft bei Tags
+  und bei Pull Requests, die `server/iso/**` oder den Workflow ändern.
 - Ein Branch ohne PR wird nicht automatisch geprüft (von Hand über
   „Run workflow“ möglich).
 
