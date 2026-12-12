@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.24.5 (2026-12-12) – Microsoft 365: App-Registrierung mit RIMPERIO-Logo
+
+- Die automatisch angelegten Apps in Entra ID (**Anmeldung** und **Mailversand**) tragen jetzt das RIMPERIO-Logo.
+  Es erscheint im Entra-Portal unter App-Registrierungen / Unternehmensanwendungen, unter „Meine Apps“ und auf der
+  Zustimmungsseite. Lässt sich das Logo nicht setzen, steht ein Hinweis im Einrichtungsschritt; die Einrichtung läuft weiter.
+- Bereits eingerichtete Apps behalten ihr bisheriges Aussehen; die Einrichtung einmal neu durchlaufen, um das Logo zu bekommen.
+
 ## v0.24.4 (2026-12-12) – Sicherheit: python-jose durch PyJWT ersetzt
 
 - **Kritische Lücke geschlossen (CVE-2026-85394, GHSA-3qf3-8w2g-rqmx):** In python-jose bis 3.5.0 lässt sich der Schutz
