@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -291,7 +292,9 @@ async def _provision(flow: dict, admin_token: str) -> None:
             })
             sp = await _retry(lambda: _graph(client, "POST", "/servicePrincipals",
                                              json={"appId": created_app["appId"]}))
-            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}")
+            logo_problem = await set_app_logo(client, created_app["id"])
+            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}"
+                  + (f" (Logo nicht gesetzt: {logo_problem})" if logo_problem else " — mit RIMPERIO-Logo"))
 
             # --- Zustimmung ---------------------------------------------------
             current_step = "consent"
@@ -433,6 +436,33 @@ async def _graph(client: httpx.AsyncClient, method: str, path: str,
         raise GraphError(response.status_code, error.get("code", ""),
                          error.get("message") or response.text[:300])
     return _json(response) if response.content else {}
+
+
+APP_LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "rimperio-app-logo.png")
+
+
+async def set_app_logo(client: httpx.AsyncClient, app_object_id: str) -> Optional[str]:
+    """Setzt das RIMPERIO-Logo an der App-Registrierung (sichtbar im Entra-Portal,
+    unter Meine Apps und auf der Zustimmungsseite). Graph nimmt PNG/JPEG/GIF bis
+    100 KB. Gibt None bei Erfolg zurueck, sonst den Grund - ein fehlendes Logo
+    bricht die Einrichtung nicht ab."""
+    try:
+        with open(APP_LOGO_PATH, "rb") as fh:
+            data = fh.read()
+
+        async def put() -> None:
+            response = await client.put(f"{GRAPH}/applications/{app_object_id}/logo", content=data,
+                                        headers={"Content-Type": "image/png"})
+            if response.status_code >= 400:
+                error = _json(response).get("error") or {}
+                raise GraphError(response.status_code, error.get("code", ""),
+                                 error.get("message") or response.text[:300])
+
+        await _retry(put)
+        return None
+    except Exception as exc:                                        # Logo ist nur Kosmetik
+        logger.warning("App-Logo konnte nicht gesetzt werden: %s", exc)
+        return str(exc)
 
 
 async def _retry(call, attempts: int = 15, delay: float = 4.0):

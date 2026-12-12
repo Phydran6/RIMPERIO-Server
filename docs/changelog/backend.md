@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.24.5 — RIMPERIO-Logo an der Microsoft-365-App
+
+### Added
+- **`app/static/rimperio-app-logo.png`:** 215×215 PNG (72 KB, Graph erlaubt 100 KB).
+- **`app/mail_m365.py`:** `set_app_logo()` setzt das Logo per `PUT /applications/{id}/logo`. Sichtbar im Entra-Portal, unter „Meine Apps“ und auf der Zustimmungsseite. Ein Fehler wird als Hinweis am Schritt „App-Registrierung“ gemeldet und bricht die Einrichtung nicht ab.
+- **`app/sso_m365.py`:** nutzt `set_app_logo()` für die Anmelde-App; der Mailversand-Assistent ebenso.
+
+### Tests
+- `tests/test_app_logo.py`: Größe/Format, PUT mit `image/png`, Fehler ohne Ausnahme.
+
 ## 0.24.4 — PyJWT statt python-jose
 
 ### Security
