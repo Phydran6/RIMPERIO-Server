@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.21.45.00
+# Version:     2026.12.12.12.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -143,6 +143,9 @@ class Agent(Base):
     offline_alert = Column(String(16), nullable=True)              # auto | server | workstation | never
     docker_inventory = Column(JSON, nullable=True)                 # letzter Docker-Scan
     docker_scanned_at = Column(DateTime, nullable=True)
+    # --- RAID (app/raid.py, Spalten per ALTER TABLE in rmm.py) -----------------
+    raid = Column(JSON, nullable=True)                             # letzter Bericht + bekannte Verbünde
+    raid_at = Column(DateTime, nullable=True)
 
 class Log(Base):
     __tablename__ = "logs"
@@ -345,18 +348,31 @@ class Command(Base):
 
 
 class RmmAlert(Base):
-    """Ein Zustand, der Aufmerksamkeit braucht (offline, Schwelle, Check).
-    Bleibt aktiv, bis er sich auflöst oder jemand ihn quittiert."""
+    """Ein Zustand, der Aufmerksamkeit braucht (offline, Schwelle, Check, RAID).
+
+    `active`: der Zustand besteht noch. Er endet von selbst (Entwarnung) oder
+    wenn jemand den Alarm schließt. Quittieren (`acknowledged_at`) heißt
+    „gesehen, wird erledigt“: Der Alarm bleibt sichtbar, bis der Zustand weg
+    ist, erinnert aber nicht mehr. Wird es schlimmer (höhere Schwere), ist die
+    Quittung hinfällig und es wird neu gemeldet."""
     __tablename__ = "rmm_alerts"
     id = Column(Integer, primary_key=True)
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), index=True, nullable=True)
-    kind = Column(String(32), nullable=False)          # offline | cpu | mem | disk | check:<id>
+    kind = Column(String(128), nullable=False)         # offline | cpu | mem | disk | check:<id> | raid:<quelle>:<name>
     severity = Column(String(16), default="warning")   # info | warning | critical
     message = Column(String(512), nullable=False)
     subject = Column(String(255), nullable=True)       # z. B. SNMP-Gerät, wenn kein Agent dahintersteht
     active = Column(Boolean, default=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     resolved_at = Column(DateTime, nullable=True)
+    # Quittieren (Spalten per ALTER TABLE in rmm.py)
+    acknowledged_at = Column(DateTime, nullable=True)
+    acknowledged_by = Column(String(128), nullable=True)
+    ack_note = Column(String(512), nullable=True)
+    updated_at = Column(DateTime, nullable=True)       # letzte Änderung von Text/Schwere
+    notified_at = Column(DateTime, nullable=True)      # zuletzt gemeldet (für Erinnerungen)
+    resolved_by = Column(String(128), nullable=True)   # wer ihn von Hand geschlossen hat
+    detail = Column(JSON, nullable=True)               # Zusatzangaben (z. B. RAID-Verbund)
 
 
 class Script(Base):

@@ -17,6 +17,7 @@ Zwei Router:
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, diskguard, gpopackage, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, diskguard, gpopackage, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -42,7 +43,9 @@ CHECK_TYPES = {"cpu", "mem", "disk", "service", "port", "ping", "script"}
 CHECK_STATUSES = {"pass", "fail", "warn", "unknown"}
 # Obergrenze fuer eine Inventur. Ein echter Rechner liegt weit darunter; ohne
 # Grenze koennte ein uebernommener Agent die Datenbank mit Muell fuellen.
+logger = logging.getLogger("rimperio.rmm")
 MAX_INVENTORY_BYTES = 4 * 1024 * 1024
+MAX_RAID_BYTES = 512 * 1024
 
 
 def _now() -> datetime:
@@ -103,6 +106,8 @@ class CheckinIn(BaseModel):
     # Erster Check-in nach dem Start des Agents: Was vorher als "läuft" galt,
     # ist mit dem alten Prozess untergegangen.
     restarted: bool = False
+    # RAID-Zustand (Agent ab 0.25.0, alle 5 Minuten) - app/raid.py
+    raid: Optional[Dict[str, Any]] = None
 
 
 class CommandResultIn(BaseModel):
@@ -165,6 +170,7 @@ class ThresholdsIn(BaseModel):
     offline_after: int = Field(default=300, ge=60, le=86400)
     reboot_grace_minutes: int = Field(default=30, ge=1, le=1440)
     workstation_offline_hours: int = Field(default=0, ge=0, le=720)
+    remind_hours: int = Field(default=12, ge=0, le=720)
 
 
 # ==============================================================================
@@ -193,10 +199,16 @@ def _check(c: Check) -> dict:
             "created_at": rmm.iso(c.created_at)}
 
 
-def _alert(a: RmmAlert, hostname: str = "") -> dict:
-    return {"id": a.id, "agent_id": a.agent_id, "hostname": hostname, "kind": a.kind,
+def _alert(a: RmmAlert, hostname: str = "", agent_uid: Optional[str] = None) -> dict:
+    return {"id": a.id, "agent_id": a.agent_id, "agent_uid": agent_uid, "hostname": hostname,
+            "kind": a.kind, "category": rmm.alert_category(a.kind, a.agent_id),
             "severity": a.severity, "message": a.message, "active": a.active,
-            "created_at": rmm.iso(a.created_at), "resolved_at": rmm.iso(a.resolved_at)}
+            "open": rmm.is_open(a),
+            "acknowledged": a.acknowledged_at is not None,
+            "acknowledged_at": rmm.iso(a.acknowledged_at), "acknowledged_by": a.acknowledged_by,
+            "ack_note": a.ack_note, "resolved_by": a.resolved_by,
+            "created_at": rmm.iso(a.created_at), "updated_at": rmm.iso(a.updated_at),
+            "resolved_at": rmm.iso(a.resolved_at), "detail": a.detail or {}}
 
 
 # ==============================================================================
@@ -444,6 +456,13 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
         if t.boot_time:
             agent.boot_time = _naive(t.boot_time)
         await rmm.evaluate_thresholds(db, agent, t.cpu_percent, t.mem_percent, worst, th)
+
+    if data.raid is not None:
+        if len(json.dumps(data.raid, default=str)) <= MAX_RAID_BYTES:
+            try:
+                await raid.ingest(db, agent, data.raid)
+            except Exception as exc:                                # defensiv: Check-in geht vor
+                logger.warning("RAID-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
     if data.restarted:
         await _abandon_running(db, agent.id)
@@ -967,26 +986,177 @@ async def patch_action(uid: str, action: str, db: AsyncSession = Depends(get_db)
 # Alarme, Übersicht, Einstellungen
 # ==============================================================================
 
+ALERT_STATES = ("open", "active", "unacknowledged", "acknowledged", "resolved", "all")
+
+
+class AckIn(BaseModel):
+    note: Optional[str] = Field(default=None, max_length=512)
+
+
+class BulkAckIn(BaseModel):
+    ids: List[int] = Field(default_factory=list, max_length=1000)
+    note: Optional[str] = Field(default=None, max_length=512)
+    # Statt ids: alle offenen, die noch niemand quittiert hat (optional nur ein Rechner)
+    all_open: bool = False
+    agent_uid: Optional[str] = None
+
+
+def _alert_filter(q, state: str):
+    if state == "active":
+        return q.where(RmmAlert.active.is_(True))
+    if state == "unacknowledged":
+        return q.where(RmmAlert.acknowledged_at.is_(None),
+                       (RmmAlert.active.is_(True)) | (RmmAlert.severity == "critical"))
+    if state == "acknowledged":
+        return q.where(RmmAlert.acknowledged_at.is_not(None), RmmAlert.active.is_(True))
+    if state == "resolved":
+        return q.where(RmmAlert.active.is_(False))
+    if state == "open":
+        return q.where((RmmAlert.active.is_(True))
+                       | ((RmmAlert.acknowledged_at.is_(None)) & (RmmAlert.severity == "critical")))
+    return q
+
+
 @router.get("/alerts")
-async def list_alerts(active: bool = True, limit: int = 200, db: AsyncSession = Depends(get_db),
+async def list_alerts(state: Optional[str] = None, active: Optional[bool] = None,
+                      agent_uid: Optional[str] = None, category: Optional[str] = None,
+                      limit: int = 200, db: AsyncSession = Depends(get_db),
                       _: User = Depends(get_current_user)) -> List[dict]:
-    q = (select(RmmAlert, Agent.hostname).join(Agent, Agent.id == RmmAlert.agent_id, isouter=True)
-         .order_by(RmmAlert.created_at.desc()).limit(max(1, min(limit, 1000))))
-    if active:
-        q = q.where(RmmAlert.active.is_(True))
-    return [_alert(a, h or a.subject or "") for a, h in (await db.execute(q)).all()]
+    """Alarme. `state`: open (Vorgabe in der Oberfläche: aktiv oder kritisch und
+    nie quittiert) | active | unacknowledged | acknowledged | resolved | all.
+    Ältere Aufrufer schicken `active=true|false` (= active bzw. all)."""
+    if state not in ALERT_STATES:
+        state = "active" if active is None or active else "all"
+    q = (select(RmmAlert, Agent.hostname, Agent.agent_uid)
+         .join(Agent, Agent.id == RmmAlert.agent_id, isouter=True)
+         .order_by(RmmAlert.active.desc(), RmmAlert.created_at.desc())
+         .limit(max(1, min(limit, 1000))))
+    q = _alert_filter(q, state)
+    if agent_uid:
+        q = q.where(Agent.agent_uid == agent_uid)
+    rows = [_alert(a, h or a.subject or "", uid) for a, h, uid in (await db.execute(q)).all()]
+    if category:
+        rows = [r for r in rows if r["category"] == category]
+    return rows
+
+
+@router.get("/alerts/counts")
+async def alert_counts(db: AsyncSession = Depends(get_db),
+                       _: User = Depends(get_current_user)) -> dict:
+    """Zahlen für Menü, Dashboard und App."""
+    rows = (await db.execute(select(RmmAlert).where(
+        (RmmAlert.active.is_(True))
+        | ((RmmAlert.acknowledged_at.is_(None)) & (RmmAlert.severity == "critical"))))).scalars().all()
+    unacked = [a for a in rows if a.acknowledged_at is None]
+    return {"open": len(rows), "active": sum(1 for a in rows if a.active),
+            "unacknowledged": len(unacked),
+            "critical_unacknowledged": sum(1 for a in unacked if a.severity == "critical"),
+            "raid": sum(1 for a in rows if a.active and a.kind.startswith("raid"))}
+
+
+async def _get_alert(db: AsyncSession, alert_id: int) -> RmmAlert:
+    a = await db.get(RmmAlert, alert_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Unbekannter Alarm.")
+    return a
+
+
+@router.post("/alerts/{alert_id}/ack")
+async def acknowledge(alert_id: int, data: Optional[AckIn] = Body(None), db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_user)) -> dict:
+    """Quittieren: gesehen, wird erledigt. Bleibt sichtbar, bis der Zustand
+    behoben ist, erinnert aber nicht mehr."""
+    a = await _get_alert(db, alert_id)
+    rmm.acknowledge(a, user.username, data.note if data else None)
+    await db.commit()
+    rmm.record("alert.acknowledged", f"{user.username} hat quittiert: {a.message}"
+               + (f" – Notiz: {a.ack_note}" if a.ack_note else ""), actor=user.username)
+    return _alert(a)
+
+
+@router.post("/alerts/{alert_id}/unack")
+async def unacknowledge(alert_id: int, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> dict:
+    a = await _get_alert(db, alert_id)
+    a.acknowledged_at = a.acknowledged_by = None
+    await db.commit()
+    rmm.record("alert.unacknowledged", f"{user.username} hat die Quittung zurückgenommen: {a.message}",
+               actor=user.username)
+    return _alert(a)
+
+
+@router.post("/alerts/ack")
+async def acknowledge_many(data: BulkAckIn, db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_user)) -> dict:
+    """Mehrere auf einmal quittieren: per ids oder alle offenen (eines Rechners)."""
+    if data.all_open:
+        q = select(RmmAlert).where(RmmAlert.acknowledged_at.is_(None),
+                                   (RmmAlert.active.is_(True)) | (RmmAlert.severity == "critical"))
+        if data.agent_uid:
+            agent = await _agent(db, data.agent_uid)
+            q = q.where(RmmAlert.agent_id == agent.id)
+        items = (await db.execute(q)).scalars().all()
+    elif data.ids:
+        items = (await db.execute(select(RmmAlert).where(RmmAlert.id.in_(data.ids)))).scalars().all()
+    else:
+        items = []
+    count = 0
+    for a in items:
+        if a.acknowledged_at is None:
+            rmm.acknowledge(a, user.username, data.note)
+            count += 1
+    await db.commit()
+    if count:
+        rmm.record("alert.acknowledged", f"{user.username} hat {count} Alarm(e) quittiert"
+                   + (f" – Notiz: {data.note}" if data.note else ""), actor=user.username)
+    return {"acknowledged": count}
 
 
 @router.post("/alerts/{alert_id}/resolve")
 async def resolve(alert_id: int, db: AsyncSession = Depends(get_db),
                   user: User = Depends(get_current_admin)) -> dict:
-    a = await db.get(RmmAlert, alert_id)
-    if a is None:
-        raise HTTPException(status_code=404, detail="Unbekannter Alarm.")
-    a.active, a.resolved_at = False, _now()
+    """Von Hand schließen (Zustand gilt als erledigt). Schließt die Quittung
+    mit ein. Ein RAID-Verbund, der „nicht mehr gefunden“ war, wird vergessen."""
+    a = await _get_alert(db, alert_id)
+    now = _now()
+    a.active, a.resolved_at, a.resolved_by = False, a.resolved_at or now, user.username
+    if a.acknowledged_at is None:
+        rmm.acknowledge(a, user.username)
+    if a.agent_id and a.kind.startswith("raid:"):
+        agent = await db.get(Agent, a.agent_id)
+        if agent is not None and raid.forget(agent, a.kind):
+            rmm.record("raid.forgotten", f"{user.username}: RAID-Verbund vergessen ({a.kind[5:]})",
+                       actor=user.username, target=agent.hostname)
     await db.commit()
-    rmm.record("alert.acknowledged", f"Alarm quittiert: {a.message}", actor=user.username)
+    rmm.record("alert.closed", f"{user.username} hat geschlossen: {a.message}", actor=user.username)
     return {"status": "ok"}
+
+
+@router.get("/agents/{uid}/raid")
+async def agent_raid(uid: str, db: AsyncSession = Depends(get_db),
+                     _: User = Depends(get_current_user)) -> dict:
+    """RAID-Zustand eines Rechners (letzter Bericht des Agents)."""
+    agent = await _agent(db, uid)
+    return raid.public(agent) or {"collected_at": None, "arrays": [], "sources": [], "unmonitored": [],
+                                  "errors": [], "summary": raid.summary(None), "missing": [],
+                                  "source_labels": raid.SOURCE_LABEL}
+
+
+@router.get("/raid")
+async def raid_overview(db: AsyncSession = Depends(get_db),
+                        _: User = Depends(get_current_user)) -> List[dict]:
+    """Alle Rechner mit RAID: je Verbund eine Zeile - für die Übersicht."""
+    th = await rmm.get_thresholds(db)
+    out = []
+    for agent in (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
+                                   .order_by(Agent.hostname))).scalars():
+        info = raid.public(agent)
+        if not info or not (info["arrays"] or info["unmonitored"] or info["missing"]):
+            continue
+        out.append({"agent_uid": agent.agent_uid, "hostname": agent.hostname,
+                    "site": agent.site or "Standard",
+                    "power_state": rmm.power_state(agent, th["offline_after"]), **info})
+    return out
 
 
 @router.get("/summary")
@@ -1005,12 +1175,18 @@ async def summary(db: AsyncSession = Depends(get_db),
         by_site[a.site or "Standard"] = by_site.get(a.site or "Standard", 0) + 1
     alerts_active = (await db.execute(select(func.count()).select_from(RmmAlert)
                                       .where(RmmAlert.active.is_(True)))).scalar_one()
+    alerts_unacked = (await db.execute(select(func.count()).select_from(RmmAlert).where(
+        RmmAlert.acknowledged_at.is_(None),
+        (RmmAlert.active.is_(True)) | (RmmAlert.severity == "critical")))).scalar_one()
+    raid_bad = sum(1 for a in agents if isinstance(a.raid, dict)
+                   and ((a.raid.get("summary") or {}).get("state") in ("degraded", "failed", "rebuilding")))
     pending = (await db.execute(select(func.count()).select_from(Command)
                                 .where(Command.status.in_(("pending", "running"))))).scalar_one()
     patches = (await db.execute(select(func.coalesce(func.sum(PatchReport.count), 0)))).scalar_one()
     return {"agents_total": len(agents), "agents_online": online,
             "agents_offline": len(agents) - online - expected, "agents_off": expected,
-            "alerts_active": alerts_active,
+            "alerts_active": alerts_active, "alerts_unacknowledged": alerts_unacked,
+            "raid_problems": raid_bad,
             "commands_pending": pending, "patches_pending": int(patches or 0),
             "by_platform": by_platform, "by_site": by_site}
 

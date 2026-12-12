@@ -2,6 +2,17 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.25.0 — Alarme quittieren, RAID
+
+### Added
+- **`components/AlertList.vue`:** Alarmliste mit Filter (offen, nicht quittiert, quittiert, erledigt, alle) und Art,
+  Quittieren mit Notiz, Auswahl, „Alle offenen quittieren“, Zurücknehmen, Schließen (Admin).
+- **`components/RaidPanel.vue`**, **`views/RmmRaid.vue`** (*Überwachung → RAID*): Verbünde mit Platten, Wiederaufbau,
+  verschwundene Verbünde, Controller ohne Werkzeug.
+- **`RmmAgentDetail.vue`:** Reiter *Meldungen* und *RAID*, Hinweis im Kopf bei RAID-Problemen.
+- **`RmmAgents.vue`:** Spalte RAID. **`RmmAlerts.vue`:** neue Liste, Schwelle `remind_hours`.
+- **Menü/Dashboard:** Zähler nicht quittierter Alarme und Rechner mit RAID-Problem.
+
 ## 0.24.0 — Zusatzdienste selbst aktualisieren
 
 ### Fixed

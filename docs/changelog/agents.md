@@ -2,6 +2,23 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.25.0 — RAID-Zustand
+
+### Added
+- **`raid.go`:** Datentypen, Auswertung (`ParseMdstat`, `ParseZpoolStatus`, `ParseStorcli` für storcli/perccli,
+  `ParseMegacli`, `ParseSsacli`, `ParseArcconf`, `ParseOmreport`, `ParseDiskpartVolumes` englisch/deutsch,
+  `ParseStorageSpaces`), Zuordnung Controller → Werkzeug, Takt: Bericht alle 5 min im Check-in (`DueRaid`),
+  root-Werkzeuge höchstens alle 15 min.
+- **`raid_linux.go`:** `/proc/mdstat`, `zpool status`, Btrfs über `/sys/fs/btrfs` (fehlende Platten, `error_stats`),
+  RAID-Controller über die gebundenen PCI-Treiber; Hersteller-Werkzeuge direkt (root) oder über
+  `sudo -n rimperio-helper storage-report`, verständliche Hinweise, wenn das Hilfsskript fehlt oder zu alt ist.
+- **`raid_windows.go`:** Speicherplätze per PowerShell (`Get-VirtualDisk`, `Get-PhysicalDisk`, `Get-StorageJob`,
+  `Win32_SCSIController`), `diskpart list volume` nur bei dynamischen Datenträgern, Hersteller-Werkzeuge an den
+  üblichen Orten.
+- **`install-agent.sh`:** Hilfsskript-Aufgaben `storage-report` (RAID) und `hw-report` (dmidecode, SMART), beide nur
+  lesend und ohne Journal-Eintrag je Aufruf.
+- **Tests:** `raid_test.go`.
+
 ## 0.24.3 — Windows: gesperrte agent.json
 
 ### Fixed

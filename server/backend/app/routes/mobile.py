@@ -82,6 +82,8 @@ CAPABILITIES = [
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
     "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
+    "rmm-alerts",        # /api/rmm/alerts?state=open, .../{id}/ack, /unack, /resolve, /alerts/ack;
+                         # RAID je Rechner: /api/rmm/agents/{uid}/raid, Uebersicht /api/rmm/raid
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
     "ai-connect",        # ab 0.17.0: KI aus der App einrichten (Admin) - GET/PUT /api/ai/config,
@@ -97,7 +99,7 @@ CAPABILITIES = [
     "notification-target",  # ab 0.18.0: Meldungen tragen "target" (welches System) - Tippen fuehrt dorthin
     "system-access",     # ab 0.21.0: /api/vault/systems/{fritzbox|nas}/{id} - Zugang aendern (Benutzer, Passwort,
                          # TOTP) oder vorhandenen Vaultwarden-Eintrag zuordnen; /api/vault/items zum Suchen
-    "pve-manage",        # ab 0.25.0: /api/pve/manage - Proxmox komplett: Übersicht, Gäste starten/stoppen,
+    "pve-manage",        # ab 0.26.0: /api/pve/manage - Proxmox komplett: Übersicht, Gäste starten/stoppen,
                          # Snapshots, Sicherungen, Wiederherstellen, Hardware, Migrieren, Klonen, Löschen, Tasks
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)

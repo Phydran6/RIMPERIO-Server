@@ -3,7 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Fernwartung: ein Rechner (Status, Konsole, Skripte,
-                   Aufträge, Patches, Checks, Platten & Prozesse, Inventur, Agent-Update)
+                   Aufträge, Patches, Checks, Meldungen (quittierbar), RAID, Platten &
+                   Prozesse, Inventur, Agent-Update)
      ============================================================================== -->
 <template>
   <div class="page">
@@ -24,6 +25,9 @@
               {{ agent.agent_update.label }}<template v-if="agent.agent_update.status === 'outdated'"> ({{ agent.agent_update.target }})</template>
             </span>
           </template>
+        </p>
+        <p v-if="raidBad" class="rmm-note" :class="raidState === 'rebuilding' ? 'is-info' : 'is-error'">
+          <b>RAID {{ raidHeadline }}</b> – <a href="#" @click.prevent="tab = 'raid'">Details ansehen</a>
         </p>
         <p v-if="agent.agent_update?.status === 'failed' && agent.agent_update.error" class="rmm-note is-error">
           Agent-Update: {{ agent.agent_update.error }}
@@ -121,6 +125,7 @@
     <nav class="rmm-tabs">
       <button v-for="t in tabs" :key="t.key" :class="{ 'is-active': tab === t.key }" @click="tab = t.key">
         {{ t.label }}<span v-if="t.key === 'jobs' && activeCount" class="badge badge-primary ad-tab-badge">{{ activeCount }}</span>
+        <span v-if="t.key === 'raid' && raidBad" class="badge ad-tab-badge" :class="RAID_BADGE[raidState] || 'badge-danger'">!</span>
       </button>
     </nav>
 
@@ -377,6 +382,20 @@
       </div>
     </section>
 
+    <!-- Meldungen (quittierbar) ------------------------------------------------>
+    <section v-if="tab === 'alerts'" class="card">
+      <div class="card-body">
+        <AlertList :agent-uid="uid" @changed="load" />
+      </div>
+    </section>
+
+    <!-- RAID ------------------------------------------------------------------->
+    <section v-if="tab === 'raid'" class="card">
+      <div class="card-body">
+        <RaidPanel :data="raidInfo" />
+      </div>
+    </section>
+
     <!-- Inventur --------------------------------------------------------------->
     <section v-if="tab === 'inventory'" class="card">
       <div class="card-body">
@@ -424,8 +443,10 @@ import CommandOutput from '../components/CommandOutput.vue'
 import {
   CHECK_TYPES, COMMAND_KIND_LABEL, PLATFORM_LABEL, RUN_STATUS, SHELL_PLACEHOLDER, STATUS_BADGE, STATUS_LABEL,
   checkApplies, fmtAgo, fmtDuration, fmtPct, fmtTime, fmtUptime, loadClass, normalizeCheckParams, shellsFor,
-  OFFLINE_ALERT_OPTIONS, powerDot, powerLabel,
+  OFFLINE_ALERT_OPTIONS, powerDot, powerLabel, RAID_BADGE, RAID_LABEL,
 } from '../utils/rmm'
+import AlertList from '../components/AlertList.vue'
+import RaidPanel from '../components/RaidPanel.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -435,6 +456,7 @@ const base = `/api/rmm/agents/${uid}`
 
 const TABS = [
   { key: 'console', label: 'Konsole' }, { key: 'scripts', label: 'Skripte' }, { key: 'jobs', label: 'Aufträge' },
+  { key: 'alerts', label: 'Meldungen' }, { key: 'raid', label: 'RAID' },
   { key: 'patches', label: 'Patches' }, { key: 'checks', label: 'Checks' }, { key: 'procs', label: 'Platten & Prozesse' },
   { key: 'inventory', label: 'Inventur' },
 ]
@@ -476,6 +498,11 @@ let timer = null
 let stopped = false
 
 const tabs = TABS
+const raidInfo = ref(null)
+const raidState = computed(() => agent.value.raid?.state || null)
+const raidHeadline = computed(() => (['degraded', 'failed', 'rebuilding'].includes(raidState.value)
+  ? RAID_LABEL[raidState.value] : 'Controller wird nicht überwacht'))
+const raidBad = computed(() => ['degraded', 'failed', 'rebuilding'].includes(raidState.value) || (agent.value.raid?.unmonitored || 0) > 0)
 const shells = computed(() => shellsFor(agent.value.platform))
 const metrics = computed(() => [
   { label: 'CPU', value: agent.value.last_cpu },
@@ -575,6 +602,7 @@ async function load() {
       auth.api(`${base}/telemetry?hours=1`), auth.api('/api/rmm/checks'),
       auth.api(`/api/patching/runs?agent_uid=${uid}&limit=10`).catch(() => []),
     ])
+    raidInfo.value = await auth.api(`${base}/raid`).catch(() => null)
     agent.value = a
     if (document.activeElement?.tagName !== 'INPUT') Object.assign(edit, { site: a.site, description: a.description, offline_alert: a.offline_alert || 'auto' })
     patches.value = p
