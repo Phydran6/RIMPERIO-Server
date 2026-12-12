@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.30.17.22.26
+# Version:     2026.12.12.01.30.00
 # Beschreibung: RIMPERIO - Auth Hilfsfunktionen (JWT, MFA-Pending-Token, Lockout)
 # ==============================================================================
 
@@ -13,7 +13,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 import bcrypt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -171,7 +172,7 @@ def decode_mfa_pending_token(token: str) -> str:
     exc = HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="MFA-Token ungültig oder abgelaufen")
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-    except JWTError:
+    except PyJWTError:
         raise exc
     if payload.get("scope") != SCOPE_MFA_PENDING:
         raise exc
@@ -219,7 +220,7 @@ async def get_current_user(request: Request, token: str = Depends(oauth2_scheme)
         username: str = payload.get("sub")
         if username is None:
             raise credentials_exception
-    except JWTError:
+    except PyJWTError:
         raise credentials_exception
 
     result = await db.execute(select(User).where(User.username == username))
@@ -299,7 +300,7 @@ async def admin_from_token(token: str, purpose: Optional[str] = None) -> Optiona
         return None
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
-    except JWTError:
+    except PyJWTError:
         return None
     scope = payload.get("scope", SCOPE_ACCESS)
     if purpose is None:
