@@ -11,6 +11,37 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.26.0 (2026-12-12) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
+
+Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.
+
+- **Appliance-ISO** auf Basis von Ubuntu Server 24.04 LTS: Bootmenü *installieren · wiederherstellen · von Platte*
+  (BIOS und UEFI, Standard nach 30 s: Platte), Autoinstall fragt nur das Netzwerk, Systemplatte LVM/ext4 und
+  Datenplatte LVM/XFS, root gesperrt. Einrichtung danach **im Browser (Port 8443, Einmalcode aus `/etc/issue`) oder
+  auf der Konsole** – beide mit demselben Backend. Am Ende Startpasswort und **Backup-Schlüssel genau einmal**
+  (auch als Download). 1441 MiB; gebaut, in QEMU getestet (BIOS und UEFI) und mit SHA256 an jedes Release gehängt
+  (`iso-release.yml`). Anleitung: [docs/install/iso.md](../install/iso.md).
+- **Cluster auch über getrennte Netze und Rechenzentren:** beim Beitritt Netzmodus wählen – `vip` (Cluster-IP wie
+  bisher) oder `dns` (DNS-Failover per RFC 2136, Cloudflare oder eigenem Skript, TTL 60 s). Zwischen den Standorten
+  nur SSH.
+- **Beitritt per Copy-&-Paste-Block:** `rimperio-cluster init` auf Knoten 1 gibt einen Block aus (48-stelliger Code,
+  Einmal-SSH-Schlüssel, Host-Schlüssel, Version; 1 Stunde, einmal). `rimperio-cluster join` auf Knoten 2 – kein
+  sudo-Konto auf Knoten 1 mehr nötig. Abweichende Versionen werden abgelehnt.
+- **Failover nach 60 s** (einstellbar) statt 10 s, nur wenn Knoten 2 selbst Gateway bzw. externe Ziele erreicht.
+- **Failback:** Knoten 1 kommt passiv zurück, gleicht sich ab und übernimmt nach 60 s sauberem Mitlaufen wieder
+  (`failback on|off|now`, auch in der Oberfläche).
+- **Split-Brain-Abgleich:** was der alte Primary nach einer Trennung noch geschrieben hat, wird vor dem Neuaufbau
+  übernommen – Konfiguration: neuester Eintrag gewinnt; Logs und Ereignisse: zusammengeführt.
+- **NTP ist Pflicht**, Warnung ab 2 s Abweichung zwischen den Knoten.
+- **Knoten entfernen:** `leave` (geordnet, mit Übergabe), `remove-peer --force` (toter Partner), `dissolve` (letzter
+  Knoten).
+- **Rollierende Updates:** Knoten 2 → Umschalten → Knoten 1 → Rückkehr; das Update aus der Oberfläche macht im Cluster
+  genau das.
+- **Agents kennen beide Knoten** und weichen aus, wenn die Cluster-Adresse nicht antwortet.
+- **Meldungen** je Art (Übernahme, Rückkehr, Umschalten) einmal über alle Kanäle.
+- **Sicherungen immer verschlüsselt** (ohne eigenes Passwort mit dem Backup-Schlüssel des Servers); zurückgespielt wird
+  nur innerhalb derselben Hauptversion und nie auf einen älteren Stand – nicht mehr erzwingbar.
+
 ## v0.25.0 (2026-12-12) – Cluster: zwei Knoten, eine Cluster-IP, Lastverteilung
 
 - **RIMPERIO lässt sich clustern – mit genau einer zweiten VM.** Eine Cluster-IP (keepalived/VRRP) liegt immer auf

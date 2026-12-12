@@ -2,6 +2,23 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.26.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
+
+### Added
+- **`PUT /api/cluster/failback`** (`on`/`off`/`now`, Admins, Systemtagebuch); Bitte `failback` an den Hostdienst.
+- **`cluster.agent_endpoints`:** Adressen beider Knoten (Knoten 1 zuerst, im Netzmodus `dns` die öffentlichen); der Agent-Check-in (`routes/rmm.py`) liefert sie als `cluster.nodes`.
+- **Meldungen je Art:** `takeover`, `failback`, `switchover` mit eigenem Text und eigener 30-min-Sperre; gespeichert als `{"sent": {art: zeit}}`, das alte Format (`sent_at`) wird weiter gelesen. Tagebuch `cluster.<art>`.
+- **`main.adopt_initial_backup_key`:** übernimmt `RIMPERIO_BACKUP_KEY_INITIAL` (aus `install.sh`, einmal angezeigt) als Backup-Schlüssel des Servers, wenn noch keiner existiert.
+- Tests: `tests/test_backup_rules.py`, Ergänzungen in `tests/test_cluster.py`.
+
+### Changed
+- **`updater.start_run`:** im Cluster löst *Aktualisieren* das rollierende Update aus (`rolling-update`, nur Tag oder Commit); *Zurückrollen* ist im Cluster gesperrt.
+- **`cluster.write_request`:** Werte je Bitte fest geprüft (`sync-mode`, `failback`, `rolling-update`).
+- **`backup.compare_versions`:** andere Hauptversion → gesperrt; neuere Sicherung → gesperrt; Zeitstempel-Versionen gelten als älter.
+- **`backup.restore_backup`:** gesperrt ist gesperrt – `force_version_mismatch` bleibt nur aus Kompatibilität und wirkt nicht mehr.
+- **`backup.create_backup`:** ohne Passwort verschlüsselt mit dem Backup-Schlüssel des Servers (`key_hint: backup_key`) – unverschlüsselte Sicherungen werden nicht mehr angelegt; Backup-Aufträge ohne „Verschlüsseln“ ebenso.
+- **`backupjobs.default_key`:** optional vorgegebenes Passwort.
+
 ## 0.25.0 — Cluster aus zwei Knoten
 
 ### Added

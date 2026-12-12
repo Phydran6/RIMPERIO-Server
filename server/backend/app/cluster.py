@@ -56,8 +56,15 @@ DEMOTE_AFTER_CHECKS = 3          # ~9 s kein Leader mehr -> Prozess beenden
 NOTIFY_COOLDOWN = 30 * 60        # hoechstens eine Uebernahme-Meldung je 30 min
 SETTING_NOTIFIED = "cluster_takeover_notified"
 
-_REQUEST_NAMES = {"sync-now", "sync-mode"}
-_SAFE_VALUE = re.compile(r"^[a-z]{1,16}$")
+# Feste Bitten an den Hostdienst und was als Wert erlaubt ist.
+_REQUEST_VALUES = {
+    "sync-now": re.compile(r"^$"),
+    "sync-mode": re.compile(r"^(auto|manual)$"),
+    "failback": re.compile(r"^(on|off|now)$"),
+    # Rollierendes Update: nur ein Release-Tag oder ein voller Commit.
+    "rolling-update": re.compile(r"^(v?[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$"),
+}
+_REQUEST_NAMES = set(_REQUEST_VALUES)
 
 
 # ==============================================================================
@@ -148,9 +155,9 @@ def write_request(name: str, value: str = "") -> None:
     Der Hostdienst liest nur diese festen Namen und Werte - eine Datei kann
     also nichts anderes ausloesen als die Knoepfe der Oberflaeche.
     """
-    if name not in _REQUEST_NAMES:
+    if name not in _REQUEST_VALUES:
         raise ValueError("unbekannte Bitte")
-    if value and not _SAFE_VALUE.match(value):
+    if not _REQUEST_VALUES[name].match(value or ""):
         raise ValueError("ungueltiger Wert")
     folder = os.path.join(STATE_DIR, "requests")
     if not os.path.isdir(folder):
@@ -356,6 +363,36 @@ def transform_caddyfile(caddyfile: str, trusted: Optional[List[str]] = None) -> 
 _watch_state: Dict[str, Any] = {"started": False, "since": None, "not_leader": 0}
 
 
+def agent_endpoints(state: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Adressen beider Knoten fuer die Agents (Ausweichziele).
+
+    Agents sprechen immer die Cluster-Adresse an. Antwortet sie nicht, probieren
+    sie diese Adressen der Reihe nach - mit dem Namen der Cluster-Adresse fuer
+    TLS (SNI/Host), denn beide Knoten haben dasselbe Zertifikat. Im Modus dns
+    die oeffentlichen Adressen, sonst die im LAN.
+    """
+    if not ENABLED:
+        return []
+    state = state if state is not None else read_state()
+    key = "public_ip" if state.get("net_mode") == "dns" else "lan_ip"
+    result: List[str] = []
+    for part in ("node", "peer"):
+        entry = state.get(part) or {}
+        if part == "peer" and not entry.get("configured", True):
+            continue
+        value = str(entry.get(key) or entry.get("lan_ip") or "").strip()
+        try:
+            ipaddress.ip_address(value)
+        except ValueError:
+            continue
+        if value not in result:
+            result.append(value)
+    # Knoten 1 zuerst (er ist im Normalfall der aktive).
+    if (state.get("node") or {}).get("id") == 2:
+        result.reverse()
+    return result
+
+
 def status_snapshot() -> Dict[str, Any]:
     state = read_state()
     return {
@@ -368,17 +405,33 @@ def status_snapshot() -> Dict[str, Any]:
     }
 
 
-async def _notify_takeover(state: Dict[str, Any]) -> None:
-    """Genau eine Meldung je Uebernahme - und hoechstens eine je 30 Minuten.
+_KIND_TEXT = {
+    "takeover": ("RIMPERIO-Cluster: Backup ist aktiv",
+                 "Der Backup-Knoten {node} hat übernommen und ist jetzt aktiv (vorher {prev}). Grund: {reason}."),
+    "failback": ("RIMPERIO-Cluster: Knoten 1 wieder aktiv",
+                 "{node} ist wieder aktiv, {prev} läuft wieder als Reserve. Grund: {reason}."),
+    "switchover": ("RIMPERIO-Cluster: geplanter Wechsel",
+                   "{node} ist jetzt aktiv (vorher {prev}). Grund: {reason}."),
+}
 
-    Gemerkt wird in der Datenbank (repliziert): auch nach einem Neustart oder
-    einer Uebernahme zurueck kommt dieselbe Uebernahme nicht noch einmal.
+
+async def _notify_takeover(state: Dict[str, Any]) -> None:
+    """Genau eine Meldung je Wechsel - und je Art hoechstens eine je 30 Minuten.
+
+    Arten: takeover (Backup uebernimmt), failback (Knoten 1 holt zurueck),
+    switchover (geplant). Gemerkt wird in der Datenbank (repliziert): auch nach
+    einem Neustart oder einem Wechsel zurueck kommt derselbe Wechsel nicht
+    noch einmal. Ein Hin und Her innerhalb von 30 Minuten landet nur im
+    Tagebuch, nicht in jedem Kanal.
     """
     takeover = state.get("takeover") or {}
     takeover_id = str(takeover.get("id") or "")
     node = (state.get("node") or {}).get("name")
     if not takeover_id or takeover.get("node") != node:
         return
+    kind = str(takeover.get("kind") or "takeover")
+    if kind not in _KIND_TEXT:
+        kind = "takeover"
     from sqlalchemy import select
     from .database import async_session
     from .models import Setting
@@ -387,30 +440,37 @@ async def _notify_takeover(state: Dict[str, Any]) -> None:
         known = dict(row.value) if row and isinstance(row.value, dict) else {}
         if known.get("id") == takeover_id:
             return
+        # Altes Format (nur eine Art) weiterlesen.
+        sent = dict(known.get("sent") or {})
+        if "sent_at" in known and "takeover" not in sent:
+            sent["takeover"] = known.get("sent_at")
         now = time.time()
-        quiet = now - float(known.get("sent_at") or 0) < NOTIFY_COOLDOWN
-        record = {"id": takeover_id, "sent_at": known.get("sent_at") if quiet else now,
+        quiet = now - float(sent.get(kind) or 0) < NOTIFY_COOLDOWN
+        if not quiet:
+            sent[kind] = now
+        record = {"id": takeover_id, "kind": kind, "sent": sent,
                   "suppressed": int(known.get("suppressed") or 0) + 1 if quiet else 0}
         if row:
             row.value = record
         else:
             db.add(Setting(key=SETTING_NOTIFIED, value=record,
-                           description="Cluster: zuletzt gemeldete Uebernahme"))
+                           description="Cluster: zuletzt gemeldeter Wechsel"))
         await db.commit()
 
     from . import alerts, journal
-    reason = str(takeover.get("reason") or "unbekannt")
-    previous = str(takeover.get("from") or "dem Partner")
-    message = (f"Der Backup-Knoten {node} hat übernommen und ist jetzt aktiv "
-               f"(vorher {previous}). Grund: {reason}.")
-    await journal.write(category="system", event="cluster.takeover", level="warning",
+    title, template = _KIND_TEXT[kind]
+    message = template.format(node=node, prev=str(takeover.get("from") or "dem Partner"),
+                              reason=str(takeover.get("reason") or "unbekannt"))
+    await journal.write(category="system", event=f"cluster.{kind}",
+                        level="warning" if kind == "takeover" else "notice",
                         message=message, actor="cluster",
                         detail={"takeover": takeover, "notified": not quiet})
     if quiet:
-        logger.warning("Weitere Übernahme innerhalb von 30 min - nur im Tagebuch: %s", message)
+        logger.warning("Weiterer Wechsel (%s) innerhalb von 30 min - nur im Tagebuch: %s", kind, message)
         return
-    await alerts.dispatch("cluster_failover", "RIMPERIO-Cluster: Backup ist aktiv", message,
-                          level="warning", key=f"cluster_failover:{takeover_id}",
+    await alerts.dispatch("cluster_failover", title, message,
+                          level="warning" if kind == "takeover" else "info",
+                          key=f"cluster_failover:{takeover_id}",
                           detail={"takeover": takeover})
 
 

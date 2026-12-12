@@ -1,0 +1,128 @@
+# RIMPERIO-Appliance (ISO)
+
+Ein bootfähiges ISO auf Basis von **Ubuntu Server 24.04 LTS**: VM anlegen, ISO einlegen,
+„installieren“ wählen, Netzwerk angeben – der Rest läuft von selbst. Eingerichtet wird danach
+im Browser oder auf der Konsole, nach dem Vorbild von 3CX.
+
+← [Installation](README.md) · [Cluster](../cluster/README.md) · [Konzept und Stand](../concept/iso-cluster.md)
+
+## Herunterladen
+
+Jedes Release hat das ISO als Anhang: `rimperio-<version>-amd64.iso` und daneben
+`rimperio-<version>-amd64.iso.sha256`.
+
+```bash
+sha256sum -c rimperio-0.26.0-amd64.iso.sha256
+```
+
+## VM anlegen
+
+| | Mindestens | Hinweis |
+|---|---|---|
+| CPU | 2 vCPU (x86_64) | |
+| RAM | 4 GB | |
+| Platte 1 (System) | 25 GB | die **kleinere** Platte; LVM `vg-system`, ext4 |
+| Platte 2 (Daten) | 40 GB | die **größere** Platte; LVM `vg-data`, **XFS** unter `/srv/rimperio` – Docker, Datenbank, Sicherungen |
+| Firmware | BIOS oder UEFI | Secure Boot geht: die signierte Ubuntu-Kette (shim, GRUB, Kernel) bleibt unverändert |
+| Netzwerk | Internet während der Installation | siehe unten |
+
+Die Installation **löscht beide Platten**. Fehlt eine Platte oder ist eine zu klein, bricht sie
+ab, **bevor** etwas verändert wurde, und sagt warum.
+
+## Bootmenü
+
+| Eintrag | Wirkung |
+|---|---|
+| **RIMPERIO installieren** | Neuinstallation (Deploy) |
+| **RIMPERIO wiederherstellen** | Neuinstallation; der Assistent holt danach eine Sicherung (USB, SMB, NFS oder später im Browser hochladen) |
+| **Von Festplatte starten** | Standard nach 30 s – ein vergessenes ISO im Laufwerk löscht so nie eine laufende Appliance |
+
+## Installation
+
+Gefragt wird nur das **Netzwerk** (DHCP oder statisch, optional VLAN). Alles andere steht fest:
+Sprache Deutsch, Tastatur deutsch, Ubuntu *minimal*, OpenSSH, **root gesperrt**, ein Konto
+`rimperio` ohne Passwort (das setzt der Assistent). Danach startet die VM neu.
+
+**Internet ist nötig.** Damit das ISO unter 1,5 GiB bleibt (GitHub erlaubt 2 GB je Datei),
+enthält es keinen Paket-Pool und keine Container-Images: Kernel und Pakete kommen vom
+Ubuntu-Spiegel, die RIMPERIO-Container beim Einrichten aus der Registry. Ohne Internet bricht
+die Installation mit einer Meldung ab.
+
+## Einrichten
+
+Nach dem ersten Start prüft die Appliance die Mindestanforderungen und zeigt auf der Konsole:
+
+```
+  RIMPERIO Appliance  (0.26.0)
+
+  Einrichtung im Browser:  https://10.0.0.50:8443
+  Einmalcode:              7F3K-92QX
+
+  Oder hier auf der Konsole weiter: Enter druecken.
+```
+
+Web und Konsole fragen dasselbe und rufen dasselbe Backend auf (`rimperio-appliance apply`):
+
+| Frage | |
+|---|---|
+| Hostname | vollständiger Name, z. B. `rimperio-n1.firma.local` – daraus wird die HTTPS-Adresse (selbst signiert; Let's Encrypt später in der Oberfläche) |
+| Zeitzone | Standard `Europe/Berlin` |
+| NTP-Server | **Pflicht**; ohne Zeitsynchronisierung geht es nicht weiter |
+| Passwort für `rimperio` | Betriebssystem-Konto für SSH und Konsole, mind. 20 Zeichen, Buchstaben und Ziffern |
+| Firewall (UFW) | Standard **aus**; an: SSH, HTTP/HTTPS, Syslog (514 UDP/TCP), VRRP |
+| Cluster | keiner, neuen anlegen (Knoten 1) oder beitreten (Knoten 2) – siehe [Cluster](../cluster/README.md) |
+| nur „Wiederherstellen“ | Quelle der Sicherung |
+
+Danach installiert der Assistent RIMPERIO (`install.sh`, Docker auf der Datenplatte) und zeigt
+**einmal**:
+
+- das **Startpasswort** des Kontos `admin` (muss bei der ersten Anmeldung geändert werden),
+- den **Backup-Schlüssel** – jede Sicherung ist damit verschlüsselt, ohne ihn gibt es keine
+  Wiederherstellung auf einem neuen Server.
+
+Im Browser gibt es beides zusätzlich als Datei. Mit „Notiert“ wird die Zugangsdatei gelöscht,
+der Web-Assistent beendet sich und Port 8443 schließt. Schlägt ein Schritt fehl, zeigt der
+Assistent das Protokoll (`/var/log/rimperio-appliance.log`) und bietet „Nochmal“ an.
+
+**Einmalcode:** zufällig beim ersten Start, 8 Zeichen ohne verwechselbare; gilt bis zum
+Abschluss, höchstens 24 Stunden (danach zeigt die Konsole einen neuen). Nach 5 falschen
+Eingaben 5 Minuten Sperre, nach 30 bleibt der Web-Assistent zu – die Konsole geht immer.
+
+Benachrichtigungskanäle (E-Mail, Teams, Telegram …) richtest du danach in RIMPERIO ein.
+
+## Wiederherstellen
+
+1. ISO booten, **RIMPERIO wiederherstellen** wählen, Netzwerk angeben.
+2. Im Assistenten zusätzlich die Quelle wählen: USB-Datenträger, SMB-Freigabe, NFS-Export oder
+   „später im Browser hochladen“. Gefundene `rimperio-backup-*.zip` landen im
+   Sicherungsverzeichnis.
+3. In RIMPERIO **System → Sicherung** die Sicherung mit dem **Backup-Schlüssel** zurückspielen.
+
+Regeln: Sicherungen sind immer verschlüsselt; zurückgespielt wird nur innerhalb **derselben
+Hauptversion** und nie auf einen älteren Stand (2.1 → 2.4 ja, 2.4 → 2.1 nein, 1.x → 2.x nein).
+Agents melden sich nach der Wiederherstellung von selbst wieder (ihre Token sind in der
+Sicherung).
+
+## Updates
+
+Kein neues ISO nötig: Updates kommen wie bei jeder Installation aus dem Repository bzw. der
+Registry (Oberfläche **Updates** oder `install.sh update`), im Cluster rollierend.
+
+## Selbst bauen
+
+```bash
+sudo apt-get install xorriso qemu-system-x86 qemu-utils ovmf
+bash server/iso/build-iso.sh                       # holt Ubuntu, prüft SHA256, baut dist/rimperio-<v>-amd64.iso
+bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso bios   # QEMU-Boottest (mit KVM)
+```
+
+| Datei | Inhalt |
+|---|---|
+| `server/iso/build-iso.sh` | Ubuntu-ISO holen und prüfen, verkleinern (Pool, HWE-Kernel), RIMPERIO einspielen, mit `xorriso` packen (BIOS + UEFI wie im Original), Größe prüfen (> 1536 MiB = Abbruch), SHA256 |
+| `server/iso/test-iso.sh` | Installation in QEMU auf zwei leere Platten, dann erster Start bis `RIMPERIO-FIRSTBOOT-OK` |
+| `server/iso/autoinstall/` | `user-data` (Autoinstall), `early.py` (Plattenwahl, Prüfung, BIOS/UEFI) |
+| `server/iso/grub/` | Bootmenü und Theme |
+| `server/iso/appliance/` | `rimperio-appliance` (Backend), `webwizard.py`, systemd-Dienste |
+| `.github/workflows/iso-release.yml` | baut, testet (BIOS und UEFI) und hängt das ISO bei jedem Release an |
+
+Das Bootmenü läuft unter BIOS und UEFI über GRUB (Ubuntu 24.04 hat kein isolinux mehr).

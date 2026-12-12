@@ -3,16 +3,19 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.14.00.00
+# Version:      2026.12.12.15.30.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
-#   scripts/check.sh            alles: Version, Backend, Agent, Cluster, Frontend
+#   scripts/check.sh            alles: Version, Backend, Agent, Cluster, ISO, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich:
-#   scripts/check.sh backend agent        version backend agent cluster frontend)
+#   scripts/check.sh backend agent        version backend agent cluster iso frontend)
 #
 # cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
+# iso: Syntax und shellcheck der ISO-/Appliance-Skripte, Python-Syntax, Tests
+# (Plattenauswahl, Web-Assistent), user-data als YAML. Das ISO selbst baut
+# und bootet nur iso-release.yml (braucht ~4 GB Download und KVM).
 #
 # Nicht enthalten: MSI (braucht Windows) und Smoke (kompletter Stack per
 # docker compose) - die laufen nur in der CI.
@@ -27,7 +30,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 parts=("$@")
-[ ${#parts[@]} -eq 0 ] && parts=(version backend agent cluster frontend)
+[ ${#parts[@]} -eq 0 ] && parts=(version backend agent cluster iso frontend)
 
 fail=()
 step() { echo; echo "=== $1"; }
@@ -93,6 +96,36 @@ check_cluster() {
     fi
 }
 
+check_iso() {
+    local f
+    for f in server/iso/build-iso.sh server/iso/test-iso.sh server/iso/appliance/rimperio-appliance.sh; do
+        bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
+    done
+    if command -v shellcheck >/dev/null; then
+        shellcheck -S error server/iso/build-iso.sh server/iso/test-iso.sh \
+            server/iso/appliance/rimperio-appliance.sh || return 1
+    else
+        echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
+    fi
+    python3 - <<'PY' || return 1
+import ast, sys
+for f in ("server/iso/autoinstall/early.py", "server/iso/appliance/webwizard.py"):
+    ast.parse(open(f, encoding="utf-8").read(), f)
+try:
+    import yaml
+except ImportError:
+    print("(PyYAML fehlt - user-data nicht als YAML geprüft)")
+    sys.exit(0)
+doc = yaml.safe_load(open("server/iso/autoinstall/user-data", encoding="utf-8"))
+ai = doc.get("autoinstall") or {}
+assert ai.get("version") == 1, "autoinstall.version fehlt"
+assert ai.get("interactive-sections") == ["network"], "nur das Netzwerk darf interaktiv sein"
+assert "storage" not in ai, "storage setzt early.py"
+print("user-data ok")
+PY
+    PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server/iso/tests || return 1
+}
+
 check_frontend() {
     (
         cd server/frontend &&
@@ -103,8 +136,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|cluster|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, cluster, frontend)"; exit 2 ;;
+        version|backend|agent|cluster|iso|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, cluster, iso, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")

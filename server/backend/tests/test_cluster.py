@@ -120,6 +120,59 @@ class RequestTest(unittest.TestCase):
             with open(os.path.join(folder, "requests", "sync-mode.req")) as handle:
                 self.assertEqual(handle.read(), "sync-mode manual\n")
 
+    def test_failback_und_rollierendes_update(self):
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "requests"))
+            with mock.patch.object(cluster, "STATE_DIR", folder):
+                cluster.write_request("failback", "now")
+                cluster.write_request("rolling-update", "v0.26.0")
+                cluster.write_request("rolling-update", "0123456789abcdef0123456789abcdef01234567")
+                for bad in ("main", "--upload-pack=x", "v1.2", "0.26.0; reboot", ""):
+                    with self.assertRaises(ValueError):
+                        cluster.write_request("rolling-update", bad)
+                with self.assertRaises(ValueError):
+                    cluster.write_request("failback", "maybe")
+                with self.assertRaises(ValueError):
+                    cluster.write_request("sync-now", "x")
+            with open(os.path.join(folder, "requests", "rolling-update.req")) as handle:
+                self.assertEqual(handle.read(), "rolling-update 0123456789abcdef0123456789abcdef01234567\n")
+
+
+class AgentEndpointTest(unittest.TestCase):
+    def test_lan_im_gleichen_netz(self):
+        state = {"net_mode": "vip", "node": {"id": 1, "lan_ip": "10.0.0.11", "public_ip": "10.0.0.11"},
+                 "peer": {"lan_ip": "10.0.0.12", "configured": True}}
+        with mock.patch.object(cluster, "ENABLED", True):
+            self.assertEqual(cluster.agent_endpoints(state), ["10.0.0.11", "10.0.0.12"])
+
+    def test_oeffentlich_bei_standorten_knoten1_zuerst(self):
+        state = {"net_mode": "dns", "node": {"id": 2, "lan_ip": "192.168.1.5", "public_ip": "203.0.113.20"},
+                 "peer": {"lan_ip": "10.0.0.11", "public_ip": "198.51.100.10", "configured": True}}
+        with mock.patch.object(cluster, "ENABLED", True):
+            self.assertEqual(cluster.agent_endpoints(state), ["198.51.100.10", "203.0.113.20"])
+
+    def test_ohne_partner_und_unsinn(self):
+        state = {"node": {"id": 1, "lan_ip": "10.0.0.11"}, "peer": {"lan_ip": "x; y", "configured": False}}
+        with mock.patch.object(cluster, "ENABLED", True):
+            self.assertEqual(cluster.agent_endpoints(state), ["10.0.0.11"])
+        self.assertEqual(cluster.agent_endpoints(state), [])     # ohne Cluster nichts
+
+
+class UpdateInClusterTest(unittest.TestCase):
+    def test_update_wird_rollierend(self):
+        from app import updater
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "requests"))
+            with mock.patch.object(cluster, "ENABLED", True), mock.patch.object(cluster, "STATE_DIR", folder):
+                result = asyncio.run(updater.start_run("apply", ref="v0.26.0"))
+                self.assertTrue(result["started"])
+                with open(os.path.join(folder, "requests", "rolling-update.req")) as handle:
+                    self.assertEqual(handle.read(), "rolling-update v0.26.0\n")
+                result = asyncio.run(updater.start_run("apply", ref="main"))
+                self.assertFalse(result["started"])
+                result = asyncio.run(updater.start_run("rollback", backup_name="x"))
+                self.assertFalse(result["started"])
+
 
 class LeaderTest(unittest.TestCase):
     def setUp(self):
@@ -247,10 +300,12 @@ class TakeoverNotifyTest(unittest.TestCase):
             patch.stop()
 
     @staticmethod
-    def state(takeover_id, node="rmm-b"):
-        return {"node": {"name": "rmm-b"},
-                "takeover": {"id": takeover_id, "at": 1, "node": node, "from": "rmm-a",
-                             "reason": "Partner ausgefallen"}}
+    def state(takeover_id, node="rmm-b", kind=None):
+        takeover = {"id": takeover_id, "at": 1, "node": node, "from": "rmm-a",
+                    "reason": "Partner ausgefallen"}
+        if kind:
+            takeover["kind"] = kind
+        return {"node": {"name": node if kind == "failback" else "rmm-b"}, "takeover": takeover}
 
     def test_einmal_je_uebernahme(self):
         for _ in range(5):                      # Waechter schaut alle 3 s - und nach Neustarts
@@ -266,9 +321,21 @@ class TakeoverNotifyTest(unittest.TestCase):
     def test_nach_ruhezeit_wieder(self):
         asyncio.run(cluster._notify_takeover(self.state("t1")))
         _FakeSession.store["row"].value = dict(_FakeSession.store["row"].value,
-                                               sent_at=time.time() - cluster.NOTIFY_COOLDOWN - 1)
+                                               sent={"takeover": time.time() - cluster.NOTIFY_COOLDOWN - 1})
         asyncio.run(cluster._notify_takeover(self.state("t2")))
         self.assertEqual(len(self.sent), 2)
+
+    def test_rueckkehr_zu_knoten1_wird_eigens_gemeldet(self):
+        asyncio.run(cluster._notify_takeover(self.state("t1")))                       # Backup uebernimmt
+        asyncio.run(cluster._notify_takeover(self.state("f1", node="rmm-a", kind="failback")))
+        asyncio.run(cluster._notify_takeover(self.state("f1", node="rmm-a", kind="failback")))
+        self.assertEqual(self.sent, [("cluster_failover", "cluster_failover:t1"),
+                                     ("cluster_failover", "cluster_failover:f1")])
+
+    def test_altes_format_wird_weitergelesen(self):
+        _FakeSession.store["row"] = mock.Mock(value={"id": "alt", "sent_at": time.time(), "suppressed": 0})
+        asyncio.run(cluster._notify_takeover(self.state("t9")))
+        self.assertEqual(self.sent, [])                          # Ruhezeit aus dem alten Format gilt
 
     def test_meldet_nur_der_uebernehmende_knoten(self):
         asyncio.run(cluster._notify_takeover(self.state("t1", node="rmm-a")))

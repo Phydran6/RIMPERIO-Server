@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.11.16.00.00
+// Version:      2026.12.12.15.30.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -27,6 +27,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -265,6 +266,7 @@ func (p *program) run() {
 		}
 	}
 
+	SetClusterNodes(p.cfg.ClusterNodes)
 	client := NewClient(p.cfg.ServerURL, p.cfg.AgentToken, p.cfg.Insecure)
 	p.client.Store(client)
 	stopPower := watchPower(func() {
@@ -347,6 +349,20 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	p.checkedIn = true
 	p.lastOK = time.Now()
 	p.publish(status.StateOK, "")
+
+	// Cluster: Ausweichziele merken (auch über einen Neustart hinweg).
+	var nodes []string
+	if resp.Cluster != nil {
+		nodes = resp.Cluster.Nodes
+	}
+	if SetClusterNodes(nodes) {
+		p.cfg.ClusterNodes = ClusterNodes()
+		if err := p.cfg.Save(); err != nil {
+			logf("Cluster-Knoten nicht gespeichert: %v", err)
+		} else if len(p.cfg.ClusterNodes) > 0 {
+			logf("Cluster: Ausweichziele %s", strings.Join(p.cfg.ClusterNodes, ", "))
+		}
+	}
 
 	// Befehle ausführen (gewöhnliche Shell oder eingebaute Aktionen wie Patch).
 	// Lange Aufträge gehen an den Hintergrund-Arbeiter.

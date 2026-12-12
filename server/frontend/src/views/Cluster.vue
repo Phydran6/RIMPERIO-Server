@@ -6,11 +6,15 @@
 
      Die Seite zeigt, was der Hostdienst rimperio-cluster meldet (state.json).
      Sie kommt immer vom Leader (Caddy leitet die API dorthin) - "Dieser Knoten"
-     ist also der aktive. Schalten kann man hier nur den Abgleich: automatisch
-     oder von Hand, und "jetzt abgleichen". Alles, was die Datenbank bewegt
-     (Umschalten, Neuaufbau), bleibt bewusst auf der Kommandozeile
-     (rimperio-cluster switchover / rejoin) - ein Klick zu viel darf den
-     Cluster nicht kippen.
+     ist also der aktive. Schalten kann man hier den Abgleich (automatisch oder
+     von Hand, "jetzt abgleichen") und die Rueckkehr zu Knoten 1 (automatisch,
+     aus, jetzt - "jetzt" nur nach Rueckfrage und nur, wenn Knoten 2 vollstaendig
+     aufgeholt hat). Umschalten, Neuaufbau, Knoten entfernen und Aufloesen
+     bleiben bewusst auf der Kommandozeile - ein Klick zu viel darf den Cluster
+     nicht kippen.
+
+     Netzmodus "vip": gemeinsame Cluster-IP (gleiches Netz). Netzmodus "dns":
+     ein DNS-Name zeigt auf den aktiven Knoten (getrennte Netze/Rechenzentren).
      ============================================================================== -->
 
 <template>
@@ -19,7 +23,7 @@
       <div>
         <h2 class="page-title">Cluster</h2>
         <p class="page-subtitle">
-          Zwei Knoten, eine Cluster-IP — die Lastverteilung entscheidet, wer antwortet.
+          Zwei Knoten, eine Adresse — Knoten 1 arbeitet, Knoten 2 steht bereit und übernimmt.
         </p>
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">
@@ -37,16 +41,18 @@
       <div class="card-header"><p class="card-title">Dieser Server läuft allein</p></div>
       <div class="card-body text-sm space-y-2" style="color: var(--color-text-secondary)">
         <p>
-          Mit einer zweiten VM wird daraus ein Cluster: eine gemeinsame Cluster-IP,
-          eine Lastverteilung davor, die Datenbank wird live gespiegelt, Einstellungen
-          und Zertifikate werden per SSH abgeglichen. Fällt ein Knoten aus, übernimmt
-          der andere — mit genau einer Meldung.
+          Mit einer zweiten VM wird daraus ein Cluster: eine gemeinsame Cluster-IP
+          (gleiches Netz) oder ein DNS-Name (getrennte Netze), die Datenbank wird live
+          gespiegelt, Einstellungen und Zertifikate werden per SSH abgeglichen. Ist
+          Knoten 1 länger als 60 s weg, übernimmt Knoten 2 — mit genau einer Meldung.
         </p>
         <p>
           Eingerichtet wird auf dem Server selbst:
-          <code>sudo bash server/setup.sh</code> → <strong>Cluster einrichten</strong>
-          (oder direkt <code>sudo bash server/cluster/rimperio-cluster.sh setup</code>).
-          Zu Beginn müssen beide VMs im selben Netz liegen.
+          <code>sudo rimperio-cluster init</code> auf diesem Server gibt einen
+          Beitrittsblock aus (eine Stunde gültig, nur einmal verwendbar).
+          Auf der zweiten VM <code>sudo rimperio-cluster join</code> und den Block
+          einfügen. Beide Server brauchen dieselbe RIMPERIO-Version und eine
+          laufende Zeitsynchronisierung (NTP).
         </p>
       </div>
     </div>
@@ -58,8 +64,16 @@
           <div class="flex flex-wrap items-baseline justify-between gap-3">
             <span class="text-xl font-bold" :style="{ color: overallColor }">{{ overallText }}</span>
             <span class="text-sm" style="color: var(--color-text-secondary)">
-              {{ modeLabel }} · Cluster-IP <strong>{{ st.vip || '–' }}</strong>
-              <template v-if="st.vip_prefix">/{{ st.vip_prefix }}</template>
+              {{ modeLabel }} ·
+              <template v-if="dnsMode">
+                DNS <strong>{{ st.dns?.name || '–' }}</strong>
+                <template v-if="st.dns?.points_to"> → {{ st.dns.points_to }}</template>
+                <span class="hint"> (TTL {{ st.dns?.ttl || 60 }} s, {{ providerLabel }})</span>
+              </template>
+              <template v-else>
+                Cluster-IP <strong>{{ st.vip || '–' }}</strong>
+                <template v-if="st.vip_prefix">/{{ st.vip_prefix }}</template>
+              </template>
               · {{ st.nic_layout === 'split' ? 'eigene Netzwerkkarte für den Abgleich' : 'eine Netzwerkkarte' }}
             </span>
           </div>
@@ -67,7 +81,17 @@
             Der Hostdienst hat sich seit {{ Math.round(data.state_age) }} s nicht gemeldet
             — läuft <code>rimperio-cluster.service</code>?
           </p>
+          <p v-if="dnsMode && st.dns?.owner && !['self', 'unknown'].includes(st.dns.owner)" class="text-sm mt-2" style="color: var(--color-warning)">
+            {{ st.dns.owner === 'peer'
+              ? 'Der DNS-Name zeigt auf den Partner, obwohl dieser Knoten aktiv ist — wird gerade korrigiert.'
+              : 'Der DNS-Name zeigt auf keine der beiden Adressen — bitte den DNS-Eintrag prüfen.' }}
+          </p>
         </div>
+      </div>
+
+      <!-- Zeit -->
+      <div v-if="timeWarning" class="card mb-4" style="border-color: var(--color-warning)">
+        <div class="card-body text-sm" style="color: var(--color-warning)">{{ timeWarning }}</div>
       </div>
 
       <!-- Die beiden Knoten -->
@@ -81,11 +105,17 @@
             <dl class="kv">
               <dt>Eigene Adresse</dt>
               <dd>
-                <a v-if="node.lan_ip" :href="`https://${node.lan_ip}`" class="link" target="_blank" rel="noopener">{{ node.lan_ip }}</a>
+                <a v-if="node.ownAddress" :href="`https://${node.ownAddress}`" class="link" target="_blank" rel="noopener">{{ node.ownAddress }}</a>
                 <span v-else>–</span>
               </dd>
-              <dt>Cluster-IP</dt>
-              <dd>{{ node.vrrp === 'MASTER' ? 'liegt hier' : node.vrrp === 'FAULT' ? 'gestört (Prüfung schlägt fehl)' : 'liegt beim Partner' }}</dd>
+              <template v-if="dnsMode">
+                <dt>DNS-Name</dt>
+                <dd>{{ node.ownAddress && node.ownAddress === st.dns?.points_to ? 'zeigt hierher' : 'zeigt auf den Partner' }}</dd>
+              </template>
+              <template v-else>
+                <dt>Cluster-IP</dt>
+                <dd>{{ node.vrrp === 'MASTER' ? 'liegt hier' : node.vrrp === 'FAULT' ? 'gestört (Prüfung schlägt fehl)' : 'liegt beim Partner' }}</dd>
+              </template>
               <dt>Datenbank</dt>
               <dd>
                 {{ pgLabel(node.pg_role) }}
@@ -108,6 +138,42 @@
               </template>
             </dl>
           </div>
+        </div>
+      </div>
+
+      <!-- Ausfall und Rueckkehr -->
+      <div class="card mb-4">
+        <div class="card-header"><p class="card-title">Ausfall und Rückkehr zu Knoten 1</p></div>
+        <div class="card-body text-sm">
+          <p class="mb-3" style="color: var(--color-text-secondary)">
+            Knoten 1 ist immer der bevorzugte Knoten. Ist er länger als
+            <strong>{{ st.failover_timeout || 60 }} s</strong> nicht erreichbar und erreicht
+            Knoten 2 selbst noch das Netz, übernimmt Knoten 2. Kommt Knoten 1 zurück, holt er
+            sich die Daten als Standby und übernimmt wieder, sobald er
+            60 s lang vollständig aufgeholt hat.
+          </p>
+          <div class="flex flex-wrap items-center gap-3 mb-3">
+            <div class="segmented">
+              <button :class="{ active: fbMode === 'on' }" :disabled="busy" @click="setFailback('on')">Automatisch</button>
+              <button :class="{ active: fbMode === 'off' }" :disabled="busy" @click="setFailback('off')">Aus</button>
+            </div>
+            <button class="btn btn-secondary btn-sm" :disabled="busy || !canFailbackNow" @click="failbackNow">
+              Jetzt zu Knoten 1 zurück
+            </button>
+          </div>
+          <p style="color: var(--color-text-secondary)">
+            <template v-if="fbMode === 'paused'">
+              Pausiert — nach einem Umschalten von Hand bleibt Knoten 2 aktiv, bis die
+              Rückkehr wieder eingeschaltet wird.
+            </template>
+            <template v-else-if="fbMode === 'off'">Aus — Knoten 1 übernimmt nur von Hand wieder.</template>
+            <template v-else>Automatisch.</template>
+            <span v-if="primaryIsNode2" class="hint">
+              · Gerade arbeitet Knoten 2.
+              {{ st.failback?.ready ? 'Knoten 1 hat aufgeholt.' : 'Knoten 1 hat noch nicht aufgeholt.' }}
+            </span>
+          </p>
+          <p v-if="fbNotice" class="mt-2" style="color: var(--color-success)">{{ fbNotice }}</p>
         </div>
       </div>
 
@@ -148,11 +214,12 @@
 
       <!-- Letzte Uebernahme -->
       <div v-if="st.takeover" class="card mb-4">
-        <div class="card-header"><p class="card-title">Letzte Übernahme</p></div>
+        <div class="card-header"><p class="card-title">Letzter Rollenwechsel</p></div>
         <div class="card-body text-sm" style="color: var(--color-text-secondary)">
-          {{ formatTime(st.takeover.at) }}: <strong>{{ st.takeover.node }}</strong> hat von
-          {{ st.takeover.from || 'dem Partner' }} übernommen — {{ st.takeover.reason }}.
-          <span class="hint">Dafür ging genau eine Meldung raus.</span>
+          {{ formatTime(st.takeover.at) }}: <strong>{{ st.takeover.node }}</strong>
+          {{ kindText(st.takeover.kind) }} {{ st.takeover.from || 'dem Partner' }} —
+          {{ st.takeover.reason }}.
+          <span class="hint">Dafür ging genau eine Meldung über alle gewählten Kanäle raus.</span>
         </div>
       </div>
 
@@ -170,8 +237,9 @@
       </div>
 
       <p class="hint">
-        Umschalten und Neuaufbau bewusst nur auf dem Server:
-        <code>rimperio-cluster status</code>, <code>switchover</code>, <code>rejoin</code>.
+        Umschalten, Neuaufbau und Entfernen bewusst nur auf dem Server:
+        <code>rimperio-cluster status</code>, <code>switchover</code>, <code>rejoin</code>,
+        <code>leave</code>, <code>remove-peer --force</code>.
       </p>
     </template>
   </div>
@@ -189,6 +257,7 @@ const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
 const notice = ref('')
+const fbNotice = ref('')
 let timer = null
 
 const st = computed(() => data.value?.state || {})
@@ -196,6 +265,37 @@ const stale = computed(() => data.value?.state_age == null || data.value.state_a
 const events = computed(() => [...(st.value.events || [])].reverse().slice(0, 30))
 
 const modeLabel = computed(() => st.value.mode === 'active-active' ? 'Active-Active' : 'Active-Passive')
+const dnsMode = computed(() => st.value.net_mode === 'dns')
+const providerLabel = computed(() => ({
+  rfc2136: 'RFC 2136', cloudflare: 'Cloudflare', script: 'eigenes Skript',
+})[st.value.dns?.provider] || st.value.dns?.provider || '–')
+
+const fb = computed(() => st.value.failback || {})
+const fbMode = computed(() => !fb.value.auto ? 'off' : fb.value.paused ? 'paused' : 'on')
+const primaryIsNode2 = computed(() => {
+  const node = st.value.node || {}
+  const peer = st.value.peer || {}
+  return (node.id === 2 && node.pg_role === 'primary') || (node.id === 1 && peer.pg_role === 'primary')
+})
+const canFailbackNow = computed(() => primaryIsNode2.value && st.value.peer?.reachable && fb.value.ready)
+
+const timeWarning = computed(() => {
+  const t = st.value.time || {}
+  if (t.ntp_synced === false) {
+    return 'Die Uhr dieses Knotens ist nicht mit NTP synchronisiert. Ohne genaue Zeit lässt sich nach einer Trennung nicht sicher entscheiden, welcher Stand neuer ist.'
+  }
+  if (t.skew_ms != null && Math.abs(t.skew_ms) >= (t.warn_ms || 2000)) {
+    return `Die Uhren der beiden Knoten weichen um ${(Math.abs(t.skew_ms) / 1000).toFixed(1)} s voneinander ab (Warnschwelle ${((t.warn_ms || 2000) / 1000).toFixed(0)} s). Bitte NTP auf beiden Knoten prüfen.`
+  }
+  return ''
+})
+
+function kindText(kind) {
+  return ({
+    failback: 'hat wieder übernommen von',
+    switchover: 'hat planmäßig übernommen von',
+  })[kind] || 'hat übernommen von'
+}
 
 const overallState = computed(() => {
   const node = st.value.node || {}
@@ -224,10 +324,15 @@ const nodes = computed(() => {
   const node = st.value.node || {}
   const peer = st.value.peer || {}
   return [
-    { key: 'node', title: 'dieser Knoten', ...node, ...role(node.pg_role) },
-    { key: 'peer', title: 'Partner', ...peer, ...role(peer.reachable ? peer.pg_role : 'unknown') },
+    { key: 'node', title: `Knoten ${node.id || '?'}, dieser`, ...node, ownAddress: own(node), ...role(node.pg_role) },
+    { key: 'peer', title: `Knoten ${node.id === 1 ? 2 : node.id === 2 ? 1 : '?'}, Partner`, ...peer,
+      ownAddress: own(peer), ...role(peer.reachable ? peer.pg_role : 'unknown') },
   ]
 })
+
+function own(n) {
+  return (dnsMode.value ? n.public_ip : n.lan_ip) || n.lan_ip || ''
+}
 
 function role(pg) {
   if (pg === 'primary') return { roleText: 'Aktiv (Leader)', roleClass: 'badge-success' }
@@ -291,6 +396,38 @@ async function syncNow() {
     await auth.api('/api/cluster/sync', { method: 'POST' })
     notice.value = 'Abgleich angestoßen — das dauert ein paar Sekunden.'
     setTimeout(load, 5000)
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function setFailback(mode) {
+  busy.value = true
+  error.value = ''
+  fbNotice.value = ''
+  try {
+    await auth.api('/api/cluster/failback', { method: 'PUT', body: { mode } })
+    fbNotice.value = mode === 'on' ? 'Rückkehr zu Knoten 1 steht auf automatisch.'
+                                   : 'Rückkehr zu Knoten 1 ist aus.'
+    setTimeout(load, 3000)
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function failbackNow() {
+  if (!confirm('Knoten 1 übernimmt jetzt wieder. Für wenige Sekunden ist RIMPERIO nicht erreichbar. Fortfahren?')) return
+  busy.value = true
+  error.value = ''
+  fbNotice.value = ''
+  try {
+    await auth.api('/api/cluster/failback', { method: 'PUT', body: { mode: 'now' } })
+    fbNotice.value = 'Rückkehr angestoßen — die Seite lädt gleich vom neuen Leader.'
+    setTimeout(load, 8000)
   } catch (e) {
     error.value = e.message
   } finally {

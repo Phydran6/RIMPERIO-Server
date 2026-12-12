@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.14.00.00
+# Version:     2026.12.12.15.30.00
 # Beschreibung: RIMPERIO - Cluster-API: Leader-Pruefung, Zustand, Abgleich
 # ==============================================================================
 """
@@ -76,5 +76,24 @@ async def sync_mode(data: SyncModeIn, request: Request, admin=Depends(get_curren
     label = "automatisch" if data.mode == "auto" else "manuell"
     await journal.write(category="system", event="cluster.sync_mode",
                         message=f"Abgleich der Cluster-Knoten auf {label} gestellt.",
+                        actor=getattr(admin, "username", "admin"), source_ip=client_ip(request))
+    return {"ok": True, "mode": data.mode}
+
+
+class FailbackIn(BaseModel):
+    mode: Literal["on", "off", "now"]
+
+
+@router.put("/failback")
+async def failback(data: FailbackIn, request: Request, admin=Depends(get_current_admin)):
+    """Rueckkehr zu Knoten 1: automatisch (on), aus (off) oder jetzt (now)."""
+    _require_cluster()
+    try:
+        cluster.write_request("failback", data.mode)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Hostdienst nicht erreichbar: {exc}") from exc
+    label = {"on": "automatisch", "off": "ausgeschaltet", "now": "jetzt angestoßen"}[data.mode]
+    await journal.write(category="system", event="cluster.failback",
+                        message=f"Rückkehr zu Knoten 1: {label}.",
                         actor=getattr(admin, "username", "admin"), source_ip=client_ip(request))
     return {"ok": True, "mode": data.mode}

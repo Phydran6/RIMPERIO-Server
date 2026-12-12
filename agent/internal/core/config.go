@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.11.16.00.00
+// Version:      2026.12.12.15.30.00
 //
 // Beschreibung: Konfiguration des Agents: wo der Server steht, das persönliche
 //               Token, der Check-in-Takt. Liegt als JSON an einem festen,
@@ -79,6 +79,10 @@ type Config struct {
 	// meldet sich der Agent beim ersten Dienststart selbst an (so braucht der
 	// MSI-Installer kein Netz zur Installationszeit). Danach wird es gelöscht.
 	EnrollSecret string `json:"enroll_secret,omitempty"`
+
+	// Cluster: Adressen beider Knoten (vom Server). Antwortet ServerURL nicht,
+	// probiert der Agent sie der Reihe nach (siehe cluster.go).
+	ClusterNodes []string `json:"cluster_nodes,omitempty"`
 }
 
 // ConfigDir liefert das Verzeichnis, in dem die Konfiguration liegt.

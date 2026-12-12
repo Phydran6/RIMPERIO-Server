@@ -219,6 +219,7 @@ services:
       # Startpasswort fuer das Konto 'admin' (von install.sh erzeugt). Ersetzt
       # nur das bekannte Standardpasswort 'admin' - ein geaendertes bleibt.
       RIMPERIO_ADMIN_INITIAL_PASSWORD: ${RIMPERIO_ADMIN_INITIAL_PASSWORD:-}
+      RIMPERIO_BACKUP_KEY_INITIAL: ${RIMPERIO_BACKUP_KEY_INITIAL:-}
       # Caddys Admin-API: ueber den Socket im Volume caddy_admin (siehe unten).
       # CADDY_ADMIN_URL ist nur noch der Rueckfall fuer Aufbauten ohne Socket.
       CADDY_ADMIN_SOCKET: /caddy-admin/admin.sock

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.14.00.00
+# Version:     2026.12.12.15.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -315,6 +315,32 @@ async def replace_default_admin_password():
                 logger.warning("Konto 'admin' nutzt noch das Startpasswort - Änderung wird verlangt.")
     except Exception as exc:                                        # DB noch nicht bereit
         logger.warning("Prüfung des Startpassworts übersprungen: %s", exc)
+
+
+@app.on_event("startup")
+async def adopt_initial_backup_key():
+    """Uebernimmt den Backup-Schluessel aus der Installation.
+
+    install.sh (und damit das ISO) erzeugt RIMPERIO_BACKUP_KEY_INITIAL und
+    zeigt ihn genau einmal an - mit dem Startpasswort zusammen. Gibt es noch
+    keinen Backup-Schluessel, wird dieser Wert zum Schluessel des Servers:
+    alle Sicherungen sind damit verschluesselt, und eine Wiederherstellung auf
+    einem neu installierten Server geht nur mit ihm. Ein vorhandener Schluessel
+    (z. B. im Cluster vom Partner gespiegelt) bleibt unberuehrt.
+    """
+    logger = logging.getLogger("rimperio.startup")
+    initial = os.getenv("RIMPERIO_BACKUP_KEY_INITIAL", "").strip()
+    if len(initial) < 20:
+        return
+    try:
+        from . import backupjobs
+        async with async_session() as session:
+            if await backupjobs.default_key(session, create=False):
+                return
+            await backupjobs.default_key(session, create=True, password=initial)
+            logger.warning("Backup-Schlüssel aus der Installation übernommen.")
+    except Exception as exc:                                        # DB/Tresor noch nicht bereit
+        logger.warning("Backup-Schlüssel aus der Installation nicht übernommen: %s", exc)
 
 
 @app.on_event("startup")

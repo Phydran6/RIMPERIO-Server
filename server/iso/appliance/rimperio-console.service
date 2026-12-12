@@ -1,0 +1,31 @@
+# ---------------------------------------------------------------------------
+# Datei:        server/iso/appliance/rimperio-console.service
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.12.15.30.00
+# Beschreibung: Konsolen-Assistent auf tty1 bis zum Abschluss der Einrichtung.
+#               Danach gibt er tty1 an die normale Anmeldung (getty) zurueck.
+# ---------------------------------------------------------------------------
+[Unit]
+Description=RIMPERIO Appliance - Einrichtung auf der Konsole
+After=rimperio-firstboot.service systemd-user-sessions.service
+Conflicts=getty@tty1.service
+Before=getty@tty1.service
+ConditionPathExists=!/etc/rimperio-appliance/finished
+ConditionPathExists=!/etc/rimperio-appliance/test-mode
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/rimperio-appliance console-loop
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

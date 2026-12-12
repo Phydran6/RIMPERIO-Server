@@ -1,0 +1,22 @@
+# ---------------------------------------------------------------------------
+# Datei:        server/iso/appliance/rimperio-firstboot.service
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.12.15.30.00
+# Beschreibung: Erststart der Appliance (einmal nach der Installation):
+#               Mindestanforderungen, Einmalcode, Web-Assistent, /etc/issue.
+# ---------------------------------------------------------------------------
+[Unit]
+Description=RIMPERIO Appliance - Erststart
+Wants=network-online.target
+After=network-online.target systemd-timesyncd.service
+ConditionPathExists=!/etc/rimperio-appliance/finished
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/rimperio-appliance firstboot
+RemainAfterExit=yes
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

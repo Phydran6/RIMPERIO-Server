@@ -31,8 +31,9 @@ alles im Browser.
 | **Zugang** | Benutzer und Rollen, MFA, Passkeys, LDAP, Microsoft 365 (SSO), Zugangsschlüssel und Einladungen; **Zugangsdaten in Vaultwarden** (per HTTPS, Ende-zu-Ende verschlüsselt) |
 | **Lizenz & Abrechnung** | Server lizenzfrei (Community); Lizenz je Gerät, Instanz oder Mandant – gesteuert über ein GitHub-Lizenz-Repository oder eigenen Lizenz-Endpunkt; Geräte lizenzieren sich selbst; **Abrechnung je Gerät** mit eigenen Preisen (Klasse, Mandant, Gerät), Monatsabrechnung, CSV, Abrechnungs-API – [mehr](docs/license/README.md) |
 | **Mandanten** | Auf Wunsch **mandantenfähig**: eine Instanz, mehrere Kunden, sauber getrennt (eigene Konten, Geräte, Logs, Updates, Meldungen; Betreiber schaltet um) – beim Installieren (`--multi-tenant`) oder jederzeit später. Oder **eine Instanz je Kunde** auf demselben Server (`--instance kunde1`) – [Mandanten](docs/tenants/README.md) |
-| **Betrieb** | **Autopilot: RIMPERIO hält sich selbst aktuell** (kritische Updates per App freigeben), Updates per Klick, Sicherungen (auch verschlüsselt), Konsole im Browser, Container-Verwaltung (**Zusatzdienste wie Open WebUI selbst aktualisieren** – mit Version und Neuigkeiten, auch in der App), Plattenwächter, Systemtagebuch, TLS/Reverse Proxy |
-| **Cluster** | **Zwei Knoten, eine Cluster-IP**, Lastverteilung davor (Active-Active oder Active-Passive), Datenbank live gespiegelt, Abgleich der Einstellungen per SSH (automatisch oder von Hand), **genau eine Meldung, wenn der Backup-Knoten übernimmt**; beide Knoten auch über ihre eigene IP erreichbar. Zu Beginn im selben Netz – [Cluster](docs/cluster/README.md) |
+| **Betrieb** | **Autopilot: RIMPERIO hält sich selbst aktuell** (kritische Updates per App freigeben), Updates per Klick, Sicherungen (immer verschlüsselt), Konsole im Browser, Container-Verwaltung (**Zusatzdienste wie Open WebUI selbst aktualisieren** – mit Version und Neuigkeiten, auch in der App), Plattenwächter, Systemtagebuch, TLS/Reverse Proxy |
+| **Cluster** | **Zwei Knoten, eine Adresse:** Cluster-IP mit Lastverteilung (gleiches Netz) oder **DNS-Failover über Standorte und Rechenzentren** (nur SSH dazwischen); Knoten 1 Primary, Knoten 2 Hot Standby, **Failover nach 60 s, automatische Rückkehr zu Knoten 1**, Split-Brain-Abgleich, Beitritt per Copy-&-Paste-Block, rollierende Updates, Agents kennen beide Knoten; je Rollenwechsel **genau eine Meldung** – [Cluster](docs/cluster/README.md) |
+| **Appliance-ISO** | Ubuntu Server LTS mit Autoinstall: booten, Netzwerk angeben, fertig – Einrichtung danach **im Browser (Einmalcode) oder auf der Konsole**, System- und Datenplatte getrennt (LVM, ext4/XFS), Backup-Schlüssel einmal angezeigt; Bootmenü mit *Wiederherstellen* – [Appliance](docs/install/iso.md) |
 
 ## Schnellstart
 
@@ -66,8 +67,9 @@ nicht als root, und liegen unter `/opt/RMM/rimperio`
 | Ich will … | Hier |
 |---|---|
 | installieren, aktualisieren, deinstallieren | [docs/install](docs/install/README.md) · [docs/updates](docs/updates/README.md) |
+| RIMPERIO als Appliance aus dem ISO aufsetzen | [docs/install/iso.md](docs/install/iso.md) |
 | mehrere Kunden betreuen | [docs/tenants](docs/tenants/README.md) |
-| zwei Server als Cluster betreiben (Cluster-IP, Lastverteilung, Ausfallsicherheit) | [docs/cluster](docs/cluster/README.md) |
+| zwei Server als Cluster betreiben (Cluster-IP oder DNS-Failover, Ausfallsicherheit) | [docs/cluster](docs/cluster/README.md) · [Konzept und Stand](docs/concept/iso-cluster.md) |
 | den Betrieb verstehen (Platte, Aufbewahrung, Wächter) | [docs/operate](docs/operate/README.md) · [docs/backup](docs/backup/README.md) |
 | Rechner fernwarten, Agent bauen und signieren | [agent](agent/README.md) · [agent/installer](agent/installer/README.md) |
 | den Agent per Active Directory (GPO) verteilen | [docs/rmm/active-directory](docs/rmm/active-directory.md) |
