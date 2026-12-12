@@ -3,13 +3,14 @@
 # Datei:        server/iso/test-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.19.36.21
 # Beschreibung: QEMU-Boottest des RIMPERIO-ISO (Release-Workflow).
 #
 #   1. Installation: ISO + zwei leere Platten (30 GB System, 50 GB Daten),
 #      Kernel-Zeile mit rimperio.unattended=1 - early.py fragt dann das
 #      Netzwerk nicht und schaltet am Ende aus. Prueft die Plattenauswahl und
-#      dass Subiquity/Curtin ohne Fehler durchlaufen.
+#      dass Subiquity/Curtin ohne Fehler bis zum Ende der late-commands
+#      durchlaufen.
 #   2. Erster Start von der Platte: wartet auf "RIMPERIO-FIRSTBOOT-OK" auf der
 #      seriellen Konsole (rimperio-appliance firstboot im Testmodus - ohne
 #      Docker, ohne Internet-Download des Stacks).
@@ -48,6 +49,7 @@ qemu-img create -f qcow2 "$WORK/data.qcow2" 50G >/dev/null
 xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$WORK/vmlinuz" -extract /casper/initrd "$WORK/initrd" >/dev/null 2>&1 \
     || die "Kernel/Initrd nicht im ISO"
 disks=(-drive "file=$WORK/sys.qcow2,if=virtio" -drive "file=$WORK/data.qcow2,if=virtio")
+# shellcheck disable=SC2054  # Kommas gehoeren zur QEMU-Option, keine Trennung
 common=("${accel[@]}" -m 4096 -smp 2 -display none -nic user,model=virtio-net-pci "${fw[@]}")
 
 log "Installation ($FW, Zeitlimit ${INSTALL_TIMEOUT}s)"
@@ -60,9 +62,15 @@ rc=$?
 set -e
 [ $rc -eq 124 ] && die "Installation nicht in ${INSTALL_TIMEOUT}s fertig (siehe $LOGDIR/install-$FW.log)"
 grep -q "RIMPERIO: Systemplatte /dev/vda" "$LOGDIR/install-$FW.log" || die "early.py hat die Platten nicht gewaehlt"
-if grep -qE "finish: subiquity/Install/install: FAIL|An error occurred|crash" "$LOGDIR/install-$FW.log"; then
+# Fehler: ein Subiquity-Schritt mit FAIL oder die Fehlermeldung des Installers.
+# Nicht nach "crash" suchen - das steht auch im normalen Start
+# ("apport.service - automatic crash report generation").
+if grep -aqE "subiquity/[^ ]*: FAIL|An error occurred|Traceback" "$LOGDIR/install-$FW.log"; then
     die "Installation mit Fehler (siehe $LOGDIR/install-$FW.log)"
 fi
+# Erfolg: die late-commands sind durch (danach nur noch Logs und Ausschalten).
+grep -aqE "finish: +subiquity/Late/run: *.?$" "$LOGDIR/install-$FW.log" \
+    || die "late-commands nicht abgeschlossen (siehe $LOGDIR/install-$FW.log)"
 log "Installation beendet"
 
 log "Erster Start von der Platte (Zeitlimit ${BOOT_TIMEOUT}s)"
