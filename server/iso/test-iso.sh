@@ -3,7 +3,7 @@
 # Datei:        server/iso/test-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.20.21.39
+# Version:      2026.12.12.20.51.54
 # Beschreibung: QEMU-Boottest des RIMPERIO-ISO (Release-Workflow).
 #
 #   1. Installation: ISO + zwei leere Platten (30 GB System, 50 GB Daten),
@@ -16,7 +16,7 @@
 #      seriellen Konsole (rimperio-appliance firstboot im Testmodus - ohne
 #      Docker, ohne Internet-Download des Stacks).
 #
-#   Aufruf: bash server/iso/test-iso.sh ISO [bios|uefi]
+#   Aufruf: bash server/iso/test-iso.sh ISO [bios|uefi]   (BIOS: i440fx, UEFI: q35)
 #   Braucht: qemu-system-x86_64, qemu-img, xorriso; mit /dev/kvm in Minuten,
 #   ohne KVM (TCG) sehr langsam. Die VM braucht Internet (Spiegel).
 # ---------------------------------------------------------------------------
@@ -39,8 +39,13 @@ mkdir -p "$LOGDIR"
 die() { echo "FEHLER: $*" >&2; exit 1; }
 log() { echo "==> $*"; }
 
-accel=(-machine accel=tcg)
-[ -w /dev/kvm ] && accel=(-machine accel=kvm -cpu host)
+# UEFI-VMs laufen mit q35 (SATA/AHCI); unter OVMF mit dem alten i440fx-
+# Chipsatz findet Linux das IDE-CD-ROM nicht, und casper bleibt bei "Unable
+# to find a medium containing a live file system" stehen.
+machine=pc
+[ "$FW" = uefi ] && machine=q35
+accel=(-machine "$machine,accel=tcg")
+if [ -w /dev/kvm ]; then accel=(-machine "$machine,accel=kvm" -cpu host); fi
 fw=()
 if [ "$FW" = uefi ]; then
     # Erste vorhandene Datei nehmen (nicht "ls a b | head": fehlt eine, endet
@@ -68,7 +73,7 @@ common=("${accel[@]}" -m 4096 -smp 2 -display none -nic user,model=virtio-net-pc
 # Fehler: ein Subiquity-Schritt mit FAIL oder die Fehlermeldung des Installers.
 # Nicht nach "crash" suchen - das steht auch im normalen Start
 # ("apport.service - automatic crash report generation").
-INSTALL_ERR="subiquity/[^ ]*: FAIL|An error occurred|Traceback"
+INSTALL_ERR="subiquity/[^ ]*: FAIL|An error occurred|Traceback|Unable to find a medium"
 ILOG="$LOGDIR/install-$FW.log"
 : > "$ILOG"
 
