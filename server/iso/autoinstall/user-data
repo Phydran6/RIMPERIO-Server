@@ -3,7 +3,7 @@
 # Datei:        server/iso/autoinstall/user-data
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.15.40.00
 # Beschreibung: Autoinstall (Subiquity) des RIMPERIO-ISO.
 #
 #   Gefragt wird nur das Netzwerk (DHCP, statisch, VLAN). Alles andere steht
@@ -71,7 +71,9 @@ autoinstall:
     - install -m 755 /cdrom/rimperio/appliance/rimperio-appliance.sh /target/usr/local/sbin/rimperio-appliance
     - install -m 644 /cdrom/rimperio/appliance/webwizard.py /target/usr/local/lib/rimperio-appliance/webwizard.py
     - install -m 644 /cdrom/rimperio/appliance/rimperio-firstboot.service /cdrom/rimperio/appliance/rimperio-console.service /cdrom/rimperio/appliance/rimperio-webwizard.service /target/etc/systemd/system/
-    - sh -c 'printf "{\n  \"data-root\": \"/srv/rimperio/docker\"\n}\n" > /target/etc/docker/daemon.json'
+    # Block-Text, damit YAML das ": " im JSON nicht als Schluessel liest.
+    - |
+      printf '{\n  "data-root": "/srv/rimperio/docker"\n}\n' > /target/etc/docker/daemon.json
     - sh -c 'if grep -q "rimperio.mode=restore" /proc/cmdline; then echo restore; else echo deploy; fi > /target/etc/rimperio-appliance/install-mode'
     - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then touch /target/etc/rimperio-appliance/test-mode; fi'
     - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=\"console=tty1 console=ttyS0,115200\"/" /target/etc/default/grub && curtin in-target --target=/target -- update-grub; fi'

@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.15.40.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -121,6 +121,11 @@ ai = doc.get("autoinstall") or {}
 assert ai.get("version") == 1, "autoinstall.version fehlt"
 assert ai.get("interactive-sections") == ["network"], "nur das Netzwerk darf interaktiv sein"
 assert "storage" not in ai, "storage setzt early.py"
+for key in ("early-commands", "late-commands"):
+    for cmd in ai.get(key) or []:
+        # Subiquity nimmt nur Text oder Liste; "a: b" ohne Anfuehrung wird
+        # in YAML zum Schluessel und die ganze Installation bricht ab.
+        assert isinstance(cmd, (str, list)), f"{key}: kein Befehl, sondern {cmd!r}"
 print("user-data ok")
 PY
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server/iso/tests || return 1
