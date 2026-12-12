@@ -18,7 +18,7 @@ Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort st
 - **Appliance-ISO** auf Basis von Ubuntu Server 24.04 LTS: Bootmenü *installieren · wiederherstellen · von Platte*
   (BIOS und UEFI, Standard nach 30 s: Platte), Autoinstall fragt nur das Netzwerk, Systemplatte LVM/ext4 und
   Datenplatte LVM/XFS, root gesperrt. Einrichtung danach **im Browser (Port 8443, Einmalcode aus `/etc/issue`) oder
-  auf der Konsole** – beide mit demselben Backend. Am Ende Startpasswort und **Backup-Schlüssel genau einmal**
+  auf der Konsole** – beide mit demselben Backend; erste Frage ist die Betriebsart (**Einzelserver** oder Cluster-Knoten 1/2). Am Ende Startpasswort und **Backup-Schlüssel genau einmal**
   (auch als Download). 1441 MiB; gebaut, in QEMU getestet (BIOS und UEFI) und mit SHA256 an jedes Release gehängt
   (`iso-release.yml`). Anleitung: [docs/install/iso.md](../install/iso.md).
 - **Cluster auch über getrennte Netze und Rechenzentren:** beim Beitritt Netzmodus wählen – `vip` (Cluster-IP wie

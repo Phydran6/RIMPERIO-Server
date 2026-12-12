@@ -2,13 +2,17 @@
 # Datei:        server/iso/appliance/webwizard.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.20.17.57
 # Beschreibung: Web-Assistent der RIMPERIO-Appliance (Port 8443).
 #
 #   Nur Python-Standardbibliothek - auf dem frisch installierten System ist
 #   noch nichts anderes da. Der Assistent fragt dasselbe wie die Konsole und
 #   ruft dasselbe Backend auf (rimperio-appliance apply), aendert also selbst
 #   nichts am System.
+#
+#   Erste Frage ist die Betriebsart: Einzelserver (Standalone), Knoten 1
+#   eines neuen Clusters oder Knoten 2 (Beitritt). Erst danach kommen
+#   Hostname, Zeit, Passwort usw.
 #
 #   Schutz:
 #     * HTTPS mit selbst signiertem Zertifikat (beim Erststart erzeugt).
@@ -37,7 +41,7 @@ import time
 import zoneinfo
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 STATE = os.environ.get("RIMPERIO_APPLIANCE_STATE", "/etc/rimperio-appliance")
 TOOL = os.environ.get("RIMPERIO_APPLIANCE_TOOL", "/usr/local/sbin/rimperio-appliance")
@@ -55,6 +59,13 @@ PATH_RE = {"smb": re.compile(r"^//[A-Za-z0-9._-]+/[A-Za-z0-9._/$-]+$"),
 _lock = threading.Lock()
 _sessions = {}            # token -> (ablauf, csrf)
 _fails = {"count": 0, "total": 0, "until": 0.0}
+
+
+BETRIEB = {
+    "none": "Einzelserver (Standalone)",
+    "create": "Cluster – Knoten 1 (neuen Cluster anlegen)",
+    "join": "Cluster – Knoten 2 (einem Cluster beitreten)",
+}
 
 
 def _read(name, default=""):
@@ -144,9 +155,11 @@ def validate(form):
             or not pw.isprintable():
         errors.append("Passwort: mindestens 20 Zeichen, Buchstaben und Ziffern.")
     ufw = one("ufw", "off")
-    cluster = one("cluster", "none")
-    if ufw not in ("on", "off") or cluster not in ("none", "create", "join"):
+    cluster = one("cluster")
+    if ufw not in ("on", "off"):
         errors.append("Ungültige Auswahl.")
+    if cluster not in BETRIEB:
+        errors.append("Bitte zuerst die Betriebsart wählen: Einzelserver oder Cluster.")
     answers.update(fqdn=fqdn, timezone=tz, ntp=ntp, os_password=pw, ufw=ufw, cluster=cluster)
     if _mode() == "restore":
         src = one("restore_source", "upload")
@@ -247,14 +260,29 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(404, page("<p>Die Zugangsdaten wurden schon gelöscht.</p>"))
             return self._send(200, (data + "\n").encode(), "text/plain; charset=utf-8",
                               {"Content-Disposition": 'attachment; filename="rimperio-zugang.txt"'})
-        if self.path != "/":
+        url = urlsplit(self.path)
+        if url.path != "/":
             return self._send(404, page("<p>Nicht gefunden.</p>"))
+        betrieb = (parse_qs(url.query).get("betrieb") or [""])[0]
         if _exists("finished"):
             return self._send(200, page("<p>Die Einrichtung ist abgeschlossen. "
                                         "RIMPERIO ist jetzt unter seiner eigenen Adresse erreichbar.</p>"))
         if not sess:
             return self._send(200, self._login_page())
-        return self._send(200, self._main_page(sess[1]))
+        if betrieb not in BETRIEB:
+            betrieb = ""
+        return self._send(200, self._main_page(sess[1], values={"cluster": betrieb} if betrieb else None))
+
+    def _betrieb_page(self, err=""):
+        """Erste Frage: Einzelserver oder Cluster - erst danach geht es weiter."""
+        buttons = "".join(
+            f'<button name="betrieb" value="{key}" style="display:block;width:100%;text-align:left">'
+            f'{esc(label)}</button>' for key, label in BETRIEB.items())
+        return page(f"""{err}<p><strong>Schritt 1:</strong> Wie soll dieser Server betrieben werden?</p>
+<form method="get" action="/">{buttons}</form>
+<p class="hint">Einzelserver: RIMPERIO läuft allein auf dieser VM. Cluster: genau zwei Knoten
+mit automatischer Übernahme – zuerst Knoten 1 einrichten, dann Knoten 2 mit dem Beitrittsblock
+von Knoten 1. Ein Einzelserver lässt sich später noch zum Cluster erweitern.</p>""")
 
     def _login_page(self, error=""):
         err = f'<p class="err">{esc(error)}</p>' if error else ""
@@ -282,7 +310,12 @@ class Handler(BaseHTTPRequestHandler):
 <form method="post" action="/finish"><input type="hidden" name="csrf" value="{esc(csrf)}">
 <button>Notiert - Zugangsdaten löschen und Assistent beenden</button></form>""")
         values = values or {}
+        betrieb = values.get("cluster", "")
         err = "".join(f'<p class="err">{esc(e)}</p>' for e in (errors or []))
+        cluster_hint = "" if betrieb == "none" else (
+            '<p class="hint">Cluster: Anlegen und Beitreten folgen nach der Installation auf der '
+            'Konsole (<code>rimperio-cluster init</code> / <code>join</code>) – der Beitrittsblock '
+            'gehört nicht in den Browser.</p>')
         if _exists("check-failed"):
             err += f'<p class="err">Mindestanforderungen nicht erfüllt:<br>{esc(_read("check-failed"))}</p>'
         if state.startswith("failed"):
@@ -294,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             err += (f'<p class="err">Letzter Versuch fehlgeschlagen: {esc(_last_error())}<br>'
                     f'Eingaben prüfen und erneut „Einrichten“ - Protokoll:</p><pre>{esc(tail)}</pre>')
+        if betrieb not in BETRIEB:
+            return self._betrieb_page(err)
         restore = ""
         if _mode() == "restore":
             restore = f"""<label>Sicherung holen von</label><select name="restore_source">
@@ -305,6 +340,8 @@ class Handler(BaseHTTPRequestHandler):
 <label>SMB-Passwort</label><input name="restore_pass" type="password" autocomplete="off">"""
         return page(f"""{err}<form method="post" action="/apply">
 <input type="hidden" name="csrf" value="{esc(csrf)}">
+<input type="hidden" name="cluster" value="{esc(betrieb)}">
+<p><strong>Betriebsart:</strong> {esc(BETRIEB[betrieb])} – <a href="/">ändern</a></p>
 <label>Hostname (vollständig, z. B. rimperio-n1.firma.local)</label>
 <input name="fqdn" required value="{esc(values.get('fqdn', ''))}">
 <label>Zeitzone</label><input name="timezone" value="{esc(values.get('timezone', 'Europe/Berlin'))}">
@@ -316,11 +353,7 @@ class Handler(BaseHTTPRequestHandler):
 <input name="os_password2" type="password" autocomplete="new-password" required>
 <label>Firewall (UFW)</label><select name="ufw"><option value="off">aus (Standard)</option>
 <option value="on">an (SSH, HTTP/HTTPS, Syslog, Cluster)</option></select>
-<label>Cluster</label><select name="cluster"><option value="none">kein Cluster</option>
-<option value="create">Knoten 1 eines neuen Clusters</option>
-<option value="join">Knoten 2 (Beitritt mit dem Block von Knoten 1)</option></select>
-<p class="hint">Cluster: Anlegen und Beitreten geschehen danach auf der Konsole
-(<code>rimperio-cluster init</code> / <code>join</code>) - der Beitrittsblock gehört nicht in den Browser.</p>
+{cluster_hint}
 {restore}
 <p class="hint">Benachrichtigungen (E-Mail, Teams, Telegram …) richtest du danach in RIMPERIO ein.</p>
 <button>Einrichten</button></form>""")

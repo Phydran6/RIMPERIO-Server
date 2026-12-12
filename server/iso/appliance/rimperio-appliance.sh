@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.20.18.23
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -14,7 +14,8 @@
 #                     Web-Assistent starten, /etc/issue schreiben
 #     check           Mindestanforderungen pruefen (Exit 1 = nicht erfuellt)
 #     issue           /etc/issue neu schreiben (Setup-URL + Code bzw. RIMPERIO-URL)
-#     console         Konsolen-Assistent (einmal)
+#     console         Konsolen-Assistent (einmal; erste Frage: Einzelserver
+#                     oder Cluster-Knoten 1/2)
 #     console-loop    Konsolen-Assistent auf tty1 (rimperio-console.service),
 #                     bis die Einrichtung abgeschlossen ist - danach normale
 #                     Anmeldung (getty)
@@ -462,6 +463,22 @@ cmd_console() {
         echo "  Achtung - Mindestanforderungen nicht erfuellt:"; sed 's/^/  /' "$STATE/check-failed"; echo ""
         [ "$(ask 'Trotzdem fortfahren? (ja/nein)' nein)" = ja ] || return 1
     fi
+    # Erste Frage: Betriebsart - erst danach geht es weiter.
+    echo "  Wie soll dieser Server betrieben werden?"
+    echo ""
+    echo "    1) Einzelserver (Standalone)"
+    echo "    2) Cluster - Knoten 1 (neuen Cluster anlegen)"
+    echo "    3) Cluster - Knoten 2 (einem Cluster beitreten, Beitrittsblock von Knoten 1 bereithalten)"
+    echo ""
+    while :; do
+        case "$(ask 'Auswahl (1/2/3)' 1)" in
+            1) cluster="none"; break ;;
+            2) cluster="create"; break ;;
+            3) cluster="join"; break ;;
+            *) echo "  Bitte 1, 2 oder 3." ;;
+        esac
+    done
+    echo ""
     fqdn="$(ask 'Hostname (FQDN, z. B. rimperio-n1.firma.local)' "$(hostname -f 2>/dev/null)")"
     tz="$(ask 'Zeitzone' 'Europe/Berlin')"
     ntp="$(ask 'NTP-Server (Pflicht, mehrere mit Leerzeichen)' 'ntp.ubuntu.com')"
@@ -473,11 +490,6 @@ cmd_console() {
         echo "  Stimmt nicht ueberein oder kuerzer als 20 Zeichen."
     done
     ufw="$(ask 'Firewall UFW einschalten? (on/off)' off)"
-    echo ""
-    echo "  Cluster:  none   = Einzelserver"
-    echo "            create = Knoten 1 eines neuen Clusters"
-    echo "            join   = Knoten 2 (Beitrittsblock von Knoten 1 bereithalten)"
-    cluster="$(ask 'Cluster' none)"
     if [ "$(mode)" = restore ]; then
         echo ""
         echo "  Sicherung holen von: usb | smb | nfs | upload (spaeter im Browser)"

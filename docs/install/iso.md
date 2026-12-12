@@ -65,12 +65,12 @@ Web und Konsole fragen dasselbe und rufen dasselbe Backend auf (`rimperio-applia
 
 | Frage | |
 |---|---|
+| **Betriebsart (zuerst)** | **Einzelserver (Standalone)**, Cluster – Knoten 1 (neu anlegen) oder Cluster – Knoten 2 (beitreten). Erst nach dieser Wahl kommen die übrigen Fragen; ein Einzelserver lässt sich später zum Cluster erweitern – siehe [Cluster](../cluster/README.md) |
 | Hostname | vollständiger Name, z. B. `rimperio-n1.firma.local` – daraus wird die HTTPS-Adresse (selbst signiert; Let's Encrypt später in der Oberfläche) |
 | Zeitzone | Standard `Europe/Berlin` |
 | NTP-Server | **Pflicht**; ohne Zeitsynchronisierung geht es nicht weiter |
 | Passwort für `rimperio` | Betriebssystem-Konto für SSH und Konsole, mind. 20 Zeichen, Buchstaben und Ziffern |
 | Firewall (UFW) | Standard **aus**; an: SSH, HTTP/HTTPS, Syslog (514 UDP/TCP), VRRP |
-| Cluster | keiner, neuen anlegen (Knoten 1) oder beitreten (Knoten 2) – siehe [Cluster](../cluster/README.md) |
 | nur „Wiederherstellen“ | Quelle der Sicherung |
 
 Danach installiert der Assistent RIMPERIO (`install.sh`, Docker auf der Datenplatte) und zeigt

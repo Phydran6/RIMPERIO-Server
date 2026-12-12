@@ -2,7 +2,7 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.12.20.18.32
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
 #               und Code-Sperre des Web-Assistenten (webwizard.py).
@@ -117,6 +117,31 @@ class WizardTest(unittest.TestCase):
                    {"fqdn": "rimperio.firma.local\nufw=on"}, {"cluster": "join\nfqdn=x"}):
             _, errors = webwizard.validate(self.form(**kw))
             self.assertTrue(errors, kw)
+
+    def test_betriebsart_ist_pflicht(self):
+        # Einzelserver und beide Cluster-Rollen sind gueltig ...
+        for mode in ("none", "create", "join"):
+            answers, errors = webwizard.validate(self.form(cluster=mode))
+            self.assertEqual(errors, [], mode)
+            self.assertEqual(answers["cluster"], mode)
+        # ... ohne Wahl der Betriebsart geht es nicht weiter (kein stiller Standard).
+        form = self.form()
+        del form["cluster"]
+        _, errors = webwizard.validate(form)
+        self.assertTrue(any("Betriebsart" in e for e in errors))
+
+    def test_erste_seite_fragt_betriebsart(self):
+        handler = webwizard.Handler.__new__(webwizard.Handler)
+        first = handler._main_page("csrf").decode()
+        self.assertIn("Schritt 1", first)
+        self.assertIn("Einzelserver (Standalone)", first)
+        self.assertNotIn('name="fqdn"', first)
+        second = handler._main_page("csrf", values={"cluster": "none"}).decode()
+        self.assertIn('name="fqdn"', second)
+        self.assertIn('name="cluster" value="none"', second)
+        self.assertNotIn("rimperio-cluster init", second)
+        node1 = handler._main_page("csrf", values={"cluster": "create"}).decode()
+        self.assertIn("rimperio-cluster init", node1)
 
     def test_code_und_sperre(self):
         self.assertTrue(webwizard.check_code("abcd2345")[0])
