@@ -58,7 +58,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,6 +68,8 @@ from .models import Setting, User
 # Zugelassene Verfahren fuer ID-Tokens: nur asymmetrisch (Anbieter signiert,
 # wir pruefen mit dem oeffentlichen Schluessel).
 ALLOWED_ID_TOKEN_ALGS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512")
+# Spielraum fuer abweichende Uhren (exp, nbf, iat) zwischen Anbieter und Server.
+ID_TOKEN_LEEWAY = 60
 
 logger = logging.getLogger("rimperio.sso")
 
@@ -420,7 +423,7 @@ async def verify_id_token(config: dict, id_token: str, nonce: str) -> dict:
 
     try:
         header = jwt.get_unverified_header(id_token)
-    except JWTError as exc:
+    except PyJWTError as exc:
         raise RuntimeError(f"Das ID-Token ist unlesbar: {exc}") from exc
 
     kid = header.get("kid")
@@ -442,26 +445,36 @@ async def verify_id_token(config: dict, id_token: str, nonce: str) -> dict:
     if alg not in allowed:
         raise RuntimeError(f"Das ID-Token nutzt ein nicht zugelassenes Verfahren ({alg or 'keins'}).")
 
+    # Der Schluessel wird an genau dieses (asymmetrische) Verfahren gebunden.
+    # Damit kann ein Token nie mit HMAC ueber den oeffentlichen Schluessel
+    # "unterschrieben" sein - auch nicht, wenn der Anbieter den Schluessel
+    # anders (etwa DER/PEM) ausliefert.
+    try:
+        signing_key = jwt.PyJWK(key, algorithm=alg)
+    except PyJWTError as exc:
+        raise RuntimeError(f"Der Unterschrift-Schlüssel des Anbieters ist unbrauchbar: {exc}") from exc
+
     issuer = meta["issuer"]
     try:
         claims = jwt.decode(
-            id_token, key,
+            id_token, signing_key,
             algorithms=allowed,
             audience=config["client_id"],
             issuer=issuer,
-            options={"verify_at_hash": False},
+            leeway=ID_TOKEN_LEEWAY,
         )
-    except JWTError as exc:
+    except PyJWTError as exc:
         # Entra schreibt bei mandantenuebergreifenden Anwendungen ein '{tenantid}'
         # in den Aussteller - dann passt der Vergleich mit dem Platzhalter nicht.
         if "{tenantid}" in issuer:
             try:
                 claims = jwt.decode(
-                    id_token, key, algorithms=allowed,
+                    id_token, signing_key, algorithms=allowed,
                     audience=config["client_id"],
-                    options={"verify_iss": False, "verify_at_hash": False},
+                    leeway=ID_TOKEN_LEEWAY,
+                    options={"verify_iss": False},
                 )
-            except JWTError as inner:
+            except PyJWTError as inner:
                 raise RuntimeError(f"Das ID-Token wurde abgelehnt: {inner}") from inner
             # Der Aussteller wird trotzdem geprueft - nur eben mit dem Mandanten
             # aus dem Token eingesetzt. Ohne diese Pruefung haette jedes Token

@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from jose import jwt
+import jwt
 
 from app import auth, tenancy
 from app.main import app

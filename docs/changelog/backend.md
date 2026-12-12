@@ -16,6 +16,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`routes/caddy.py`:** im Cluster ohne gespeicherte Config die Grundkonfiguration laden (Leader-Routing und Prüfport auch ohne eigene Einstellungen).
 - **`config.database_is_external`:** im Cluster `False` (Liste aus eigenem Container und Partner-Tunnel).
 - **`POST /api/database/switch`:** im Cluster `409` – der Umzug würde den Cluster auflösen.
+## 0.24.4 — PyJWT statt python-jose
+
+### Security
+- **`requirements.txt`:** `python-jose[cryptography]==3.5.0` → `PyJWT[crypto]==2.15.1`. python-jose ≤ 3.5.0: CVE-2026-85394 / GHSA-3qf3-8w2g-rqmx (Algorithmus-Verwechslung mit DER-Schlüsseln), keine korrigierte Version.
+- **`app/auth.py`:** `jwt.encode`/`jwt.decode` aus PyJWT, Fehler `PyJWTError`. Tokens bleiben HS256 mit `JWT_SECRET` – bestehende Sitzungen gelten weiter.
+- **`app/sso.py`:** `verify_id_token` bindet den JWK mit `jwt.PyJWK(key, algorithm=alg)` an das Verfahren; PyJWT prüft dann zusätzlich, dass das Token genau dieses nutzt. `leeway=ID_TOKEN_LEEWAY` (60 s). `verify_at_hash` entfällt (PyJWT prüft `at_hash` nicht).
+- **`app/mail_m365.py` / `app/sso_m365.py`:** `unverified_claims()` statt `jwt.get_unverified_claims()` – nur für `tid`/`roles` aus selbst geholten Microsoft-Tokens.
+
+### Tests
+- `tests/test_jwt.py`: Sitzungs-Token (Ablauf, `alg: none`), ID-Token gültig, falsche Zielgruppe/nonce, abgelaufen, HS256 mit öffentlichem Schlüssel (PEM und DER), Verfahren passt nicht zum Schlüssel; `unverified_claims`.
 
 ## 0.24.1 — FRITZ!Box-Sicherung mit TOTP ohne Tastendruck
 

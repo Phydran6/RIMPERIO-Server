@@ -5,8 +5,9 @@ sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
-# 3.4.0 behebt CVE-2024-33663 (Algorithmus-Verwechslung) und CVE-2024-33664 (JWE-Bombe)
-python-jose[cryptography]==3.5.0
+# JWT (Sitzungen, SSO-ID-Tokens). Ersetzt python-jose: dort gibt es fuer
+# CVE-2026-85394 (Algorithmus-Verwechslung mit DER-Schluesseln) keine Korrektur.
+PyJWT[crypto]==2.15.1
 bcrypt==4.3.0
 # 0.0.18+ behebt CVE-2024-24762 und CVE-2024-53981 (ReDoS/DoS beim Formular-Parsen)
 python-multipart==0.0.34

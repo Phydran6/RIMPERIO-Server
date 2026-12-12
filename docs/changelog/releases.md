@@ -32,6 +32,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   nur SSH/Port 22 zwischen den Standorten) sind geplant.
 - Einrichtung im Setup-Assistenten (`server/setup.sh` → *c) Cluster einrichten*) oder direkt mit
   `server/cluster/rimperio-cluster.sh setup`.
+## v0.24.4 (2026-12-12) – Sicherheit: python-jose durch PyJWT ersetzt
+
+- **Kritische Lücke geschlossen (CVE-2026-85394, GHSA-3qf3-8w2g-rqmx):** In python-jose bis 3.5.0 lässt sich der Schutz
+  gegen Algorithmus-Verwechslung mit DER-kodierten öffentlichen Schlüsseln umgehen. Eine korrigierte Fassung gibt es
+  nicht. RIMPERIO nutzt jetzt **PyJWT 2.15.1** für Sitzungen, Einmal-Zugänge und die Prüfung der ID-Tokens bei der
+  Anmeldung über Microsoft 365 / Entra ID.
+- **ID-Tokens:** Der Schlüssel des Anbieters wird fest an das zugelassene (asymmetrische) Verfahren gebunden. Ein mit
+  HMAC über den öffentlichen Schlüssel „unterschriebenes“ Token wird abgelehnt. 60 Sekunden Spielraum für abweichende Uhren.
+- Bestehende Sitzungen bleiben gültig (gleiches Verfahren HS256, gleiches Geheimnis).
+
 ## v0.24.3 (2026-12-11) – Windows-Agent: „Zugriff verweigert“ auf agent.json
 
 - **Gesperrte `agent.json` wird repariert:** Brach die Einrichtung mit `open C:\ProgramData\RIMPERIO\agent.json:
