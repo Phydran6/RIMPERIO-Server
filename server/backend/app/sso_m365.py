@@ -43,9 +43,9 @@ from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
 import httpx
-from jose import jwt
 
-from .mail_m365 import CLI_CLIENT_ID, GRAPH_APP_ID, LOGIN, GraphError, _graph, _json, _retry
+from .mail_m365 import (CLI_CLIENT_ID, GRAPH_APP_ID, LOGIN, GraphError, _graph, _json, _retry,
+                        unverified_claims)
 
 logger = logging.getLogger("rimperio.sso.m365")
 
@@ -205,7 +205,7 @@ async def _provision(flow: dict, admin_token: str) -> None:
     created_app: Optional[dict] = None
     headers = {"Authorization": f"Bearer {admin_token}"}
     try:
-        tenant_id = jwt.get_unverified_claims(admin_token).get("tid", "")
+        tenant_id = unverified_claims(admin_token).get("tid", "")
         async with httpx.AsyncClient(timeout=30, headers=headers) as client:
             me = await _graph(client, "GET", "/me?$select=id,displayName,userPrincipalName,mail")
             admin_upn = me.get("userPrincipalName") or me.get("mail") or "?"

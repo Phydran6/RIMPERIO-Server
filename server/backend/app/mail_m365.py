@@ -50,11 +50,20 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlparse
 
 import httpx
-from jose import jwt
+import jwt
 
 from .config import settings
 
 logger = logging.getLogger("rimperio.mail.m365")
+
+
+def unverified_claims(token: str) -> dict:
+    """Inhalt eines Microsoft-Tokens lesen, ohne die Unterschrift zu pruefen.
+
+    Nur fuer Angaben (tid, roles) aus Tokens, die RIMPERIO gerade selbst von
+    Microsoft geholt hat - nie fuer eine Anmeldung.
+    """
+    return jwt.decode(token, options={"verify_signature": False})
 
 LOGIN = "https://login.microsoftonline.com"
 GRAPH = "https://graph.microsoft.com/v1.0"
@@ -237,7 +246,7 @@ async def _provision(flow: dict, admin_token: str) -> None:
     current_step = "login"
     created_app: Optional[dict] = None
     try:
-        claims = jwt.get_unverified_claims(admin_token)
+        claims = unverified_claims(admin_token)
         tenant_id = claims.get("tid", "")
         headers = {"Authorization": f"Bearer {admin_token}"}
         async with httpx.AsyncClient(timeout=30, headers=headers) as client:
@@ -365,7 +374,7 @@ async def _provision(flow: dict, admin_token: str) -> None:
         while time.time() < deadline:
             try:
                 token = await _app_token(cfg, force=True)
-                if "Mail.Send" in (jwt.get_unverified_claims(token).get("roles") or []):
+                if "Mail.Send" in (unverified_claims(token).get("roles") or []):
                     ready = True
                     break
             except Exception:                                       # noch nicht so weit
@@ -488,7 +497,7 @@ async def _app_token(config: dict, force: bool = False) -> str:
 async def verify(config: dict) -> dict:
     """Holt ein Token und prueft, ob Mail.Send darin steht."""
     token = await _app_token(config, force=True)
-    roles = jwt.get_unverified_claims(token).get("roles") or []
+    roles = unverified_claims(token).get("roles") or []
     if "Mail.Send" not in roles:
         raise RuntimeError("Die App darf noch keine Mails senden — das Anwendungsrecht "
                            "Mail.Send fehlt oder hat keine Admin-Zustimmung. Direkt nach "
