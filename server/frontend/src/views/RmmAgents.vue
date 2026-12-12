@@ -204,11 +204,11 @@
       <div class="rmm-table-wrap">
         <table class="table table-clickable">
           <thead>
-            <tr><th></th><th>Rechner</th><th>Standort</th><th>System</th><th>Agent</th><th>CPU</th><th>RAM</th><th>Platte</th><th>Zuletzt</th></tr>
+            <tr><th></th><th>Rechner</th><th>Standort</th><th>System</th><th>Agent</th><th>CPU</th><th>RAM</th><th>Platte</th><th>RAID</th><th>Zuletzt</th></tr>
           </thead>
           <tbody>
             <tr v-if="!shown.length">
-              <td colspan="9" class="rmm-muted" style="text-align:center; padding: 2rem">
+              <td colspan="10" class="rmm-muted" style="text-align:center; padding: 2rem">
                 {{ loading ? 'Lade …' : 'Noch keine Rechner. Über „Agent hinzufügen“ den ersten anbinden.' }}
               </td>
             </tr>
@@ -230,6 +230,12 @@
               <td :class="loadClass(a.last_cpu)">{{ fmtPct(a.last_cpu) }}</td>
               <td :class="loadClass(a.last_mem)">{{ fmtPct(a.last_mem) }}</td>
               <td :class="loadClass(a.last_disk)">{{ fmtPct(a.last_disk) }}</td>
+              <td>
+                <span v-if="a.raid && a.raid.state" class="badge" :class="RAID_BADGE[a.raid.state]"
+                      :title="`${a.raid.arrays} Verbund/Verbünde`">{{ RAID_LABEL[a.raid.state] }}</span>
+                <span v-else-if="a.raid && a.raid.unmonitored" class="badge badge-danger" title="RAID-Controller ohne Werkzeug">nicht überwacht</span>
+                <span v-else class="rmm-muted">–</span>
+              </td>
               <td :title="fmtTime(a.last_seen)">{{ fmtAgo(a.last_seen) }}</td>
             </tr>
           </tbody>
@@ -243,7 +249,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useAuthStore, tenantHeaders } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
-import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL, powerDot, powerLabel } from '../utils/rmm'
+import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL, powerDot, powerLabel, RAID_BADGE, RAID_LABEL } from '../utils/rmm'
 
 const auth = useAuthStore()
 const agents = ref([])

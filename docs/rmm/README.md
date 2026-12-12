@@ -5,7 +5,7 @@ Rechner mit RIMPERIO-Agent aus der Ferne überwachen und steuern. In der Oberfl�
 
 ← [Dokumentation](../README.md) · [Agent](../../agent/README.md) · [Installer & Signatur](../../agent/installer/README.md)
 · [Patchmanagement](patching.md) · [SNMP](snmp.md) · [NAS & Raspberry Pi](nas.md) · [FRITZ!Box](fritzbox.md)
-· [Provider-Check](provider-check.md)
+· [Provider-Check](provider-check.md) · [RAID & Quittieren](raid.md)
 · [Agent per Active Directory (GPO)](active-directory.md)
 
 ## Ein Gerät, eine Zeile
@@ -47,7 +47,8 @@ SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.
 | **Update-Quellen** | Sicherheitsmeldungen, bekannte Probleme, Release-Notizen, eigene RSS-Feeds, Websuche |
 | **Proxmox VE** (unter *Geräte*) | Hosts & Gäste: Proxmox-Hosts, Zuordnung Rechner ↔ VM, offene Sicherungen. Knoten patchen & Konsole: Updates der Knoten, rollierender Patch-Lauf (Knoten für Knoten, Neustart nach neuem Kernel, Quorum-Prüfung) von Hand oder im Wartungsfenster je Host, Shell |
 | **SNMP-Geräte** | Netzwerkgeräte ohne Agent überwachen — siehe [SNMP](snmp.md) |
-| **Rechner-Alarme** | Offline, Schwelle überschritten, Check fehlgeschlagen; Schwellen einstellen |
+| **Alarme** | RAID, Offline, Schwelle überschritten, Check fehlgeschlagen, SNMP – **quittierbar** (wer, wann, Notiz), Erinnerung an unquittierte kritische Alarme; Schwellen einstellen – siehe [RAID & Quittieren](raid.md) |
+| **RAID** | Alle RAID-Verbünde aller Rechner: Hardware-Controller (Dell PERC, MegaRAID, HPE Smart Array, Adaptec), mdadm, ZFS, Btrfs, Windows-Speicherplätze und -Spiegel; Controller ohne Werkzeug als „nicht überwacht“ – siehe [RAID & Quittieren](raid.md) |
 
 Lesen darf jeder angemeldete Benutzer, **Eingriffe nur Administratoren**. Jeder Eingriff
 (Befehl, Skript, Patch, Änderung) steht im **Systemtagebuch** (Kategorie `rmm`).
@@ -56,7 +57,7 @@ Lesen darf jeder angemeldete Benutzer, **Eingriffe nur Administratoren**. Jeder 
 
 Alarme gehen über dasselbe Meldesystem wie alles andere: *Benachrichtigungen* (Mail,
 Telegram, Webhook/n8n). Je Art ein- und ausschaltbar: *Rechner offline*, *über Schwelle*,
-*Check fehlgeschlagen*, *Updates verfügbar*, *Freigabe nötig*, *Patch-Lauf fehlgeschlagen/
+*Check fehlgeschlagen*, *RAID defekt oder eingeschränkt*, *Updates verfügbar*, *Freigabe nötig*, *Patch-Lauf fehlgeschlagen/
 erfolgreich*, *Agent-Update fehlgeschlagen*, *SNMP-Gerät meldet ein Problem*; bei Behebung kommt eine Entwarnung.
 Freigaben und Fehlschläge stehen zusätzlich im **Eingang** (Glocke oben rechts, App). Jede Meldung nennt ihr
 Ziel (`target`: Rechner, NAS, FRITZ!Box, Patch-Lauf …) – in der App führt Antippen direkt dorthin.

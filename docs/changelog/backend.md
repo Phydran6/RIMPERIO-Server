@@ -2,6 +2,31 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.25.0 — RAID-Überwachung, quittierbare Alarme
+
+### Added
+- **`app/raid.py`:** wertet den RAID-Bericht des Agents aus (`evaluate`): kritisch bei `failed`/`degraded` und bei
+  verschwundenen Verbünden (nur wenn die Quelle gelesen wurde), Warnung bei `rebuilding`/`unknown` und für Controller
+  ohne Werkzeug (`raid-gap:…`). `ingest` setzt/entwarnt Alarme (Art `raid:<quelle>:<name>`, höchstens 128 Zeichen),
+  `forget` vergisst einen bewusst entfernten Verbund. Gespeichert in `agents.raid` (Bericht, bekannte Verbünde,
+  Kurzfassung) und `agents.raid_at`.
+- **Check-in:** Feld `raid` (höchstens 512 KB), Fehler bei der Auswertung brechen den Check-in nicht ab.
+- **Quittieren:** `rmm_alerts` bekommt `acknowledged_at`, `acknowledged_by`, `ack_note`, `updated_at`, `notified_at`,
+  `resolved_by`, `detail`; `kind` wird `VARCHAR(128)`. `rmm.raise_alert`: bei höherer Schwere Quittung zurücksetzen und
+  „Verschlechtert: …“ melden. `rmm.is_open`, `rmm.acknowledge`, `rmm.reminder_due`, `rmm.remind_unacknowledged`
+  (im Offline-Wächter, Schwelle `remind_hours`, Vorgabe 12, 0 = aus). SNMP-Alarme (`snmpmon._alert`) ebenso.
+- **API:** `GET /api/rmm/alerts?state=open|unacknowledged|acknowledged|resolved|all&agent_uid=&category=` (alt:
+  `active=`), `GET /api/rmm/alerts/counts`, `POST /api/rmm/alerts/{id}/ack|unack`, `POST /api/rmm/alerts/ack`
+  (ids oder `all_open`), `POST /api/rmm/alerts/{id}/resolve` schließt mit Quittung und vergisst ggf. den Verbund,
+  `GET /api/rmm/agents/{uid}/raid`, `GET /api/rmm/raid`. `/summary` liefert `alerts_unacknowledged`, `raid_problems`;
+  `agent_public` die RAID-Kurzfassung.
+- **Meldeart `rmm_raid`** („RAID defekt oder eingeschränkt“), ab Werk an, App-Kategorie `rmm`.
+- **App-Fähigkeit `rmm-alerts`.**
+
+### Tests
+- `tests/test_raid_alerts.py`: Zustände → Schwere, Fortschritt, verschwundene Verbünde, Quelle nicht gelesen,
+  Controller ohne Werkzeug, Länge der Art, Kurzfassung, Vergessen, offen/quittiert, Erinnerungen, Kategorien.
+
 ## 0.24.4 — PyJWT statt python-jose
 
 ### Security

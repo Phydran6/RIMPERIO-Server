@@ -11,6 +11,28 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.25.0 (2026-12-12) – RAID-Überwachung und quittierbare Alarme
+
+- **RAID-Überwachung:** Der Agent prüft alle 5 Minuten jeden RAID-Verbund und meldet ihn mit dem Check-in:
+  Hardware-Controller (Dell PERC über perccli, Broadcom/LSI MegaRAID über storcli oder MegaCli, Dell OpenManage,
+  HPE Smart Array über ssacli, Adaptec/Microchip über arcconf), Linux-Software-RAID (mdadm), ZFS, Btrfs sowie
+  Windows-Speicherplätze und gespiegelte Datenträger. **Ausgefallen oder eingeschränkt → kritischer Alarm**,
+  Wiederaufbau → Warnung mit Fortschritt, wieder in Ordnung → Entwarnung. Ein Verbund, der plötzlich fehlt, meldet
+  sich als „nicht mehr gefunden“.
+- **Kein blinder Fleck:** Steckt ein RAID-Controller im Rechner, aber das Werkzeug fehlt, warnt RIMPERIO
+  („wird nicht überwacht“) und nennt das Werkzeug.
+- **Alarme quittieren:** „Gesehen, wird erledigt“ mit Name, Zeitpunkt und Notiz. Einzeln, ausgewählt oder alle
+  offenen auf einmal, in der Oberfläche (*Überwachung → Alarme*, je Rechner *Meldungen*) und in der App. Quittierte
+  Alarme bleiben sichtbar, bis der Zustand behoben ist, erinnern aber nicht mehr. Unquittierte kritische Alarme
+  erinnern alle 12 h (einstellbar). Wird ein Alarm schlimmer, ist die Quittung hinfällig. Ein kritischer Alarm, der sich
+  von selbst erledigt, bleibt offen, bis ihn jemand quittiert.
+- **Neue Seite RAID** (*Überwachung → RAID*) mit allen Verbünden aller Rechner, Platten und Wiederaufbau.
+  Rechnerliste und Detailseite zeigen den RAID-Zustand.
+- **Neue Meldeart** „RAID defekt oder eingeschränkt“ (Mail, Telegram, Webhook/n8n, App), ab Werk an.
+- **Linux-Server mit Hardware-RAID:** den Agent-Installer einmal erneut ausführen. Das Hilfsskript bekommt die
+  nur lesenden Aufgaben `storage-report` und `hw-report`, das Agent-Update tauscht nur das Programm.
+  Siehe [RAID & Quittieren](../rmm/raid.md).
+
 ## v0.24.4 (2026-12-12) – Sicherheit: python-jose durch PyJWT ersetzt
 
 - **Kritische Lücke geschlossen (CVE-2026-85394, GHSA-3qf3-8w2g-rqmx):** In python-jose bis 3.5.0 lässt sich der Schutz

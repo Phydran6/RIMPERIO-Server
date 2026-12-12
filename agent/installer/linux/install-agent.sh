@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.11.15.00.00
+# Version:      2026.12.12.12.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -23,7 +23,9 @@
 #                   sudo genau das Hilfsskript: Paketlisten auffrischen, die
 #                   freigegebenen Updates einspielen, Neustart, Deinstallation
 #                   und das Agent-Update (geprüfter Download der neuen Version
-#                   aus dem Release, Austausch, Dienst-Neustart).
+#                   aus dem Release, Austausch, Dienst-Neustart). Dazu nur
+#                   lesend: RAID-Zustand der Hardware-Controller
+#                   (storage-report) und Hardware-Angaben (hw-report).
 #                   Das Skript prüft jede Angabe selbst. "full" erlaubt
 #                   zusätzlich sudo für Befehle aus der Oberfläche, "none" gar
 #                   nichts (dann keine Updates und kein Neustart aus der Ferne).
@@ -440,6 +442,12 @@ write_helper() {
 #   backup-tar [--exclude=MUSTER …] PFAD …
 #                           Ordner als tar.gz auf die Standardausgabe (für Backup-
 #                           Aufträge; nur absolute, vorhandene Pfade, kein ..)
+#   storage-report          RAID-Zustand der Hardware-Controller (storcli, perccli,
+#                           MegaCli, omreport, ssacli, arcconf) und zpool status -
+#                           nur lesend, feste Aufrufe, keine Angaben
+#   hw-report               Hardware-Angaben, die root brauchen: dmidecode (BIOS,
+#                           System, Mainboard, CPU, RAM-Module) und SMART aller
+#                           Platten (smartctl -a -j) - nur lesend, keine Angaben
 #   version
 # Paketnamen werden geprüft: nur Buchstaben, Ziffern und . _ : + ~ -, keine
 # Pfade, keine Paketdateien. Aus der Umgebung des Aufrufers zählt nichts.
@@ -674,8 +682,75 @@ cmd_backup_tar() {
     tar -czf - --ignore-failed-read --warning=no-file-changed ${args[@]+"${args[@]}"} -- "${paths[@]}"
 }
 
+# Werkzeug suchen: absolute Pfade direkt, sonst im PATH.
+find_tool() {
+    local c
+    for c in "$@"; do
+        if [[ "$c" == /* ]]; then
+            [ -x "$c" ] && { echo "$c"; return 0; }
+        else
+            command -v "$c" 2>/dev/null && return 0
+        fi
+    done
+    return 1
+}
+
+# Nur lesen: RAID-Zustand für den Agent (raid_linux.go). Abschnitte mit
+# "@@SECTION name", Aufrufe fest verdrahtet.
+cmd_storage_report() {
+    [ $# -eq 0 ] || die "storage-report erwartet keine Angaben"
+    local t n i
+    if t="$(find_tool storcli64 storcli /opt/MegaRAID/storcli/storcli64 /opt/MegaRAID/storcli/storcli)"; then
+        echo "@@SECTION storcli"; timeout 90 "$t" /call show J 2>/dev/null || true
+    fi
+    if t="$(find_tool perccli64 perccli /opt/MegaRAID/perccli/perccli64 /opt/MegaRAID/perccli/perccli)"; then
+        echo "@@SECTION perccli"; timeout 90 "$t" /call show J 2>/dev/null || true
+    fi
+    if t="$(find_tool MegaCli64 megacli MegaCli /opt/MegaRAID/MegaCli/MegaCli64 /opt/MegaRAID/MegaCli/MegaCli)"; then
+        echo "@@SECTION megacli"; timeout 90 "$t" -LDInfo -Lall -aALL -NoLog 2>/dev/null || true
+    fi
+    if t="$(find_tool omreport /opt/dell/srvadmin/bin/omreport)"; then
+        echo "@@SECTION omreport"; timeout 90 "$t" storage vdisk 2>/dev/null || true
+    fi
+    if t="$(find_tool ssacli hpssacli hpacucli /opt/smartstorageadmin/ssacli/bin/ssacli)"; then
+        echo "@@SECTION ssacli"; timeout 90 "$t" ctrl all show config 2>/dev/null || true
+    fi
+    if t="$(find_tool arcconf /usr/Arcconf/arcconf /usr/sbin/arcconf)"; then
+        echo "@@SECTION arcconf"
+        n="$(timeout 60 "$t" LIST 2>/dev/null | sed -n 's/.*Controllers found: *\([0-9]*\).*/\1/p' | head -n1)"
+        for ((i=1; i<=${n:-0} && i<=8; i++)); do
+            echo "@@CONTROLLER $i"; timeout 90 "$t" GETCONFIG "$i" LD 2>/dev/null || true
+        done
+    fi
+    if command -v zpool >/dev/null 2>&1; then
+        echo "@@SECTION zpool"; timeout 60 zpool status 2>/dev/null || true
+    fi
+}
+
+# Nur lesen: Hardware-Angaben für die Inventur (DMI, SMART).
+cmd_hw_report() {
+    [ $# -eq 0 ] || die "hw-report erwartet keine Angaben"
+    local dev typ rest count=0
+    if command -v dmidecode >/dev/null 2>&1; then
+        echo "@@SECTION dmidecode"; timeout 60 dmidecode -t 0,1,2,3,4,16,17 2>/dev/null || true
+    fi
+    if command -v smartctl >/dev/null 2>&1; then
+        while read -r dev _ typ rest; do
+            [[ "$dev" =~ ^/dev/[A-Za-z0-9/_-]{1,64}$ ]] || continue
+            [[ "$typ" =~ ^[a-z0-9,+_-]{1,32}$ ]] || typ=auto
+            count=$((count + 1)); [ "$count" -le 64 ] || break
+            echo "@@SECTION smart $dev $typ"
+            timeout 60 smartctl -a -j -d "$typ" "$dev" 2>/dev/null || true
+        done < <(timeout 60 smartctl --scan 2>/dev/null)
+    fi
+}
+
 # Jede Aufgabe steht im Journal (journalctl -t rimperio-helper) - auch abgelehnte.
-logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: $*" 2>/dev/null || true
+# Die regelmäßigen, nur lesenden Abfragen nicht: sie kämen alle paar Minuten.
+case "${1:-}" in
+    storage-report|hw-report|version) ;;
+    *) logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: $*" 2>/dev/null || true ;;
+esac
 
 case "${1:-}" in
     pkg-refresh) shift; cmd_pkg_refresh "$@" ;;
@@ -684,8 +759,10 @@ case "${1:-}" in
     uninstall)   shift; cmd_uninstall "$@" ;;
     agent-update) shift; cmd_agent_update "$@" ;;
     backup-tar)  shift; cmd_backup_tar "$@" ;;
+    storage-report) shift; cmd_storage_report "$@" ;;
+    hw-report)   shift; cmd_hw_report "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, version" ;;
 esac
 HELPER
     } > "$tmp"

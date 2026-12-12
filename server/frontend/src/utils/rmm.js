@@ -197,3 +197,13 @@ export const OFFLINE_ALERT_OPTIONS = [
   { value: 'server', label: 'Server – soll immer laufen' },
   { value: 'never', label: 'Nie melden' },
 ]
+
+// RAID-Zustände (app/raid.py, agent raid.go)
+export const RAID_BADGE = {
+  ok: 'badge-success', checking: 'badge-primary', rebuilding: 'badge-warning',
+  degraded: 'badge-danger', failed: 'badge-danger', unknown: 'badge-neutral', missing: 'badge-danger',
+}
+export const RAID_LABEL = {
+  ok: 'in Ordnung', checking: 'Prüflauf', rebuilding: 'Wiederaufbau',
+  degraded: 'eingeschränkt', failed: 'ausgefallen', unknown: 'unbekannt', missing: 'verschwunden',
+}

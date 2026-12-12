@@ -96,6 +96,12 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "CPU, Arbeitsspeicher oder Platte über der eingestellten Schwelle.",
         "default": False,
     },
+    "rmm_raid": {
+        "label": "RAID defekt oder eingeschränkt",
+        "hint": "Ein RAID-Verbund (Hardware-Controller, mdadm, ZFS, Btrfs, Windows) ist ausgefallen, "
+                "läuft ohne volle Redundanz, wird neu aufgebaut oder ein Controller wird nicht überwacht.",
+        "default": True,
+    },
     "rmm_check": {
         "label": "Check fehlgeschlagen",
         "hint": "Eine Prüfung (Dienst, Port, Ping, Skript …) meldet einen Fehler.",
@@ -573,7 +579,7 @@ async def dispatch(event: str, title: str, text: str, level: str = "warning",
 
 
 _APP_CATEGORY = {
-    "rmm_offline": "rmm", "rmm_threshold": "rmm", "rmm_check": "rmm", "rmm_patches": "patch",
+    "rmm_offline": "rmm", "rmm_threshold": "rmm", "rmm_check": "rmm", "rmm_raid": "rmm", "rmm_patches": "patch",
     "patch_approval": "patch", "patch_failed": "patch", "patch_done": "patch",
     "agent_update_failed": "rmm", "snmp_alert": "snmp", "agent_offline": "rmm", "log_critical": "logs", "log_error": "logs",
     "update_available": "system", "db_down": "system", "disk": "system", "silence": "system",
