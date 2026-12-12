@@ -82,6 +82,8 @@ CAPABILITIES = [
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
     "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
+    "rmm-alerts",        # /api/rmm/alerts?state=open, .../{id}/ack, /unack, /resolve, /alerts/ack;
+                         # RAID je Rechner: /api/rmm/agents/{uid}/raid, Uebersicht /api/rmm/raid
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
     "ai-connect",        # ab 0.17.0: KI aus der App einrichten (Admin) - GET/PUT /api/ai/config,

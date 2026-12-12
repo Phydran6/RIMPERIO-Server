@@ -417,11 +417,24 @@ def evaluate(raw: dict, templates: List[dict], overrides: dict, state: dict,
 async def _alert(db: AsyncSession, device: SnmpDevice, kind: str, severity: str, message: str) -> None:
     existing = (await db.execute(select(RmmAlert).where(
         RmmAlert.agent_id.is_(None), RmmAlert.kind == kind, RmmAlert.active.is_(True)))).scalar_one_or_none()
+    now = datetime.utcnow()
     if existing is not None:
+        worse = (severity == "critical" and existing.severity != "critical")
+        if existing.message != message[:512] or existing.severity != severity:
+            existing.updated_at = now
         existing.message, existing.severity = message[:512], severity
+        if worse:
+            # Schlimmer geworden: Quittung hinfällig, neu melden
+            existing.acknowledged_at = existing.acknowledged_by = existing.ack_note = None
+            existing.notified_at = now
+            alerts.forget(f"snmp:{device.id}:{kind}")
+            await alerts.dispatch("snmp_alert", f"RIMPERIO: {device.name}", f"Verschlechtert: {message}",
+                                  level="critical", key=f"snmp:{device.id}:{kind}",
+                                  detail={"device_id": device.id, "host": device.host, "kind": kind,
+                                          "link": f"/rmm/snmp/{device.id}"})
         return
     db.add(RmmAlert(agent_id=None, kind=kind, subject=device.name,
-                    severity=severity, message=message[:512]))
+                    severity=severity, message=message[:512], notified_at=now, updated_at=now))
     await alerts.dispatch("snmp_alert", f"RIMPERIO: {device.name}", message,
                           level="critical" if severity == "critical" else "warning",
                           key=f"snmp:{device.id}:{kind}",
