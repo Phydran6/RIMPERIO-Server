@@ -207,6 +207,11 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Ein Update steht bereit.",
         "default": True,
     },
+    "cluster_failover": {
+        "label": "Cluster: Backup übernimmt",
+        "hint": "Einmal je Übernahme, wenn der zweite Knoten aktiv wird - nicht bei jedem Neustart.",
+        "default": True,
+    },
     "license": {
         "label": "Lizenz",
         "hint": "Kontingent erschöpft (Gerät über Kontingent), Lizenz läuft ab oder ist nicht mehr gültig.",
@@ -582,7 +587,7 @@ _APP_CATEGORY = {
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
     "fritzbox_confirm": "fritzbox", "provider_fault": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
-    "vault_locked": "system",
+    "vault_locked": "system", "cluster_failover": "system",
 }
 
 

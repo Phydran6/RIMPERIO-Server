@@ -2,6 +2,37 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.26.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
+
+### Added
+- **`PUT /api/cluster/failback`** (`on`/`off`/`now`, Admins, Systemtagebuch); Bitte `failback` an den Hostdienst.
+- **`cluster.agent_endpoints`:** Adressen beider Knoten (Knoten 1 zuerst, im Netzmodus `dns` die öffentlichen); der Agent-Check-in (`routes/rmm.py`) liefert sie als `cluster.nodes`.
+- **Meldungen je Art:** `takeover`, `failback`, `switchover` mit eigenem Text und eigener 30-min-Sperre; gespeichert als `{"sent": {art: zeit}}`, das alte Format (`sent_at`) wird weiter gelesen. Tagebuch `cluster.<art>`.
+- **`main.adopt_initial_backup_key`:** übernimmt `RIMPERIO_BACKUP_KEY_INITIAL` (aus `install.sh`, einmal angezeigt) als Backup-Schlüssel des Servers, wenn noch keiner existiert.
+- Tests: `tests/test_backup_rules.py`, Ergänzungen in `tests/test_cluster.py`.
+
+### Changed
+- **`updater.start_run`:** im Cluster löst *Aktualisieren* das rollierende Update aus (`rolling-update`, nur Tag oder Commit); *Zurückrollen* ist im Cluster gesperrt.
+- **`cluster.write_request`:** Werte je Bitte fest geprüft (`sync-mode`, `failback`, `rolling-update`).
+- **`backup.compare_versions`:** andere Hauptversion → gesperrt; neuere Sicherung → gesperrt; Zeitstempel-Versionen gelten als älter.
+- **`backup.restore_backup`:** gesperrt ist gesperrt – `force_version_mismatch` bleibt nur aus Kompatibilität und wirkt nicht mehr.
+- **`backup.create_backup`:** ohne Passwort verschlüsselt mit dem Backup-Schlüssel des Servers (`key_hint: backup_key`) – unverschlüsselte Sicherungen werden nicht mehr angelegt; Backup-Aufträge ohne „Verschlüsseln“ ebenso.
+- **`backupjobs.default_key`:** optional vorgegebenes Passwort.
+
+## 0.25.0 — Cluster aus zwei Knoten
+
+### Added
+- **`app/cluster.py`:** Leader = eigene Datenbank ist Primary (`pg_is_in_recovery()` über `RIMPERIO_CLUSTER_LOCAL_DB`, 1,5 s zwischengespeichert). `leader_watch` startet die Hintergrundaufgaben erst auf dem Leader und beendet den Prozess (SIGTERM, Docker startet neu), wenn der Knoten ~9 s nicht mehr Leader ist – nichts läuft doppelt. `read_state` liest `state.json` des Hostdienstes.
+- **Caddy-Umbau** (`transform_caddyfile`, eingehängt in `caddy_admin.enforce_admin`, nur mit `RIMPERIO_CLUSTER=true`): `/api/*` zum Leader (`backend:8000` und `cluster-peer:18000`, `lb_policy first`, Health-Check `/api/cluster/leader`, `lb_try_duration 20s`), `/api/agents/ingest`, `/api/health`, `/api/cluster/leader` lokal; Prüfport `:8099` nur mit den zwei Prüfpfaden; PROXY-Protokoll nur von den Knoten-IPs, der Cluster-IP und dem Docker-Gateway (`trusted_sources`). Idempotent; ergänzt einen vorhandenen `servers`-Block.
+- **Einmalige Meldung bei Übernahme** (`_notify_takeover`): neues Ereignis `cluster_failover`; gemerkt in der Einstellung `cluster_takeover_notified` (repliziert), höchstens eine Meldung je 30 min, weitere nur im Systemtagebuch (`cluster.takeover`).
+- **`routes/cluster.py`:** `GET /api/cluster/leader` (ohne Anmeldung, 200/503, ohne Einzelheiten), `GET /api/cluster/status`, `POST /api/cluster/sync`, `PUT /api/cluster/sync-mode` (Admins; legen nur feste Bitten `requests/*.req` für den Hostdienst ab).
+- Tests: `tests/test_cluster.py`.
+
+### Changed
+- **`main.start_background_tasks`:** im Cluster über `cluster.leader_watch`; dort läuft auch `caddy.watch_caddy` (die Caddy-Config hängt an den Knoten-Adressen).
+- **`routes/caddy.py`:** im Cluster ohne gespeicherte Config die Grundkonfiguration laden (Leader-Routing und Prüfport auch ohne eigene Einstellungen).
+- **`config.database_is_external`:** im Cluster `False` (Liste aus eigenem Container und Partner-Tunnel).
+- **`POST /api/database/switch`:** im Cluster `409` – der Umzug würde den Cluster auflösen.
 ## 0.24.4 — PyJWT statt python-jose
 
 ### Security

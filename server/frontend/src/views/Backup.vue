@@ -48,7 +48,7 @@
           </div>
           <div>
             <label class="label">
-              <input v-model="form.encrypt" type="checkbox" class="mr-2" :disabled="needsPass">
+              <input v-model="form.encrypt" type="checkbox" class="mr-2">
               {{ t('backup.encrypt') }}
             </label>
             <input
@@ -60,7 +60,7 @@
               :placeholder="t('backup.passphrase')"
             >
             <p class="hint mt-1">{{ t('backup.encryptHint') }}</p>
-            <p v-if="needsPass" class="hint mt-1">{{ t('backup.sensitiveNeedsPass') }}</p>
+            <p v-if="!form.encrypt" class="hint mt-1">{{ t('backup.sensitiveServerKey') }}</p>
           </div>
         </div>
 
@@ -210,10 +210,6 @@
               <p v-if="restoreTarget.key_hint === 'backup_key'" class="hint mt-1">{{ t('backup.serverKeyRestore') }}</p>
             </div>
 
-            <label v-if="restoreTarget.compatibility?.level === 'blocking'" class="choice is-danger">
-              <input v-model="forceVersion" type="checkbox">
-              <span>{{ t('backup.forceVersion') }}</span>
-            </label>
 
             <p v-if="restoreError" class="alert alert-danger">{{ restoreError }}</p>
           </div>
@@ -241,7 +237,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
@@ -264,15 +260,12 @@ const storage = ref(null)
 const form = ref({ scopes: [], note: '', encrypt: false, passphrase: '' })
 
 // Sensible Bereiche nur verschluesselt (Backend lehnt sonst mit 400 ab).
-const needsPass = computed(() => scopes.value.some(s => s.sensitive && form.value.scopes.includes(s.id)))
-const passMissing = computed(() => (needsPass.value || form.value.encrypt) && (form.value.passphrase || '').length < 8)
-watch(needsPass, (v) => { if (v) form.value.encrypt = true }, { immediate: true })
+const passMissing = computed(() => form.value.encrypt && (form.value.passphrase || '').length < 8)
 
 const restoreTarget = ref(null)
 const restoreScopes = ref([])
 const restoreMode = ref('replace')
 const restorePassphrase = ref('')
-const forceVersion = ref(false)
 const restoreError = ref('')
 const promptOpen = ref(false)
 
@@ -324,7 +317,7 @@ function compatAlert(level) {
 }
 
 function compatLabel(level) {
-  return { ok: '=', info: 'älter', warn: '?', blocking: 'neuer!' }[level] || level
+  return { ok: '=', info: 'älter', warn: '?', blocking: 'gesperrt' }[level] || level
 }
 
 async function download(name) {
@@ -342,7 +335,7 @@ async function download(name) {
 const canRestore = computed(() => {
   if (!restoreTarget.value || !restoreScopes.value.length) return false
   if (restoreTarget.value.encrypted && !restorePassphrase.value) return false
-  if (restoreTarget.value.compatibility?.level === 'blocking' && !forceVersion.value) return false
+  if (restoreTarget.value.compatibility?.level === 'blocking') return false
   return true
 })
 
@@ -436,7 +429,6 @@ async function prune() {
 async function openRestore(item) {
   restoreError.value = ''
   restorePassphrase.value = ''
-  forceVersion.value = false
   restoreMode.value = 'replace'
   try {
     // Erst nachsehen, was drinsteckt - dann entscheiden. Nicht umgekehrt.
@@ -465,7 +457,6 @@ async function runRestore(decision) {
         scopes: restoreScopes.value,
         passphrase: restorePassphrase.value,
         mode: restoreMode.value,
-        force_version_mismatch: forceVersion.value,
         confirm: 'RESTORE',
         backup: decision,
       },

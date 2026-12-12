@@ -1,0 +1,47 @@
+# ---------------------------------------------------------------------------
+# Datei:        server/iso/grub/theme/theme.txt
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.12.15.30.00
+# Beschreibung: GRUB-Theme des RIMPERIO-ISO - ohne Bilder (Groesse), nur Farben
+#               und Schrift aus dem ISO (unicode.pf2).
+# ---------------------------------------------------------------------------
+title-text: "RIMPERIO Appliance"
+title-color: "#60a5fa"
+title-font: "Unifont Regular 16"
+desktop-color: "#0f172a"
+terminal-font: "Unifont Regular 16"
+message-color: "#94a3b8"
+
++ boot_menu {
+    left = 15%
+    top = 25%
+    width = 70%
+    height = 45%
+    item_font = "Unifont Regular 16"
+    item_color = "#cbd5e1"
+    selected_item_color = "#60a5fa"
+    item_height = 28
+    item_spacing = 6
+}
+
++ label {
+    top = 78%
+    left = 15%
+    width = 70%
+    align = "center"
+    id = "__timeout__"
+    text = "Start von der Festplatte in %d Sekunden"
+    color = "#94a3b8"
+    font = "Unifont Regular 16"
+}
+
++ label {
+    top = 84%
+    left = 15%
+    width = 70%
+    align = "center"
+    text = "Installieren und Wiederherstellen loeschen beide Platten der VM."
+    color = "#f59e0b"
+    font = "Unifont Regular 16"
+}

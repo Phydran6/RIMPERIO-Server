@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.27.14.00.00
+# Version:     2026.12.12.15.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Patchmanagement: Versionsvergleich, Update, Rueckfall
 # ==============================================================================
@@ -618,6 +618,32 @@ async def start_run(action: str, database_backup: bool = True,
     """
     if action not in ("apply", "rollback", "refresh"):
         raise ValueError(f"Unbekannte Aktion: {action}")
+
+    # Cluster: kein Update nur auf diesem Knoten - der Hostdienst fuehrt ein
+    # rollierendes Update aus (erst der Standby, dann Wechsel, dann zieht der
+    # andere nach). Ein Rueckfall nur hier wuerde die Knoten auseinanderbringen.
+    from . import cluster
+    if cluster.ENABLED and action in ("apply", "rollback"):
+        if action == "rollback":
+            return {"started": False,
+                    "error": ("Im Cluster gibt es keinen Rückfall nur auf einem Knoten. "
+                              "Auf einen älteren Stand: rimperio-cluster update <Version> "
+                              "auf einem Knoten (rollierend).")}
+        target = (ref or await resolve_target_ref(await load_channel())).strip()
+        try:
+            cluster.write_request("rolling-update", target)
+        except ValueError:
+            return {"started": False,
+                    "error": (f"Im Cluster wird nur auf ein Release oder einen festen Commit "
+                              f"aktualisiert ('{target}' ist keins) - Kanal 'stable' oder "
+                              f"'pinned' wählen.")}
+        except OSError as exc:
+            return {"started": False, "error": f"Cluster-Dienst nicht erreichbar: {exc}"}
+        logger.warning("Rollierendes Cluster-Update auf %s angefordert", target)
+        return {"started": True, "action": action, "unit": "rimperio-cluster",
+                "message": (f"Rollierendes Update auf {target}: zuerst der Standby, dann der "
+                            f"Wechsel, danach zieht der andere Knoten nach. Die Oberfläche "
+                            f"bleibt erreichbar - Verlauf unter RIMPERIO-Server → Cluster.")}
 
     if not hostexec.nsenter_available():
         return {"started": False,

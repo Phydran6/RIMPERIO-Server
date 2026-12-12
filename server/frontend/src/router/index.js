@@ -163,6 +163,13 @@ const routes = [
         component: () => import('../views/Storage.vue'),
         meta: { admin: true }
       },
+      // Zwei Knoten, Cluster-IP, Abgleich (server/cluster, app/cluster.py)
+      {
+        path: 'cluster',
+        name: 'Cluster',
+        component: () => import('../views/Cluster.vue'),
+        meta: { admin: true }
+      },
 
       // --- System ------------------------------------------------------------
       // Alte Adressen, die umgezogen sind

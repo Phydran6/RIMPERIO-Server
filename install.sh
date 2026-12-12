@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.09.10.00.00
+# Version:      2026.12.12.15.30.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -50,7 +50,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.24.4"
+RIMPERIO_VERSION="0.26.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -783,12 +783,14 @@ ensure_env() {
     fi
 
     log_info "Erstelle .env..."
-    local db_password jwt_secret webhook_secret admin_password
+    local db_password jwt_secret webhook_secret admin_password backup_key
     db_password="$(generate_password)"
     # 64 Zeichen: mit diesem Wert unterschreibt der Server jede Sitzung.
     jwt_secret="$(generate_password)$(generate_password)"
     webhook_secret="$(generate_password)"
     admin_password="$(generate_password | head -c 20)"
+    # Schluessel fuer alle Sicherungen: 32 Zeichen, nur Buchstaben und Ziffern.
+    backup_key="$(generate_password)"
 
     # Von Anfang an nur fuer root lesbar: erst schreiben und dann chmod liesse
     # die Geheimnisse einen Moment lang fuer alle Benutzer offen.
@@ -813,6 +815,12 @@ JWT_SECRET=${jwt_secret}
 # Standardpasswort 'admin'. Nach der ersten Anmeldung bitte ändern - und diese
 # Zeile darf dann gerne raus.
 RIMPERIO_ADMIN_INITIAL_PASSWORD=${admin_password}
+
+# Backup-Schlüssel: jede Sicherung wird damit verschlüsselt, ein Restore auf
+# einem neuen Server geht nur mit ihm. Wird beim ersten Start übernommen und
+# liegt danach im Tresor ("RIMPERIO · Backup-Schlüssel"). Sicher notieren -
+# danach darf diese Zeile raus.
+RIMPERIO_BACKUP_KEY_INITIAL=${backup_key}
 
 # --- Patchmanagement ---------------------------------------------------------
 # Der Server sieht selbst nach, ob auf GitHub etwas Neues liegt, und meldet es
@@ -1064,6 +1072,13 @@ print_summary() {
     fi
     echo ""
     echo -e "${YELLOW}Das Startpasswort gilt nur für die erste Anmeldung - danach verlangt RIMPERIO ein eigenes.${NC}"
+    local initial_backup_key=""
+    initial_backup_key="$(grep -E '^RIMPERIO_BACKUP_KEY_INITIAL=' "$INSTALL_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2-)"
+    if [[ -n "$initial_backup_key" ]]; then
+        echo ""
+        echo "Backup-Schlüssel (jetzt sicher notieren - ohne ihn kein Restore auf einem neuen Server):"
+        echo "  ${initial_backup_key}"
+    fi
     echo ""
     if [[ "$name" != "rimperio" ]]; then
         echo "Instanz:         ${name} (Container ${name}-*, Verzeichnis ${INSTALL_DIR})"

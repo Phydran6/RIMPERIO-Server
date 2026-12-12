@@ -3,6 +3,13 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.26.0 — Backup-Schlüssel bei der Installation, Appliance-ISO
+
+### Added
+- **`install.sh`:** erzeugt `RIMPERIO_BACKUP_KEY_INITIAL` (32 Zeichen) und zeigt ihn am Ende zusammen mit dem Startpasswort; `docker-compose.yml` reicht ihn an das Backend.
+- **`server/iso/`:** Appliance-ISO (Autoinstall, Bootmenü, `rimperio-appliance`, Web-Assistent, Build- und Testskript); `.github/workflows/iso-release.yml`, von `auto-release.yml` auf jedem neuen Tag gestartet.
+- **`server/cluster/rimperio-cluster.sh`:** Netzmodus `dns`, Beitrittsblock, Failback, Split-Brain-Abgleich, NTP-Pflicht, `init`/`join`/`leave`/`remove-peer`/`dissolve`/`update`/`failback`.
+
 ## 0.17.0 — Mitlaufende Tags, Tugtainer raus
 
 ### Changed

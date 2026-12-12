@@ -529,14 +529,19 @@ def public_target(t: BackupTarget, secret: Optional[StoredSecret] = None) -> dic
 # =============================================================================
 # Schluessel
 # =============================================================================
-async def default_key(db: AsyncSession, create: bool = True) -> Optional[int]:
+async def default_key(db: AsyncSession, create: bool = True, password: str = "") -> Optional[int]:
+    """Id des Backup-Schluessels des Servers; legt ihn bei Bedarf an.
+
+    ``password``: vorgegebener Schluessel (RIMPERIO_BACKUP_KEY_INITIAL aus der
+    Installation, dort einmal angezeigt) statt eines zufaelligen.
+    """
     row = (await db.execute(select(Setting).where(Setting.key == DEFAULT_KEY_SETTING))).scalar_one_or_none()
     sid = (row.value or {}).get("secret_id") if row and isinstance(row.value, dict) else None
     if sid and await db.get(StoredSecret, sid):
         return sid
     if not create:
         return None
-    pw = secrets.token_urlsafe(32)
+    pw = password or secrets.token_urlsafe(32)
     secret = await vault.put(db, secret_id=None, kind="backup_key", name="Backup-Schlüssel", username="rimperio-backup",
                              password=pw, notes="Passwort für alle verschlüsselten RIMPERIO-Sicherungen (Format RIMPBAK1). "
                                                 "Ohne dieses Passwort lassen sich die Sicherungen nicht zurückholen – "
@@ -839,9 +844,8 @@ def _sha256(path: Path) -> str:
 async def _run_rimperio(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     from . import backup as backup_module
     scopes = (job.source or {}).get("scopes") or None
-    if not job.encrypt and backup_module.has_sensitive(scopes or backup_module.DEFAULT_SCOPES):
-        raise BackupError("Dieser Auftrag sichert sensible Bereiche (Benutzer, Token, Zugangsdaten) – dafür muss "
-                          "„Verschlüsseln“ eingeschaltet sein.")
+    # Ohne "Verschluesseln" am Auftrag verschluesselt create_backup die Sicherung
+    # selbst mit dem Backup-Schluessel des Servers - unverschluesselt gibt es nicht.
     _log(run, "Sicherung von RIMPERIO wird erstellt …")
     # Die Zwischendatei verschluesselt gleich danach _store_bytes_or_file (RIMPBAK1)
     # und sie wird im finally geloescht.

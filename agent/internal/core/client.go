@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.02.10.00.00
+// Version:      2026.12.12.15.30.00
 //
 // Beschreibung: Der schmale HTTP-Weg zum Server. Anmeldung (enroll), Check-in
 //               mit Messwerten, Inventur, Ergebnisse, Abmeldung und der
@@ -21,28 +21,49 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type Client struct {
-	BaseURL string
-	Token   string
-	http    *http.Client
+	BaseURL  string
+	Token    string
+	http     *http.Client
+	insecure bool
+
+	// Ausweichziele im Cluster (siehe cluster.go), je Knoten ein Client.
+	nodeMu   sync.Mutex
+	nodeHTTP map[string]*http.Client
 }
 
 func NewClient(baseURL, token string, insecure bool) *Client {
-	tr := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	tr := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		// Kurzer Verbindungsaufbau: antwortet die Cluster-Adresse nicht, soll
+		// der Agent schnell auf einen Knoten ausweichen können.
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}
 	if insecure {
 		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // #nosec G402 — bewusst, nur mit -insecure
 	}
 	return &Client{
-		BaseURL: strings.TrimRight(baseURL, "/"),
-		Token:   token,
-		http:    &http.Client{Timeout: 60 * time.Second, Transport: tr},
+		BaseURL:  strings.TrimRight(baseURL, "/"),
+		Token:    token,
+		http:     &http.Client{Timeout: 60 * time.Second, Transport: tr},
+		insecure: insecure,
 	}
+}
+
+// withTimeout liefert einen Client mit anderer Zeitgrenze (gleiche Ziele).
+func (c *Client) withTimeout(d time.Duration) *Client {
+	hc := *c.http
+	hc.Timeout = d
+	return &Client{BaseURL: c.BaseURL, Token: c.Token, http: &hc, insecure: c.insecure}
 }
 
 // --- Datenformen (Gegenstück zu backend/app/schemas.py) --------------------
@@ -110,6 +131,13 @@ type CheckinResponse struct {
 	Snmp         []SnmpTask       `json:"snmp"`
 	// Logs über den Agent. Fehlt bei älteren Servern — dann bleibt es aus.
 	Logs *LogSettings `json:"logs"`
+	// Cluster: Adressen beider Knoten als Ausweichziele. Fehlt ohne Cluster.
+	Cluster *ClusterInfo `json:"cluster,omitempty"`
+}
+
+// ClusterInfo kommt mit dem Check-in, wenn der Server ein Cluster ist.
+type ClusterInfo struct {
+	Nodes []string `json:"nodes"`
 }
 
 type CommandResult struct {
@@ -142,28 +170,45 @@ func (e *HTTPError) Error() string {
 }
 
 // doJSON schickt body als JSON und liest die Antwort in out (falls != nil).
+// Im Cluster: antwortet die Cluster-Adresse nicht (Netzfehler, kein
+// HTTP-Fehler), geht dieselbe Anfrage der Reihe nach an die Knoten.
 func (c *Client) doJSON(method, path, bearer string, body, out any) error {
-	var reader io.Reader
+	var raw []byte
 	if body != nil {
-		raw, err := json.Marshal(body)
+		var err error
+		if raw, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	var resp *http.Response
+	var lastErr error
+	for _, t := range c.targets() {
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(raw)
+		}
+		req, err := http.NewRequest(method, t.base+path, reader)
 		if err != nil {
 			return err
 		}
-		reader = bytes.NewReader(raw)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "rimperio-agent/"+Version)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if t.node != "" {
+			req.Host = c.hostHeader()
+		}
+		resp, err = c.httpFor(t).Do(req)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		rememberTarget(t)
+		break
 	}
-	req, err := http.NewRequest(method, c.BaseURL+path, reader)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "rimperio-agent/"+Version)
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return err
+	if resp == nil {
+		return lastErr
 	}
 	defer resp.Body.Close()
 
@@ -222,11 +267,7 @@ func (c *Client) SendRelayResults(results []RelayResult) error {
 	if len(results) == 0 {
 		return nil
 	}
-	long := *c
-	hc := *c.http
-	hc.Timeout = 5 * time.Minute
-	long.http = &hc
-	return long.doJSON(http.MethodPost, "/api/rmm/agent/relay-results", c.Token, results, nil)
+	return c.withTimeout(5*time.Minute).doJSON(http.MethodPost, "/api/rmm/agent/relay-results", c.Token, results, nil)
 }
 
 func (c *Client) SendInventory(inv Inventory) error {
@@ -275,11 +316,7 @@ func (c *Client) Unregister() error {
 // ausgeschaltet statt als ausgefallen. Kurze Zeitgrenze: Windows wartet beim
 // Herunterfahren nicht lange, und ein Fehler hier ist kein Beinbruch.
 func (c *Client) Goodbye(reason string) error {
-	short := *c
-	hc := *c.http
-	hc.Timeout = 3 * time.Second
-	short.http = &hc
-	return short.doJSON(http.MethodPost, "/api/rmm/agent/goodbye", c.Token,
+	return c.withTimeout(3*time.Second).doJSON(http.MethodPost, "/api/rmm/agent/goodbye", c.Token,
 		struct {
 			Reason string `json:"reason"`
 		}{reason}, nil)

@@ -2,9 +2,12 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.02.12.10.00
+# Version:      2026.12.12.15.30.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
+#               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
+#               Failover-Entscheidung, Compose-Overlay) und die Skripte des
+#               Appliance-ISO (shellcheck, Plattenauswahl, Web-Assistent).
 #               Branches ohne PR: von Hand über "Run workflow" starten.
 #               Ein neuer Commit im selben PR bricht den alten Lauf ab
 #               (keine Fehlermails für überholte Zwischenstände).
@@ -84,6 +87,17 @@ jobs:
           done
           shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh /tmp/rimperio-helper \
             || { echo "::error title=Installer::shellcheck meldet Fehler (siehe Log)"; exit 1; }
+
+  cluster:
+    # Zwei-Knoten-Cluster (server/cluster) und Appliance-ISO (server/iso):
+    # dieselben Prüfungen wie scripts/check.sh cluster iso.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cluster-Skripte, Failover-Entscheidung, Compose-Overlay
+        run: bash scripts/check.sh cluster
+      - name: ISO-/Appliance-Skripte, Plattenauswahl, Web-Assistent
+        run: bash scripts/check.sh iso
 
   msi:
     # Baut das MSI bei jedem Push mit und spielt Installation und Deinstallation

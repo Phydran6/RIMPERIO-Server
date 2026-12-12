@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.08.02.16.00.00
+# Version:     2026.12.12.14.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Auskunft über die genutzte Datenbank (lokal oder extern)
 # ==============================================================================
@@ -105,7 +105,7 @@ from fastapi import HTTPException, Request  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 from typing import Optional  # noqa: E402
 
-from .. import dbswitch, journal  # noqa: E402
+from .. import cluster, dbswitch, journal  # noqa: E402
 from ..limiter import client_ip as real_client_ip  # noqa: E402
 
 
@@ -132,6 +132,11 @@ async def test_external(data: DbTarget, _admin: User = Depends(get_current_admin
 
 @router.post("/switch", status_code=202)
 async def switch(data: DbSwitch, request: Request, admin: User = Depends(get_current_admin)):
+    if cluster.ENABLED:
+        # Im Cluster repliziert die mitgelieferte Datenbank zum Partner - ein
+        # Umzug wuerde den Cluster stillschweigend aufloesen.
+        raise HTTPException(status_code=409, detail="Im Cluster nicht möglich: erst den Cluster "
+                            "auflösen (rimperio-cluster leave), dann die Datenbank umziehen.")
     if not data.confirm:
         raise HTTPException(status_code=400, detail="Bitte die Umstellung ausdrücklich bestätigen.")
     if data.target:

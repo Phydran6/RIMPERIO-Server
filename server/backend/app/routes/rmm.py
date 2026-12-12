@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, diskguard, gpopackage, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, cluster, diskguard, gpopackage, logingest, patchmgmt, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -459,8 +459,14 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
     await db.commit()
     snmp_tasks = await snmpmon.tasks_for_agent(db, agent)
     logs = rmm.logs_for_agent(agent, await rmm.get_log_shipping(db))
-    return {"interval": rmm.CHECKIN_INTERVAL, "offline_after": th["offline_after"],
-            "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
+    result = {"interval": rmm.CHECKIN_INTERVAL, "offline_after": th["offline_after"],
+              "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
+    # Cluster: beide Knoten als Ausweichziele (der Agent probiert sie der Reihe
+    # nach, wenn die Cluster-Adresse nicht antwortet).
+    nodes = cluster.agent_endpoints()
+    if nodes:
+        result["cluster"] = {"nodes": nodes}
+    return result
 
 
 @agent_router.post("/goodbye")
