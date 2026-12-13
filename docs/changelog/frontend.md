@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.26.0 — Cluster nach Konzept, Sicherung immer verschlüsselt
+## 0.27.0 — Cluster nach Konzept, Sicherung immer verschlüsselt
 
 ### Added
 - **Cluster:** Netzmodus (Cluster-IP oder DNS-Name samt Ziel, TTL, Anbieter; Warnung, wenn der Name falsch zeigt), Knotennummern, eigene Adresse je Netzmodus, Karte *Ausfall und Rückkehr zu Knoten 1* (Failover-Zeit, *Automatisch*/*Aus*, *Jetzt zu Knoten 1 zurück* mit Rückfrage, Stand des Aufholens), Warnung bei fehlender Zeitsynchronisierung oder Abweichung ≥ 2 s, Art des letzten Rollenwechsels.
@@ -10,10 +10,20 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Changed
 - **Sicherung:** „Verschlüsseln“ heißt jetzt *Eigenes Passwort verwenden* – ohne wird mit dem Backup-Schlüssel des Servers verschlüsselt. Die Option *Trotz neuerer Version zurückspielen* entfällt; gesperrte Sicherungen tragen das Zeichen *gesperrt*.
 
-## 0.25.0 — Cluster
+### Grundlage: Cluster
 
 ### Added
 - **RIMPERIO-Server → Cluster** (`views/Cluster.vue`, nur Admins): Gesamtzustand, beide Knoten (eigene Adresse als Link, Cluster-IP, Datenbankrolle, Replikation, Version, Erreichbarkeit), Abgleich *Automatisch*/*Von Hand* und *Jetzt abgleichen*, letzte Übernahme, Ereignisse; ohne Cluster ein Hinweis zur Einrichtung. Lädt alle 10 s neu.
+## 0.25.0 — Alarme quittieren, RAID
+
+### Added
+- **`components/AlertList.vue`:** Alarmliste mit Filter (offen, nicht quittiert, quittiert, erledigt, alle) und Art,
+  Quittieren mit Notiz, Auswahl, „Alle offenen quittieren“, Zurücknehmen, Schließen (Admin).
+- **`components/RaidPanel.vue`**, **`views/RmmRaid.vue`** (*Überwachung → RAID*): Verbünde mit Platten, Wiederaufbau,
+  verschwundene Verbünde, Controller ohne Werkzeug.
+- **`RmmAgentDetail.vue`:** Reiter *Meldungen* und *RAID*, Hinweis im Kopf bei RAID-Problemen.
+- **`RmmAgents.vue`:** Spalte RAID. **`RmmAlerts.vue`:** neue Liste, Schwelle `remind_hours`.
+- **Menü/Dashboard:** Zähler nicht quittierter Alarme und Rechner mit RAID-Problem.
 
 ## 0.24.0 — Zusatzdienste selbst aktualisieren
 

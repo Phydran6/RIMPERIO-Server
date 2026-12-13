@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Proxmox VE: Snapshot bzw. Sicherung vor dem Patchen
+# Beschreibung: RIMPERIO - Proxmox VE: Verbindung (API-Client), Snapshot bzw.
+#               Sicherung vor dem Patchen
 # ==============================================================================
 """
 Proxmox VE als Sicherheitsnetz fuers Patchen.
@@ -133,6 +134,9 @@ def snapshot_name(prefix: str = "rimperio") -> str:
 class PveClient:
     """Eine Verbindung zu einem Proxmox-Host. Mit `async with` benutzen."""
 
+    # Nur fuer Tests: ein httpx-Transport statt echter Verbindungen.
+    transport: Optional[httpx.AsyncBaseTransport] = None
+
     def __init__(self, host: PveHost, timeout: float = 30.0) -> None:
         self.host = host
         try:
@@ -150,7 +154,8 @@ class PveClient:
                 raise PveError("Für den API-Token fehlen Token-ID oder Geheimnis.")
             headers["Authorization"] = f"PVEAPIToken={self.host.token_id}={self.host.secret}"
         self._client = httpx.AsyncClient(base_url=self.base, headers=headers,
-                                         verify=bool(self.host.verify_tls), timeout=self.timeout)
+                                         verify=bool(self.host.verify_tls), timeout=self.timeout,
+                                         transport=PveClient.transport)
         if self.host.auth_type == "password":
             if not self.host.username or not self.host.secret:
                 await self._client.aclose()
@@ -226,8 +231,20 @@ class PveClient:
     async def post(self, path: str, data: Optional[dict] = None):
         return await self._write("POST", path, data)
 
-    async def delete(self, path: str):
-        return await self._write("DELETE", path)
+    async def put(self, path: str, data: Optional[dict] = None):
+        return await self._write("PUT", path, data)
+
+    async def delete(self, path: str, data: Optional[dict] = None):
+        """DELETE mit Parametern (z. B. purge=1) - Proxmox liest sie aus der Adresse."""
+        if not data:
+            return await self._write("DELETE", path)
+        assert self._client
+        headers = {"CSRFPreventionToken": self._csrf} if self._csrf else None
+        try:
+            r = await self._client.request("DELETE", path, params=data, headers=headers)
+        except httpx.HTTPError as exc:
+            raise _net_error(self.base, exc) from exc
+        return self._unwrap(r, path)
 
 
 # =============================================================================

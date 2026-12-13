@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.26.0 (2026-12-12) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
+## v0.27.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
 
 Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.
 
@@ -42,7 +42,7 @@ Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort st
 - **Sicherungen immer verschlüsselt** (ohne eigenes Passwort mit dem Backup-Schlüssel des Servers); zurückgespielt wird
   nur innerhalb derselben Hauptversion und nie auf einen älteren Stand – nicht mehr erzwingbar.
 
-## v0.25.0 (2026-12-12) – Cluster: zwei Knoten, eine Cluster-IP, Lastverteilung
+### Grundlage dieses Releases: Cluster: zwei Knoten, eine Cluster-IP, Lastverteilung
 
 - **RIMPERIO lässt sich clustern – mit genau einer zweiten VM.** Eine Cluster-IP (keepalived/VRRP) liegt immer auf
   einem Knoten, davor entscheidet HAProxy, wohin eine Anfrage geht. Beide Knoten bleiben über ihre eigene IP erreichbar.
@@ -63,6 +63,49 @@ Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort st
   nur SSH/Port 22 zwischen den Standorten) sind geplant.
 - Einrichtung im Setup-Assistenten (`server/setup.sh` → *c) Cluster einrichten*) oder direkt mit
   `server/cluster/rimperio-cluster.sh setup`.
+## v0.26.0 (2026-12-12) – Proxmox komplett verwalten, auch in der App
+
+- **Gäste steuern:** Starten, Herunterfahren, Neustart, Pausieren/Fortsetzen, hart Stoppen (Wort `STOP`) und Reset
+  (nur VMs, Wort `RESET`).
+- **Snapshots:** anlegen (VMs auch mit Arbeitsspeicher), zurückrollen (Wort `ROLLBACK`, auf Wunsch danach starten),
+  löschen.
+- **Sicherungen:** jetzt sichern (vzdump: Speicher, Modus Snapshot/Pause/Stopp, Kompression, Notiz, geschützt), die
+  Sicherungen eines Gastes ansehen, **wiederherstellen** als neuer Gast (nächste freie VM-ID) oder über den vorhandenen
+  (Wort `RESTORE`), löschen (Wort `DELETE`).
+- **Hardware & Optionen:** Name, Kerne, Sockel, RAM, Ballooning bzw. Swap, Autostart, Start-Reihenfolge, Schutz,
+  QEMU-Gastagent, Tags, Notiz. **Platte vergrößern**, **migrieren** (VM live, Container mit Neustart), **klonen**,
+  **löschen** (VM-ID als Bestätigung, nur gestoppt; die Zuordnung zum Rechner fällt weg).
+- **Knoten:** Zustand (CPU, Last, RAM, Swap, Root, Kernel, Proxmox-Version), Speicher, Dienste, letzte Tasks; alle
+  Gäste starten bzw. stoppen (Wort `STOPALL`), neu starten, herunterfahren (Wort `SHUTDOWN`).
+- **Tasks:** jede Aktion liefert den Proxmox-Task; Status und Protokoll lassen sich verfolgen, laufende abbrechen.
+- **Übersicht** aller Hosts live in einem Aufruf: Knoten, Gäste (mit zugeordnetem Rechner), Vorlagen, Speicher,
+  Cluster-Name und Quorum.
+- Neue Schnittstelle `/api/pve/manage` ([API](../api/README.md#proxmox-verwalten)), Fähigkeit `pve-manage` für die App
+  (ab RIMPERIO-App 0.16.0: Übersicht, Gast, Knoten, Tasks und **Proxmox-Hosts verbinden** direkt in der App).
+  Lesen dürfen alle, Eingriffe nur Administratoren; jeder Eingriff steht im Systemtagebuch (`rmm`, `pve.*`).
+
+## v0.25.0 (2026-12-12) – RAID-Überwachung und quittierbare Alarme
+
+- **RAID-Überwachung:** Der Agent prüft alle 5 Minuten jeden RAID-Verbund und meldet ihn mit dem Check-in:
+  Hardware-Controller (Dell PERC über perccli, Broadcom/LSI MegaRAID über storcli oder MegaCli, Dell OpenManage,
+  HPE Smart Array über ssacli, Adaptec/Microchip über arcconf), Linux-Software-RAID (mdadm), ZFS, Btrfs sowie
+  Windows-Speicherplätze und gespiegelte Datenträger. **Ausgefallen oder eingeschränkt → kritischer Alarm**,
+  Wiederaufbau → Warnung mit Fortschritt, wieder in Ordnung → Entwarnung. Ein Verbund, der plötzlich fehlt, meldet
+  sich als „nicht mehr gefunden“.
+- **Kein blinder Fleck:** Steckt ein RAID-Controller im Rechner, aber das Werkzeug fehlt, warnt RIMPERIO
+  („wird nicht überwacht“) und nennt das Werkzeug.
+- **Alarme quittieren:** „Gesehen, wird erledigt“ mit Name, Zeitpunkt und Notiz. Einzeln, ausgewählt oder alle
+  offenen auf einmal, in der Oberfläche (*Überwachung → Alarme*, je Rechner *Meldungen*) und in der App. Quittierte
+  Alarme bleiben sichtbar, bis der Zustand behoben ist, erinnern aber nicht mehr. Unquittierte kritische Alarme
+  erinnern alle 12 h (einstellbar). Wird ein Alarm schlimmer, ist die Quittung hinfällig. Ein kritischer Alarm, der sich
+  von selbst erledigt, bleibt offen, bis ihn jemand quittiert.
+- **Neue Seite RAID** (*Überwachung → RAID*) mit allen Verbünden aller Rechner, Platten und Wiederaufbau.
+  Rechnerliste und Detailseite zeigen den RAID-Zustand.
+- **Neue Meldeart** „RAID defekt oder eingeschränkt“ (Mail, Telegram, Webhook/n8n, App), ab Werk an.
+- **Linux-Server mit Hardware-RAID:** den Agent-Installer einmal erneut ausführen. Das Hilfsskript bekommt die
+  nur lesenden Aufgaben `storage-report` und `hw-report`, das Agent-Update tauscht nur das Programm.
+  Siehe [RAID & Quittieren](../rmm/raid.md).
+
 ## v0.24.4 (2026-12-12) – Sicherheit: python-jose durch PyJWT ersetzt
 
 - **Kritische Lücke geschlossen (CVE-2026-85394, GHSA-3qf3-8w2g-rqmx):** In python-jose bis 3.5.0 lässt sich der Schutz

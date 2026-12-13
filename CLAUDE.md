@@ -16,6 +16,21 @@ Das sind dieselben Prüfungen wie in `.github/workflows/ci.yml`, ohne MSI
 Lieber Zwischenstände lokal committen und **einmal** pushen, wenn die Arbeit
 fertig und geprüft ist, statt viele halbfertige Stände nacheinander.
 
+## Mergen: CI grün → sofort mergen
+
+Wunsch des Besitzers: **Ist die CI eines eigenen Pull Requests grün (CI und
+Smoke), sofort selbst mergen** – ohne nachzufragen. Das Release entsteht danach
+automatisch (`auto-release.yml` bei geänderter `VERSION` auf `main`, Agents
+über `agent-release.yml`). Ist die CI rot: Ursache beheben, erneut prüfen,
+dann mergen. Gemergt wird über die API:
+
+```bash
+gh api -X PUT repos/Phydran6/RIMPERIO-Server/pulls/<NR>/merge -f merge_method=merge
+```
+
+Bei mehreren Ausbaustufen eine nach der anderen: PR, CI grün, mergen, dann die
+nächste Stufe vom aktuellen `main` aus.
+
 ## Version (Semantic Versioning)
 
 Maßstab ist die Datei `VERSION`. Nie einzelne Stellen von Hand ändern, sondern:

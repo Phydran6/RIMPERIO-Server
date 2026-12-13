@@ -87,6 +87,7 @@ export default {
     discovery: 'Netzwerksuche',
     agentTokens: 'Zugangsschlüssel',
     alarms: 'Alarme',
+    raid: 'RAID',
     checks: 'Checks',
     logs: 'Log-Ansicht',
     logHandling: 'Log-Handling & Rauschen',

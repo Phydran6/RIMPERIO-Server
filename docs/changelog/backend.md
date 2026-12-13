@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.26.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
+## 0.27.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
 
 ### Added
 - **`PUT /api/cluster/failback`** (`on`/`off`/`now`, Admins, Systemtagebuch); Bitte `failback` an den Hostdienst.
@@ -19,7 +19,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`backup.create_backup`:** ohne Passwort verschlüsselt mit dem Backup-Schlüssel des Servers (`key_hint: backup_key`) – unverschlüsselte Sicherungen werden nicht mehr angelegt; Backup-Aufträge ohne „Verschlüsseln“ ebenso.
 - **`backupjobs.default_key`:** optional vorgegebenes Passwort.
 
-## 0.25.0 — Cluster aus zwei Knoten
+### Grundlage: Cluster aus zwei Knoten
 
 ### Added
 - **`app/cluster.py`:** Leader = eigene Datenbank ist Primary (`pg_is_in_recovery()` über `RIMPERIO_CLUSTER_LOCAL_DB`, 1,5 s zwischengespeichert). `leader_watch` startet die Hintergrundaufgaben erst auf dem Leader und beendet den Prozess (SIGTERM, Docker startet neu), wenn der Knoten ~9 s nicht mehr Leader ist – nichts läuft doppelt. `read_state` liest `state.json` des Hostdienstes.
@@ -33,6 +33,54 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`routes/caddy.py`:** im Cluster ohne gespeicherte Config die Grundkonfiguration laden (Leader-Routing und Prüfport auch ohne eigene Einstellungen).
 - **`config.database_is_external`:** im Cluster `False` (Liste aus eigenem Container und Partner-Tunnel).
 - **`POST /api/database/switch`:** im Cluster `409` – der Umzug würde den Cluster auflösen.
+## 0.26.0 — Proxmox komplett verwalten
+
+### Added
+- **`app/pvemanage.py`:** Übersicht (`/cluster/resources`, `/cluster/status`), Knoten (`/nodes/{n}/status`, Speicher,
+  Dienste, Tasks) und Knoten-Aktionen (reboot, shutdown, startall, stopall), Gast-Detail (Status, aufbereitete
+  Konfiguration mit Laufwerken und Netzwerk, Snapshots, Sicherungen aller Backup-Speicher des Knotens, Tasks, IPs),
+  Ein/Aus (`status/{start|shutdown|reboot|stop|reset|suspend|resume}`), Snapshots, vzdump, Wiederherstellen
+  (`qmrestore`/`pct restore` über `POST /nodes/{n}/{qemu|lxc}`), Sicherung löschen, Konfiguration (Positivliste je Typ,
+  Grenzen, leere Texte/Tags → `delete`), `resize`, `migrate`, `clone`, `destroy` (`purge`, `destroy-unreferenced-disks`),
+  Tasks mit Protokoll und Abbrechen. Alle Pfadteile (Knoten, Typ, VM-ID, Speicher, Snapshot, Laufwerk, volid, UPID)
+  werden vor dem Aufruf geprüft.
+- **`app/routes/pvemanage.py`:** `/api/pve/manage` (siehe Kopf der Datei). Bestätigungswörter serverseitig: `STOP`,
+  `RESET`, `ROLLBACK`, `RESTORE` (Überschreiben), `DELETE` (Sicherung), `SHUTDOWN`/`REBOOT`/`STOPALL` (Knoten), VM-ID
+  (Löschen). Journal `pve.*` in Kategorie `rmm`. Ausgeschaltete Hosts → 409.
+- **`app/pve.py`:** `PveClient.put`, `delete` mit Parametern, `PveClient.transport` für Tests.
+- **App:** Fähigkeit `pve-manage`.
+
+### Tests
+- `tests/test_pve_manage.py` gegen ein nachgebautes Proxmox (`httpx.MockTransport`): Pfadprüfung, Snapshot-Namen, UPID,
+  Konfigurationsänderungen, Ein/Aus mit Bestätigungswort, Knoten, Snapshots, vzdump mit Standard-Speicher,
+  Wiederherstellen (neu/überschreiben), Sicherung löschen, Löschen nur gestoppt, Migration, Klonen, Vergrößern,
+  Gast-Detail, Task-Protokoll, Wege, Fähigkeit, Mandanten.
+
+## 0.25.0 — RAID-Überwachung, quittierbare Alarme
+
+### Added
+- **`app/raid.py`:** wertet den RAID-Bericht des Agents aus (`evaluate`): kritisch bei `failed`/`degraded` und bei
+  verschwundenen Verbünden (nur wenn die Quelle gelesen wurde), Warnung bei `rebuilding`/`unknown` und für Controller
+  ohne Werkzeug (`raid-gap:…`). `ingest` setzt/entwarnt Alarme (Art `raid:<quelle>:<name>`, höchstens 128 Zeichen),
+  `forget` vergisst einen bewusst entfernten Verbund. Gespeichert in `agents.raid` (Bericht, bekannte Verbünde,
+  Kurzfassung) und `agents.raid_at`.
+- **Check-in:** Feld `raid` (höchstens 512 KB), Fehler bei der Auswertung brechen den Check-in nicht ab.
+- **Quittieren:** `rmm_alerts` bekommt `acknowledged_at`, `acknowledged_by`, `ack_note`, `updated_at`, `notified_at`,
+  `resolved_by`, `detail`; `kind` wird `VARCHAR(128)`. `rmm.raise_alert`: bei höherer Schwere Quittung zurücksetzen und
+  „Verschlechtert: …“ melden. `rmm.is_open`, `rmm.acknowledge`, `rmm.reminder_due`, `rmm.remind_unacknowledged`
+  (im Offline-Wächter, Schwelle `remind_hours`, Vorgabe 12, 0 = aus). SNMP-Alarme (`snmpmon._alert`) ebenso.
+- **API:** `GET /api/rmm/alerts?state=open|unacknowledged|acknowledged|resolved|all&agent_uid=&category=` (alt:
+  `active=`), `GET /api/rmm/alerts/counts`, `POST /api/rmm/alerts/{id}/ack|unack`, `POST /api/rmm/alerts/ack`
+  (ids oder `all_open`), `POST /api/rmm/alerts/{id}/resolve` schließt mit Quittung und vergisst ggf. den Verbund,
+  `GET /api/rmm/agents/{uid}/raid`, `GET /api/rmm/raid`. `/summary` liefert `alerts_unacknowledged`, `raid_problems`;
+  `agent_public` die RAID-Kurzfassung.
+- **Meldeart `rmm_raid`** („RAID defekt oder eingeschränkt“), ab Werk an, App-Kategorie `rmm`.
+- **App-Fähigkeit `rmm-alerts`.**
+
+### Tests
+- `tests/test_raid_alerts.py`: Zustände → Schwere, Fortschritt, verschwundene Verbünde, Quelle nicht gelesen,
+  Controller ohne Werkzeug, Länge der Art, Kurzfassung, Vergessen, offen/quittiert, Erinnerungen, Kategorien.
+
 ## 0.24.4 — PyJWT statt python-jose
 
 ### Security

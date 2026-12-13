@@ -93,6 +93,8 @@ type CheckinRequest struct {
 	// Erster Check-in nach dem Start: Der Server bricht Aufträge ab, die
 	// noch als "läuft" stehen — der alte Prozess meldet sie nicht mehr.
 	Restarted bool `json:"restarted,omitempty"`
+	// RAID-Zustand (raid.go), alle 5 Minuten; der Server macht Alarme daraus.
+	Raid *RaidReport `json:"raid,omitempty"`
 }
 
 type WaitResponse struct {

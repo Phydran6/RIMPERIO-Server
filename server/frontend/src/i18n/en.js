@@ -87,6 +87,7 @@ export default {
     discovery: 'Network discovery',
     agentTokens: 'Enrollment keys',
     alarms: 'Alerts',
+    raid: 'RAID',
     checks: 'Checks',
     logs: 'Log viewer',
     logHandling: 'Log handling & noise',

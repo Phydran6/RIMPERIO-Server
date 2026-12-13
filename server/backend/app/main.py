@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.15.30.00
+# Version:     2026.12.13.19.12.51
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -55,6 +55,7 @@ from .routes.patching import router as patching_router, notifications_router
 from .routes.snmp import router as snmp_router
 from .routes.loghandling import router as loghandling_router
 from .routes.pveconsole import router as pveconsole_router
+from .routes.pvemanage import router as pvemanage_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
 from .routes.agentupdate import router as agentupdate_router
@@ -218,6 +219,7 @@ app.include_router(notifications_router)
 app.include_router(snmp_router)
 app.include_router(loghandling_router)
 app.include_router(pveconsole_router)
+app.include_router(pvemanage_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
 app.include_router(agentupdate_router)

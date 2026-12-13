@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - RMM-Kern: Schema, Schwellen, Alarme, Offline-Wächter
+# Beschreibung: RIMPERIO - RMM-Kern: Schema, Schwellen, Alarme (quittierbar),
+#               Erinnerungen, Offline-Wächter
 # ==============================================================================
 """
 Fernwartung über den RIMPERIO-Agent.
@@ -28,6 +29,15 @@ Alarme landen in `rmm_alerts` (sichtbar in der Oberfläche) und gehen
 zusätzlich über das allgemeine Meldesystem (alerts.py: Mail, Telegram,
 Webhook/n8n) hinaus — dort lässt sich je Ereignisart ein- und ausschalten,
 was gemeldet wird.
+
+**Quittieren.** Ein Alarm ist *aktiv*, solange der Zustand besteht. Quittieren
+heißt „gesehen, ich kümmere mich“ (wer, wann, Notiz): Der Alarm bleibt
+sichtbar, bis der Zustand behoben ist, erinnert aber nicht mehr. Unquittierte
+kritische Alarme erinnern alle `remind_hours` Stunden erneut. Wird ein Alarm
+schlimmer (Warnung → kritisch), ist die Quittung hinfällig und er geht neu
+raus. Ein kritischer Alarm, der sich von selbst erledigt hat, bleibt *offen*,
+bis ihn jemand quittiert — ein RAID, das kurz ausgefallen war, verschwindet
+nicht still.
 """
 
 import asyncio
@@ -55,7 +65,11 @@ DEFAULT_THRESHOLDS = {"cpu_percent": 90.0, "mem_percent": 90.0,
                       # Server nach Abmeldung (Neustart, Updates): so lange Ruhe
                       "reboot_grace_minutes": 30,
                       # Arbeitsplatz ohne Abmeldung verstummt: erst dann melden (0 = nie)
-                      "workstation_offline_hours": 0}
+                      "workstation_offline_hours": 0,
+                      # Unquittierte kritische Alarme erneut melden (0 = nie)
+                      "remind_hours": 12}
+
+SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 OFFLINE_MODES = ("auto", "server", "workstation", "never")
 GOODBYE_REASONS = {"shutdown": "heruntergefahren", "sleep": "Ruhezustand",
@@ -76,6 +90,15 @@ _AGENT_COLUMNS = [
     "docker_inventory JSON", "docker_scanned_at TIMESTAMP",
     # Ausschalten statt Ausfall
     "goodbye_at TIMESTAMP", "goodbye_reason VARCHAR(16)", "offline_alert VARCHAR(16)",
+    # RAID (app/raid.py)
+    "raid JSON", "raid_at TIMESTAMP",
+]
+
+# Neue Spalten an `rmm_alerts` — Quittieren, Erinnerungen, Zusatzangaben.
+_ALERT_COLUMNS = [
+    "subject VARCHAR(255)", "acknowledged_at TIMESTAMP", "acknowledged_by VARCHAR(128)",
+    "ack_note VARCHAR(512)", "updated_at TIMESTAMP", "notified_at TIMESTAMP",
+    "resolved_by VARCHAR(128)", "detail JSON",
 ]
 
 
@@ -86,8 +109,10 @@ async def ensure_schema() -> None:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=RMM_TABLES))
             for col in _AGENT_COLUMNS:
                 await conn.exec_driver_sql(f"ALTER TABLE agents ADD COLUMN IF NOT EXISTS {col}")
-            await conn.exec_driver_sql(
-                "ALTER TABLE rmm_alerts ADD COLUMN IF NOT EXISTS subject VARCHAR(255)")
+            for col in _ALERT_COLUMNS:
+                await conn.exec_driver_sql(f"ALTER TABLE rmm_alerts ADD COLUMN IF NOT EXISTS {col}")
+            # RAID-Alarme tragen den Namen des Verbunds in der Art (früher 32 Zeichen)
+            await conn.exec_driver_sql("ALTER TABLE rmm_alerts ALTER COLUMN kind TYPE VARCHAR(128)")
             await conn.exec_driver_sql(
                 "CREATE UNIQUE INDEX IF NOT EXISTS ix_agents_agent_uid ON agents (agent_uid)")
             await conn.exec_driver_sql(
@@ -285,6 +310,8 @@ def agent_public(agent: Agent, th, detail: bool = False) -> dict:
         "goodbye_reason": agent.goodbye_reason if state == "off" else None,
         # Weg, aber so gewollt (kein Alarm): gehört nicht auf die To-do-Liste
         "offline_expected": state != "online" and offline_alarm(agent, th) is None,
+        # RAID: schlechtester Zustand und Anzahl Verbünde (app/raid.py)
+        "raid": (agent.raid or {}).get("summary") if isinstance(agent.raid, dict) else None,
     }
     if detail:
         out["boot_time"] = iso(agent.boot_time)
@@ -299,44 +326,145 @@ _EVENT_FOR_KIND = {"offline": "rmm_offline", "cpu": "rmm_threshold",
 
 
 def _event(kind: str) -> str:
+    if kind.startswith("raid"):
+        return "rmm_raid"
     return "rmm_check" if kind.startswith("check:") else _EVENT_FOR_KIND.get(kind, "rmm_check")
+
+
+def alert_category(kind: str, agent_id: Optional[int] = 1) -> str:
+    """Grobe Einordnung für Filter und Anzeige."""
+    if kind.startswith("raid"):
+        return "raid"
+    if kind.startswith("check:"):
+        return "check"
+    if kind in ("cpu", "mem", "disk"):
+        return "threshold"
+    if kind == "offline":
+        return "offline"
+    if kind.startswith("hw:"):
+        return "hardware"
+    if kind.startswith("vuln"):
+        return "security"
+    return "snmp" if agent_id is None else "other"
+
+
+def _duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    if seconds >= 2 * 86400:
+        return f"{seconds // 86400} Tagen"
+    if seconds >= 7200:
+        return f"{seconds // 3600} h"
+    return f"{max(1, seconds // 60)} min"
+
+
+def is_open(a: RmmAlert) -> bool:
+    """Braucht noch jemanden: aktiv, oder kritisch gewesen und nie quittiert."""
+    return bool(a.active) or (a.acknowledged_at is None and a.severity == "critical")
 
 
 async def _active(db: AsyncSession, agent_id: Optional[int], kind: str) -> Optional[RmmAlert]:
     return (await db.execute(select(RmmAlert).where(
         RmmAlert.agent_id == agent_id, RmmAlert.kind == kind, RmmAlert.active.is_(True)
-    ))).scalar_one_or_none()
+    ).order_by(RmmAlert.id.desc()).limit(1))).scalar_one_or_none()
 
 
-async def raise_alert(db: AsyncSession, agent: Agent, kind: str, severity: str, message: str) -> None:
+def _agent_detail(agent: Agent, kind: str, severity: str, extra: Optional[dict] = None) -> dict:
+    return {"agent_uid": agent.agent_uid, "hostname": agent.hostname, "kind": kind,
+            "severity": severity, "link": f"/rmm/agents/{agent.agent_uid}", **(extra or {})}
+
+
+async def raise_alert(db: AsyncSession, agent: Agent, kind: str, severity: str, message: str,
+                      detail: Optional[dict] = None) -> None:
+    """Alarm setzen bzw. fortschreiben. Gemeldet wird beim ersten Auftreten und
+    wenn er schlimmer wird - dann gilt eine Quittung nicht mehr."""
+    kind, message = kind[:128], message[:512]
+    now = datetime.utcnow()
     existing = await _active(db, agent.id, kind)
-    if existing is not None:
-        existing.message, existing.severity = message, severity
-        return
-    db.add(RmmAlert(agent_id=agent.id, kind=kind, severity=severity, message=message))
     level = "critical" if severity == "critical" else "warning"
+    if existing is not None:
+        worse = SEVERITY_RANK.get(severity, 1) > SEVERITY_RANK.get(existing.severity or "warning", 1)
+        if existing.message != message or existing.severity != severity:
+            existing.updated_at = now
+        existing.message, existing.severity = message, severity
+        if detail is not None:
+            existing.detail = detail
+        if worse:
+            existing.acknowledged_at = existing.acknowledged_by = existing.ack_note = None
+            existing.notified_at = now
+            alerts.forget(f"rmm:{agent.id}:{kind}")
+            await alerts.dispatch(_event(kind), f"RIMPERIO: {agent.hostname}",
+                                  f"Verschlechtert: {message}", level=level,
+                                  key=f"rmm:{agent.id}:{kind}",
+                                  detail=_agent_detail(agent, kind, severity, {"alert_id": existing.id}))
+        return
+    alert = RmmAlert(agent_id=agent.id, kind=kind, severity=severity, message=message,
+                     detail=detail, notified_at=now, updated_at=now)
+    db.add(alert)
     await alerts.dispatch(_event(kind), f"RIMPERIO: {agent.hostname}", message, level=level,
                           key=f"rmm:{agent.id}:{kind}",
-                          detail={"agent_uid": agent.agent_uid, "hostname": agent.hostname,
-                                  "kind": kind, "severity": severity, "link": f"/rmm/agents/{agent.agent_uid}"})
+                          detail=_agent_detail(agent, kind, severity))
 
 
 async def resolve_alert(db: AsyncSession, agent: Agent, kind: str, quiet: bool = False) -> None:
     """Alarm beenden. `quiet`: ohne Entwarnung (der Zustand ist nicht behoben,
     er ist nur kein Alarm mehr - etwa ein Arbeitsplatz, der aus sein darf)."""
-    existing = await _active(db, agent.id, kind)
+    existing = await _active(db, agent.id, kind[:128])
     if existing is None:
         return
     existing.active = False
     existing.resolved_at = datetime.utcnow()
-    alerts.forget(f"rmm:{agent.id}:{kind}")
+    alerts.forget(f"rmm:{agent.id}:{kind[:128]}")
     if quiet:
+        # Kein echtes Problem gewesen: nichts mehr offen lassen
+        if existing.acknowledged_at is None:
+            existing.acknowledged_at, existing.acknowledged_by = existing.resolved_at, "system"
         return
     await alerts.dispatch("recovered", f"RIMPERIO: {agent.hostname}",
                           f"Behoben: {existing.message}", level="info",
-                          key=f"rmm:{agent.id}:{kind}:ok",
+                          key=f"rmm:{agent.id}:{kind[:128]}:ok",
                           detail={"agent_uid": agent.agent_uid, "hostname": agent.hostname,
                                   "link": f"/rmm/agents/{agent.agent_uid}"})
+
+
+def acknowledge(a: RmmAlert, user: str, note: Optional[str] = None) -> None:
+    a.acknowledged_at = datetime.utcnow()
+    a.acknowledged_by = (user or "")[:128]
+    if note is not None:
+        a.ack_note = note.strip()[:512] or None
+
+
+def reminder_due(a: RmmAlert, hours: float, now: Optional[datetime] = None) -> bool:
+    """Unquittierter, aktiver kritischer Alarm, seit `hours` nicht gemeldet?"""
+    if hours <= 0 or not a.active or a.acknowledged_at is not None or a.severity != "critical":
+        return False
+    last = a.notified_at or a.created_at
+    now = now or datetime.utcnow()
+    return last is not None and now - last >= timedelta(hours=hours)
+
+
+async def remind_unacknowledged(db: AsyncSession, hours: float) -> int:
+    """Erinnert an aktive, kritische, unquittierte Alarme. Liefert die Anzahl."""
+    if hours <= 0:
+        return 0
+    rows = (await db.execute(
+        select(RmmAlert, Agent.hostname, Agent.agent_uid)
+        .join(Agent, Agent.id == RmmAlert.agent_id, isouter=True)
+        .where(RmmAlert.active.is_(True), RmmAlert.acknowledged_at.is_(None),
+               RmmAlert.severity == "critical"))).all()
+    now, sent = datetime.utcnow(), 0
+    for a, hostname, uid in rows:
+        if not reminder_due(a, hours, now):
+            continue
+        since = _duration((now - a.created_at).total_seconds()) if a.created_at else "?"
+        name = hostname or a.subject or "?"
+        a.notified_at = now
+        sent += 1
+        await alerts.dispatch(_event(a.kind) if a.agent_id else "snmp_alert", f"RIMPERIO: {name}",
+                              f"Erinnerung – seit {since} offen und nicht quittiert: {a.message}",
+                              level="critical", key=f"rmm-remind:{a.id}",
+                              detail={"hostname": name, "kind": a.kind, "alert_id": a.id,
+                                      "link": f"/rmm/agents/{uid}" if uid else "/rmm/alerts"})
+    return sent
 
 
 async def evaluate_thresholds(db: AsyncSession, agent: Agent, cpu: float, mem: float,
@@ -372,6 +500,10 @@ async def sweep_once() -> None:
                 else:
                     # Ausgeschaltet oder (nicht mehr) überwacht: still beenden
                     await resolve_alert(db, agent, "offline", quiet=True)
+        try:
+            await remind_unacknowledged(db, float(th.get("remind_hours") or 0))
+        except Exception as exc:                                    # defensiv
+            logger.warning("Erinnerungen: %s", exc)
         cutoff = datetime.utcnow() - timedelta(days=TELEMETRY_RETENTION_DAYS)
         await db.execute(delete(Telemetry).where(Telemetry.ts < cutoff))
         await db.commit()
