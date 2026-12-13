@@ -61,7 +61,7 @@ var windowsVendorTools = map[string][]string{
 		`C:\Program Files\MegaRAID Storage Manager\StorCLI64.exe`, `C:\Program Files (x86)\MegaRAID Storage Manager\StorCLI64.exe`},
 	"perccli": {"perccli64.exe", "perccli.exe",
 		`C:\Program Files\Dell\SysMgt\perccli\perccli64.exe`, `C:\Program Files\Dell\perccli\perccli64.exe`},
-	"megacli": {"MegaCli64.exe", "MegaCli.exe", `C:\Program Files\MegaRAID\MegaCli\MegaCli64.exe`},
+	"megacli":  {"MegaCli64.exe", "MegaCli.exe", `C:\Program Files\MegaRAID\MegaCli\MegaCli64.exe`},
 	"omreport": {"omreport.exe", `C:\Program Files\Dell\SysMgt\oma\bin\omreport.exe`},
 	"ssacli": {"ssacli.exe", `C:\Program Files\Smart Storage Administrator\ssacli\bin\ssacli.exe`,
 		`C:\Program Files\HP\hpssacli\bin\hpssacli.exe`, `C:\Program Files\Compaq\Hpacucli\Bin\hpacucli.exe`},

@@ -3,7 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Fernwartung: ein Rechner (Status, Konsole, Skripte,
-                   Aufträge, Patches, Checks, Meldungen (quittierbar), RAID, Platten &
+                   Aufträge, Patches, Checks, Meldungen (quittierbar), Hardware (Specs,
+                   SMART, RAM-/Treiberfehler), RAID, Platten &
                    Prozesse, Inventur, Agent-Update)
      ============================================================================== -->
 <template>
@@ -28,6 +29,11 @@
         </p>
         <p v-if="raidBad" class="rmm-note" :class="raidState === 'rebuilding' ? 'is-info' : 'is-error'">
           <b>RAID {{ raidHeadline }}</b> – <a href="#" @click.prevent="tab = 'raid'">Details ansehen</a>
+        </p>
+        <p v-if="hwBad" class="rmm-note" :class="agent.hardware.state === 'critical' ? 'is-error' : 'is-info'">
+          <b>Hardware: {{ agent.hardware.events }} {{ agent.hardware.events === 1 ? 'Problem' : 'Probleme' }}</b>
+          <template v-if="agent.hardware.disks_bad"> ({{ agent.hardware.disks_bad }} Platte{{ agent.hardware.disks_bad === 1 ? '' : 'n' }} auffällig)</template>
+          – <a href="#" @click.prevent="tab = 'hardware'">Details ansehen</a>
         </p>
         <p v-if="agent.agent_update?.status === 'failed' && agent.agent_update.error" class="rmm-note is-error">
           Agent-Update: {{ agent.agent_update.error }}
@@ -126,6 +132,7 @@
       <button v-for="t in tabs" :key="t.key" :class="{ 'is-active': tab === t.key }" @click="tab = t.key">
         {{ t.label }}<span v-if="t.key === 'jobs' && activeCount" class="badge badge-primary ad-tab-badge">{{ activeCount }}</span>
         <span v-if="t.key === 'raid' && raidBad" class="badge ad-tab-badge" :class="RAID_BADGE[raidState] || 'badge-danger'">!</span>
+        <span v-if="t.key === 'hardware' && hwBad" class="badge ad-tab-badge" :class="agent.hardware.state === 'critical' ? 'badge-danger' : 'badge-warning'">!</span>
       </button>
     </nav>
 
@@ -396,6 +403,13 @@
       </div>
     </section>
 
+    <!-- Hardware --------------------------------------------------------------->
+    <section v-if="tab === 'hardware'" class="card">
+      <div class="card-body">
+        <HardwarePanel :data="hwInfo" />
+      </div>
+    </section>
+
     <!-- Inventur --------------------------------------------------------------->
     <section v-if="tab === 'inventory'" class="card">
       <div class="card-body">
@@ -447,6 +461,7 @@ import {
 } from '../utils/rmm'
 import AlertList from '../components/AlertList.vue'
 import RaidPanel from '../components/RaidPanel.vue'
+import HardwarePanel from '../components/HardwarePanel.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -456,7 +471,7 @@ const base = `/api/rmm/agents/${uid}`
 
 const TABS = [
   { key: 'console', label: 'Konsole' }, { key: 'scripts', label: 'Skripte' }, { key: 'jobs', label: 'Aufträge' },
-  { key: 'alerts', label: 'Meldungen' }, { key: 'raid', label: 'RAID' },
+  { key: 'alerts', label: 'Meldungen' }, { key: 'hardware', label: 'Hardware' }, { key: 'raid', label: 'RAID' },
   { key: 'patches', label: 'Patches' }, { key: 'checks', label: 'Checks' }, { key: 'procs', label: 'Platten & Prozesse' },
   { key: 'inventory', label: 'Inventur' },
 ]
@@ -499,6 +514,8 @@ let stopped = false
 
 const tabs = TABS
 const raidInfo = ref(null)
+const hwInfo = ref(null)
+const hwBad = computed(() => ['warning', 'critical'].includes(agent.value.hardware?.state))
 const raidState = computed(() => agent.value.raid?.state || null)
 const raidHeadline = computed(() => (['degraded', 'failed', 'rebuilding'].includes(raidState.value)
   ? RAID_LABEL[raidState.value] : 'Controller wird nicht überwacht'))
@@ -602,7 +619,10 @@ async function load() {
       auth.api(`${base}/telemetry?hours=1`), auth.api('/api/rmm/checks'),
       auth.api(`/api/patching/runs?agent_uid=${uid}&limit=10`).catch(() => []),
     ])
-    raidInfo.value = await auth.api(`${base}/raid`).catch(() => null)
+    const [ri, hi] = await Promise.all([auth.api(`${base}/raid`).catch(() => null),
+      auth.api(`${base}/hardware`).catch(() => null)])
+    raidInfo.value = ri
+    hwInfo.value = hi
     agent.value = a
     if (document.activeElement?.tagName !== 'INPUT') Object.assign(edit, { site: a.site, description: a.description, offline_alert: a.offline_alert || 'auto' })
     patches.value = p

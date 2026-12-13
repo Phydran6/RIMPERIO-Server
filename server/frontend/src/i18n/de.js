@@ -88,6 +88,7 @@ export default {
     agentTokens: 'Zugangsschlüssel',
     alarms: 'Alarme',
     raid: 'RAID',
+    hardware: 'Hardware',
     checks: 'Checks',
     logs: 'Log-Ansicht',
     logHandling: 'Log-Handling & Rauschen',

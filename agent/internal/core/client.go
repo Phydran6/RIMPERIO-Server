@@ -74,6 +74,8 @@ type CheckinRequest struct {
 	Restarted bool `json:"restarted,omitempty"`
 	// RAID-Zustand (raid.go), alle 5 Minuten; der Server macht Alarme daraus.
 	Raid *RaidReport `json:"raid,omitempty"`
+	// Hardware-Zustand (SMART, RAM, Treiber, Abstürze) – alle 15 Minuten
+	HwHealth *HwHealth `json:"hwhealth,omitempty"`
 }
 
 type WaitResponse struct {

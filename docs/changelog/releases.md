@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.27.0 (2026-12-13) – Hardware: Specs und Hardware-Fehler
+
+- **Vollständige Specs je Rechner:** Hersteller, Modell, Seriennummer, BIOS, Mainboard, CPU, jeder RAM-Riegel
+  (Steckplatz, Typ, Takt, Teilenummer), Platten mit SMART, Grafik, Netzwerkkarten, Betriebssystem mit Build,
+  Aktivierung und Domäne, angemeldete Benutzer, Virenschutz, Firewall, TPM, Secure Boot, BitLocker/LUKS.
+- **Hardware-Fehler als Alarm** (alle 15 Minuten, quittierbar): Platte sagt Ausfall voraus oder verschleißt (SMART),
+  Speicherfehler (ECC/EDAC, WHEA, Speicherdiagnose), Prozessor- und PCIe-Fehler, Treiberprobleme (Geräte mit
+  Fehlercode, fehlende Firmware), Plattenfehler aus Kernel-Log und Ereignisprotokoll, Bluescreens und unerwartete
+  Neustarts. Neues Ereignis *Hardware-Fehler* für Mail, Telegram, n8n und App.
+- **Neue Seite Hardware** (*Überwachung → Hardware*): Asset-Liste aller Rechner mit Suche, Sortierung und CSV-Export.
+  Je Rechner der Reiter *Hardware*. Siehe [Hardware](../rmm/hardware.md).
+
 ## v0.26.0 (2026-12-12) – Proxmox komplett verwalten, auch in der App
 
 - **Gäste steuern:** Starten, Herunterfahren, Neustart, Pausieren/Fortsetzen, hart Stoppen (Wort `STOP`) und Reset
