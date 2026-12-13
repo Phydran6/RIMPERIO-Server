@@ -5,6 +5,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
+# Version:      2026.12.13.21.30.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
@@ -23,9 +24,9 @@
 #     2  wird knapp (laeuft, kann aber langsam werden)
 #
 #   Bewusst zweistufig: "geht nicht" und "wird knapp" sind verschiedene Dinge.
-#   Ein Raspberry Pi mit 2 GB laeuft mit RIMPERIO allein prima - nur eben nicht
-#   mit Portainer, n8n und Postfix obendrauf. Das gehoert gesagt, nicht
-#   verboten.
+#   RIMPERIO braucht 4 GB RAM. Mit 2 GB startet es, aber bei Lastspitzen
+#   beendet der Kernel das Backend - das gehoert gesagt (Rueckgabe 2), nicht
+#   verboten. Unter 2 GB ist Schluss (Rueckgabe 1).
 # ==============================================================================
 
 set -uo pipefail
@@ -41,11 +42,14 @@ NC='\033[0m'
 # Bedarf je Baustein (Anhaltswerte aus dem Betrieb, keine harten Grenzen)
 #   RAM in MB, Platte in MB
 # ------------------------------------------------------------------------------
-BASE_RAM=1024          # RIMPERIO selbst: Postgres + Backend + Frontend + Caddy + Syslog
+BASE_RAM=4096          # RIMPERIO selbst: Postgres + Backend + Frontend + Caddy + Syslog + guacd
 BASE_DISK=4096         # Images, Volumes und etwas Luft fuer Logs
 
-# Untergrenze, unterhalb derer es keinen Sinn mehr ergibt.
-MIN_RAM=768
+# Eine VM mit 4 GB meldet in /proc/meminfo etwas weniger (Kernel, Firmware).
+RAM_SLACK=300
+
+# Untergrenze, unterhalb derer es keinen Sinn mehr ergibt (2 GB, mit Abzug).
+MIN_RAM=1700
 MIN_DISK=2048
 
 declare -A ADDON_RAM=(
@@ -205,8 +209,8 @@ check_resources() {
 
     # --- RAM ---
     if [[ "$ram_mb" -lt "$MIN_RAM" ]]; then
-        log_fail "Arbeitsspeicher: ${ram_mb} MB. Unter ${MIN_RAM} MB startet PostgreSQL nicht zuverlaessig."
-    elif [[ "$ram_mb" -lt "$NEED_RAM" ]]; then
+        log_fail "Arbeitsspeicher: ${ram_mb} MB. Unter 2 GB laeuft RIMPERIO nicht zuverlaessig - empfohlen sind 4 GB."
+    elif [[ $(( ram_mb + RAM_SLACK )) -lt "$NEED_RAM" ]]; then
         if [[ "$swap_mb" -gt 0 ]]; then
             log_warn "Arbeitsspeicher: ${ram_mb} MB (+${swap_mb} MB Swap), empfohlen ~${NEED_RAM} MB. Laeuft, wird unter Last aber langsam."
         else

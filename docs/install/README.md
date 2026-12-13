@@ -136,10 +136,10 @@ Die Antwort ist bewusst dreistufig:
 | `2` | wird knapp | Rückfrage, dann weiter |
 | `1` | geht nicht | Abbruch (übergehbar) |
 
-**Warum nicht einfach ja/nein?** Ein kleiner Server trägt RIMPERIO problemlos —
-nur eben nicht mit Portainer, n8n und Postfix obendrauf. Das gehört gesagt,
-nicht verboten. Ein harter Ausschluss ist nur, was wirklich nicht geht: 32-Bit
-ARM, fehlendes Compose-Plugin, zu wenig Speicher für PostgreSQL.
+**Warum nicht einfach ja/nein?** RIMPERIO braucht 4 GB RAM. Mit 2 GB startet es
+noch, aber bei Lastspitzen beendet der Kernel das Backend. Das gehört gesagt
+(`2`), nicht verboten. Ein harter Ausschluss ist nur, was wirklich nicht geht:
+32-Bit-ARM, fehlendes Compose-Plugin, weniger als 2 GB RAM.
 
 Übergehen (auf eigene Verantwortung): `--skip-preflight`.
 
@@ -149,14 +149,23 @@ ARM, fehlendes Compose-Plugin, zu wenig Speicher für PostgreSQL.
 
 | Baustein | RAM | Platte |
 |----------|----:|-------:|
-| **RIMPERIO** (Postgres, Backend, Frontend, Caddy, Syslog) | 1024 MB | 4096 MB |
+| **RIMPERIO** (Postgres, Backend, Frontend, Caddy, Syslog, Fernwartung) | **4096 MB** | 4096 MB |
 | Portainer | 256 MB | 400 MB |
 | n8n | 768 MB | 1200 MB |
 | Open WebUI *(ohne Modell)* | 1024 MB | 2500 MB |
 | Postfix | 128 MB | 200 MB |
 
-Untergrenze: 768 MB RAM und 2 GB Platte — darunter startet PostgreSQL nicht
-zuverlässig. Ab zwei Zusatzdiensten sind zwei Prozessorkerne empfohlen.
+**RIMPERIO braucht 4 GB RAM**, Zusatzdienste kommen dazu (Beispiel: mit n8n
+rund 5 GB). Mit weniger startet RIMPERIO zwar, aber bei Lastspitzen (Fernwartung,
+nächtliche Sicherung, Patch-Läufe, viele Logs auf einmal) beendet der Kernel das
+Backend: Die Anmeldung hängt, danach meldet die Oberfläche *HTTP 502*, bis das
+Backend neu gestartet ist. Der Systemcheck (*RIMPERIO-Server → Systemzustand*)
+warnt, wenn der Server weniger als 4 GB hat. In Proxmox den Speicher unter
+*Hardware → Memory* erhöhen und die VM danach herunterfahren und neu starten
+(ein Neustart aus der VM heraus reicht nicht).
+
+Untergrenze: 2 GB RAM und 2 GB Platte — darunter bricht die Systemprüfung ab.
+Ab zwei Zusatzdiensten sind zwei Prozessorkerne empfohlen.
 
 Die Werte für die Platte sind der **Grundbedarf**. Logs kommen dazu: Als
 Faustzahl braucht eine Million Logzeilen rund 300–500 MB. RIMPERIO räumt ab 80 %

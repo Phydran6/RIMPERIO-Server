@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.29.1 — 4 GB Arbeitsspeicher
+
+### Changed
+- **`config.RAM_RECOMMENDED_MB = 4096`** und `RAM_SLACK_MB = 300` (eine VM mit 4 GB meldet etwas weniger).
+- **`diagnostics.check_memory`:** Warnung „Nur x GB – empfohlen sind 4 GB“, wenn der Server zu klein ist; volle Belegung bleibt kritisch.
+- **`stacks.capacity_check`:** Grundbedarf von RIMPERIO 4096 statt 1024 MB.
+- Tests: `tests/test_ram_requirement.py`.
+
 ## 0.29.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
 
 ### Added

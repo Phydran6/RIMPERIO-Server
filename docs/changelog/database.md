@@ -3,6 +3,12 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.29.1 — 4 GB Arbeitsspeicher
+
+### Changed
+- **`server/install/preflight.sh`:** Bedarf von RIMPERIO 4096 statt 1024 MB (Warnung, Rückgabe 2); Untergrenze 2 GB statt 768 MB (Rückgabe 1).
+- **`install.sh`:** 4 GB RAM unter den Voraussetzungen.
+
 ## 0.29.0 — Backup-Schlüssel bei der Installation, Appliance-ISO
 
 ### Added

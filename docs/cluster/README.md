@@ -90,7 +90,7 @@ und feststellt, dass der Eintrag auf den Partner zeigt, schottet sich sofort ab.
 
 | Was | Bedarf |
 |---|---|
-| Rechner | zwei Linux-VMs (Debian/Ubuntu oder RHEL-Familie) – oder zwei Appliances aus dem [ISO](../install/iso.md) – mit RIMPERIO in **derselben Version** (abweichende Versionen lehnt der Beitritt ab) |
+| Rechner | zwei Linux-VMs mit je **4 GB RAM** (Debian/Ubuntu oder RHEL-Familie) – oder zwei Appliances aus dem [ISO](../install/iso.md) – mit RIMPERIO in **derselben Version** (abweichende Versionen lehnt der Beitritt ab) |
 | Software | Docker mit Compose **≥ 2.24.4**; keepalived, HAProxy, OpenSSH, sudo, curl, python3, systemd-timesyncd installiert das Werkzeug selbst |
 | Zeit | **NTP ist Pflicht** – das Werkzeug schaltet die Zeitsynchronisierung ein |
 | Adressen `vip` | je Knoten eine feste IPv4-Adresse, dazu **eine freie Adresse** im selben Netz als Cluster-IP |
