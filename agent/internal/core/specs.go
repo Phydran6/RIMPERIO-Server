@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.13.20.00.00
 //
 // Beschreibung: Vollständige Hardware-Angaben (Specs) für die Inventur und
 //               der Hardware-Zustand für Alarme:
@@ -123,11 +123,12 @@ type SpecsOS struct {
 }
 
 type SpecsSecurity struct {
-	Antivirus  []string `json:"antivirus,omitempty"` // "Name (an, aktuell)"
-	TPM        string   `json:"tpm,omitempty"`       // "2.0 bereit" …
-	SecureBoot *bool    `json:"secure_boot,omitempty"`
-	Encryption []string `json:"encryption,omitempty"` // "C: BitLocker an", "luks: root (/)"
-	Firewall   string   `json:"firewall,omitempty"`
+	Antivirus  []string   `json:"antivirus,omitempty"` // "Name (an, aktuell)"
+	TPM        string     `json:"tpm,omitempty"`       // "2.0 bereit" …
+	SecureBoot *bool      `json:"secure_boot,omitempty"`
+	Encryption []string   `json:"encryption,omitempty"` // "C: BitLocker an", "luks: root (/)"
+	Firewall   string     `json:"firewall,omitempty"`
+	Checks     []SecCheck `json:"checks,omitempty"` // Sicherheitsprüfungen (security.go)
 }
 
 // Specs: alles, was man über die Hardware eines Rechners wissen will.

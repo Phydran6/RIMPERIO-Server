@@ -565,6 +565,7 @@ async function loadCounters() {
     alarms: rmm?.alerts_unacknowledged ?? rmm?.alerts_active ?? 0,
     raid: rmm?.raid_problems || 0,
     hardware: rmm?.hardware_problems || 0,
+    vulns: rmm?.vuln_problems || 0,
     offline: rmm?.agents_offline || 0,
     approvals: patch?.totals?.needs_approval || 0,
   }
@@ -575,6 +576,7 @@ function badgeFor(key) {
   if (key === 'alarms' && c.alarms) return { value: c.alarms, tone: 'is-danger', title: `${c.alarms} Alarme nicht quittiert` }
   if (key === 'raid' && c.raid) return { value: c.raid, tone: 'is-danger', title: `${c.raid} Rechner mit RAID-Problem` }
   if (key === 'hardware' && c.hardware) return { value: c.hardware, tone: 'is-warning', title: `${c.hardware} Rechner mit Hardware-Problem` }
+  if (key === 'vulns' && c.vulns) return { value: c.vulns, tone: 'is-danger', title: `${c.vulns} Rechner mit kritischen Schwachstellen` }
   if (key === 'patch-center' && c.approvals) return { value: c.approvals, tone: 'is-warning', title: `${c.approvals} Updates warten auf Freigabe` }
   if (key === 'computers' && c.offline) return { value: c.offline, tone: 'is-muted', title: `${c.offline} Rechner offline` }
   return null

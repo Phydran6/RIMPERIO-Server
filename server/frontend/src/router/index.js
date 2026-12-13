@@ -95,6 +95,7 @@ const routes = [
       { path: 'rmm/alerts', name: 'RmmAlerts', component: () => import('../views/RmmAlerts.vue') },
       { path: 'rmm/raid', name: 'RmmRaid', component: () => import('../views/RmmRaid.vue') },
       { path: 'rmm/hardware', name: 'RmmHardware', component: () => import('../views/RmmHardware.vue') },
+      { path: 'rmm/vulns', name: 'RmmVulns', component: () => import('../views/RmmVulns.vue') },
       { path: 'rmm/policies', name: 'RmmPolicies', component: () => import('../views/RmmPolicies.vue') },
       { path: 'rmm/sources', name: 'RmmSources', component: () => import('../views/RmmSources.vue') },
       { path: 'rmm/db-updates', name: 'RmmDbUpdates', component: () => import('../views/RmmDbUpdates.vue') },

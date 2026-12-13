@@ -149,6 +149,9 @@ class Agent(Base):
     # --- Hardware-Zustand (app/hwhealth.py): SMART, RAM, Treiber, Abstürze ------
     hwhealth = Column(JSON, nullable=True)
     hwhealth_at = Column(DateTime, nullable=True)
+    # --- Schwachstellen (app/vulns.py): CVEs, Konfiguration, Support-Ende -------
+    vulns = Column(JSON, nullable=True)
+    vulns_at = Column(DateTime, nullable=True)
 
 class Log(Base):
     __tablename__ = "logs"
@@ -596,6 +599,14 @@ class UpdateSource(Base):
     last_status = Column(String(512), default="")
     item_count = Column(Integer, default=0)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class OsvCache(Base):
+    """Zwischenspeicher für OSV (app/vulns.py): Abfragen je Paket und Einträge je Lücke."""
+    __tablename__ = "osv_cache"
+    key = Column(String(512), primary_key=True)          # q|<ökosystem>|<paket>|<version> bzw. v|<id>
+    data = Column(JSON, nullable=True)
+    fetched_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 
 class Advisory(Base):

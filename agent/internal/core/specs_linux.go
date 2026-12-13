@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.13.20.00.00
 //
 // Beschreibung: Specs und Hardware-Zustand unter Linux.
 //
@@ -268,6 +268,7 @@ func collectSpecsPlatform(s *Specs) {
 		s.Security.TPM = "vorhanden"
 	}
 	s.Security.Encryption = linuxEncryption()
+	s.Security.Checks = linuxSecurityChecks()
 	finishSpecs(s)
 }
 

@@ -5,7 +5,7 @@ Rechner mit RIMPERIO-Agent aus der Ferne überwachen und steuern. In der Oberfl�
 
 ← [Dokumentation](../README.md) · [Agent](../../agent/README.md) · [Installer & Signatur](../../agent/installer/README.md)
 · [Patchmanagement](patching.md) · [SNMP](snmp.md) · [NAS & Raspberry Pi](nas.md) · [FRITZ!Box](fritzbox.md)
-· [Provider-Check](provider-check.md) · [RAID & Quittieren](raid.md) · [Hardware](hardware.md)
+· [Provider-Check](provider-check.md) · [RAID & Quittieren](raid.md) · [Hardware](hardware.md) · [Schwachstellen](vulns.md)
 · [Agent per Active Directory (GPO)](active-directory.md)
 
 ## Ein Gerät, eine Zeile
@@ -50,6 +50,7 @@ SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.
 | **Alarme** | RAID, Offline, Schwelle überschritten, Check fehlgeschlagen, SNMP – **quittierbar** (wer, wann, Notiz), Erinnerung an unquittierte kritische Alarme; Schwellen einstellen – siehe [RAID & Quittieren](raid.md) |
 | **RAID** | Alle RAID-Verbünde aller Rechner: Hardware-Controller (Dell PERC, MegaRAID, HPE Smart Array, Adaptec), mdadm, ZFS, Btrfs, Windows-Speicherplätze und -Spiegel; Controller ohne Werkzeug als „nicht überwacht“ – siehe [RAID & Quittieren](raid.md) |
 | **Hardware** | Asset-Liste aller Rechner (Hersteller, Modell, Seriennr., CPU, RAM-Riegel, Platten, BIOS, TPM, BitLocker) mit CSV-Export; Hardware-Fehler als Alarm: SMART, RAM/ECC, Machine Check, Treiberprobleme, Bluescreens – siehe [Hardware](hardware.md) |
+| **Schwachstellen** | Lücken in installierten Paketen (OSV, nur mit Update), aktiv ausgenutzte (CISA KEV), fehlende Sicherheitsupdates, Konfigurationsmängel (SMBv1, RDP ohne NLA, Virenschutz, Firewall, SSH …), Support-Ende; Kennzahl je Rechner – siehe [Schwachstellen](vulns.md) |
 
 Lesen darf jeder angemeldete Benutzer, **Eingriffe nur Administratoren**. Jeder Eingriff
 (Befehl, Skript, Patch, Änderung) steht im **Systemtagebuch** (Kategorie `rmm`).

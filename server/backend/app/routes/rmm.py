@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, diskguard, gpopackage, hwhealth, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, diskguard, gpopackage, hwhealth, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -544,6 +544,10 @@ async def inventory(payload: dict = Body(...), agent: Agent = Depends(current_ag
         val = payload.get(key)
         if isinstance(val, str) and val:
             setattr(agent, key, val)
+    try:
+        await vulns.ingest_inventory(db, agent)                     # Konfiguration, Support-Ende
+    except Exception as exc:                                        # defensiv: Inventur geht vor
+        logger.warning("Sicherheitslage von %s nicht bewertet: %s", agent.hostname, exc)
     await db.commit()
     return {"status": "ok"}
 
@@ -1183,6 +1187,47 @@ async def specs_overview(db: AsyncSession = Depends(get_db),
     return [hwhealth.fleet_row(a) for a in agents]
 
 
+@router.get("/agents/{uid}/vulns")
+async def agent_vulns(uid: str, db: AsyncSession = Depends(get_db),
+                      _: User = Depends(get_current_user)) -> dict:
+    """Schwachstellen eines Rechners: CVEs mit Update, fehlende Sicherheitsupdates,
+    Konfigurationsmängel, Support-Ende."""
+    return vulns.public(await _agent(db, uid))
+
+
+@router.get("/vulns")
+async def vulns_overview(db: AsyncSession = Depends(get_db),
+                         _: User = Depends(get_current_user)) -> dict:
+    """Alle Rechner (Zählung je Schwere) und alle Lücken mit betroffenen Rechnern."""
+    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
+                               .order_by(Agent.hostname))).scalars().all()
+    return {"hosts": [vulns.fleet_row(a) for a in agents], "cves": vulns.by_cve(agents)[:1000],
+            "status": vulns.status(), "config": await vulns.load_config(db),
+            "severity_labels": vulns.SEVERITY_LABEL}
+
+
+@router.post("/vulns/scan")
+async def vulns_scan(agent_uid: Optional[str] = None, user: User = Depends(get_current_admin)) -> dict:
+    """Abgleich jetzt starten (alle Rechner oder einer) - läuft im Hintergrund."""
+    if vulns.status()["running"]:
+        return {"status": "running"}
+    asyncio.create_task(vulns.scan_all(force=True, agent_uid=agent_uid))
+    rmm.record("vulns.scan", f"{user.username}: Schwachstellen-Abgleich gestartet", actor=user.username)
+    return {"status": "started"}
+
+
+class VulnConfigIn(BaseModel):
+    enabled: Optional[bool] = None
+    interval_hours: Optional[int] = Field(None, ge=1, le=168)
+    osv_url: Optional[str] = None
+
+
+@router.put("/vulns/config")
+async def vulns_config(data: VulnConfigIn, db: AsyncSession = Depends(get_db),
+                       _: User = Depends(get_current_admin)) -> dict:
+    return await vulns.save_config(db, data.model_dump(exclude_none=True))
+
+
 @router.get("/summary")
 async def summary(db: AsyncSession = Depends(get_db),
                   _: User = Depends(get_current_user)) -> dict:
@@ -1211,6 +1256,8 @@ async def summary(db: AsyncSession = Depends(get_db),
             "agents_offline": len(agents) - online - expected, "agents_off": expected,
             "alerts_active": alerts_active, "alerts_unacknowledged": alerts_unacked,
             "raid_problems": raid_bad,
+            "vuln_problems": sum(1 for a in agents if isinstance(a.vulns, dict) and (
+                (a.vulns.get("summary") or {}).get("state") in ("critical", "high"))),
             "hardware_problems": sum(1 for a in agents if isinstance(a.hwhealth, dict) and (
                 (a.hwhealth.get("summary") or {}).get("state") in ("warning", "critical"))),
             "commands_pending": pending, "patches_pending": int(patches or 0),

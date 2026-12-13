@@ -2,6 +2,16 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.28.0 — Sicherheitsprüfungen und Paketquellen
+
+### Added
+- **`security.go`/`security_linux.go`:** Prüfungen (`security.checks` in den Specs): SSH, Firewall, Neustart, UID 0;
+  Windows in `specs_windows.go` (SMBv1, RDP/NLA, UAC, Auto-Anmeldung, Gastkonto, Virenschutz, Firewall,
+  Windows Update, Neustart, BitLocker, Secure Boot).
+- **Software (Linux):** Quellpaket und Quellversion (dpkg) bzw. volle Version und Quell-RPM (rpm) für den
+  Schwachstellen-Abgleich; nur installierte Pakete (`ii`/`hi`).
+- **Tests:** `security_test.go`.
+
 ## 0.27.0 — Specs und Hardware-Zustand
 
 ### Added
