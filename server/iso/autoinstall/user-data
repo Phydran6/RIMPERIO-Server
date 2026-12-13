@@ -1,0 +1,82 @@
+#cloud-config
+# ---------------------------------------------------------------------------
+# Datei:        server/iso/autoinstall/user-data
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.12.15.40.00
+# Beschreibung: Autoinstall (Subiquity) des RIMPERIO-ISO.
+#
+#   Gefragt wird nur das Netzwerk (DHCP, statisch, VLAN). Alles andere steht
+#   hier oder kommt aus early.py:
+#     * Platten: early.py waehlt die kleinere Platte als Systemplatte (LVM,
+#       ext4) und die groessere als Datenplatte (LVM, XFS unter /srv/rimperio)
+#       und prueft die Mindestgroessen - BIOS und UEFI.
+#     * Konto "rimperio" ohne Passwort (gesperrt) - das Passwort setzt der
+#       Einrichtungsassistent; root bleibt gesperrt.
+#     * Kein Paket-Pool auf dem ISO (Groesse): Kernel und Pakete kommen vom
+#       Ubuntu-Spiegel - die Installation braucht Internet.
+# ---------------------------------------------------------------------------
+autoinstall:
+  version: 1
+  interactive-sections:
+    - network
+  early-commands:
+    - python3 /cdrom/rimperio/early.py
+  locale: de_DE.UTF-8
+  keyboard:
+    layout: de
+  timezone: Europe/Berlin
+  source:
+    id: ubuntu-server-minimal
+    search_drivers: false
+  kernel:
+    package: linux-generic
+  drivers:
+    install: false
+  codecs:
+    install: false
+  oem:
+    install: false
+  updates: security
+  apt:
+    fallback: abort
+    geoip: true
+  ssh:
+    install-server: true
+    allow-pw: true
+  packages:
+    - xfsprogs
+    - lvm2
+    - ufw
+    - curl
+    - git
+    - openssl
+    - python3
+    - ca-certificates
+    - systemd-timesyncd
+    - less
+    - nano
+  user-data:
+    disable_root: true
+    users:
+      - name: rimperio
+        gecos: RIMPERIO Administrator
+        groups: [sudo, adm]
+        shell: /bin/bash
+        lock_passwd: true
+  late-commands:
+    - mkdir -p /target/opt/rimperio-iso /target/etc/rimperio-appliance /target/usr/local/lib/rimperio-appliance /target/etc/docker
+    - chmod 700 /target/etc/rimperio-appliance
+    - tar -xzf /cdrom/rimperio/src.tar.gz -C /target/opt/rimperio-iso
+    - install -m 755 /cdrom/rimperio/appliance/rimperio-appliance.sh /target/usr/local/sbin/rimperio-appliance
+    - install -m 644 /cdrom/rimperio/appliance/webwizard.py /target/usr/local/lib/rimperio-appliance/webwizard.py
+    - install -m 644 /cdrom/rimperio/appliance/rimperio-firstboot.service /cdrom/rimperio/appliance/rimperio-console.service /cdrom/rimperio/appliance/rimperio-webwizard.service /target/etc/systemd/system/
+    # Block-Text, damit YAML das ": " im JSON nicht als Schluessel liest.
+    - |
+      printf '{\n  "data-root": "/srv/rimperio/docker"\n}\n' > /target/etc/docker/daemon.json
+    - sh -c 'if grep -q "rimperio.mode=restore" /proc/cmdline; then echo restore; else echo deploy; fi > /target/etc/rimperio-appliance/install-mode'
+    - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then touch /target/etc/rimperio-appliance/test-mode; fi'
+    - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=\"console=tty1 console=ttyS0,115200\"/" /target/etc/default/grub && curtin in-target --target=/target -- update-grub; fi'
+    - curtin in-target --target=/target -- passwd -l root
+    - curtin in-target --target=/target -- systemctl enable rimperio-firstboot.service rimperio-console.service
+  shutdown: reboot

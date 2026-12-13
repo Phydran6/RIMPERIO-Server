@@ -2,9 +2,10 @@
 # Datei:        .github/workflows/auto-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.27.14.00.00
+# Version:      2026.12.12.15.30.00
 # Beschreibung: Legt automatisch Tag und Release an, sobald auf main eine neue
-#               VERSION liegt - und stoesst danach den Agent-Build an.
+#               VERSION liegt - und stoesst danach den Agent-Build und den
+#               ISO-Build (iso-release.yml) an.
 #
 # Warum: Der Update-Kanal "Stabil" der Server folgt nur veroeffentlichten
 # Releases. Wurde nach einem Merge das Tag vergessen, kam die Aenderung nie
@@ -21,7 +22,8 @@
 # Hat schon ein Tag genau diese VERSION, passiert nichts.
 #
 # Ein Tag, das mit dem GITHUB_TOKEN angelegt wird, startet keine weiteren
-# Workflows - darum wird agent-release.yml ausdruecklich auf dem Tag gestartet
+# Workflows - darum werden agent-release.yml und iso-release.yml ausdruecklich
+# auf dem Tag gestartet
 # (workflow_dispatch ist davon ausgenommen).
 # ---------------------------------------------------------------------------
 name: Auto Release
@@ -153,3 +155,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
         run: gh workflow run agent-release.yml --ref "$TAG"
+
+      - name: ISO-Build auf dem Tag starten
+        if: steps.tag.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh workflow run iso-release.yml --ref "$TAG"

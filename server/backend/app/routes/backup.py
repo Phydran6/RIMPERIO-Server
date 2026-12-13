@@ -38,7 +38,7 @@ MAX_UPLOAD_BYTES = int(1.5 * 1024 * 1024 * 1024)   # 1,5 GB
 class CreateRequest(BaseModel):
     scopes: Optional[List[str]] = Field(default=None,
                                         description="Bereiche; leer = Standardumfang")
-    passphrase: str = Field(default="", description="Optional: Sicherung verschlüsseln")
+    passphrase: str = Field(default="", description="Eigenes Passwort; leer = Backup-Schlüssel des Servers")
     note: str = Field(default="", description="Freier Vermerk")
 
 
@@ -50,7 +50,8 @@ class RestoreRequest(BaseModel):
     mode: str = Field(default="replace", description="replace oder merge")
     force_version_mismatch: bool = Field(
         default=False,
-        description="Sicherung trotz neuerer Version zurückspielen (bewusste Entscheidung)")
+        description="Ohne Wirkung (nur noch aus Kompatibilität): eine Sicherung aus einer anderen "
+                    "Hauptversion oder einer neueren Version wird nie zurückgespielt")
     confirm: str = Field(..., description="Muss 'RESTORE' lauten")
     # Vor dem Zurueckspielen zaehlt dieselbe Regel wie vor einem Update.
     backup: Optional[BackupDecision] = None

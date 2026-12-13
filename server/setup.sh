@@ -12,13 +12,14 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.07.20.00.00
+# Version:      2026.12.12.14.00.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
 #   Ein Einstieg fuer alles, was sich auf einem Linux-Rechner rund um RIMPERIO
 #   tun laesst: Server installieren, aktualisieren, entfernen - Linux-Agent
-#   einrichten, testen, entfernen - Systempruefung.
+#   einrichten, testen, entfernen - Systempruefung - Cluster aus zwei Knoten
+#   (Cluster-IP, Lastverteilung, Abgleich per SSH; server/cluster/).
 #
 #   Der Assistent fragt jede Option ab, zeigt vor dem Start den passenden
 #   direkten Einzeiler und ruft dann install.sh bzw. agent/logship/install-linux.sh
@@ -357,6 +358,33 @@ server_install() {
     run_step "install.sh" "${args[*]}" "${args[@]}"
 }
 
+# Cluster: zwei Knoten, Cluster-IP, Lastverteilung (docs/cluster/README.md).
+# Das Werkzeug laeuft immer aus dem Installationsverzeichnis - sudo-Regel und
+# keepalived zeigen auf genau diesen Pfad, eine Kopie aus /tmp waere unsicher.
+server_cluster() {
+    heading "Cluster einrichten"
+    echo ""
+    echo "  Zwei RIMPERIO-Server (z. B. zwei VMs) teilen sich eine Cluster-IP. Davor"
+    echo "  entscheidet eine Lastverteilung (HAProxy), wer antwortet; die Datenbank"
+    echo "  wird live gespiegelt, Einstellungen per SSH abgeglichen. Beide Knoten"
+    echo "  bleiben auch über ihre eigene IP erreichbar."
+    echo ""
+    echo -e "  ${YELLOW}Zu Beginn müssen beide VMs im selben Netz liegen.${NC} Getrennte Netze und"
+    echo "  Rechenzentren sind geplant (dann reicht SSH, Port 22, zwischen den Knoten)."
+    echo ""
+    ask_server_dir
+    server_installed "$SERVER_DIR" || fail "In $SERVER_DIR ist kein RIMPERIO installiert - zuerst installieren (1)."
+    local tool="$SERVER_DIR/server/cluster/rimperio-cluster.sh"
+    if [[ ! -f "$tool" ]]; then
+        fail "Diese Installation kennt den Cluster noch nicht - zuerst aktualisieren (2)."
+    fi
+    echo ""
+    echo "  Direkt aufrufbar:  sudo bash $tool setup"
+    echo ""
+    bash "$tool" setup </dev/null
+    exit $?
+}
+
 server_update() {
     heading "RIMPERIO-Server aktualisieren"
     if [[ -n "${1:-}" ]]; then
@@ -622,6 +650,7 @@ main() {
     echo "    2) Aktualisieren"
     echo "    3) Deinstallieren             Daten bleiben erhalten"
     echo "    4) Komplett entfernen         inkl. aller Logs und Sicherungen"
+    echo "    c) Cluster einrichten         zweiter Knoten, Cluster-IP, Lastverteilung"
     echo ""
     echo -e "  ${BOLD}Linux-Agent${NC} ${DIM}- dieser Rechner schickt Logs an einen RIMPERIO-Server${NC}"
     echo "    5) Installieren / neu einrichten"
@@ -637,12 +666,13 @@ main() {
     echo ""
 
     local c=""
-    choose c "Was soll passieren?" "" "0|1|2|3|4|5|6|7|8|9"
+    choose c "Was soll passieren?" "" "0|1|2|3|4|5|6|7|8|9|c|C"
     case "$c" in
         1) server_install ;;
         2) server_update ;;
         3) server_uninstall ;;
         4) server_purge ;;
+        c|C) server_cluster ;;
         5) agent_install ;;
         6) agent_test ;;
         7) agent_uninstall ;;

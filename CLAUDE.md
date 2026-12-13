@@ -6,7 +6,7 @@ Jeder fehlgeschlagene CI-Lauf schickt dem Besitzer eine Mail. Darum **vor jedem
 `git push`** lokal prüfen und erst pushen, wenn alles grün ist:
 
 ```bash
-bash scripts/check.sh            # Version, Backend, Agent, Frontend
+bash scripts/check.sh            # Version, Backend, Agent, Cluster, ISO, Frontend
 bash scripts/check.sh version    # nur die Versionsprüfung (schnell)
 ```
 
@@ -49,6 +49,8 @@ danach erneut `scripts/version.sh check` laufen lassen.
 
 - `CI` und `Smoke` laufen bei jedem Pull Request und bei jedem Push auf `main`.
 - Ein neuer Commit im selben PR bricht den laufenden Lauf ab.
+- `ISO Release` (Bau + QEMU-Installationstest, dauert lange) läuft bei Tags
+  und bei Pull Requests, die `server/iso/**` oder den Workflow ändern.
 - Ein Branch ohne PR wird nicht automatisch geprüft (von Hand über
   „Run workflow“ möglich).
 

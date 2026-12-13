@@ -82,6 +82,16 @@ _ADMIN_LINE = re.compile(r"^(?P<indent>[ \t]*)admin(?:[ \t]+(?P<addr>[^\s{]+))?(
 
 
 def enforce_admin(caddyfile: str) -> str:
+    """Wie _enforce_admin - im Cluster zusaetzlich der Umbau fuer zwei Knoten
+    (API zum Leader, Pruefport, PROXY-Protokoll; siehe app/cluster.py)."""
+    text = _enforce_admin(caddyfile)
+    from . import cluster
+    if cluster.ENABLED:
+        text = cluster.transform_caddyfile(text)
+    return text
+
+
+def _enforce_admin(caddyfile: str) -> str:
     """Setzt die Admin-Adresse in einer Caddyfile auf den richtigen Wert.
 
     Wozu: Gespeicherte Konfigurationen und Eingaben im Editor tragen oft noch

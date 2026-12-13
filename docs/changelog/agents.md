@@ -2,6 +2,14 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.29.0 — Cluster: beide Knoten kennen
+
+### Added
+- **`internal/core/cluster.go`:** Knotenliste aus dem Check-in (`cluster.nodes`, höchstens zwei, geprüft) wird in `agent.json` (`cluster_nodes`) gespeichert. Antwortet die Cluster-Adresse nicht (nur Transportfehler, kein HTTP-Fehler), probiert der Agent die Knoten der Reihe nach – mit ursprünglichem `Host` und TLS-Servernamen – und bleibt 5 Minuten bei der Adresse, die geantwortet hat.
+- Tests: `cluster_test.go`.
+
+### Fixed
+- **`client.go`:** `SendRelayResults`/`Goodbye` kopierten den Client samt Mutex (`go vet`) – jetzt `withTimeout()`.
 ## 0.28.0 — Sicherheitsprüfungen und Paketquellen
 
 ### Added

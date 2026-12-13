@@ -1,0 +1,23 @@
+# ---------------------------------------------------------------------------
+# Datei:        server/iso/appliance/rimperio-webwizard.service
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.12.15.30.00
+# Beschreibung: Web-Assistent der Appliance auf Port 8443 (HTTPS, selbst
+#               signiert, Einmalcode). Laeuft nur bis zum Abschluss.
+# ---------------------------------------------------------------------------
+[Unit]
+Description=RIMPERIO Appliance - Einrichtung im Browser
+After=network-online.target rimperio-firstboot.service
+ConditionPathExists=!/etc/rimperio-appliance/finished
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/local/lib/rimperio-appliance/webwizard.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=no
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

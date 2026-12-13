@@ -2,8 +2,9 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Sicherung und Wiederherstellung (ZIP, granular, optional
-#               verschluesselt, mit Versionspruefung beim Zurueckspielen)
+# Beschreibung: RIMPERIO - Sicherung und Wiederherstellung (ZIP, granular, immer
+#               verschluesselt, mit Versionspruefung beim Zurueckspielen: nur
+#               gleiche Hauptversion, nie auf einen aelteren Server)
 # ==============================================================================
 """
 Sicherung und Wiederherstellung.
@@ -12,9 +13,14 @@ Aufbau einer Sicherungsdatei (immer eine ganz normale ZIP-Datei):
 
     rimperio-backup-20260909-120000.zip
       manifest.json      <- IMMER unverschluesselt lesbar
-      payload.zip        <- die eigentlichen Daten (unverschluesselt)
-        oder
-      payload.bin        <- dieselbe payload.zip, AES-256-GCM verschluesselt
+      payload.bin        <- die eigentlichen Daten (payload.zip), AES-256-GCM
+                            verschluesselt
+      (payload.zip       <- nur in alten Sicherungen: unverschluesselt; lesbar
+                            bleiben sie, neu angelegt werden sie nicht mehr)
+
+Jede neue Sicherung ist verschluesselt: mit dem angegebenen Passwort oder,
+ohne Passwort, mit dem Backup-Schluessel des Servers (wird bei der Einrichtung
+einmal angezeigt und liegt im Tresor). Ohne diesen Schluessel kein Restore.
 
 Warum das Manifest aussen und im Klartext liegt: beim Zurueckspielen muss man
 *vor* der Passwortabfrage sehen koennen, von welchem Server und welcher Version
@@ -187,8 +193,10 @@ def has_sensitive(scopes: Iterable[str]) -> bool:
     return any(SCOPES.get(s, {}).get("sensitive") for s in scopes or [])
 
 
-SENSITIVE_NEEDS_PASSPHRASE = ("Sensible Bereiche (Benutzer, Token, Zugangsdaten …) nur mit Passwort sichern – "
-                              "bitte ein Passwort für die Verschlüsselung angeben oder die sensiblen Bereiche abwählen.")
+# Sicherungen gibt es nur verschluesselt; diese Meldung kommt nur, wenn weder
+# ein Passwort angegeben wurde noch der Backup-Schluessel des Servers lesbar ist.
+SENSITIVE_NEEDS_PASSPHRASE = ("Sicherungen gibt es nur verschlüsselt – der Backup-Schlüssel des Servers ist "
+                              "gerade nicht lesbar, bitte ein Passwort für die Verschlüsselung angeben.")
 MIN_PASSPHRASE = 8
 
 
@@ -212,10 +220,18 @@ def parse_version(value: str):
 def compare_versions(backup_version: str, server_version: str) -> dict:
     """Passt die Sicherung zu diesem Server?
 
-    Bewusst nicht nur ja/nein: eine aeltere Sicherung ist voellig normal (genau
-    dafuer gibt es Sicherungen), eine *neuere* dagegen ist ein Warnsignal - der
-    Server ist dann aelter als die Daten, die man ihm geben will, und kann
-    Spalten enthalten, die er nicht kennt.
+    Regeln (ISO- und Cluster-Konzept):
+
+    * gleiche Hauptversion, Sicherung aelter oder gleich -> erlaubt; der Server
+      migriert beim Start (2.1 -> 2.4).
+    * Sicherung NEUER als der Server -> gesperrt (2.4 -> 2.1). Erst den Server
+      aktualisieren.
+    * andere Hauptversion -> gesperrt (1.x -> 2.x und umgekehrt). Ein Sprung
+      ueber eine Hauptversion braucht eine eigene Migration.
+    * Sicherungen aus der Zeit vor SemVer (Zeitstempel-Versionen) gelten als
+      aelter und duerfen auf jeden SemVer-Server.
+
+    "blocking" laesst sich nicht erzwingen.
     """
     a, b = parse_version(backup_version), parse_version(server_version)
     if a is None or b is None:
@@ -228,6 +244,14 @@ def compare_versions(backup_version: str, server_version: str) -> dict:
     if a == b:
         return {"level": "ok", "match": True,
                 "message": "Sicherung und Server haben dieselbe Version."}
+    # a[0] == 1: SemVer; a[1][0]: Hauptversion.
+    if a[0] == 1 and b[0] == 1 and a[1][0] != b[1][0]:
+        return {
+            "level": "blocking", "match": False,
+            "message": (f"Die Sicherung ({backup_version}) stammt aus einer anderen "
+                        f"Hauptversion als dieser Server ({server_version}). Zurückspielen "
+                        f"geht nur innerhalb derselben Hauptversion."),
+        }
     if a < b:
         return {
             "level": "info", "match": False,
@@ -239,8 +263,7 @@ def compare_versions(backup_version: str, server_version: str) -> dict:
         "level": "blocking", "match": False,
         "message": (f"Die Sicherung ({backup_version}) ist NEUER als dieser Server "
                     f"({server_version}). Sie kann Daten enthalten, die dieser Stand nicht "
-                    f"kennt. Erst den Server aktualisieren — oder das Zurückspielen "
-                    f"ausdrücklich erzwingen."),
+                    f"kennt. Erst den Server auf mindestens {backup_version} aktualisieren."),
     }
 
 
@@ -515,9 +538,10 @@ async def create_backup(
 ) -> dict:
     """Erstellt eine Sicherung und gibt ihr Manifest zurueck.
 
-    Sensible Bereiche gibt es nur verschluesselt: entweder mit ``passphrase``
-    oder - nur fuer Backup-Auftraege - mit ``outer_encrypted=True``, wenn der
-    Aufrufer die fertige Datei selbst sofort verschluesselt (RIMPBAK1) und die
+    Es gibt nur verschluesselte Sicherungen: mit ``passphrase``, ohne Passwort
+    mit dem Backup-Schluessel des Servers (``key_hint`` "backup_key"), oder -
+    nur fuer Backup-Auftraege - mit ``outer_encrypted=True``, wenn der Aufrufer
+    die fertige Datei selbst sofort verschluesselt (RIMPBAK1) und die
     unverschluesselte Zwischendatei gleich wieder loescht.
 
     ``key_hint`` landet im Manifest (z. B. "backup_key": verschluesselt mit dem
@@ -528,8 +552,11 @@ async def create_backup(
         raise ValueError("Es wurde kein Bereich zum Sichern ausgewählt.")
     if passphrase and len(passphrase) < MIN_PASSPHRASE:
         raise ValueError(f"Das Passwort für die Sicherung braucht mindestens {MIN_PASSPHRASE} Zeichen.")
-    if has_sensitive(selected) and not passphrase and not outer_encrypted:
-        raise ValueError(SENSITIVE_NEEDS_PASSPHRASE)
+    if not passphrase and not outer_encrypted:
+        passphrase = await _server_backup_key(session, create=True)
+        if not passphrase:
+            raise ValueError(SENSITIVE_NEEDS_PASSPHRASE)
+        key_hint = "backup_key"
 
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -735,10 +762,13 @@ async def restore_backup(
     manifest = read_manifest(path)
     compatibility = compare_versions(manifest.get("server_version", ""), settings.app_version)
 
-    if compatibility["level"] == "blocking" and not force_version_mismatch:
+    # force_version_mismatch gibt es nur noch aus Gruenden der API-Stabilitaet:
+    # gesperrt ist gesperrt (Konzept: Restore nur bei gleicher Hauptversion und
+    # nie auf einen aelteren Server).
+    if compatibility["level"] == "blocking":
         raise ValueError(compatibility["message"])
 
-    if manifest.get("format_version", 1) > FORMAT_VERSION and not force_version_mismatch:
+    if manifest.get("format_version", 1) > FORMAT_VERSION:
         raise ValueError(
             f"Das Dateiformat der Sicherung (v{manifest.get('format_version')}) ist neuer als "
             f"das, was dieser Server lesen kann (v{FORMAT_VERSION}). Erst aktualisieren."
@@ -833,11 +863,11 @@ async def restore_backup(
     return result
 
 
-async def _server_backup_key(session: AsyncSession) -> str:
+async def _server_backup_key(session: AsyncSession, create: bool = False) -> str:
     """Backup-Schluessel des Servers (liegt in Vaultwarden bzw. lokal verschluesselt)."""
     from . import backupjobs, vault
     try:
-        sid = await backupjobs.default_key(session, create=False)
+        sid = await backupjobs.default_key(session, create=create)
         return (await vault.get(session, sid)).get("password") or "" if sid else ""
     except Exception as exc:                                        # defensiv
         logger.warning("Backup-Schlüssel des Servers nicht lesbar: %s", exc)

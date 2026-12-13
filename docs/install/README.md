@@ -235,6 +235,9 @@ Datenbank-Passwort nicht mehr zum bestehenden PostgreSQL-Volume.
 
 ## Andere Betriebsarten
 
+**Appliance aus dem ISO:** ein fertiges Ubuntu-Server-ISO mit Autoinstall und Einrichtung im
+Browser oder auf der Konsole – siehe [Appliance-ISO](iso.md).
+
 Die Compose-Varianten liegen in [`deploy/`](../../server/deploy/README.md):
 
 Externe Datenbank:

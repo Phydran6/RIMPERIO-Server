@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.07.23.00.00
+# Version:     2026.12.12.14.00.00
 # Beschreibung: RIMPERIO - Caddy Management API (Config Apply + Cert Upload)
 #
 # Grundsatz: Das UI darf sich NIE aussperren.
@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import caddy_admin
+from .. import caddy_admin, cluster
 from ..auth import get_current_admin
 from .. import proxy_detect, public_url
 from ..config import settings
@@ -804,6 +804,11 @@ async def ensure_caddy_config_on_startup(session_factory=None):
         logger.warning("Caddy-Config konnte nicht geladen werden (DB): %s", exc)
         return
 
+    if not saved and cluster.ENABLED and not (settings.rimperio_domain or "").strip():
+        # Im Cluster braucht Caddy die Umleitung zum Leader und den Pruefport
+        # auch ohne eigene Einstellungen - die Grundkonfiguration reicht dafuer.
+        saved = DEFAULT_CADDYFILE
+
     if not saved:
         # Erster Start mit Domain aus der Installation (install.sh --domain):
         # dieselbe Vorlage wie im Web-UI bauen, anwenden und speichern. Danach
@@ -891,6 +896,8 @@ async def reload_if_drifted(session_factory=None) -> bool:
     session_factory = session_factory or async_session
     async with session_factory() as db:
         saved = await _get_saved_caddyfile(db)
+    if not saved and cluster.ENABLED:
+        saved = DEFAULT_CADDYFILE
     if not saved:
         return False
     running = await _get_running_config()
