@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.26.0 — Hardware
+## 0.27.0 — Hardware
 
 ### Added
 - **`components/HardwarePanel.vue`:** Zustand (Probleme), Platten mit SMART, alle Specs (System, BIOS, CPU,

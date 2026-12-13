@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.26.0 — Specs und Hardware-Zustand
+## 0.27.0 — Specs und Hardware-Zustand
 
 ### Added
 - **`specs.go`:** Datentypen `Specs`, `HwHealth`, `HwEvent`; Auswertung von dmidecode (`ApplyDmidecode`), smartctl-JSON

@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.26.0 — Hardware-Zustand und Asset-Liste
+## 0.27.0 — Hardware-Zustand und Asset-Liste
 
 ### Added
 - **`app/hwhealth.py`:** wertet den Hardware-Bericht des Agents aus (`evaluate`, Alarm-Art `hw:<art>:<schlüssel>`,
@@ -12,6 +12,29 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
   Check-in-Feld `hwhealth`; `/summary` zählt `hardware_problems`; `agent_public` enthält `hardware`.
 - **Ereignis `rmm_hardware`** (Hardware-Fehler, Standard an); App-Fähigkeit `rmm-hardware`.
 - **Tests:** `tests/test_hwhealth.py`.
+
+## 0.26.0 — Proxmox komplett verwalten
+
+### Added
+- **`app/pvemanage.py`:** Übersicht (`/cluster/resources`, `/cluster/status`), Knoten (`/nodes/{n}/status`, Speicher,
+  Dienste, Tasks) und Knoten-Aktionen (reboot, shutdown, startall, stopall), Gast-Detail (Status, aufbereitete
+  Konfiguration mit Laufwerken und Netzwerk, Snapshots, Sicherungen aller Backup-Speicher des Knotens, Tasks, IPs),
+  Ein/Aus (`status/{start|shutdown|reboot|stop|reset|suspend|resume}`), Snapshots, vzdump, Wiederherstellen
+  (`qmrestore`/`pct restore` über `POST /nodes/{n}/{qemu|lxc}`), Sicherung löschen, Konfiguration (Positivliste je Typ,
+  Grenzen, leere Texte/Tags → `delete`), `resize`, `migrate`, `clone`, `destroy` (`purge`, `destroy-unreferenced-disks`),
+  Tasks mit Protokoll und Abbrechen. Alle Pfadteile (Knoten, Typ, VM-ID, Speicher, Snapshot, Laufwerk, volid, UPID)
+  werden vor dem Aufruf geprüft.
+- **`app/routes/pvemanage.py`:** `/api/pve/manage` (siehe Kopf der Datei). Bestätigungswörter serverseitig: `STOP`,
+  `RESET`, `ROLLBACK`, `RESTORE` (Überschreiben), `DELETE` (Sicherung), `SHUTDOWN`/`REBOOT`/`STOPALL` (Knoten), VM-ID
+  (Löschen). Journal `pve.*` in Kategorie `rmm`. Ausgeschaltete Hosts → 409.
+- **`app/pve.py`:** `PveClient.put`, `delete` mit Parametern, `PveClient.transport` für Tests.
+- **App:** Fähigkeit `pve-manage`.
+
+### Tests
+- `tests/test_pve_manage.py` gegen ein nachgebautes Proxmox (`httpx.MockTransport`): Pfadprüfung, Snapshot-Namen, UPID,
+  Konfigurationsänderungen, Ein/Aus mit Bestätigungswort, Knoten, Snapshots, vzdump mit Standard-Speicher,
+  Wiederherstellen (neu/überschreiben), Sicherung löschen, Löschen nur gestoppt, Migration, Klonen, Vergrößern,
+  Gast-Detail, Task-Protokoll, Wege, Fähigkeit, Mandanten.
 
 ## 0.25.0 — RAID-Überwachung, quittierbare Alarme
 

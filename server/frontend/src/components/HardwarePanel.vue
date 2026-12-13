@@ -8,7 +8,7 @@
 <template>
   <div>
     <p v-if="!data || (!data.specs && !data.health_at)" class="rmm-muted">
-      Noch keine Hardware-Angaben. Der Agent schickt sie ab Version 0.26.0 mit.
+      Noch keine Hardware-Angaben. Der Agent schickt sie ab Version 0.27.0 mit.
     </p>
     <template v-else>
       <!-- Zustand -->

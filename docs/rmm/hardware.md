@@ -2,7 +2,7 @@
 
 ← [Fernwartung](README.md)
 
-Der Agent (ab 0.26.0) liefert zu jedem Rechner die vollständigen Hardware-Angaben und prüft alle 15 Minuten,
+Der Agent (ab 0.27.0) liefert zu jedem Rechner die vollständigen Hardware-Angaben und prüft alle 15 Minuten,
 ob die Hardware Fehler meldet. Probleme werden **quittierbare Alarme** (Ereignis *Hardware-Fehler*, Art `hw:…`),
 wie bei [RAID & Quittieren](raid.md).
 

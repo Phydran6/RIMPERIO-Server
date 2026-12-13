@@ -238,6 +238,31 @@ nicht dadurch umgehen, dass man die Oberfläche wegläßt.
 
 ---
 
+## Proxmox verwalten
+
+Unter `/api/pve/manage` lässt sich Proxmox VE komplett steuern – die App nutzt dieselben Wege
+(Fähigkeit `pve-manage`). Lesen dürfen alle angemeldeten Benutzer, alles Schreibende nur
+Administratoren. Schreibende Aufrufe liefern `{"upid": "UPID:…"}`; Status und Protokoll stehen
+dann unter `GET /api/pve/manage/{id}/task?upid=…`.
+
+| Weg | Was |
+|---|---|
+| `GET /api/pve/manage` | alle Hosts live: Knoten, Gäste (mit zugeordnetem Rechner), Vorlagen, Speicher, Cluster/Quorum |
+| `GET /api/pve/manage/{id}/nodes/{node}` · `POST …/action` | Knoten-Zustand, Speicher, Dienste, Tasks · `reboot` (`REBOOT`), `shutdown` (`SHUTDOWN`), `startall`, `stopall` (`STOPALL`) |
+| `GET /api/pve/manage/{id}/guests/{node}/{qemu\|lxc}/{vmid}` | Status, Konfiguration, Laufwerke, Netzwerk, Snapshots, Sicherungen, Tasks |
+| `POST …/{vmid}/power` | `start`, `shutdown`, `reboot`, `suspend`, `resume`, `stop` (`STOP`), `reset` (nur VM, `RESET`) |
+| `PUT …/{vmid}/config` · `POST …/resize` | `{"changes": {…}}` – Name/Hostname, Kerne, Sockel, RAM, Ballooning/Swap, Autostart, Startreihenfolge, Schutz, Gastagent, Tags, Notiz · `{"disk": "scsi0", "size": "+10G"}` |
+| `POST …/snapshots` · `POST …/snapshots/{name}/rollback` (`ROLLBACK`) · `DELETE …/snapshots/{name}` | Snapshots |
+| `POST …/backup` | vzdump: `storage`, `mode`, `compress`, `notes`, `protected` |
+| `POST …/migrate` · `POST …/clone` · `POST …/destroy` | Migration · Klon (nächste freie ID) · Löschen (`confirm` = VM-ID) |
+| `POST /api/pve/manage/{id}/restore` | Sicherung als neuer Gast oder mit `overwrite` über den vorhandenen (`RESTORE`) |
+| `POST /api/pve/manage/{id}/backups/delete` | Sicherungsdatei löschen (`DELETE`) |
+| `GET /api/pve/manage/{id}/tasks` · `GET …/task?upid=` · `POST …/task/stop` | Tasks, Protokoll, Abbrechen |
+
+Proxmox-Hosts verbinden, ändern und entfernen: `/api/patching/pve/hosts` (Anmeldung mit
+Benutzer und Passwort über `POST /api/patching/pve/hosts/connect`; gespeichert wird nur der
+API-Token). Bestätigungswörter in Klammern prüft der Server selbst.
+
 ## Ereignisstrom
 
 ```

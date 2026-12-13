@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.26.0 (2026-12-12) – Hardware: Specs und Hardware-Fehler
+## v0.27.0 (2026-12-13) – Hardware: Specs und Hardware-Fehler
 
 - **Vollständige Specs je Rechner:** Hersteller, Modell, Seriennummer, BIOS, Mainboard, CPU, jeder RAM-Riegel
   (Steckplatz, Typ, Takt, Teilenummer), Platten mit SMART, Grafik, Netzwerkkarten, Betriebssystem mit Build,
@@ -22,6 +22,27 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Neustarts. Neues Ereignis *Hardware-Fehler* für Mail, Telegram, n8n und App.
 - **Neue Seite Hardware** (*Überwachung → Hardware*): Asset-Liste aller Rechner mit Suche, Sortierung und CSV-Export.
   Je Rechner der Reiter *Hardware*. Siehe [Hardware](../rmm/hardware.md).
+
+## v0.26.0 (2026-12-12) – Proxmox komplett verwalten, auch in der App
+
+- **Gäste steuern:** Starten, Herunterfahren, Neustart, Pausieren/Fortsetzen, hart Stoppen (Wort `STOP`) und Reset
+  (nur VMs, Wort `RESET`).
+- **Snapshots:** anlegen (VMs auch mit Arbeitsspeicher), zurückrollen (Wort `ROLLBACK`, auf Wunsch danach starten),
+  löschen.
+- **Sicherungen:** jetzt sichern (vzdump: Speicher, Modus Snapshot/Pause/Stopp, Kompression, Notiz, geschützt), die
+  Sicherungen eines Gastes ansehen, **wiederherstellen** als neuer Gast (nächste freie VM-ID) oder über den vorhandenen
+  (Wort `RESTORE`), löschen (Wort `DELETE`).
+- **Hardware & Optionen:** Name, Kerne, Sockel, RAM, Ballooning bzw. Swap, Autostart, Start-Reihenfolge, Schutz,
+  QEMU-Gastagent, Tags, Notiz. **Platte vergrößern**, **migrieren** (VM live, Container mit Neustart), **klonen**,
+  **löschen** (VM-ID als Bestätigung, nur gestoppt; die Zuordnung zum Rechner fällt weg).
+- **Knoten:** Zustand (CPU, Last, RAM, Swap, Root, Kernel, Proxmox-Version), Speicher, Dienste, letzte Tasks; alle
+  Gäste starten bzw. stoppen (Wort `STOPALL`), neu starten, herunterfahren (Wort `SHUTDOWN`).
+- **Tasks:** jede Aktion liefert den Proxmox-Task; Status und Protokoll lassen sich verfolgen, laufende abbrechen.
+- **Übersicht** aller Hosts live in einem Aufruf: Knoten, Gäste (mit zugeordnetem Rechner), Vorlagen, Speicher,
+  Cluster-Name und Quorum.
+- Neue Schnittstelle `/api/pve/manage` ([API](../api/README.md#proxmox-verwalten)), Fähigkeit `pve-manage` für die App
+  (ab RIMPERIO-App 0.16.0: Übersicht, Gast, Knoten, Tasks und **Proxmox-Hosts verbinden** direkt in der App).
+  Lesen dürfen alle, Eingriffe nur Administratoren; jeder Eingriff steht im Systemtagebuch (`rmm`, `pve.*`).
 
 ## v0.25.0 (2026-12-12) – RAID-Überwachung und quittierbare Alarme
 

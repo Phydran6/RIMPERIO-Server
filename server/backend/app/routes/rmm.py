@@ -108,7 +108,7 @@ class CheckinIn(BaseModel):
     restarted: bool = False
     # RAID-Zustand (Agent ab 0.25.0, alle 5 Minuten) - app/raid.py
     raid: Optional[Dict[str, Any]] = None
-    # Hardware-Zustand (Agent ab 0.26.0, alle 15 Minuten) - app/hwhealth.py
+    # Hardware-Zustand (Agent ab 0.27.0, alle 15 Minuten) - app/hwhealth.py
     hwhealth: Optional[Dict[str, Any]] = None
 
 
