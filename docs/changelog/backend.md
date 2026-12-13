@@ -2,6 +2,12 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.29.2 — Logo für die Entra-Apps
+
+### Added
+- **`mail_m365.set_app_logo`:** lädt `app/assets/entra-logo.png` (215 × 215, < 100 KB) per `PUT /applications/{id}/logo` hoch; aufgerufen von der automatischen Einrichtung für Mailversand (`mail_m365`) und Anmeldung (`sso_m365`). Fehler brechen nichts ab und stehen im Schritt „App-Registrierung anlegen“.
+- Tests: `tests/test_entra_logo.py`.
+
 ## 0.29.1 — 4 GB Arbeitsspeicher
 
 ### Changed
