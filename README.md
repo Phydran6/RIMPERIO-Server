@@ -37,8 +37,9 @@ alles im Browser.
 
 ## Schnellstart
 
-**Server** – auf einem Linux-Host als root. Der Assistent zeigt, was schon installiert ist,
-und fragt alles Weitere ab:
+**Server** – auf einem Linux-Host als root, mit **mindestens 4 GB RAM** (Zusatzdienste kommen
+dazu, [Hardware-Bedarf](docs/install/README.md#hardware-bedarf)). Der Assistent zeigt, was schon
+installiert ist, und fragt alles Weitere ab:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/server/setup.sh | sudo bash

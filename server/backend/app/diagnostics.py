@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.07.23.00.00
+# Version:     2026.12.13.21.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -40,7 +40,7 @@ import psutil
 from sqlalchemy import select, func
 
 from .auth import verify_password
-from .config import settings
+from .config import RAM_RECOMMENDED_MB, RAM_SLACK_MB, settings
 from .database import async_session, engine
 from .models import Agent, Log, Setting, User
 from . import archiving as archiving_module
@@ -323,6 +323,17 @@ async def check_memory() -> Check:
     if memory.percent >= MEM_FAIL:
         return _fail("memory", "Arbeitsspeicher", "Kern", f"Kritisch ({memory.percent:.1f} %)",
                      detail, hint, percent=memory.percent)
+    total_mb = memory.total / 1024 ** 2
+    if total_mb + RAM_SLACK_MB < RAM_RECOMMENDED_MB:
+        # Zu klein bemessen: das ist die Ursache, nicht die Belegung.
+        return _warn("memory", "Arbeitsspeicher", "Kern",
+                     f"Nur {total_mb / 1024:.1f} GB – empfohlen sind {RAM_RECOMMENDED_MB // 1024} GB",
+                     detail,
+                     f"RIMPERIO braucht {RAM_RECOMMENDED_MB // 1024} GB Arbeitsspeicher (Zusatzdienste kommen "
+                     f"dazu). Darunter beendet der Kernel bei Lastspitzen das Backend – die Anmeldung hängt, "
+                     f"danach kommt HTTP 502. Speicher der VM erhöhen (Proxmox: Hardware → Memory, danach "
+                     f"VM herunterfahren und neu starten).",
+                     percent=memory.percent, total_mb=round(total_mb))
     if memory.percent >= MEM_WARN:
         return _warn("memory", "Arbeitsspeicher", "Kern", f"Hoch ({memory.percent:.1f} %)",
                      detail, hint, percent=memory.percent)

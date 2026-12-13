@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.15.30.00
+# Version:     2026.12.13.21.30.00
 # Beschreibung: RIMPERIO - Backend Konfiguration
 # ==============================================================================
 
@@ -12,6 +12,14 @@ from typing import List
 from urllib.parse import quote_plus
 from pydantic import Field
 from pydantic_settings import BaseSettings
+
+# Arbeitsspeicher für RIMPERIO selbst (Postgres, Backend, Frontend, Caddy,
+# Syslog, guacd). Unter 4 GB beendet der Kernel bei Lastspitzen das Backend
+# (Anmeldung hängt, dann HTTP 502). Gleicher Wert wie in
+# server/install/preflight.sh und der Appliance-Prüfung.
+RAM_RECOMMENDED_MB = 4096
+# Eine VM mit 4 GB meldet in /proc/meminfo etwas weniger (Kernel, Firmware).
+RAM_SLACK_MB = 300
 
 class Settings(BaseSettings):
     db_host: str = "localhost"
@@ -30,7 +38,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
-    app_version: str = "0.29.1"
+    app_version: str = "0.29.2"
     caddy_admin_url: str = "http://caddy:2019"
     caddy_certs_dir: str = "/caddy-certs"
     # Notausstieg ohne Web-UI: CADDY_FORCE_HTTP=true startet mit reinem HTTP auf

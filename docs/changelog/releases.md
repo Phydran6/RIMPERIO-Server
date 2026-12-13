@@ -11,12 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.29.1 (2026-12-13) – Logo für die Entra-Apps
+## v0.29.2 (2026-12-13) – Logo für die Entra-Apps
 
 - Die automatisch angelegten App-Registrierungen **RIMPERIO Anmeldung** und **RIMPERIO Mailversand** bekommen beim
   Verbinden mit Microsoft 365 das RIMPERIO-Logo (Entra-Portal, Unternehmensanwendungen, „Meine Apps“) statt der
   Buchstaben-Kachel. Schlägt das Hochladen fehl, läuft die Einrichtung trotzdem durch; der Schritt nennt den Grund.
   Schon vorhandene Registrierungen erhalten das Logo bei der nächsten Einrichtung über *Mit Microsoft verbinden*.
+
+---
+
+## v0.29.1 (2026-12-13) – 4 GB Arbeitsspeicher als Vorgabe
+
+- **RIMPERIO braucht 4 GB RAM** (Zusatzdienste kommen dazu). Mit 2 GB beendet der Kernel bei Lastspitzen das
+  Backend – die Anmeldung hängt, danach kommt *HTTP 502*, bis es neu gestartet ist.
+- **Systemcheck** warnt, wenn der Server weniger als 4 GB hat, mit Anleitung für Proxmox.
+- **Installer** (`preflight.sh`) und **Zusatzdienste** rechnen mit 4 GB für RIMPERIO; unter 2 GB bricht die
+  Systemprüfung ab.
+- Doku: Hardware-Bedarf, Schnellstart, Cluster-Voraussetzungen, `install.sh`.
 
 ---
 
