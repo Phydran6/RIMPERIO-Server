@@ -20,7 +20,7 @@ Microsoft 365 ohne Klicken im Entra-Portal.
 2. Mit diesem Token legt RIMPERIO im Mandanten an:
    * eine App-Registrierung "RIMPERIO Mailversand" mit dem Anwendungsrecht
      ``Mail.Send`` auf Microsoft Graph,
-   * den dazugehoerigen Dienstprinzipal,
+   * den dazugehoerigen Dienstprinzipal und das RIMPERIO-Logo der App,
    * die Admin-Zustimmung fuer ``Mail.Send``,
    * ein Client-Geheimnis (24 Monate, kuerzer, falls eine Richtlinie das
      verlangt).
@@ -46,6 +46,7 @@ import logging
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlparse
 
@@ -79,6 +80,10 @@ MAIL_SEND_ROLE_FALLBACK = "b633e1c5-b582-4048-a93e-9f11b44c7e96"
 
 FLOW_TTL_SECONDS = 1200
 APP_NAME = "RIMPERIO Mailversand"
+
+# Logo der App-Registrierungen im Entra-Portal (Entra: PNG/JPG/GIF, hoechstens
+# 100 KB, empfohlen 215 x 215 Pixel).
+APP_LOGO = Path(__file__).parent / "assets" / "entra-logo.png"
 
 STEPS = [
     ("login", "Bei Microsoft angemeldet"),
@@ -291,7 +296,9 @@ async def _provision(flow: dict, admin_token: str) -> None:
             })
             sp = await _retry(lambda: _graph(client, "POST", "/servicePrincipals",
                                              json={"appId": created_app["appId"]}))
-            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}")
+            logo_problem = await set_app_logo(client, created_app["id"])
+            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}"
+                  + (f" (ohne Logo: {logo_problem})" if logo_problem else ""))
 
             # --- Zustimmung ---------------------------------------------------
             current_step = "consent"
@@ -433,6 +440,34 @@ async def _graph(client: httpx.AsyncClient, method: str, path: str,
         raise GraphError(response.status_code, error.get("code", ""),
                          error.get("message") or response.text[:300])
     return _json(response) if response.content else {}
+
+
+async def set_app_logo(client: httpx.AsyncClient, app_object_id: str) -> Optional[str]:
+    """RIMPERIO-Logo an eine frisch angelegte App-Registrierung haengen.
+
+    Rein kosmetisch: Schlaegt es fehl, laeuft die Einrichtung weiter. Gibt im
+    Fehlerfall den Grund zurueck, sonst ``None``.
+    """
+    try:
+        logo = APP_LOGO.read_bytes()
+    except OSError as exc:
+        return f"Logo fehlt ({exc})"
+
+    async def upload() -> dict:
+        response = await client.put(f"{GRAPH}/applications/{app_object_id}/logo",
+                                    content=logo, headers={"Content-Type": "image/png"})
+        if response.status_code >= 400:
+            error = _json(response).get("error") or {}
+            raise GraphError(response.status_code, error.get("code", ""),
+                             error.get("message") or response.text[:300])
+        return {}
+
+    try:
+        await _retry(upload, attempts=5, delay=3.0)
+        return None
+    except Exception as exc:                                        # defensiv
+        logger.info("Logo fuer App %s nicht gesetzt: %s", app_object_id, exc)
+        return str(exc)
 
 
 async def _retry(call, attempts: int = 15, delay: float = 4.0):

@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.29.1 (2026-12-13) – Logo für die Entra-Apps
+
+- Die automatisch angelegten App-Registrierungen **RIMPERIO Anmeldung** und **RIMPERIO Mailversand** bekommen beim
+  Verbinden mit Microsoft 365 das RIMPERIO-Logo (Entra-Portal, Unternehmensanwendungen, „Meine Apps“) statt der
+  Buchstaben-Kachel. Schlägt das Hochladen fehl, läuft die Einrichtung trotzdem durch; der Schritt nennt den Grund.
+  Schon vorhandene Registrierungen erhalten das Logo bei der nächsten Einrichtung über *Mit Microsoft verbinden*.
+
+---
+
 ## v0.29.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
 
 Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.

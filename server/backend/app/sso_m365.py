@@ -15,6 +15,7 @@ dem kurzlebigen Token legt RIMPERIO im Mandanten an:
 
 * die App-Registrierung "RIMPERIO Anmeldung" mit der Rueckadresse dieses
   Servers, Gruppen im ID-Token und der App-Rolle ``RIMPERIO.Admin``,
+* das RIMPERIO-Logo fuer die App (im Entra-Portal und bei "Meine Apps"),
 * den Dienstprinzipal,
 * die Admin-Zustimmung fuer ``openid profile email User.Read`` (fuer alle
   Benutzer - niemand muss beim ersten Anmelden einzeln zustimmen),
@@ -45,7 +46,7 @@ from urllib.parse import urlparse
 import httpx
 
 from .mail_m365 import (CLI_CLIENT_ID, GRAPH_APP_ID, LOGIN, GraphError, _graph, _json, _retry,
-                        unverified_claims)
+                        set_app_logo, unverified_claims)
 
 logger = logging.getLogger("rimperio.sso.m365")
 
@@ -256,7 +257,9 @@ async def _provision(flow: dict, admin_token: str) -> None:
             })
             sp = await _retry(lambda: _graph(client, "POST", "/servicePrincipals",
                                              json={"appId": created_app["appId"]}))
-            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}")
+            logo_problem = await set_app_logo(client, created_app["id"])
+            _step(flow, "app", "ok", f"{name} — App-ID {created_app['appId']}"
+                  + (f" (ohne Logo: {logo_problem})" if logo_problem else ""))
 
             # --- Zustimmung fuer alle Benutzer --------------------------------
             current_step = "consent"
