@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.13.20.00.00
 //
 // Beschreibung: Specs und Hardware-Zustand unter Windows (läuft als SYSTEM).
 //
@@ -13,7 +13,9 @@
 //                        Processor, PhysicalMemory …), Get-NetAdapter,
 //                        Aktivierung, Domäne/Entra ID, Virenschutz
 //                        (SecurityCenter2 bzw. Defender), TPM, Secure Boot,
-//                        BitLocker, Firewall.
+//                        BitLocker, Firewall; Sicherheitsprüfungen (SMBv1,
+//                        RDP/NLA, UAC, Auto-Anmeldung, Gastkonto, Virenschutz,
+//                        Firewall, Windows Update, Neustart, BitLocker).
 //               Platten: Get-PhysicalDisk mit Zuverlässigkeitszählern und
 //                        SMART-Vorhersage (MSStorageDriver_FailurePredictStatus).
 //               Zustand: WHEA-Logger (Speicher, CPU, PCIe), Speicherdiagnose,
@@ -89,6 +91,38 @@ try { $sec.secure_boot = [bool](Confirm-SecureBootUEFI) } catch { }
 $sec.encryption = @(Get-CimInstance -Namespace root\cimv2\security\microsoftvolumeencryption Win32_EncryptableVolume | Where-Object { $_.DriveLetter } | ForEach-Object {
   (S $_.DriveLetter) + ' BitLocker ' + @{ 0 = 'aus'; 1 = 'an'; 2 = 'unbekannt' }[[int]$_.ProtectionStatus] })
 $sec.firewall = (@(Get-NetFirewallProfile | ForEach-Object { (S $_.Name) + ' ' + $(if ($_.Enabled) { 'an' } else { 'aus' }) }) -join ', ')
+$ck = New-Object System.Collections.ArrayList
+function Chk($key, $title, $ok, $sev, $detail) { [void]$ck.Add([ordered]@{ key = $key; title = $title; ok = [bool]$ok; severity = $sev; detail = [string]$detail }) }
+$smb = Get-SmbServerConfiguration
+if ($smb) { Chk 'smb1' 'SMBv1 abgeschaltet' (-not $smb.EnableSMB1Protocol) 'high' $(if ($smb.EnableSMB1Protocol) { 'SMBv1 ist an (WannaCry & Co.)' } else { '' }) }
+$ts = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'
+$rdpOn = $ts -and [int]$ts.fDenyTSConnections -eq 0
+$nla = [int](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp').UserAuthentication
+Chk 'rdp_nla' 'Remotedesktop nur mit NLA' ((-not $rdpOn) -or $nla -eq 1) 'high' $(if (-not $rdpOn) { 'Remotedesktop aus' } elseif ($nla -ne 1) { 'Remotedesktop an, ohne Netzwerkebenen-Authentifizierung' } else { 'Remotedesktop an, mit NLA' })
+$pol = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+Chk 'uac' 'Benutzerkontensteuerung (UAC) an' ($null -eq $pol.EnableLUA -or [int]$pol.EnableLUA -ne 0) 'high' ''
+$wl = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$auto = [string]$wl.AutoAdminLogon -eq '1'
+Chk 'autologon' 'Keine automatische Anmeldung' (-not $auto) $(if ($wl.DefaultPassword) { 'high' } else { 'medium' }) $(if ($auto) { 'Anmeldung als ' + [string]$wl.DefaultUserName + $(if ($wl.DefaultPassword) { ', Passwort im Klartext in der Registry' } else { '' }) } else { '' })
+$guest = Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND SID LIKE '%-501'" | Select-Object -First 1
+if ($guest) { Chk 'guest' 'Gastkonto deaktiviert' ([bool]$guest.Disabled) 'medium' '' }
+$avOn = @($av | Where-Object { $_ -match '\((an|on),' }).Count -gt 0
+Chk 'antivirus' 'Virenschutz aktiv' $avOn 'high' ($av -join ', ')
+$mp = Get-MpComputerStatus
+if ($mp -and $mp.AntivirusEnabled) {
+  Chk 'av_realtime' 'Defender-Echtzeitschutz an' ([bool]$mp.RealTimeProtectionEnabled) 'high' ''
+  Chk 'av_signatures' 'Virensignaturen aktuell (höchstens 7 Tage)' ([int]$mp.AntivirusSignatureAge -le 7) 'medium' ('Alter: ' + [int]$mp.AntivirusSignatureAge + ' Tage') }
+$fwOff = @(Get-NetFirewallProfile | Where-Object { -not $_.Enabled } | ForEach-Object { [string]$_.Name })
+Chk 'firewall' 'Firewall in allen Profilen an' ($fwOff.Count -eq 0) 'medium' $(if ($fwOff.Count) { 'aus: ' + ($fwOff -join ', ') } else { '' })
+$wu = Get-Service wuauserv
+if ($wu) { Chk 'wu_service' 'Windows Update nicht abgeschaltet' ([string]$wu.StartType -ne 'Disabled') 'medium' '' }
+$rb = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+Chk 'reboot' 'Kein Neustart ausstehend' (-not $rb) 'medium' $(if ($rb) { 'Updates wirken erst nach einem Neustart' } else { '' })
+$sys = $env:SystemDrive
+$bl = Get-CimInstance -Namespace root\cimv2\security\microsoftvolumeencryption Win32_EncryptableVolume -Filter "DriveLetter='$sys'"
+if ($bl) { Chk 'bitlocker' ('Systemlaufwerk ' + $sys + ' verschlüsselt (BitLocker)') ([int]$bl.ProtectionStatus -eq 1) $(if ($en.ChassisTypes | Where-Object { $_ -in 8, 9, 10, 14, 30, 31, 32 }) { 'medium' } else { 'low' }) '' }
+if ($env:firmware_type -eq 'UEFI') { Chk 'secure_boot' 'Secure Boot an' ($sec.secure_boot -eq $true) 'low' '' }
+$sec.checks = @($ck)
 $r.security = $sec
 $r | ConvertTo-Json -Depth 6 -Compress
 `

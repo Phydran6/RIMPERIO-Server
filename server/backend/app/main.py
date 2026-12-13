@@ -70,7 +70,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
-from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon
+from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns
 
 # =============================================================================
 # Security-Headers Middleware
@@ -1259,6 +1259,9 @@ async def _start_background_tasks_now():
         logging.getLogger("rimperio.startup").warning("Mandanten-Schalter nicht geladen: %s", exc)
     _spawn(patchmgmt.loop())
     _spawn(advisories.loop())
+    # Schwachstellen: CVE-Abgleich der Pakete mit OSV (app/vulns.py).
+    await vulns.ensure_schema()
+    _spawn(vulns.loop())
     _spawn(snmpmon.loop())
     # Proxmox-Knoten im Wartungsfenster patchen (app/pvepatch.py).
     _spawn(pvepatch.loop())

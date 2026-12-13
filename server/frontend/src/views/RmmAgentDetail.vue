@@ -4,7 +4,7 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Fernwartung: ein Rechner (Status, Konsole, Skripte,
                    Aufträge, Patches, Checks, Meldungen (quittierbar), Hardware (Specs,
-                   SMART, RAM-/Treiberfehler), RAID, Platten &
+                   SMART, RAM-/Treiberfehler), Sicherheit (Schwachstellen), RAID, Platten &
                    Prozesse, Inventur, Agent-Update)
      ============================================================================== -->
 <template>
@@ -132,6 +132,7 @@
       <button v-for="t in tabs" :key="t.key" :class="{ 'is-active': tab === t.key }" @click="tab = t.key">
         {{ t.label }}<span v-if="t.key === 'jobs' && activeCount" class="badge badge-primary ad-tab-badge">{{ activeCount }}</span>
         <span v-if="t.key === 'raid' && raidBad" class="badge ad-tab-badge" :class="RAID_BADGE[raidState] || 'badge-danger'">!</span>
+        <span v-if="t.key === 'security' && vulnBad" class="badge ad-tab-badge badge-danger">!</span>
         <span v-if="t.key === 'hardware' && hwBad" class="badge ad-tab-badge" :class="agent.hardware.state === 'critical' ? 'badge-danger' : 'badge-warning'">!</span>
       </button>
     </nav>
@@ -410,6 +411,13 @@
       </div>
     </section>
 
+    <!-- Sicherheit ------------------------------------------------------------->
+    <section v-if="tab === 'security'" class="card">
+      <div class="card-body">
+        <SecurityPanel :data="vulnInfo" :uid="uid" @changed="load" />
+      </div>
+    </section>
+
     <!-- Inventur --------------------------------------------------------------->
     <section v-if="tab === 'inventory'" class="card">
       <div class="card-body">
@@ -462,6 +470,7 @@ import {
 import AlertList from '../components/AlertList.vue'
 import RaidPanel from '../components/RaidPanel.vue'
 import HardwarePanel from '../components/HardwarePanel.vue'
+import SecurityPanel from '../components/SecurityPanel.vue'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -471,7 +480,7 @@ const base = `/api/rmm/agents/${uid}`
 
 const TABS = [
   { key: 'console', label: 'Konsole' }, { key: 'scripts', label: 'Skripte' }, { key: 'jobs', label: 'Aufträge' },
-  { key: 'alerts', label: 'Meldungen' }, { key: 'hardware', label: 'Hardware' }, { key: 'raid', label: 'RAID' },
+  { key: 'alerts', label: 'Meldungen' }, { key: 'hardware', label: 'Hardware' }, { key: 'security', label: 'Sicherheit' }, { key: 'raid', label: 'RAID' },
   { key: 'patches', label: 'Patches' }, { key: 'checks', label: 'Checks' }, { key: 'procs', label: 'Platten & Prozesse' },
   { key: 'inventory', label: 'Inventur' },
 ]
@@ -515,6 +524,8 @@ let stopped = false
 const tabs = TABS
 const raidInfo = ref(null)
 const hwInfo = ref(null)
+const vulnInfo = ref(null)
+const vulnBad = computed(() => ['critical', 'high'].includes(agent.value.vulns?.state))
 const hwBad = computed(() => ['warning', 'critical'].includes(agent.value.hardware?.state))
 const raidState = computed(() => agent.value.raid?.state || null)
 const raidHeadline = computed(() => (['degraded', 'failed', 'rebuilding'].includes(raidState.value)
@@ -619,10 +630,11 @@ async function load() {
       auth.api(`${base}/telemetry?hours=1`), auth.api('/api/rmm/checks'),
       auth.api(`/api/patching/runs?agent_uid=${uid}&limit=10`).catch(() => []),
     ])
-    const [ri, hi] = await Promise.all([auth.api(`${base}/raid`).catch(() => null),
-      auth.api(`${base}/hardware`).catch(() => null)])
+    const [ri, hi, vi] = await Promise.all([auth.api(`${base}/raid`).catch(() => null),
+      auth.api(`${base}/hardware`).catch(() => null), auth.api(`${base}/vulns`).catch(() => null)])
     raidInfo.value = ri
     hwInfo.value = hi
+    vulnInfo.value = vi
     agent.value = a
     if (document.activeElement?.tagName !== 'INPUT') Object.assign(edit, { site: a.site, description: a.description, offline_alert: a.offline_alert || 'auto' })
     patches.value = p

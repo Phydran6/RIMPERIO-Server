@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.28.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
+## 0.29.0 — Konzept: Failback, Agent-Knoten, rollierendes Update, Backup-Regeln
 
 ### Added
 - **`PUT /api/cluster/failback`** (`on`/`off`/`now`, Admins, Systemtagebuch); Bitte `failback` an den Hostdienst.
@@ -33,6 +33,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`routes/caddy.py`:** im Cluster ohne gespeicherte Config die Grundkonfiguration laden (Leader-Routing und Prüfport auch ohne eigene Einstellungen).
 - **`config.database_is_external`:** im Cluster `False` (Liste aus eigenem Container und Partner-Tunnel).
 - **`POST /api/database/switch`:** im Cluster `409` – der Umzug würde den Cluster auflösen.
+## 0.28.0 — Schwachstellen
+
+### Added
+- **`app/vulns.py`:** CVE-Abgleich der Paketliste mit OSV (`/v1/querybatch`, `/v1/vulns/{id}`), Zwischenspeicher
+  `osv_cache`, CVSS-3-Rechner, Auswertung (`parse_vuln`, `build_items`: nur Lücken mit Fix, Sicherheitsmeldungen wie
+  DSA/USN nur ergänzend), CISA KEV, Support-Ende (`os_support`), Prüfungen des Agents, fehlende Sicherheitsupdates,
+  Kennzahl (`summarize`), Alarme `vuln:kev|critical|eol|cfg:*` (Ereignis `rmm_security`). Hintergrund-Abgleich
+  alle 12 h bzw. bei geänderter Paketliste.
+- **API:** `GET /api/rmm/agents/{uid}/vulns`, `GET /api/rmm/vulns`, `POST /api/rmm/vulns/scan` (Admin),
+  `PUT /api/rmm/vulns/config` (Admin); `/summary` zählt `vuln_problems`; Inventur bewertet die Sicherheitslage neu.
+- App-Fähigkeit `rmm-vulns`. **Tests:** `tests/test_vulns.py`.
+
 ## 0.27.0 — Hardware-Zustand und Asset-Liste
 
 ### Added

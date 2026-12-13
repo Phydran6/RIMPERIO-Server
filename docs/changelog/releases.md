@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.28.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
+## v0.29.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
 
 Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.
 
@@ -63,6 +63,21 @@ Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort st
   nur SSH/Port 22 zwischen den Standorten) sind geplant.
 - Einrichtung im Setup-Assistenten (`server/setup.sh` → *c) Cluster einrichten*) oder direkt mit
   `server/cluster/rimperio-cluster.sh setup`.
+## v0.28.0 (2026-12-13) – Schwachstellen
+
+- **Neue Seite Schwachstellen** (*Überwachung → Schwachstellen*) und je Rechner der Reiter *Sicherheit*: Kennzahl
+  0–100, Lücken nach Rechner und nach CVE (mit allen betroffenen Rechnern).
+- **Lücken in installierten Paketen** (Debian, Ubuntu, Raspberry Pi OS, Proxmox, Rocky, Alma) per Abgleich mit OSV –
+  nur Lücken, die ein Update behebt, mit installierter und behebender Version. Aktiv ausgenutzte Lücken (CISA KEV)
+  zuerst.
+- **Sicherheitsprüfungen im Agent:** Windows (SMBv1, RDP ohne NLA, UAC, Auto-Anmeldung, Gastkonto, Virenschutz,
+  Signaturen, Firewall, Windows Update, Neustart, BitLocker, Secure Boot), Linux (SSH root/Passwort, Firewall,
+  Neustart, UID 0).
+- **Support-Ende** von Windows, Windows Server, Debian, Ubuntu, CentOS, Rocky/Alma; fehlende Sicherheitsupdates aus
+  dem Patch-Scan.
+- **Alarme** (quittierbar, Ereignis *Schwachstellen und Sicherheitsmängel*): aktiv ausgenutzte Lücke (kritisch),
+  CVSS ≥ 9, Betriebssystem ohne Support, schwere Konfigurationsmängel. Siehe [Schwachstellen](../rmm/vulns.md).
+
 ## v0.27.0 (2026-12-13) – Hardware: Specs und Hardware-Fehler
 
 - **Vollständige Specs je Rechner:** Hersteller, Modell, Seriennummer, BIOS, Mainboard, CPU, jeder RAM-Riegel

@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.28.0 — Cluster: beide Knoten kennen
+## 0.29.0 — Cluster: beide Knoten kennen
 
 ### Added
 - **`internal/core/cluster.go`:** Knotenliste aus dem Check-in (`cluster.nodes`, höchstens zwei, geprüft) wird in `agent.json` (`cluster_nodes`) gespeichert. Antwortet die Cluster-Adresse nicht (nur Transportfehler, kein HTTP-Fehler), probiert der Agent die Knoten der Reihe nach – mit ursprünglichem `Host` und TLS-Servernamen – und bleibt 5 Minuten bei der Adresse, die geantwortet hat.
@@ -10,6 +10,16 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 
 ### Fixed
 - **`client.go`:** `SendRelayResults`/`Goodbye` kopierten den Client samt Mutex (`go vet`) – jetzt `withTimeout()`.
+## 0.28.0 — Sicherheitsprüfungen und Paketquellen
+
+### Added
+- **`security.go`/`security_linux.go`:** Prüfungen (`security.checks` in den Specs): SSH, Firewall, Neustart, UID 0;
+  Windows in `specs_windows.go` (SMBv1, RDP/NLA, UAC, Auto-Anmeldung, Gastkonto, Virenschutz, Firewall,
+  Windows Update, Neustart, BitLocker, Secure Boot).
+- **Software (Linux):** Quellpaket und Quellversion (dpkg) bzw. volle Version und Quell-RPM (rpm) für den
+  Schwachstellen-Abgleich; nur installierte Pakete (`ii`/`hi`).
+- **Tests:** `security_test.go`.
+
 ## 0.27.0 — Specs und Hardware-Zustand
 
 ### Added
