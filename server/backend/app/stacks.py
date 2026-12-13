@@ -35,7 +35,7 @@ import secrets
 from typing import Dict, List, Optional
 
 from . import hostexec
-from .config import settings
+from .config import RAM_RECOMMENDED_MB, RAM_SLACK_MB, settings
 
 logger = logging.getLogger("rimperio.stacks")
 
@@ -502,7 +502,7 @@ async def capacity_check(wanted: List[str]) -> dict:
     Grundlast, dazu jeder gewaehlte Zusatzdienst. Das Ergebnis ist eine
     Einschaetzung, keine Garantie - deshalb blockiert es nichts, sondern warnt.
     """
-    base = {"ram_mb": 1024, "disk_mb": 4096}
+    base = {"ram_mb": RAM_RECOMMENDED_MB, "disk_mb": 4096}
     needed = dict(base)
     for key in wanted:
         spec = STACKS.get(key)
@@ -525,7 +525,7 @@ async def capacity_check(wanted: List[str]) -> dict:
                     have[name] = 0
 
     problems = []
-    if have["ram_mb"] and have["ram_mb"] < needed["ram_mb"]:
+    if have["ram_mb"] and have["ram_mb"] + RAM_SLACK_MB < needed["ram_mb"]:
         problems.append(f"Arbeitsspeicher: {have['ram_mb']} MB vorhanden, "
                         f"etwa {needed['ram_mb']} MB empfohlen.")
     if have["disk_mb"] and have["disk_mb"] < needed["disk_mb"]:

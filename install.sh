@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.13.21.30.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -22,6 +22,7 @@
 #
 # Voraussetzungen:
 #   - Linux System (Debian/Ubuntu empfohlen)
+#   - 4 GB RAM (Zusatzdienste kommen dazu, siehe docs/install/README.md)
 #   - Root-Rechte
 #   - Internetzugang (fuer Docker-/Repo-Installation)
 #
@@ -50,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.29.0"
+RIMPERIO_VERSION="0.29.1"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"

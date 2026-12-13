@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.29.1 (2026-12-13) – 4 GB Arbeitsspeicher als Vorgabe
+
+- **RIMPERIO braucht 4 GB RAM** (Zusatzdienste kommen dazu). Mit 2 GB beendet der Kernel bei Lastspitzen das
+  Backend – die Anmeldung hängt, danach kommt *HTTP 502*, bis es neu gestartet ist.
+- **Systemcheck** warnt, wenn der Server weniger als 4 GB hat, mit Anleitung für Proxmox.
+- **Installer** (`preflight.sh`) und **Zusatzdienste** rechnen mit 4 GB für RIMPERIO; unter 2 GB bricht die
+  Systemprüfung ab.
+- Doku: Hardware-Bedarf, Schnellstart, Cluster-Voraussetzungen, `install.sh`.
+
 ## v0.29.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
 
 Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.

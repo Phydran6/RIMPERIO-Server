@@ -52,11 +52,11 @@ denn die Anforderungen hängen davon ab.
 | `2` | wird knapp — läuft, kann aber langsam werden |
 | `1` | geht nicht |
 
-**Warum nicht einfach ja/nein:** Ein kleiner Server trägt RIMPERIO problemlos —
-nur eben nicht mit Portainer, n8n und Postfix obendrauf. Das gehört gesagt,
+**Warum nicht einfach ja/nein:** RIMPERIO braucht 4 GB RAM. Mit 2 GB startet es
+noch, aber bei Lastspitzen beendet der Kernel das Backend. Das gehört gesagt,
 nicht verboten. Ein harter Ausschluss bleibt dem vorbehalten, was wirklich nicht
 geht: 32-Bit-ARM (keine passenden Images für PostgreSQL und Caddy), fehlendes
-Compose-Plugin, zu wenig Speicher für PostgreSQL.
+Compose-Plugin, weniger als 2 GB RAM.
 
 Auch ein `1` lässt sich im Installer übergehen — dann aber als bewusste
 Entscheidung, mit ausdrücklicher Rückfrage.
@@ -65,7 +65,7 @@ Entscheidung, mit ausdrücklicher Rückfrage.
 
 | Baustein | RAM | Platte |
 |----------|----:|-------:|
-| RIMPERIO | 1024 MB | 4096 MB |
+| RIMPERIO | **4096 MB** | 4096 MB |
 | Portainer | 256 MB | 400 MB |
 | Watchtower | 128 MB | 150 MB |
 | n8n | 768 MB | 1200 MB |
