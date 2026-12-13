@@ -88,6 +88,7 @@ export default {
     agentTokens: 'Enrollment keys',
     alarms: 'Alerts',
     raid: 'RAID',
+    hardware: 'Hardware',
     checks: 'Checks',
     logs: 'Log viewer',
     logHandling: 'Log handling & noise',

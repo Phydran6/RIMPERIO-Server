@@ -146,6 +146,9 @@ class Agent(Base):
     # --- RAID (app/raid.py, Spalten per ALTER TABLE in rmm.py) -----------------
     raid = Column(JSON, nullable=True)                             # letzter Bericht + bekannte Verbünde
     raid_at = Column(DateTime, nullable=True)
+    # --- Hardware-Zustand (app/hwhealth.py): SMART, RAM, Treiber, Abstürze ------
+    hwhealth = Column(JSON, nullable=True)
+    hwhealth_at = Column(DateTime, nullable=True)
 
 class Log(Base):
     __tablename__ = "logs"

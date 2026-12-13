@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.27.0 — Cluster nach Konzept, Sicherung immer verschlüsselt
+## 0.28.0 — Cluster nach Konzept, Sicherung immer verschlüsselt
 
 ### Added
 - **Cluster:** Netzmodus (Cluster-IP oder DNS-Name samt Ziel, TTL, Anbieter; Warnung, wenn der Name falsch zeigt), Knotennummern, eigene Adresse je Netzmodus, Karte *Ausfall und Rückkehr zu Knoten 1* (Failover-Zeit, *Automatisch*/*Aus*, *Jetzt zu Knoten 1 zurück* mit Rückfrage, Stand des Aufholens), Warnung bei fehlender Zeitsynchronisierung oder Abweichung ≥ 2 s, Art des letzten Rollenwechsels.
@@ -14,6 +14,14 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Added
 - **RIMPERIO-Server → Cluster** (`views/Cluster.vue`, nur Admins): Gesamtzustand, beide Knoten (eigene Adresse als Link, Cluster-IP, Datenbankrolle, Replikation, Version, Erreichbarkeit), Abgleich *Automatisch*/*Von Hand* und *Jetzt abgleichen*, letzte Übernahme, Ereignisse; ohne Cluster ein Hinweis zur Einrichtung. Lädt alle 10 s neu.
+## 0.27.0 — Hardware
+
+### Added
+- **`components/HardwarePanel.vue`:** Zustand (Probleme), Platten mit SMART, alle Specs (System, BIOS, CPU,
+  RAM-Riegel, Grafik, Netzwerk, Betriebssystem, Sicherheit).
+- **`views/RmmHardware.vue`** (*Überwachung → Hardware*): Asset-Liste mit Suche, Sortierung, CSV-Export und Zählern.
+- **`RmmAgentDetail.vue`:** Reiter *Hardware* und Hinweis im Kopf; Seitenleiste zählt Rechner mit Hardware-Problem.
+
 ## 0.25.0 — Alarme quittieren, RAID
 
 ### Added

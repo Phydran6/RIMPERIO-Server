@@ -340,6 +340,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		Telemetry: &tel,
 		Restarted: !p.checkedIn,
 		Raid:      DueRaid(),
+		HwHealth:  DueHwHealth(),
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
@@ -609,7 +610,7 @@ func RunOnce() error {
 		return fmt.Errorf("Inventur: %w", err)
 	}
 	tel := CollectTelemetry()
-	resp, err := client.Checkin(CheckinRequest{Version: Version, LocalIP: LocalIP(), Telemetry: &tel, Raid: DueRaid()})
+	resp, err := client.Checkin(CheckinRequest{Version: Version, LocalIP: LocalIP(), Telemetry: &tel, Raid: DueRaid(), HwHealth: DueHwHealth()})
 	if err != nil {
 		return fmt.Errorf("Check-in: %w", err)
 	}

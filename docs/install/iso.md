@@ -12,7 +12,7 @@ Jedes Release hat das ISO als Anhang: `rimperio-<version>-amd64.iso` und daneben
 `rimperio-<version>-amd64.iso.sha256`.
 
 ```bash
-sha256sum -c rimperio-0.27.0-amd64.iso.sha256
+sha256sum -c rimperio-0.28.0-amd64.iso.sha256
 ```
 
 ## VM anlegen
@@ -53,7 +53,7 @@ die Installation mit einer Meldung ab.
 Nach dem ersten Start prüft die Appliance die Mindestanforderungen und zeigt auf der Konsole:
 
 ```
-  RIMPERIO Appliance  (0.27.0)
+  RIMPERIO Appliance  (0.28.0)
 
   Einrichtung im Browser:  https://10.0.0.50:8443
   Einmalcode:              7F3K-92QX

@@ -1,6 +1,6 @@
 # RIMPERIO – ISO- und Cluster-Konzept
 
-Stand der Umsetzung (v0.27.0) zuerst, darunter das Konzept unverändert.
+Stand der Umsetzung (v0.28.0) zuerst, darunter das Konzept unverändert.
 
 ← [Zur Haupt-README](../../README.md) · [Cluster](../cluster/README.md) · [Appliance-ISO](../install/iso.md)
 

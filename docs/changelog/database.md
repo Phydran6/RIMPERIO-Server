@@ -3,7 +3,7 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.27.0 — Backup-Schlüssel bei der Installation, Appliance-ISO
+## 0.28.0 — Backup-Schlüssel bei der Installation, Appliance-ISO
 
 ### Added
 - **`install.sh`:** erzeugt `RIMPERIO_BACKUP_KEY_INITIAL` (32 Zeichen) und zeigt ihn am Ende zusammen mit dem Startpasswort; `docker-compose.yml` reicht ihn an das Backend.

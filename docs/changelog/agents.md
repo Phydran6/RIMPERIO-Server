@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.27.0 — Cluster: beide Knoten kennen
+## 0.28.0 — Cluster: beide Knoten kennen
 
 ### Added
 - **`internal/core/cluster.go`:** Knotenliste aus dem Check-in (`cluster.nodes`, höchstens zwei, geprüft) wird in `agent.json` (`cluster_nodes`) gespeichert. Antwortet die Cluster-Adresse nicht (nur Transportfehler, kein HTTP-Fehler), probiert der Agent die Knoten der Reihe nach – mit ursprünglichem `Host` und TLS-Servernamen – und bleibt 5 Minuten bei der Adresse, die geantwortet hat.
@@ -10,6 +10,19 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 
 ### Fixed
 - **`client.go`:** `SendRelayResults`/`Goodbye` kopierten den Client samt Mutex (`go vet`) – jetzt `withTimeout()`.
+## 0.27.0 — Specs und Hardware-Zustand
+
+### Added
+- **`specs.go`:** Datentypen `Specs`, `HwHealth`, `HwEvent`; Auswertung von dmidecode (`ApplyDmidecode`), smartctl-JSON
+  (`ParseSmartctl`, ATA/NVMe/SCSI), Kernel-Log (`ClassifyKernelLog`: EDAC, MCE, I/O-Fehler, SATA/NVMe, Firmware,
+  PCIe), Windows-Platten (`ParseWinDisks`), Bewertung der Platten (`RateDisk`), Erkennung virtueller Maschinen.
+  Specs in der Inventur (`specs`), Zustand alle 15 min im Check-in (`hwhealth`).
+- **`specs_linux.go`:** `/sys/class/dmi/id`, dmidecode und SMART über `sudo -n rimperio-helper hw-report` (als root
+  direkt), `/sys/block` als Rückfall, EDAC-Zähler, `journalctl -k`, lspci, Netzwerkkarten, TPM, Secure Boot, LUKS.
+- **`specs_windows.go`:** CIM/PowerShell für Specs, `Get-PhysicalDisk` mit Zuverlässigkeitszählern und
+  SMART-Vorhersage, WHEA-Logger, Speicherdiagnose, BugCheck/Kernel-Power, Geräte mit Fehlercode, Plattenereignisse.
+- **Tests:** `specs_test.go`.
+
 ## 0.25.0 — RAID-Zustand
 
 ### Added

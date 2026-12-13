@@ -3,12 +3,13 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.26.22.00.00
+// Version:      2026.12.12.14.00.00
 //
 // Beschreibung: Erhebt, was der Server wissen will: einmalig die Inventur
 //               (OS, Hardware, Platten, Netz) und laufend die Messwerte
 //               (CPU, RAM, Plattenbelegung, Laufzeit, auffällige Prozesse).
-//               Plattformübergreifend über gopsutil.
+//               Plattformübergreifend über gopsutil; dazu die vollständigen
+//               Hardware-Angaben (specs.go).
 // ---------------------------------------------------------------------------
 
 package core
@@ -74,6 +75,7 @@ type Inventory struct {
 	AgentUser   string         `json:"agent_user,omitempty"` // Konto, unter dem der Agent läuft (Linux: Dienstkonto)
 	Hardware    *HardwareInfo  `json:"hardware,omitempty"`   // Einplatinenrechner (Raspberry Pi …): Modell, Temperatur, Drosselung
 	Appliance   *ApplianceInfo `json:"appliance,omitempty"`  // läuft auf einem NAS (Synology DSM)
+	Specs       *Specs         `json:"specs,omitempty"`      // vollständige Hardware-Angaben (BIOS, RAM-Riegel, Platten …)
 	CollectedAt time.Time      `json:"collected_at"`
 }
 
@@ -181,6 +183,7 @@ func CollectInventory() Inventory {
 	} else {
 		inv.Hardware = collectHardware() // ein ARM-NAS ist kein Einplatinenrechner
 	}
+	inv.Specs = CollectSpecs()
 	return inv
 }
 
