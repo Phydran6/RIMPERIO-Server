@@ -89,6 +89,7 @@ export default {
     alarms: 'Alarme',
     raid: 'RAID',
     hardware: 'Hardware',
+    vulns: 'Schwachstellen',
     checks: 'Checks',
     logs: 'Log-Ansicht',
     logHandling: 'Log-Handling & Rauschen',

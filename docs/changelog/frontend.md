@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.28.0 — Schwachstellen
+
+### Added
+- **`views/RmmVulns.vue`** (*Überwachung → Schwachstellen*): Zähler, Ansicht nach Rechner (Kennzahl, Lücken,
+  Konfiguration, Support) und nach Lücke (betroffene Rechner), Abgleich starten.
+- **`components/SecurityPanel.vue`**, Reiter *Sicherheit* in `RmmAgentDetail.vue`.
+
 ## 0.27.0 — Hardware
 
 ### Added

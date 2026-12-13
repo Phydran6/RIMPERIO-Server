@@ -94,6 +94,8 @@ _AGENT_COLUMNS = [
     "raid JSON", "raid_at TIMESTAMP",
     # Hardware-Zustand (app/hwhealth.py)
     "hwhealth JSON", "hwhealth_at TIMESTAMP",
+    # Schwachstellen (app/vulns.py)
+    "vulns JSON", "vulns_at TIMESTAMP",
 ]
 
 # Neue Spalten an `rmm_alerts` — Quittieren, Erinnerungen, Zusatzangaben.
@@ -316,6 +318,8 @@ def agent_public(agent: Agent, th, detail: bool = False) -> dict:
         "raid": (agent.raid or {}).get("summary") if isinstance(agent.raid, dict) else None,
         # Hardware: schlechtester Zustand (app/hwhealth.py)
         "hardware": (agent.hwhealth or {}).get("summary") if isinstance(agent.hwhealth, dict) else None,
+        # Schwachstellen: Zählung je Schwere, Zustand, Kennzahl (app/vulns.py)
+        "vulns": (agent.vulns or {}).get("summary") if isinstance(agent.vulns, dict) else None,
     }
     if detail:
         out["boot_time"] = iso(agent.boot_time)
@@ -334,6 +338,8 @@ def _event(kind: str) -> str:
         return "rmm_raid"
     if kind.startswith("hw:"):
         return "rmm_hardware"
+    if kind.startswith("vuln:"):
+        return "rmm_security"
     return "rmm_check" if kind.startswith("check:") else _EVENT_FOR_KIND.get(kind, "rmm_check")
 
 

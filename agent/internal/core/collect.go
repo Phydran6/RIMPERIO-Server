@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.14.00.00
+// Version:      2026.12.13.20.00.00
 //
 // Beschreibung: Erhebt, was der Server wissen will: einmalig die Inventur
 //               (OS, Hardware, Platten, Netz) und laufend die Messwerte
@@ -55,6 +55,11 @@ type SoftwareItem struct {
 	Name      string `json:"name"`
 	Version   string `json:"version,omitempty"`
 	Publisher string `json:"publisher,omitempty"`
+	// Für den Abgleich mit Schwachstellen (Linux): Quellpaket und dessen
+	// Version (Debian/Ubuntu), volle Version mit Epoche und Release (rpm).
+	Source     string `json:"source,omitempty"`
+	SrcVersion string `json:"src_version,omitempty"`
+	Full       string `json:"full,omitempty"`
 }
 
 type Inventory struct {

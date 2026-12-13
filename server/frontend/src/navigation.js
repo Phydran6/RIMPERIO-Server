@@ -96,6 +96,7 @@ export const NAV_SECTIONS = [
       { key: 'alarms', to: '/rmm/alerts', name: 'RmmAlerts', icon: 'warning', label: 'alarms' },
       { key: 'raid', to: '/rmm/raid', name: 'RmmRaid', icon: 'database', label: 'raid' },
       { key: 'hardware', to: '/rmm/hardware', name: 'RmmHardware', icon: 'devices', label: 'hardware' },
+      { key: 'vulns', to: '/rmm/vulns', name: 'RmmVulns', icon: 'shield', label: 'vulns' },
       { key: 'checks', to: '/rmm/checks', name: 'RmmChecks', icon: 'check', label: 'checks' },
     ],
   },
@@ -231,7 +232,7 @@ export const NAV_SECTIONS = [
 // es ohnehin (app/tenancy.py, TENANT_PATHS).
 export const TENANT_KEYS = new Set([
   'dashboard', 'computers', 'snmp', 'agent-tokens', 'proxmox', 'pve-patching',
-  'logs', 'log-sources', 'alarms', 'raid', 'hardware', 'checks', 'patch-center', 'db-updates', 'policies',
+  'logs', 'log-sources', 'alarms', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
