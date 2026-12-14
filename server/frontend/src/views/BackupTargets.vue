@@ -61,8 +61,8 @@
           <label>Art
             <select v-model="form.kind" class="select">
               <option value="smb">SMB-Freigabe (NAS, Windows)</option>
-              <option value="hidrive">STRATO HiDrive</option>
-              <option value="s3">Cloud-Speicher (S3: AWS, Hetzner, Wasabi, B2, IONOS, R2, HiDrive S3, MinIO …)</option>
+              <option value="hidrive">STRATO HiDrive (Benutzer + Passwort)</option>
+              <option value="s3">Cloud-Speicher (S3: AWS, Hetzner, Wasabi, B2, IONOS, R2, MinIO …)</option>
               <option value="webdav">WebDAV (Nextcloud, Synology WebDAV, …)</option>
               <option value="sftp">SFTP</option><option value="ftps">FTPS</option><option value="ftp">FTP (unverschlüsselt)</option>
               <option v-if="form.id && form.kind === 'local'" value="local" disabled>Ordner am RIMPERIO-Server (nicht mehr erlaubt)</option>
@@ -72,6 +72,9 @@
               <select v-model="form.options.provider" class="select" @change="applyPreset">
                 <option v-for="(p, key) in presets" :key="key" :value="key">{{ p.label }}</option>
               </select></label>
+            <p v-if="form.options.provider === 'hidrive'" class="is-wide rmm-note is-info">„HiDrive S3“ ist ein eigenes STRATO-Produkt
+              mit Bucket und Schlüsseln. Für das normale HiDrive mit Benutzer und Passwort:
+              <button type="button" class="btn btn-secondary btn-sm" @click="toHiDrive">zu „STRATO HiDrive“ wechseln</button></p>
             <label>Region<input v-model="form.options.region" class="input" placeholder="eu-central-1" @input="applyEndpoint" /></label>
             <label class="is-wide">Endpunkt (leer = Amazon S3)<input v-model="form.host" class="input" placeholder="https://fsn1.your-objectstorage.com" /></label>
             <label>Bucket<input v-model="form.share" class="input" placeholder="firma-backup" /></label>
@@ -82,15 +85,37 @@
             <label class="pol-check"><input v-model="form.options.insecure" type="checkbox" /> Zertifikat nicht prüfen (nur eigener Server mit selbst signiertem Zertifikat)</label>
           </template>
           <template v-else-if="form.kind === 'hidrive'">
-            <label>Weg
-              <select v-model="form.options.protocol" class="select">
-                <option value="webdav">WebDAV – in jedem Tarif</option>
-                <option value="sftp">SFTP – braucht das Protokoll-Paket</option>
-              </select></label>
-            <label>HiDrive-Benutzer (klein geschrieben)<input v-model="form.username" class="input" autocomplete="off" placeholder="meier123"
+            <p class="is-wide rmm-note is-info">Nur HiDrive-Benutzer und Passwort eingeben. RIMPERIO probiert WebDAV und SFTP, legt den Ordner
+              an, testet Schreiben, Lesen und Löschen und speichert den Weg, der funktioniert.</p>
+            <label>HiDrive-Benutzer<input v-model="form.username" class="input" autocomplete="off" placeholder="z. B. backup-homelab"
               @blur="form.username = (form.username || '').trim().toLowerCase()" /></label>
             <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
-            <label class="pol-check"><input v-model="form.options.ipv4" type="checkbox" /> nur IPv4 (empfohlen – IPv6 zu HiDrive läuft oft in Zeitüberschreitungen)</label>
+            <label class="pol-check is-wide"><input v-model="form.options.window" type="checkbox" /> nur nachts übertragen – große Sicherungen gehen
+              Nacht für Nacht in Teilen weiter, bis alles bei HiDrive liegt</label>
+            <template v-if="form.options.window">
+              <label>von<input v-model="form.options.window_start" type="time" class="input" /></label>
+              <label>bis<input v-model="form.options.window_end" type="time" class="input" /></label>
+            </template>
+            <details class="is-wide bt-more">
+              <summary>Erweitert (muss man nicht anfassen)</summary>
+              <div class="bt-transfer">
+                <label>Zuerst probieren
+                  <select v-model="form.options.protocol" class="select">
+                    <option value="webdav">WebDAV</option>
+                    <option value="sftp">SFTP</option>
+                  </select></label>
+                <label>Ordner im eigenen Bereich<input v-model="form.path" class="input" placeholder="rimperio" /></label>
+                <label>Verbindungen gleichzeitig<input v-model.number="form.options.streams" type="number" min="1" max="8" class="input" placeholder="4" /></label>
+                <label>Teilgröße in MB<input v-model="form.options.part_mb" type="number" min="16" max="3072" class="input" placeholder="256" /></label>
+                <label class="pol-check is-wide"><input v-model="form.options.small_now" type="checkbox" /> kleine Sicherungen (bis eine Teilgröße) sofort übertragen</label>
+                <label class="pol-check is-wide"><input v-model="form.options.ipv4" type="checkbox" /> nur IPv4 (empfohlen)</label>
+              </div>
+            </details>
+            <ul v-if="setupSteps.length" class="is-wide bt-steps">
+              <li v-for="(st, i) in setupSteps" :key="i" :class="st.ok ? 'is-ok' : 'is-bad'">
+                <AppIcon :name="st.ok ? 'check' : 'close'" :size="14" /> <span>{{ st.text }}</span></li>
+            </ul>
+            <p v-if="setupTodo" class="is-wide rmm-note is-error" role="alert"><strong>Noch zu tun:</strong> {{ setupTodo }}</p>
           </template>
           <template v-else-if="form.kind === 'webdav'">
             <label class="is-wide">Adresse (URL)<input v-model="form.host" class="input" placeholder="https://cloud.example.de/remote.php/dav/files/benutzer" /></label>
@@ -110,9 +135,9 @@
             <label>Benutzer<input v-model="form.username" class="input" autocomplete="off" /></label>
             <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
           </template>
-          <label class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : (form.kind === 'hidrive' ? 'Ordner (im eigenen Bereich /users/benutzername; mit / am Anfang ab der HiDrive-Wurzel)' : 'Unterordner') }}
+          <label v-if="form.kind !== 'hidrive'" class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : 'Unterordner' }}
             <input v-model="form.path" class="input" placeholder="rimperio" /></label>
-          <fieldset v-if="PARTED.includes(form.kind)" class="is-wide bt-transfer">
+          <fieldset v-if="PARTED.includes(form.kind) && form.kind !== 'hidrive'" class="is-wide bt-transfer">
             <legend>Übertragung</legend>
             <label class="pol-check"><input v-model="form.options.window" type="checkbox" /> nur in einem Zeitfenster übertragen (z. B. nachts)</label>
             <template v-if="form.options.window">
@@ -125,20 +150,21 @@
             <p class="is-wide rmm-muted">Große Sicherungen gehen in Teilen an den Ort – über mehrere Verbindungen gleichzeitig, das gleicht die Latenz
               aus. Schafft RIMPERIO nicht alles im Fenster, wartet der Lauf und macht im nächsten Fenster beim nächsten fehlenden Teil
               weiter. Bis dahin liegt die verschlüsselte Datei auf dem RIMPERIO-Server bereit.
-              <template v-if="form.kind !== 'hidrive'">Ohne Fenster und ohne Teilgröße geht die Datei wie bisher am Stück.</template></p>
+              Ohne Fenster und ohne Teilgröße geht die Datei wie bisher am Stück.</p>
           </fieldset>
           <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
           <p class="is-wide rmm-muted">Zugangsdaten landen {{ vaultActive ? 'in Vaultwarden' : 'lokal verschlüsselt' }}. Am Ort entsteht je Auftrag ein Unterordner.
-            <template v-if="form.kind === 'hidrive'">HiDrive: Benutzername so, wie er unter my.hidrive.com → Einstellungen steht – klein geschrieben.
-              SFTP gibt es nur mit Protokoll-Paket (Einstellungen → Kontenverwaltung → „Admin- und Protokollrechte“); WebDAV geht immer.</template>
+            <template v-if="form.kind === 'hidrive'">Sicherungen landen in /users/benutzer/{{ form.path || 'rimperio' }}.</template>
             <template v-else-if="form.kind === 'webdav'">WebDAV: Der Benutzer braucht Lese-, Schreib- und Löschrechte im Ordner.</template>
             <template v-else-if="form.kind === 's3'">S3: Der Schlüssel braucht im Bucket Lesen, Schreiben und Löschen (s3:GetObject, s3:PutObject,
               s3:DeleteObject). Für Schutz vor Ransomware im Bucket Versionierung bzw. Object Lock einschalten.</template>
             <template v-else>SMB: Synology → Systemsteuerung → Freigegebener Ordner, Benutzer mit Lese-/Schreibrecht, SMB2/3.</template></p>
-          <p v-if="busy" class="is-wide rmm-note is-info">Speichere und teste den Ort … (höchstens 90 Sekunden)</p>
+          <p v-if="busy" class="is-wide rmm-note is-info">{{ form.kind === 'hidrive' ? 'Probiere WebDAV und SFTP, lege den Ordner an und teste … (bis zu 2 Minuten)'
+            : 'Speichere und teste den Ort … (höchstens 90 Sekunden)' }}</p>
           <p v-if="formError" ref="errBox" class="is-wide rmm-note is-error" role="alert">{{ formError }}</p>
           <div class="is-wide rmm-actions">
-            <button class="btn btn-primary btn-sm" :disabled="busy" @click="save">{{ busy ? 'Teste …' : 'Speichern und testen' }}</button>
+            <button v-if="form.kind === 'hidrive'" class="btn btn-primary btn-sm" :disabled="busy" @click="setupHiDrive">{{ busy ? 'Richte ein …' : 'Automatisch einrichten' }}</button>
+            <button v-else class="btn btn-primary btn-sm" :disabled="busy" @click="save">{{ busy ? 'Teste …' : 'Speichern und testen' }}</button>
             <button class="btn btn-ghost btn-sm" @click="form = null">Abbrechen</button>
           </div>
         </div>
@@ -148,7 +174,7 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, ref } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo } from '../utils/rmm'
@@ -169,6 +195,8 @@ const DEFAULT_OPTIONS = { provider: 'aws', region: 'eu-central-1', path_style: f
   protocol: 'webdav', ipv4: true, window: false, window_start: '22:00', window_end: '06:00', small_now: true, streams: null, part_mb: null }
 const presets = ref({ aws: { label: 'Amazon S3', endpoint: '', region: 'eu-central-1', path_style: false } })
 const errBox = ref(null)
+const setupSteps = ref([])
+const setupTodo = ref('')
 
 function applyEndpoint() {
   const p = presets.value[form.value.options.provider]
@@ -222,11 +250,54 @@ async function load() {
 }
 async function openForm(t) {
   formError.value = ''
+  setupSteps.value = []
+  setupTodo.value = ''
   nasList.value = await auth.api('/api/nas').catch(() => [])
   form.value = t
     ? { ...t, password: '', options: { ...DEFAULT_OPTIONS, region: '', ...(t.options || {}) } }
     : { name: '', kind: 'smb', host: '', port: null, share: '', path: 'rimperio', username: '', password: '', nas_id: null, enabled: true,
         options: { ...DEFAULT_OPTIONS } }
+}
+// Neuer HiDrive-Ort: nachts übertragen ist die Vorgabe (langsame Leitung zu HiDrive).
+watch(() => form.value && form.value.kind, (kind, before) => {
+  const f = form.value
+  if (!f || f.id || kind !== 'hidrive' || before === 'hidrive') return
+  f.options.window = true
+  if (!f.name) f.name = 'STRATO HiDrive'
+  if (!f.path) f.path = 'rimperio'
+})
+function toHiDrive() {
+  form.value.kind = 'hidrive'
+  form.value.host = ''
+  form.value.options.protocol = 'webdav'
+}
+async function setupHiDrive() {
+  formError.value = ''
+  setupSteps.value = []
+  setupTodo.value = ''
+  const f = form.value
+  f.username = (f.username || '').trim().toLowerCase()
+  if (!(f.name || '').trim()) f.name = 'STRATO HiDrive'
+  if (!f.secret_id && (!f.username || !f.password)) { await showError('Bitte HiDrive-Benutzer und Passwort eingeben.'); return }
+  const problem = validate(f)
+  if (problem) { await showError(problem); return }
+  busy.value = true
+  try {
+    const r = await auth.api('/api/backups/hidrive/setup', { method: 'POST', body: {
+      target_id: f.id || null, name: f.name.trim(), username: f.username, password: f.password || '',
+      path: (f.path || '').trim() || 'rimperio', enabled: f.enabled, options: targetOptions(f) } })
+    setupSteps.value = r.steps || []
+    if (!r.ok) {
+      setupTodo.value = r.todo || 'Kein Weg zu HiDrive gefunden.'
+      await load()
+      return
+    }
+    notice.value = `„${r.target.name}“ eingerichtet über ${r.protocol === 'sftp' ? 'SFTP' : 'WebDAV'}: ${r.where}`
+    form.value = null
+    await load()
+  } catch (e) {
+    await showError('Einrichten nicht möglich: ' + (e.message || 'unbekannter Fehler'))
+  } finally { busy.value = false }
 }
 function fromNas() {
   const n = nasList.value.find(x => x.id === form.value.nas_id)
@@ -307,4 +378,10 @@ onMounted(load)
   border-radius: 8px; padding: .75rem; }
 .bt-transfer legend { padding: 0 .35rem; font-size: .8rem; color: var(--color-text-muted); }
 .bt-transfer .is-wide { grid-column: 1 / -1; }
+.bt-more summary { cursor: pointer; font-size: .85rem; color: var(--color-text-muted); }
+.bt-more .bt-transfer { margin-top: .5rem; }
+.bt-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .35rem; font-size: .85rem; }
+.bt-steps li { display: flex; gap: .4rem; align-items: flex-start; overflow-wrap: anywhere; }
+.bt-steps li.is-ok { color: var(--color-success, #22c55e); }
+.bt-steps li.is-bad { color: var(--color-danger); }
 </style>

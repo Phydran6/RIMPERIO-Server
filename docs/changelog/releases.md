@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.31.0 (2026-12-15) – HiDrive-Assistent: nur Benutzer und Passwort
+
+- **STRATO HiDrive einrichten ohne Handarbeit:** Benutzer und Passwort eingeben, *Automatisch einrichten* drücken.
+  RIMPERIO probiert WebDAV und SFTP, findet den eigenen Bereich, legt den Ordner an, testet Schreiben, Lesen und
+  Löschen und speichert den Weg, der funktioniert. Jeder Schritt steht mit ✓/✗ im Fenster; geht keiner, sagt
+  *Noch zu tun*, was nur in HiDrive selbst geht. Nachts übertragen ist die Vorgabe.
+- **Fix:** Ordner werden von unten gesucht – HiDrive zeigt `/users` normalen Benutzern nicht, daran scheiterte der
+  Test in 0.30.1 („Ordner /users nicht erreichbar“).
+- **Weniger Verwechslung:** *HiDrive S3* (Objektspeicher mit Bucket) ist klar als eigenes Produkt gekennzeichnet,
+  mit Knopf zum Wechseln auf das normale HiDrive; fortgeschrittene Einstellungen liegen unter *Erweitert*.
+
 ## v0.30.1 (2026-12-14) – HiDrive: klare Fehlermeldungen beim Verbindungstest
 
 - **WebDAV:** HiDrive meldet fehlende Ordner teils mit „Zugriff verweigert“ (403) – RIMPERIO legt sie jetzt
