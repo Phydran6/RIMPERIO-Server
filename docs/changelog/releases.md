@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.29.3 (2026-12-14) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#89)
+
 ## v0.29.2 (2026-12-13) – Logo für die Entra-Apps
 
 - Die automatisch angelegten App-Registrierungen **RIMPERIO Anmeldung** und **RIMPERIO Mailversand** bekommen beim
