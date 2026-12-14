@@ -1,6 +1,6 @@
 # 0.115.x bringt Starlette 0.41: behebt CVE-2024-47874 (Multipart-DoS)
-fastapi==0.165.2
-uvicorn[standard]==0.55.0
+fastapi==0.167.0
+uvicorn[standard]==0.56.0
 sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
 pydantic==2.14.4
@@ -15,7 +15,7 @@ psutil==5.9.8
 httpx==0.29.0
 slowapi==0.1.10
 qrcode[pil]==7.4.2
-pyotp==2.12.4
+pyotp==2.12.5
 # Optionale Anmeldung gegen LDAP / Active Directory (app/ldap_auth.py)
 ldap3==2.9.1
 # Archivierung auf externe Ziele (app/archiving.py): SFTP bzw. SMB-Freigaben.
@@ -33,4 +33,4 @@ websockets>=17.4,<18
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort
-boto3==1.44.19
+boto3==1.44.23
