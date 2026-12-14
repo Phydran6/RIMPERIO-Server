@@ -329,10 +329,21 @@ class HiDriveDav(DavHandler):
         self._send(201)
 
 
+class HiDriveDavStrict(HiDriveDav):
+    """Wie im Feld beobachtet: /users ist fuer normale Benutzer gesperrt (403), auch als Liste."""
+    def do_PROPFIND(self):
+        p = self.path.rstrip("/") or "/"
+        if p in ("/", "/users"):
+            n = int(self.headers.get("Content-Length") or 0)
+            self.rfile.read(n)
+            return self._send(403)
+        super().do_PROPFIND()
+
+
 class HiDriveQuirksTest(unittest.TestCase):
-    def serve(self):
+    def serve(self, handler=HiDriveDav):
         DavHandler.files, DavHandler.dirs, DavHandler.seen = {}, {"/", "/users", "/users/backup-homelab2026"}, []
-        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HiDriveDav)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -348,6 +359,21 @@ class HiDriveQuirksTest(unittest.TestCase):
         url = self.serve()
         self.store(url, "backup-homelab2026").prepare("0001-job")
         self.assertIn("/users/backup-homelab2026/rimperio/0001-job", DavHandler.dirs)
+
+    def test_users_gesperrt_eigener_bereich_reicht(self):
+        url = self.serve(HiDriveDavStrict)
+        st = self.store(url, "backup-homelab2026")
+        st.prepare("0001-job")
+        self.assertIn("/users/backup-homelab2026/rimperio/0001-job", DavHandler.dirs)
+        self.assertTrue(st.test()["ok"])
+
+    def test_users_gesperrt_bereich_fehlt_klare_meldung(self):
+        url = self.serve(HiDriveDavStrict)
+        with self.assertRaises(bj.BackupError) as ctx:
+            self.store(url, "backup-homelab").prepare("")
+        msg = str(ctx.exception)
+        self.assertIn("Admin- und Protokollrechte", msg)
+        self.assertIn("/users/backup-homelab", msg)
 
     def test_falscher_benutzer_nennt_sichtbare_ordner(self):
         url = self.serve()
@@ -381,6 +407,117 @@ class HiDriveQuirksTest(unittest.TestCase):
         with self.assertRaises(bj.BackupError) as ctx:
             st._sftp()
         self.assertIn("Protokollrechte", str(ctx.exception))
+
+
+
+# =============================================================================
+# Assistent: probiert die Wege der Reihe nach
+# =============================================================================
+class HiDriveSetupTest(unittest.TestCase):
+    def run_setup(self, results, **kw):
+        tried = []
+
+        def fake_test(store):
+            tried.append((store.proto, store.user))
+            r = results[store.proto]
+            if isinstance(r, Exception):
+                raise r
+            return {"ok": True, "where": f"HiDrive ({store.proto}): /users/{store.user}/rimperio/", "free_bytes": 5}
+        with mock.patch.object(bj.Store, "test", fake_test):
+            return bj.hidrive_setup(**kw), tried
+
+    def test_webdav_geht(self):
+        res, tried = self.run_setup({"webdav": True, "sftp": True}, username=" Backup-Homelab ", password="p")
+        self.assertTrue(res["ok"])
+        self.assertEqual((res["protocol"], res["username"]), ("webdav", "backup-homelab"))
+        self.assertEqual(tried, [("webdav", "backup-homelab")])
+        self.assertIn("klein", res["steps"][0]["text"])
+
+    def test_faellt_auf_sftp_zurueck(self):
+        res, tried = self.run_setup({"webdav": bj.BackupError("HiDrive: 403"), "sftp": True}, username="u", password="p")
+        self.assertEqual(res["protocol"], "sftp")
+        self.assertEqual([p for p, _ in tried], ["webdav", "sftp"])
+        self.assertFalse(res["steps"][0]["ok"])
+
+    def test_nichts_geht_sagt_was_zu_tun_ist(self):
+        res, _ = self.run_setup({"webdav": bj.BackupError("HiDrive: 403"), "sftp": bj.BackupError("SFTP: EOF")},
+                                username="u", password="p")
+        self.assertFalse(res["ok"])
+        self.assertIn("Protokollrechte", res["todo"])
+
+    def test_falsches_passwort(self):
+        e = bj.BackupError("SFTP: Anmeldung abgelehnt – Benutzer oder Passwort falsch.")
+        res, _ = self.run_setup({"webdav": bj.BackupError("HiDrive: Anmelden fehlgeschlagen (HTTP 401) – Anmeldung abgelehnt"),
+                                 "sftp": e}, username="u", password="p")
+        self.assertIn("Passwort", res["todo"])
+
+    def test_bevorzugter_weg_zuerst(self):
+        _, tried = self.run_setup({"webdav": True, "sftp": True}, username="u", password="p", prefer="sftp")
+        self.assertEqual(tried[0][0], "sftp")
+
+
+
+class HiDriveSetupRouteTest(unittest.TestCase):
+    """POST /api/backups/hidrive/setup: speichert nur, wenn ein Weg geht."""
+
+    class FakeDB:
+        def __init__(self, existing=None):
+            self.existing, self.added = existing, []
+
+        async def get(self, model, pk):
+            return self.existing
+
+        def add(self, obj):
+            self.added.append(obj)
+
+        async def commit(self):
+            pass
+
+        async def refresh(self, obj):
+            pass
+
+    def call(self, db, result, **body):
+        from app.routes import backupjobs as rt
+        data = rt.HiDriveSetupIn(**body)
+        user = SimpleNamespace(username="admin")
+        with mock.patch.object(bj, "hidrive_setup", return_value=result) as setup, \
+                mock.patch.object(rt.vault, "put", mock.AsyncMock(return_value=SimpleNamespace(id=7))) as put, \
+                mock.patch.object(rt.vault, "get", mock.AsyncMock(return_value={"username": "alt", "password": "geheim"})), \
+                mock.patch.object(rt.journal, "fire"):
+            out = asyncio.run(rt.hidrive_setup(data, db=db, user=user))
+        return out, setup, put
+
+    OK = {"ok": True, "protocol": "sftp", "username": "backup-homelab", "path": "rimperio", "steps": [],
+          "where": "HiDrive (SFTP): /users/backup-homelab/rimperio/", "free_bytes": 9}
+
+    def test_neuer_ort_mit_gefundenem_weg(self):
+        db = self.FakeDB()
+        out, setup, put = self.call(db, self.OK, name="HiDrive", username="Backup-Homelab", password="pw",
+                                    options={"window": True, "window_start": "22:00", "window_end": "06:00"})
+        self.assertTrue(out["ok"])
+        t = db.added[0]
+        self.assertEqual(t.kind, "hidrive")
+        self.assertEqual(t.options["protocol"], "sftp")
+        self.assertTrue(t.options["window"])
+        self.assertEqual(t.free_bytes, 9)
+        self.assertEqual(put.call_args.kwargs["username"], "backup-homelab")
+        self.assertEqual(put.call_args.kwargs["password"], "pw")
+
+    def test_nichts_geht_speichert_nichts(self):
+        db = self.FakeDB()
+        out, _, put = self.call(db, {"ok": False, "steps": [], "todo": "x"}, username="u", password="pw")
+        self.assertFalse(out["ok"])
+        self.assertEqual(db.added, [])
+        put.assert_not_called()
+
+    def test_vorhandener_ort_nutzt_hinterlegtes_passwort(self):
+        from app.models import BackupTarget
+        t = BackupTarget(name="HiDrive", kind="hidrive", path="rimperio", options={}, secret_id=3, enabled=True)
+        db = self.FakeDB(existing=t)
+        out, setup, put = self.call(db, self.OK, target_id=1, name="HiDrive", username="backup-homelab")
+        self.assertEqual(setup.call_args.args[:2], ("backup-homelab", "geheim"))
+        self.assertIsNone(put.call_args.kwargs["password"])          # Passwort bleibt unveraendert
+        self.assertEqual(t.options["protocol"], "sftp")
 
 
 if __name__ == "__main__":

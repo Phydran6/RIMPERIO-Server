@@ -52,6 +52,16 @@ class TargetIn(BaseModel):
     enabled: bool = True
 
 
+class HiDriveSetupIn(BaseModel):
+    target_id: Optional[int] = Field(default=None, description="Vorhandenen Ort aktualisieren (Passwort leer = hinterlegtes)")
+    name: str = Field(default="STRATO HiDrive", min_length=1, max_length=128)
+    username: str = ""
+    password: str = ""
+    path: str = "rimperio"
+    options: Dict[str, Any] = Field(default_factory=dict, description="Übertragung (window, streams, …), protocol = zuerst probieren")
+    enabled: bool = True
+
+
 class JobIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config)$")
@@ -255,6 +265,59 @@ async def test_target(target_id: int, db: AsyncSession = Depends(get_db), _: Use
     t.last_ok_at, t.last_error, t.free_bytes = datetime.utcnow(), None, res.get("free_bytes")
     await db.commit()
     return {"ok": res["ok"], "message": f"Schreiben, Lesen, Löschen ok: {res['where']}", **res}
+
+
+@router.post("/hidrive/setup")
+async def hidrive_setup(data: HiDriveSetupIn, db: AsyncSession = Depends(get_db),
+                        user: User = Depends(get_current_admin)) -> dict:
+    """Assistent: probiert WebDAV und SFTP, legt den Ordner an, testet und speichert den Ort
+    mit dem Weg, der funktioniert. Speichert nur, wenn ein Weg geht."""
+    import asyncio
+    t = await db.get(BackupTarget, data.target_id) if data.target_id else None
+    if data.target_id and t is None:
+        raise HTTPException(status_code=404, detail="Unbekannter Ort.")
+    username, password = data.username.strip(), data.password
+    if t is not None and t.secret_id and (not username or not password):
+        try:
+            cred = await vault.get(db, t.secret_id)
+        except vault.VaultError as exc:
+            raise HTTPException(status_code=422, detail=f"Hinterlegte Zugangsdaten nicht lesbar: {exc}") from exc
+        username = username or (cred.get("username") or "").strip()
+        password = password or cred.get("password") or ""
+    if not username or not password:
+        raise HTTPException(status_code=422, detail="Bitte HiDrive-Benutzer und Passwort angeben.")
+    opts = dict(data.options or {})
+    try:
+        res = await asyncio.wait_for(asyncio.to_thread(
+            bj.hidrive_setup, username, password, data.path, str(opts.get("protocol") or "webdav"),
+            opts.get("ipv4") is not False), timeout=240)
+    except asyncio.TimeoutError:
+        return {"ok": False, "steps": [], "todo": "HiDrive hat innerhalb von 4 Minuten nicht geantwortet – "
+                "Internetverbindung des RIMPERIO-Servers prüfen (Port 443 und 22 nach außen)."}
+    if not res["ok"]:
+        if t is not None:
+            t.last_error = (res.get("todo") or "")[:500]
+            await db.commit()
+        return res
+    opts.update(protocol=res["protocol"], ipv4=opts.get("ipv4") is not False)
+    tin = TargetIn(name=data.name, kind="hidrive", path=res["path"], username=res["username"],
+                   password=data.password if data.password else ("" if t is not None and t.secret_id else password),
+                   options=opts, enabled=data.enabled)
+    _check_target(tin, t)
+    new = t is None
+    if new:
+        t = BackupTarget()
+        db.add(t)
+    try:
+        t = await _save_target(db, t, tin)
+    except vault.VaultError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    t.last_ok_at, t.last_error, t.free_bytes = datetime.utcnow(), None, res.get("free_bytes")
+    await db.commit()
+    if new:
+        journal.fire(category="backup", event="backup.target.created", actor=user.username,
+                     message=f"Backup-Ort „{t.name}“ (STRATO HiDrive, {res['protocol']}) per Assistent angelegt.")
+    return {**res, "target": bj.public_target(t)}
 
 
 # =============================================================================

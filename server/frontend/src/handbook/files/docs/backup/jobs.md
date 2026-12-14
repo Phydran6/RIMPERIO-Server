@@ -132,6 +132,7 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | GET | `/api/backups/overview` | Kennzahlen, Schlüssel, Arten |
 | GET/POST/PUT/DELETE | `/api/backups/targets[/{id}]` | Orte (`password` leer = unverändert) |
 | POST | `/api/backups/targets/{id}/test` | schreiben, lesen, löschen |
+| POST | `/api/backups/hidrive/setup` | HiDrive-Assistent: `username`, `password` (leer + `target_id` = hinterlegtes), `name`, `path`, `options` – probiert WebDAV und SFTP, legt den Ordner an, testet und speichert den Ort nur, wenn ein Weg geht; Antwort mit `steps`, `protocol` bzw. `todo` |
 | | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |

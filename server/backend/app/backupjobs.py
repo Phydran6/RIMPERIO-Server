@@ -137,7 +137,7 @@ S3_PRESETS = {
               "path_style": False},
     "cloudflare": {"label": "Cloudflare R2", "endpoint": "https://<konto-id>.r2.cloudflarestorage.com",
                    "region": "auto", "path_style": True},
-    "hidrive": {"label": "STRATO HiDrive S3", "endpoint": "https://s3.hidrive.strato.com", "region": "eu-central-1",
+    "hidrive": {"label": "STRATO HiDrive S3 (Objektspeicher, nicht das normale HiDrive)", "endpoint": "https://s3.hidrive.strato.com", "region": "eu-central-1",
                 "path_style": True},
     "minio": {"label": "MinIO / eigener S3", "endpoint": "https://minio.example.local:9000", "region": "us-east-1",
               "path_style": True},
@@ -420,8 +420,11 @@ class Store:
             raise BackupError(f"{self._dav_label}: keine Verbindung zu {self._dav_base()} ({exc}).") from exc
 
     def _dav_check(self, r, what: str) -> None:
-        if r.status_code < 300 or r.status_code == 207:
+        if r.status_code < 300:
             return
+        self._dav_raise(r.status_code, what)
+
+    def _dav_raise(self, code: int, what: str, extra: str = ""):
         hints = {401: "Anmeldung abgelehnt – Benutzer oder Passwort falsch.",
                  403: "Zugriff verweigert – darf der Benutzer in diesen Ordner schreiben?",
                  404: "Pfad nicht gefunden.",
@@ -429,8 +432,8 @@ class Store:
                  413: "Datei zu groß für den Server – „Teilen ab“ kleiner einstellen.",
                  423: "Datei ist gesperrt.",
                  507: "Kein Platz mehr am Ort."}
-        raise BackupError(f"{self._dav_label}: {what} fehlgeschlagen (HTTP {r.status_code})"
-                          + (f" – {hints[r.status_code]}" if r.status_code in hints else "."))
+        raise BackupError(f"{self._dav_label}: {what} fehlgeschlagen (HTTP {code})"
+                          + (extra or (f" – {hints[code]}" if code in hints else ".")))
 
     _PROPFIND_BODY = ('<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop>'
                       '<d:resourcetype/></d:prop></d:propfind>')
@@ -438,13 +441,6 @@ class Store:
     def _dav_propfind(self, client, path: str, depth: str = "0"):
         return self._dav_call(client, "PROPFIND", path, content=self._PROPFIND_BODY,
                               headers={"Depth": depth, "Content-Type": "application/xml"})
-
-    def _dav_exists(self, client, path: str) -> bool:
-        r = self._dav_propfind(client, path)
-        if r.status_code == 404:
-            return False
-        self._dav_check(r, "Ordner prüfen")
-        return True
 
     def _dav_list(self, client, path: str) -> Optional[list]:
         """Namen direkt unter path (PROPFIND Depth 1) - None, wenn nicht lesbar."""
@@ -464,54 +460,58 @@ class Store:
                 names.append(posixpath.basename(p))
         return sorted(set(names))
 
+    def _dav_dir_status(self, client, path: str) -> int:
+        """Status eines Ordners (PROPFIND Depth 0). Manche Server wollen Ordner mit "/" am Ende."""
+        code = self._dav_propfind(client, path).status_code
+        if code in (403, 404) and path not in ("", "/"):
+            alt = self._dav_propfind(client, path.rstrip("/") + "/").status_code
+            if alt < 300:
+                return alt
+        return code
+
     def _dav_diagnose(self, client, path: str) -> str:
-        """Hinweis, warum path nicht erreichbar ist (nur HiDrive: Heimatordner sichtbar?)."""
+        """Hinweis, warum path nicht anzulegen ist (HiDrive: eigener Bereich erreichbar? Name richtig?)."""
         if self.t.kind != "hidrive" or not self.user:
             return ""
         home = f"/users/{self.user}"
-        if not path.startswith(home):
+        if not path.startswith(home + "/") and path != home:
             return ""
+        code = self._dav_dir_status(client, home)
+        if code < 300:
+            return (f" Der eigene Bereich {home} ist erreichbar, aber darin darf „{self.user}“ nichts anlegen –"
+                    " Schreibrechte des Benutzers in HiDrive prüfen.")
         users = self._dav_list(client, "/users")
-        if users is None:
-            return (f" HiDrive zeigt nicht einmal /users – WebDAV ist für „{self.user}“ wohl nicht freigegeben"
-                    " (my.hidrive.com → Kontenverwaltung → Admin- und Protokollrechte).")
-        if self.user not in users:
-            seen = ", ".join(users[:10]) if users else "nichts"
-            return (f" Einen Ordner /users/{self.user} gibt es für diese Anmeldung nicht; sichtbar unter /users: "
-                    f"{seen}. Benutzername im Ort prüfen (genau so, nur klein).")
-        if self._dav_list(client, home) is None:
-            return (f" /users/{self.user} ist sichtbar, aber nicht lesbar – Rechte des Benutzers in HiDrive prüfen"
-                    " (Admin- und Protokollrechte, Ordnerfreigaben).")
-        return ""
+        if users and self.user not in users:
+            return (f" Einen Bereich {home} gibt es für diese Anmeldung nicht; sichtbar unter /users: "
+                    f"{', '.join(users[:10])}. Benutzername prüfen.")
+        return (f" Der eigene Bereich {home} ist für diese Anmeldung nicht erreichbar (HTTP {code}). Entweder ist"
+                f" WebDAV für „{self.user}“ nicht freigegeben (my.hidrive.com → Einstellungen → Kontenverwaltung →"
+                " Benutzer → Admin- und Protokollrechte) oder der Benutzername ist ein anderer.")
 
     def _dav_mkdirs(self, client, path: str) -> None:
         path = "/" + path.strip("/")
         if path == "/":
             return
-        r = self._dav_propfind(client, path)
-        if r.status_code == 207 or r.status_code < 300:
-            return
-        if r.status_code not in (403, 404):
-            self._dav_check(r, "Ordner prüfen")
-        # Schritt fuer Schritt anlegen. HiDrive antwortet auf fehlende Ordner teils mit 403 statt 404.
-        cur = ""
-        for part in path.strip("/").split("/"):
-            cur = f"{cur}/{part}"
-            r = self._dav_propfind(client, cur)
-            if r.status_code == 207 or r.status_code < 300:
-                continue
-            if r.status_code == 401:
-                self._dav_check(r, "Anmelden")
-            if r.status_code not in (403, 404):
-                self._dav_check(r, f"Ordner {cur} prüfen")
+        parts = path.strip("/").split("/")
+        # Tiefsten vorhandenen Ordner von unten suchen: HiDrive zeigt /users anderen Benutzern nicht und
+        # meldet fehlende Ordner teils mit 403 statt 404.
+        have = 0
+        for i in range(len(parts), 0, -1):
+            code = self._dav_dir_status(client, "/" + "/".join(parts[:i]))
+            if code < 300:
+                have = i
+                break
+            if code not in (403, 404, 409):
+                self._dav_raise(code, "Ordner prüfen")
+        for i in range(have + 1, len(parts) + 1):
+            cur = "/" + "/".join(parts[:i])
             m = self._dav_call(client, "MKCOL", cur)
             if m.status_code < 300 or m.status_code == 405:       # 405 = gibt es schon
                 continue
+            if m.status_code == 401:
+                self._dav_raise(401, "Anmelden")
             hint = self._dav_diagnose(client, path)
-            if hint:
-                raise BackupError(f"{self._dav_label}: Ordner {cur} nicht erreichbar (HTTP {r.status_code}/"
-                                  f"{m.status_code}).{hint}")
-            self._dav_check(m, f"Ordner {cur} anlegen")
+            self._dav_raise(m.status_code, f"Ordner {cur} anlegen", (" –" + hint) if hint else "")
 
     def _dav_upload(self, client, path: str, fh: BinaryIO, length: int) -> None:
         def body():
@@ -928,6 +928,55 @@ class Store:
         else:
             where = where.rsplit(name, 1)[0]
         return {"ok": ok, "where": where, "free_bytes": free}
+
+
+# =============================================================================
+# HiDrive-Assistent: Weg, Bereich und Ordner selbst herausfinden
+# =============================================================================
+HIDRIVE_PROTO_LABEL = {"webdav": "WebDAV", "sftp": "SFTP"}
+
+
+def hidrive_setup(username: str, password: str, folder: str = "rimperio", prefer: str = "webdav",
+                  ipv4: bool = True) -> dict:
+    """Probiert WebDAV und SFTP mit Benutzer und Passwort, legt den Ordner an und testet
+    Schreiben, Lesen, Loeschen. Ergebnis: der erste Weg, der geht, und alle Schritte."""
+    from types import SimpleNamespace
+    raw = (username or "").strip()
+    user = raw.lower()
+    folder = (folder or "").strip() or "rimperio"
+    steps: List[dict] = []
+    if raw != user:
+        steps.append({"ok": True, "text": f"Benutzername klein geschrieben: „{user}“ (verlangt STRATO)."})
+    order = [prefer if prefer in HIDRIVE_HOSTS else "webdav"]
+    order += [p for p in ("webdav", "sftp") if p not in order]
+    denied = 0
+    for proto in order:
+        label = HIDRIVE_PROTO_LABEL[proto]
+        t = SimpleNamespace(id=0, name="HiDrive", kind="hidrive", host="", port=None, share="", path=folder,
+                            options={"protocol": proto, "ipv4": ipv4}, enabled=True, secret_id=None, nas_id=None,
+                            last_ok_at=None, last_error=None, free_bytes=None)
+        try:
+            res = Store(t, {"username": user, "password": password}).test()
+        except Exception as exc:                                    # jeder Fehler = dieser Weg geht nicht
+            msg = str(exc) or exc.__class__.__name__
+            denied += "Anmeldung abgelehnt" in msg
+            steps.append({"ok": False, "text": f"{label}: {msg}"})
+            continue
+        if not res.get("ok"):
+            steps.append({"ok": False, "text": f"{label}: Testdatei kam verändert zurück."})
+            continue
+        steps.append({"ok": True, "text": f"{label}: Ordner angelegt, Schreiben, Lesen und Löschen ok – {res['where']}"})
+        return {"ok": True, "protocol": proto, "username": user, "path": folder, "steps": steps,
+                "where": res["where"], "free_bytes": res.get("free_bytes")}
+    if denied == len(order):
+        todo = ("HiDrive lehnt Benutzer oder Passwort ab. Den Benutzernamen genau so eintragen, wie er unter "
+                "my.hidrive.com → Einstellungen steht, und das Passwort prüfen.")
+    else:
+        todo = (f"Die Anmeldung als „{user}“ klappt, aber HiDrive lässt weder WebDAV noch SFTP in den eigenen "
+                "Bereich. Einmalig in HiDrive als Administrator: my.hidrive.com → Einstellungen → Kontenverwaltung → "
+                f"Benutzer „{user}“ → Admin- und Protokollrechte → WebDAV (und SFTP) anhaken. Danach hier noch "
+                "einmal „Automatisch einrichten“.")
+    return {"ok": False, "username": user, "path": folder, "steps": steps, "todo": todo}
 
 
 async def store_for(db: AsyncSession, target: BackupTarget) -> Store:

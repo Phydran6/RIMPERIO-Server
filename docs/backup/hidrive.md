@@ -61,27 +61,38 @@ Im Verlauf steht je Lauf „12 / 40 Teile am Ort“ und im Protokoll die erreich
    Standard sind nur WebDAV und SMB enthalten). Dann den Weg **WebDAV** nehmen.
 4. Am besten einen eigenen HiDrive-Benutzer nur für die Sicherungen anlegen.
 
-### 2. Ort in RIMPERIO anlegen
+### 2. Ort in RIMPERIO anlegen – der Assistent macht den Rest
 
-| Feld | Wert |
-|---|---|
-| Art | STRATO HiDrive |
-| Weg | WebDAV (geht immer) oder SFTP (mit Protokoll-Paket) |
-| HiDrive-Benutzer | z. B. `meier123` – klein |
-| Passwort | das HiDrive-Passwort (landet in Vaultwarden bzw. lokal verschlüsselt) |
-| nur IPv4 | an lassen – IPv6 zu HiDrive läuft in vielen Netzen in Zeitüberschreitungen |
-| Ordner | z. B. `rimperio` → `/users/meier123/rimperio` |
-| Zeitfenster | z. B. 22:00 bis 06:00 |
-| Verbindungen | 4 (bei schneller Leitung bis 8) |
-| Teilgröße | 256 MB (kleiner = feinere Fortsetzung, größer = weniger Dateien) |
+*Backup → Orte → Ort anlegen → Art „STRATO HiDrive (Benutzer + Passwort)“*
 
-RIMPERIO legt fehlende Ordner selbst an. HiDrive meldet einen fehlenden Ordner manchmal als „Zugriff
-verweigert“ (403) statt „nicht gefunden“ – RIMPERIO versucht dann trotzdem, ihn anzulegen, und sagt
-erst bei echtem Fehlschlag, woran es liegt.
+1. **HiDrive-Benutzer** und **Passwort** eintragen (Groß-/Kleinschreibung egal – RIMPERIO schreibt klein).
+2. Auf Wunsch **nur nachts übertragen** (Vorgabe 22:00–06:00).
+3. **Automatisch einrichten** drücken.
 
-**Speichern und testen** schreibt eine Testdatei, liest sie zurück und löscht sie. Danach den Ort in
-den Aufträgen auswählen. Den Zeitplan des Auftrags so legen, dass die Sicherung kurz vor Fensterbeginn
-fertig ist (z. B. Auftrag 21:30, Fenster ab 22:00).
+RIMPERIO probiert dann selbst:
+
+- **WebDAV** und, wenn das nicht geht, **SFTP**,
+- sucht den eigenen Bereich `/users/<benutzer>` und legt darin den Ordner `rimperio` an,
+- schreibt eine Testdatei, liest sie zurück und löscht sie,
+- speichert den Ort mit dem Weg, der funktioniert hat.
+
+Jeder Schritt steht mit ✓ oder ✗ im Fenster. Geht kein Weg, steht darunter **„Noch zu tun“** – genau das
+eine, was nur in HiDrive selbst geht (meist: WebDAV für den Benutzer freigeben, siehe Schritt 1.3).
+Danach noch einmal „Automatisch einrichten“; Benutzer und Passwort bleiben stehen.
+
+Unter **Erweitert** lassen sich bei Bedarf der zuerst probierte Weg, der Ordner, die Zahl der
+Verbindungen (Vorgabe 4) und die Teilgröße (256 MB) ändern – nötig ist das nicht.
+
+Den Zeitplan des Auftrags so legen, dass die Sicherung kurz vor Fensterbeginn fertig ist (z. B. Auftrag
+21:30, Fenster ab 22:00).
+
+RIMPERIO legt fehlende Ordner selbst an und sucht dabei von unten nach oben: HiDrive zeigt `/users`
+normalen Benutzern nicht und meldet einen fehlenden Ordner teils als „Zugriff verweigert“ (403) statt
+„nicht gefunden“.
+
+> **Nicht verwechseln:** *Cloud-Speicher (S3) → STRATO HiDrive S3* ist ein **eigenes Produkt** mit Bucket,
+> Access Key und Secret Key. Für das normale HiDrive mit Benutzer und Passwort immer die Art
+> „STRATO HiDrive“ nehmen – das Formular bietet bei HiDrive S3 einen Knopf zum Wechseln.
 
 ### WebDAV oder SFTP?
 
@@ -104,8 +115,8 @@ Pfad-Adressierung an. Bucket und Schlüssel kommen aus der HiDrive-S3-Verwaltung
 | `HiDrive: … (HTTP 401) – Anmeldung abgelehnt` | Benutzer oder Passwort falsch; Benutzer klein geschrieben? |
 | `SFTP: Anmeldung abgelehnt … Protokoll-Paket` | SFTP nicht gebucht oder nicht freigeschaltet – Weg WebDAV nehmen |
 | `SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort` (früher `EOF during negotiation`) | Passwort stimmt, aber HiDrive lässt SFTP für diesen Benutzer nicht zu: unter *Kontenverwaltung → Admin- und Protokollrechte* SFTP anhaken (Protokoll-Paket nötig), Benutzernamen prüfen – oder Weg WebDAV |
-| `Ordner /users/… nicht erreichbar … sichtbar unter /users: …` | Der Benutzername im Ort passt nicht zum eigenen Bereich. RIMPERIO zeigt, welche Ordner unter `/users` sichtbar sind – den passenden Namen (klein) eintragen, z. B. `backup-homelab2026` statt `backup-homelab` |
-| `HiDrive zeigt nicht einmal /users` | Anmeldung klappt, aber WebDAV ist für den Benutzer gesperrt – in den *Admin- und Protokollrechten* WebDAV freigeben |
+| `Einen Bereich /users/… gibt es für diese Anmeldung nicht; sichtbar unter /users: …` | Der Benutzername im Ort passt nicht zum eigenen Bereich. RIMPERIO zeigt, welche Ordner unter `/users` sichtbar sind – den passenden Namen (klein) eintragen, z. B. `backup-homelab2026` statt `backup-homelab` |
+| `Der eigene Bereich /users/… ist für diese Anmeldung nicht erreichbar` | WebDAV ist für den Benutzer nicht freigegeben (*Admin- und Protokollrechte*) oder der Benutzername ist ein anderer |
 | `HTTP 403 – Zugriff verweigert` | Der Benutzer darf in den Ordner nicht schreiben (Ordnerfreigabe) – anderen Ordner im eigenen Bereich wählen |
 | `keine Verbindung … timed out` | IPv6-Problem (Haken „nur IPv4“), Firewall lässt 443 bzw. 22 nach außen nicht durch |
 | `HTTP 507 – Kein Platz mehr am Ort` | HiDrive voll – Aufbewahrung im Auftrag verkleinern oder Speicher erweitern |

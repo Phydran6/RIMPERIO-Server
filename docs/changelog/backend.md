@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.31.0 — HiDrive-Assistent
+
+### Added
+- `POST /api/backups/hidrive/setup` (`bj.hidrive_setup`): probiert WebDAV und SFTP (bevorzugter Weg zuerst) mit Benutzer (klein geschrieben) und Passwort, legt den Ordner an, testet Schreiben/Lesen/Löschen und speichert bzw. aktualisiert den Ort nur bei Erfolg (Weg, Übertragungsoptionen, freier Platz). Bei vorhandenem Ort und leerem Passwort gilt das hinterlegte. Antwort: `steps` (✓/✗ je Weg), `protocol`, `where` bzw. `todo`.
+
+### Fixed
+- WebDAV `_dav_mkdirs`: tiefsten vorhandenen Ordner von unten suchen (auch mit `/` am Ende), dann per MKCOL anlegen – HiDrive sperrt `/users` für normale Benutzer (403), daran scheiterte 0.30.1. Diagnose prüft zuerst den eigenen Bereich `/users/<benutzer>`.
+
+### Changed
+- S3-Vorlage `hidrive` heißt „STRATO HiDrive S3 (Objektspeicher, nicht das normale HiDrive)“.
+
 ## 0.30.1 — HiDrive: Verbindungstest mit klaren Ursachen
 
 ### Fixed

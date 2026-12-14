@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.31.0 — HiDrive-Assistent
+
+### Added
+- **Backup → Orte → STRATO HiDrive:** nur noch Benutzer, Passwort und *nur nachts übertragen* (Vorgabe an, 22:00–06:00); Knopf *Automatisch einrichten* ruft `/api/backups/hidrive/setup` und zeigt die Schritte mit ✓/✗ sowie *Noch zu tun*. Weg, Ordner, Verbindungen, Teilgröße, IPv4 unter *Erweitert*.
+
+### Changed
+- Bei *Cloud-Speicher (S3) → STRATO HiDrive S3* ein Hinweis „eigenes Produkt“ mit Knopf *zu „STRATO HiDrive“ wechseln*; Art heißt „STRATO HiDrive (Benutzer + Passwort)“, HiDrive S3 nicht mehr in der S3-Bezeichnung.
+
 ## 0.30.0 — HiDrive, Nachtfenster, Handbuch
 
 ### Added
