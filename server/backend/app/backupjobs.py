@@ -3,7 +3,8 @@
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Backup-Bereich: Orte, Auftraege, Laeufe; verschluesselt
-#               (AES-256-GCM, Strom-Format RIMPBAK1), Zeitplan, Aufbewahrung
+#               (AES-256-GCM, Strom-Format RIMPBAK1), Zeitplan, Aufbewahrung;
+#               Orte: SMB, SFTP, FTP(S), S3, WebDAV und STRATO HiDrive
 # ==============================================================================
 """
 Das Backup-System von RIMPERIO.
@@ -11,7 +12,8 @@ Das Backup-System von RIMPERIO.
 Drei Begriffe:
 
 * **Ort** (``BackupTarget``) - WOHIN gesichert wird: ein Ordner am
-  RIMPERIO-Server, eine SMB-Freigabe (typisch: das Synology-NAS), SFTP, FTP(S).
+  RIMPERIO-Server, eine SMB-Freigabe (typisch: das Synology-NAS), SFTP, FTP(S),
+  Cloud-Speicher (S3), WebDAV oder STRATO HiDrive (WebDAV bzw. SFTP).
   Zugangsdaten liegen in Vaultwarden bzw. lokal verschluesselt (app/vault.py).
 * **Auftrag** (``BackupJob``) - WAS gesichert wird, WANN und WOHIN:
 
@@ -92,13 +94,34 @@ KINDS = {
     "pve": "Proxmox-VM/-Container (vzdump)",
 }
 TARGET_KINDS = {"smb": "SMB-Freigabe (NAS, Windows)", "s3": "Cloud-Speicher (S3)",
+                "hidrive": "STRATO HiDrive", "webdav": "WebDAV",
                 "sftp": "SFTP", "ftp": "FTP", "ftps": "FTPS",
                 "local": "Ordner am RIMPERIO-Server (veraltet)"}
 # Neue Orte: RIMPERIO selbst speichert keine Sicherungen - sie gehoeren an einen
 # Ort ausserhalb des Servers (NAS, SFTP, Cloud). "local" bleibt nur lesbar fuer
 # Altbestand (Wiederherstellen, Herunterladen), neue Laeufe lehnt run_job ab.
-NEW_TARGET_KINDS = ("smb", "s3", "sftp", "ftps", "ftp")
+NEW_TARGET_KINDS = ("smb", "s3", "hidrive", "webdav", "sftp", "ftps", "ftp")
 DEFAULT_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21, "smb": 445}
+
+# STRATO HiDrive: zwei Wege. WebDAV gibt es in jedem Tarif, nimmt aber je Datei
+# hoechstens 4 GB an - groessere Sicherungen legt RIMPERIO darum in Teilen ab
+# (<name>.part001, .part002 …) und setzt sie beim Holen wieder zusammen. SFTP
+# braucht das Protokoll-Paket (bzw. einen Tarif, der es enthaelt) und kennt keine
+# Grenze. Das Heimatverzeichnis liegt auf beiden Wegen unter /users/<benutzer>.
+# Fuer den Objektspeicher "HiDrive S3" gibt es eine S3-Vorlage (S3_PRESETS).
+HIDRIVE_HOSTS = {"webdav": "webdav.hidrive.strato.com", "sftp": "sftp.hidrive.strato.com"}
+HIDRIVE_PART_BYTES = 3 * 2**30          # sicher unter der WebDAV-Grenze von 4 GB je Datei
+
+# Uebertragung in Teilen (HiDrive immer, WebDAV/SFTP auf Wunsch): Die Datei wird
+# zuerst unter STAGE_DIR bereitgelegt und dann Teil fuer Teil ueber mehrere
+# Verbindungen gleichzeitig hochgeladen - eine einzelne Verbindung zu HiDrive ist
+# wegen der Latenz langsam, mehrere gleichen das aus (wie rclone --transfers).
+# Mit Uebertragungsfenster (z. B. 22:00-06:00) startet nach Fensterende kein neuer
+# Teil mehr; der Lauf wartet ("paused") und macht im naechsten Fenster weiter.
+STAGE_DIR = Path(os.getenv("RIMPERIO_BACKUP_DIR", "/backups")) / "staging"
+DEFAULT_PART_MB = 256
+PART_RETRIES = (15, 60)                 # Wartezeit vor dem 2. und 3. Versuch eines Teils (Sekunden)
+MAX_FAILED_WINDOWS = 3                  # so viele Fenster nacheinander ohne Fortschritt -> Fehler
 CONNECT_TIMEOUT = 20      # Sekunden - ein falscher Host darf den Test nicht minutenlang haengen lassen
 
 # Bekannte S3-Anbieter: Endpunkt-Vorlage ({region}); leer = AWS.
@@ -114,6 +137,8 @@ S3_PRESETS = {
               "path_style": False},
     "cloudflare": {"label": "Cloudflare R2", "endpoint": "https://<konto-id>.r2.cloudflarestorage.com",
                    "region": "auto", "path_style": True},
+    "hidrive": {"label": "STRATO HiDrive S3", "endpoint": "https://s3.hidrive.strato.com", "region": "eu-central-1",
+                "path_style": True},
     "minio": {"label": "MinIO / eigener S3", "endpoint": "https://minio.example.local:9000", "region": "us-east-1",
               "path_style": True},
 }
@@ -224,7 +249,28 @@ class Store:
         self.t = target
         self.user = (cred or {}).get("username") or ""
         self.password = (cred or {}).get("password") or ""
-        self.port = target.port or DEFAULT_PORTS.get(target.kind)
+        opts = target.options or {}
+        part_mb = int(opts["part_mb"]) if str(opts.get("part_mb") or "").isdigit() else 0
+        self.part_bytes = 0          # > 0: in Teilen uebertragen (fortsetzbar, parallel)
+        self.ipv4 = bool(opts.get("ipv4"))
+        if target.kind == "hidrive":
+            # Weg zu HiDrive: WebDAV (jeder Tarif) oder SFTP (Protokoll-Paket).
+            self.proto = "sftp" if opts.get("protocol") == "sftp" else "webdav"
+            self.host = HIDRIVE_HOSTS[self.proto]
+            self.port = 22 if self.proto == "sftp" else 443
+            self.part_bytes = (part_mb or DEFAULT_PART_MB) * 2**20
+            if self.proto == "webdav":
+                self.part_bytes = min(self.part_bytes, HIDRIVE_PART_BYTES)
+            # IPv6 zu HiDrive laeuft in vielen Netzen in Zeitueberschreitungen.
+            self.ipv4 = opts.get("ipv4", True) is not False
+        else:
+            self.proto = target.kind
+            self.host = (target.host or "").strip()
+            self.port = target.port or DEFAULT_PORTS.get(target.kind)
+            if target.kind in ("webdav", "sftp"):
+                self.part_bytes = (part_mb or (DEFAULT_PART_MB if opts.get("window") else 0)) * 2**20
+        default_streams = 4 if target.kind == "hidrive" else 2
+        self.streams = max(1, min(8, int(opts.get("streams") or default_streams))) if self.part_bytes else 1
 
     # --- Pfade -----------------------------------------------------------
     def _local_dir(self, sub: str) -> Path:
@@ -232,8 +278,18 @@ class Store:
         d.mkdir(parents=True, exist_ok=True)
         return d
 
+    def _base_path(self) -> str:
+        """Grundordner am Ort. HiDrive: relativ zum Heimatverzeichnis /users/<benutzer>,
+        ein Pfad mit fuehrendem / gilt ab der Wurzel (etwa /public/…)."""
+        raw = (self.t.path or "").strip()
+        if self.t.kind == "hidrive" and not raw.startswith("/"):
+            home = f"/users/{self.user}" if self.user else "~"
+            return posixpath.join(home, raw.strip("/")) if raw.strip("/") else home
+        return "/" + raw.strip("/") if raw.strip("/") else ""
+
     def _remote(self, sub: str) -> str:
-        return posixpath.join("/" + (self.t.path or "").strip("/"), sub) if (self.t.path or "").strip("/") else sub
+        base = self._base_path()
+        return posixpath.join(base, sub) if base else sub
 
     def _local_base(self) -> Path:
         if self.t.path and self.t.path.startswith("/"):
@@ -248,6 +304,11 @@ class Store:
             key = self._s3_key(sub, name)
             host = (self.t.host or "").split("://")[-1].rstrip("/") or "aws"
             return f"s3://{self.t.share}/{key}".rstrip("/") + f" ({host})"
+        if k == "hidrive":
+            way = "SFTP" if self.proto == "sftp" else "WebDAV"
+            return f"HiDrive ({way}): " + posixpath.join(self._remote(sub), name).rstrip("/")
+        if k == "webdav":
+            return (self._dav_base() + "/" + posixpath.join(self._remote(sub), name).lstrip("/")).rstrip("/")
         if k == "smb":
             bs = "\\"
             share = (self.t.share or "").strip("/" + bs)
@@ -322,22 +383,193 @@ class Store:
                 smbclient.mkdir(cur, **kw)
         return cur
 
+    # --- WebDAV (auch STRATO HiDrive) -------------------------------------
+    @property
+    def _dav_label(self) -> str:
+        return "HiDrive" if self.t.kind == "hidrive" else "WebDAV"
+
+    def _dav_base(self) -> str:
+        if self.t.kind == "hidrive":
+            return "https://" + self.host
+        url = self.host
+        if url and "://" not in url:
+            url = "https://" + url
+        if url and self.t.port:
+            from urllib.parse import urlsplit
+            parts = urlsplit(url)
+            if not parts.port:
+                url = f"{parts.scheme}://{parts.hostname}:{self.t.port}{parts.path}"
+        return url.rstrip("/")
+
+    def _dav_url(self, path: str) -> str:
+        from urllib.parse import quote
+        return self._dav_base() + quote("/" + path.lstrip("/"))
+
+    def _dav(self):
+        import httpx
+        transport = httpx.HTTPTransport(verify=not (self.t.options or {}).get("insecure"), retries=2,
+                                        local_address="0.0.0.0" if self.ipv4 else None)
+        return httpx.Client(transport=transport, auth=(self.user, self.password) if self.user else None,
+                            timeout=httpx.Timeout(300, connect=CONNECT_TIMEOUT), follow_redirects=True)
+
+    def _dav_call(self, client, method: str, path: str, **kw):
+        import httpx
+        try:
+            return client.request(method, self._dav_url(path), **kw)
+        except httpx.HTTPError as exc:
+            raise BackupError(f"{self._dav_label}: keine Verbindung zu {self._dav_base()} ({exc}).") from exc
+
+    def _dav_check(self, r, what: str) -> None:
+        if r.status_code < 300 or r.status_code == 207:
+            return
+        hints = {401: "Anmeldung abgelehnt – Benutzer oder Passwort falsch.",
+                 403: "Zugriff verweigert – darf der Benutzer in diesen Ordner schreiben?",
+                 404: "Pfad nicht gefunden.",
+                 409: "Übergeordneter Ordner fehlt.",
+                 413: "Datei zu groß für den Server – „Teilen ab“ kleiner einstellen.",
+                 423: "Datei ist gesperrt.",
+                 507: "Kein Platz mehr am Ort."}
+        raise BackupError(f"{self._dav_label}: {what} fehlgeschlagen (HTTP {r.status_code})"
+                          + (f" – {hints[r.status_code]}" if r.status_code in hints else "."))
+
+    def _dav_exists(self, client, path: str) -> bool:
+        r = self._dav_call(client, "PROPFIND", path, headers={"Depth": "0"})
+        if r.status_code == 404:
+            return False
+        self._dav_check(r, "Ordner prüfen")
+        return True
+
+    def _dav_mkdirs(self, client, path: str) -> None:
+        path = "/" + path.strip("/")
+        if path == "/" or self._dav_exists(client, path):
+            return
+        cur = ""
+        for part in path.strip("/").split("/"):
+            cur = f"{cur}/{part}"
+            if self._dav_exists(client, cur):
+                continue
+            r = self._dav_call(client, "MKCOL", cur)
+            if r.status_code != 405:               # 405 = gibt es schon
+                self._dav_check(r, f"Ordner {cur} anlegen")
+
+    def _dav_upload(self, client, path: str, fh: BinaryIO, length: int) -> None:
+        def body():
+            left = length
+            while left > 0:
+                block = fh.read(min(CHUNK, left))
+                if not block:
+                    raise BackupError("Datei kürzer als erwartet.")
+                left -= len(block)
+                yield block
+        r = self._dav_call(client, "PUT", path, content=body(),
+                           headers={"Content-Length": str(length), "Content-Type": "application/octet-stream"})
+        self._dav_check(r, "Hochladen")
+
+    @staticmethod
+    def _part(name: str, n: int) -> str:
+        return f"{name}.part{n:03d}"
+
+    def _dav_put(self, local: Path, sub: str, name: str) -> str:
+        d = self._remote(sub)
+        size = local.stat().st_size
+        with self._dav() as c, open(local, "rb") as fh:
+            self._dav_mkdirs(c, d)
+            if self.part_bytes and size > self.part_bytes:
+                n, off = 0, 0
+                while off < size:
+                    n += 1
+                    length = min(self.part_bytes, size - off)
+                    self._dav_upload(c, posixpath.join(d, self._part(name, n)), fh, length)
+                    off += length
+                # Reste eines frueheren, laengeren Laufs gleichen Namens entfernen
+                while self._dav_call(c, "DELETE", posixpath.join(d, self._part(name, n + 1))).status_code < 300:
+                    n += 1
+            else:
+                self._dav_upload(c, posixpath.join(d, name), fh, size)
+        return self.describe(sub, name)
+
+    def _dav_fetch(self, client, path: str, out: BinaryIO) -> bool:
+        import httpx
+        try:
+            with client.stream("GET", self._dav_url(path)) as r:
+                if r.status_code == 404:
+                    return False
+                self._dav_check(r, "Herunterladen")
+                for block in r.iter_bytes(CHUNK):
+                    out.write(block)
+        except httpx.HTTPError as exc:
+            raise BackupError(f"{self._dav_label}: Herunterladen abgebrochen ({exc}).") from exc
+        return True
+
+    def _dav_get(self, sub: str, name: str, local: Path) -> None:
+        d = self._remote(sub)
+        with self._dav() as c, open(local, "wb") as out:
+            if self._dav_fetch(c, posixpath.join(d, name), out):
+                return
+            n = 1
+            while self._dav_fetch(c, posixpath.join(d, self._part(name, n)), out):
+                n += 1
+            if n == 1:
+                raise BackupError(f"{self._dav_label}: {name} liegt nicht (mehr) am Ort.")
+
+    def _dav_delete(self, sub: str, name: str) -> None:
+        d = self._remote(sub)
+        with self._dav() as c:
+            r = self._dav_call(c, "DELETE", posixpath.join(d, name))
+            if r.status_code != 404:
+                self._dav_check(r, "Löschen")
+                return
+            n = 1
+            while True:
+                r = self._dav_call(c, "DELETE", posixpath.join(d, self._part(name, n)))
+                if r.status_code == 404:
+                    return
+                self._dav_check(r, "Löschen")
+                n += 1
+
+    def _dav_free(self) -> Optional[int]:
+        """Freier Platz laut RFC 4331 (quota-available-bytes), sofern der Server ihn nennt."""
+        import re
+        body = ('<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop>'
+                '<d:quota-available-bytes/></d:prop></d:propfind>')
+        try:
+            with self._dav() as c:
+                r = self._dav_call(c, "PROPFIND", self._remote("") or "/", content=body,
+                                   headers={"Depth": "0", "Content-Type": "application/xml"})
+            m = re.search(r"quota-available-bytes[^>]*>\s*(\d+)\s*<", r.text) if r.status_code == 207 else None
+            return int(m.group(1)) if m else None
+        except Exception:                                           # nur Anzeige
+            return None
+
     # --- SFTP / FTP ------------------------------------------------------
     def _sftp(self):
         import socket
 
         import paramiko
         try:
-            sock = socket.create_connection((self.t.host, int(self.port or 22)), timeout=CONNECT_TIMEOUT)
+            if self.ipv4:
+                addr = socket.getaddrinfo(self.host, int(self.port or 22), socket.AF_INET, socket.SOCK_STREAM)[0][4]
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(CONNECT_TIMEOUT)
+                try:
+                    sock.connect(addr)
+                except OSError:
+                    sock.close()
+                    raise
+            else:
+                sock = socket.create_connection((self.host, int(self.port or 22)), timeout=CONNECT_TIMEOUT)
         except OSError as exc:
-            raise BackupError(f"SFTP: keine Verbindung zu {self.t.host}:{self.port or 22} ({exc}).") from exc
-        tr = paramiko.Transport(sock)
+            raise BackupError(f"SFTP: keine Verbindung zu {self.host}:{self.port or 22} ({exc}).") from exc
+        # Grosses Fenster: bei hoher Latenz (Cloud-Speicher) bremst sonst das Warten auf Bestaetigungen.
+        tr = paramiko.Transport(sock, default_window_size=32 * 2**20)
         tr.banner_timeout = tr.auth_timeout = CONNECT_TIMEOUT
         try:
             tr.connect(username=self.user, password=self.password)
         except paramiko.AuthenticationException as exc:
             tr.close()
-            raise BackupError("SFTP: Anmeldung abgelehnt – Benutzer oder Passwort falsch.") from exc
+            hint = (" Bei HiDrive braucht SFTP das Protokoll-Paket – sonst den Weg WebDAV wählen."
+                    if self.t.kind == "hidrive" else "")
+            raise BackupError("SFTP: Anmeldung abgelehnt – Benutzer oder Passwort falsch." + hint) from exc
         except Exception:
             tr.close()
             raise
@@ -374,6 +606,67 @@ class Store:
                 except Exception:
                     pass
 
+    # --- Teile (fortsetzbar, parallel) -----------------------------------
+    def remote_name(self, name: str, n: int, total: int) -> str:
+        """Name am Ort: ein einziger Teil heisst wie die Datei, sonst <name>.part001 …"""
+        return name if total <= 1 else self._part(name, n)
+
+    def prepare(self, sub: str) -> None:
+        """Zielordner anlegen (einmal vor den Teilen)."""
+        d = self._remote(sub)
+        if self.proto == "webdav":
+            with self._dav() as c:
+                self._dav_mkdirs(c, d)
+        elif self.proto == "sftp":
+            tr, s = self._sftp()
+            try:
+                self._mkdirs(s.mkdir, s.stat, d)
+            finally:
+                tr.close()
+        else:
+            raise BackupError(f"Teil-Übertragung gibt es für {self.t.kind} nicht.")
+
+    def put_part(self, local: Path, sub: str, name: str, n: int, total: int, part_bytes: int) -> int:
+        """Teil n (ab 1) hochladen. Gibt die Bytezahl zurueck."""
+        size = local.stat().st_size
+        off = (n - 1) * part_bytes
+        length = max(0, min(part_bytes, size - off))
+        path = posixpath.join(self._remote(sub), self.remote_name(name, n, total))
+        with open(local, "rb") as fh:
+            fh.seek(off)
+            if self.proto == "webdav":
+                with self._dav() as c:
+                    self._dav_upload(c, path, fh, length)
+                return length
+            tr, s = self._sftp()
+            try:
+                with s.open(path, "wb") as f:
+                    f.set_pipelined(True)
+                    left = length
+                    while left > 0:
+                        block = fh.read(min(CHUNK, left))
+                        if not block:
+                            raise BackupError("Datei kürzer als erwartet.")
+                        f.write(block)
+                        left -= len(block)
+                if s.stat(path).st_size != length:
+                    raise BackupError(f"Teil {n} kam unvollständig an.")
+            finally:
+                tr.close()
+        return length
+
+    def put_part_retry(self, local: Path, sub: str, name: str, n: int, total: int, part_bytes: int) -> int:
+        """put_part mit Wiederholung - kurze Aussetzer der Leitung kosten so keinen ganzen Lauf."""
+        import time
+        for wait in (*PART_RETRIES, None):
+            try:
+                return self.put_part(local, sub, name, n, total, part_bytes)
+            except Exception:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+        return 0                                                    # nicht erreichbar
+
     # --- Schnittstelle ---------------------------------------------------
     def put(self, local: Path, sub: str, name: str) -> str:
         k = self.t.kind
@@ -389,6 +682,8 @@ class Store:
             except Exception as exc:
                 raise self._s3_error(exc) from exc
             return self.describe(sub, name)
+        if self.proto == "webdav":
+            return self._dav_put(local, sub, name)
         if k == "local":
             dest = self._local_dir(sub) / name
             shutil.copyfile(local, dest)
@@ -399,7 +694,7 @@ class Store:
             with open(local, "rb") as src, smbclient.open_file(f"{d}\\{name}", mode="wb", **self._smb_kw()) as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
             return f"{d}\\{name}"
-        if k == "sftp":
+        if self.proto == "sftp":
             tr, s = self._sftp()
             try:
                 d = self._remote(sub)
@@ -432,6 +727,9 @@ class Store:
             except Exception as exc:
                 raise self._s3_error(exc) from exc
             return
+        if self.proto == "webdav":
+            self._dav_get(sub, name, local)
+            return
         if k == "local":
             shutil.copyfile(self._local_dir(sub) / name, local)
         elif k == "smb":
@@ -439,10 +737,25 @@ class Store:
             d = self._smb_dir(sub)
             with smbclient.open_file(f"{d}\\{name}", mode="rb", **self._smb_kw()) as src, open(local, "wb") as dst:
                 shutil.copyfileobj(src, dst, CHUNK)
-        elif k == "sftp":
+        elif self.proto == "sftp":
             tr, s = self._sftp()
             try:
-                s.get(posixpath.join(self._remote(sub), name), str(local))
+                d = self._remote(sub)
+                try:
+                    s.get(posixpath.join(d, name), str(local))
+                    return
+                except FileNotFoundError:
+                    pass
+                n = 1
+                with open(local, "wb") as out:                     # in Teilen abgelegt
+                    while True:
+                        try:
+                            s.getfo(posixpath.join(d, self._part(name, n)), out)
+                        except FileNotFoundError:
+                            break
+                        n += 1
+                if n == 1:
+                    raise BackupError(f"SFTP: {name} liegt nicht (mehr) am Ort.")
             finally:
                 tr.close()
         elif k in ("ftp", "ftps"):
@@ -462,15 +775,30 @@ class Store:
             except Exception as exc:
                 raise self._s3_error(exc) from exc
             return
+        if self.proto == "webdav":
+            self._dav_delete(sub, name)
+            return
         if k == "local":
             (self._local_dir(sub) / name).unlink(missing_ok=True)
         elif k == "smb":
             import smbclient
             smbclient.remove(f"{self._smb_dir(sub)}\\{name}", **self._smb_kw())
-        elif k == "sftp":
+        elif self.proto == "sftp":
             tr, s = self._sftp()
             try:
-                s.remove(posixpath.join(self._remote(sub), name))
+                d = self._remote(sub)
+                try:
+                    s.remove(posixpath.join(d, name))
+                    return
+                except FileNotFoundError:
+                    pass
+                n = 1
+                while True:                                         # in Teilen abgelegt
+                    try:
+                        s.remove(posixpath.join(d, self._part(name, n)))
+                    except FileNotFoundError:
+                        break
+                    n += 1
             finally:
                 tr.close()
         elif k in ("ftp", "ftps"):
@@ -502,6 +830,8 @@ class Store:
                 free = shutil.disk_usage(self._local_dir("")).free
             except OSError:
                 pass
+        if self.proto == "webdav":
+            free = self._dav_free()
         if self.t.kind == "s3":
             where = self.describe("", "")
         else:
@@ -523,7 +853,23 @@ def public_target(t: BackupTarget, secret: Optional[StoredSecret] = None) -> dic
             "secret_id": t.secret_id, "username": secret.username if secret else "",
             "secret_backend": secret.backend if secret else None, "enabled": t.enabled,
             "last_ok_at": _iso(t.last_ok_at), "last_error": t.last_error, "free_bytes": t.free_bytes,
-            "where": Store(t, None).describe("", "").rstrip("/\\") if t.kind != "smb" or t.share else ""}
+            "where": _where(t, secret), "transfer": _transfer_info(t)}
+
+
+def _where(t: BackupTarget, secret: Optional[StoredSecret]) -> str:
+    if t.kind == "smb" and not t.share:
+        return ""
+    cred = {"username": secret.username} if secret is not None and secret.username else None
+    return Store(t, cred).describe("", "").rstrip("/\\")
+
+
+def _transfer_info(t: BackupTarget) -> Optional[dict]:
+    """Teil-Uebertragung des Orts fuer die Anzeige (None = am Stueck)."""
+    st = Store(t, None)
+    if not st.part_bytes:
+        return None
+    return {"part_bytes": st.part_bytes, "streams": st.streams, "window": transfer_window(t),
+            "protocol": st.proto if t.kind == "hidrive" else None}
 
 
 # =============================================================================
@@ -692,6 +1038,10 @@ async def start(job_id: int, actor: str, trigger: str = "manual") -> int:
                                                             BackupRun.status == "waiting"))).scalars().first()
         if waiting:
             raise BackupError("Ein Lauf wartet noch auf die Daten vom Rechner.")
+        paused = (await db.execute(select(BackupRun).where(BackupRun.job_id == job_id,
+                                                           BackupRun.status == "paused"))).scalars().first()
+        if paused:
+            raise BackupError("Der letzte Lauf wird noch zum Ort übertragen (wartet auf das nächste Fenster).")
         run = BackupRun(job_id=job.id, status="running", trigger=trigger, created_by=actor, log=[], detail={})
         db.add(run)
         job.last_run_at = datetime.utcnow()
@@ -725,7 +1075,10 @@ async def _execute(job_id: int, run_id: int) -> None:
             logger.exception("Backup-Lauf %s fehlgeschlagen", run_id)
             run.status, run.error = "error", str(exc) or exc.__class__.__name__
             _log(run, f"Fehler: {run.error}")
-        if run.status != "waiting":
+        if run.status == "paused":
+            job.last_status = "paused"
+            await db.commit()
+        elif run.status != "waiting":
             await _finish(db, job, run)
         else:
             await db.commit()
@@ -733,6 +1086,8 @@ async def _execute(job_id: int, run_id: int) -> None:
 
 async def _finish(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     from . import alerts
+    if run.status != "done":
+        _drop_staged(run)                    # gescheiterte Teil-Uebertragung: Zwischendatei weg
     run.finished_at = run.finished_at or datetime.utcnow()
     job.last_status = run.status
     if run.status == "done":
@@ -814,22 +1169,250 @@ async def _store_bytes_or_file(db: AsyncSession, job: BackupJob, run: BackupRun,
             else:
                 shutil.copyfile(src, tmp)
             plain = tmp.stat().st_size
-        digest = await asyncio.to_thread(_sha256, tmp)
-        store = await store_for(db, target)
-        _log(run, f"Übertrage nach „{target.name}“ …")
-        where = await asyncio.to_thread(store.put, tmp, _sub(job), name)
-        run.file_name, run.location = name, where
-        run.size_bytes, run.plain_bytes = float(tmp.stat().st_size), float(plain)
-        run.sha256, run.encrypted = digest, bool(job.encrypt)
-        run.detail = {**(run.detail or {}), "target_id": target.id, "sub": _sub(job), "content": content}
-        target.last_ok_at, target.last_error = datetime.utcnow(), None
-        _log(run, f"Abgelegt: {where} ({_fmt_size(run.size_bytes)}{', verschlüsselt' if job.encrypt else ''})")
+        await _deliver(db, job, run, target, tmp, name, plain, content, now=True)
     except Exception as exc:
         target.last_error = str(exc)[:500]
         raise
     finally:
         tmp.unlink(missing_ok=True)
         await db.commit()
+
+
+# =============================================================================
+# Ablegen am Ort - am Stueck oder in Teilen (fortsetzbar, Uebertragungsfenster)
+# =============================================================================
+def _hm(text: str, default: Tuple[int, int]) -> Tuple[int, int]:
+    try:
+        hh, mm = (int(x) for x in str(text).split(":")[:2])
+        if 0 <= hh < 24 and 0 <= mm < 60:
+            return hh, mm
+    except (TypeError, ValueError):
+        pass
+    return default
+
+
+def transfer_window(target: BackupTarget) -> Optional[dict]:
+    """Uebertragungsfenster des Orts (nur Orte mit Teil-Uebertragung) oder None = jederzeit."""
+    o = target.options or {}
+    if not o.get("window"):
+        return None
+    s, e = _hm(o.get("window_start"), (22, 0)), _hm(o.get("window_end"), (6, 0))
+    return {"start": f"{s[0]:02d}:{s[1]:02d}", "end": f"{e[0]:02d}:{e[1]:02d}",
+            "tz": o.get("window_tz") or "Europe/Berlin"}
+
+
+def _local(win: dict, now: datetime) -> datetime:
+    from zoneinfo import ZoneInfo
+    try:
+        tz = ZoneInfo(win.get("tz") or "Europe/Berlin")
+    except Exception:                                               # defensiv
+        tz = ZoneInfo("UTC")
+    return now.replace(tzinfo=ZoneInfo("UTC")).astimezone(tz)
+
+
+def window_open(win: Optional[dict], now: datetime) -> bool:
+    """Liegt ``now`` (UTC, naiv) im Fenster? Fenster duerfen ueber Mitternacht gehen."""
+    if not win:
+        return True
+    loc = _local(win, now)
+    t = loc.hour * 60 + loc.minute
+    sh, sm = _hm(win["start"], (22, 0))
+    eh, em = _hm(win["end"], (6, 0))
+    s, e = sh * 60 + sm, eh * 60 + em
+    if s == e:
+        return True
+    return s <= t < e if s < e else (t >= s or t < e)
+
+
+def window_end(win: Optional[dict], now: datetime) -> Optional[datetime]:
+    """Naechstes Fensterende nach ``now`` in UTC (naiv); None = kein Fenster."""
+    if not win:
+        return None
+    from zoneinfo import ZoneInfo
+    loc = _local(win, now)
+    eh, em = _hm(win["end"], (6, 0))
+    end = loc.replace(hour=eh, minute=em, second=0, microsecond=0)
+    if end <= loc:
+        end = (loc + timedelta(days=1)).replace(hour=eh, minute=em, second=0, microsecond=0)
+    return end.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+
+
+_target_locks: Dict[int, asyncio.Lock] = {}
+
+
+async def _deliver(db: AsyncSession, job: BackupJob, run: BackupRun, target: BackupTarget, tmp: Path, name: str,
+                   plain: float, content: str, now: bool) -> None:
+    """Fertige (verschluesselte) Datei an den Ort bringen und den Lauf ausfuellen.
+
+    Orte mit Teil-Uebertragung: Datei nach STAGE_DIR verschieben und Teil fuer
+    Teil hochladen. ``now=False`` ueberlaesst das dem Takt (Lauf "paused").
+    Danach ist run.status "running" (fertig abgelegt) oder "paused".
+    """
+    digest = await asyncio.to_thread(_sha256, tmp)
+    store = await store_for(db, target)
+    size = tmp.stat().st_size
+    run.file_name = name
+    run.size_bytes, run.plain_bytes = float(size), float(plain)
+    run.sha256, run.encrypted = digest, bool(job.encrypt)
+    run.detail = {**(run.detail or {}), "target_id": target.id, "sub": _sub(job), "content": content}
+    if not store.part_bytes:
+        _log(run, f"Übertrage nach „{target.name}“ …")
+        where = await asyncio.to_thread(store.put, tmp, _sub(job), name)
+        run.location = where
+        target.last_ok_at, target.last_error = datetime.utcnow(), None
+        _log(run, f"Abgelegt: {where} ({_fmt_size(run.size_bytes)}{', verschlüsselt' if job.encrypt else ''})")
+        return
+    STAGE_DIR.mkdir(parents=True, exist_ok=True)
+    staged = STAGE_DIR / f"{run.id}-{name}"
+    await asyncio.to_thread(shutil.move, str(tmp), str(staged))
+    total = max(1, -(-size // store.part_bytes))
+    run.detail = {**run.detail, "staged": str(staged), "part_bytes": store.part_bytes, "parts_total": total,
+                  "parts_done": [], "failed_windows": 0}
+    _log(run, f"Bereitgelegt: {_fmt_size(size)} in {total} Teil(en) à {_fmt_size(store.part_bytes)}.")
+    if now:
+        await db.commit()
+        await _transfer(db, job, run, target, store)
+    else:
+        run.status = "paused"
+        _log(run, "Übertragung zum Ort läuft gleich im Hintergrund an.")
+        await db.commit()
+
+
+def _pause(run: BackupRun, text: str) -> None:
+    run.status = "paused"
+    _log(run, text)
+
+
+def _drop_staged(run: BackupRun) -> None:
+    staged = (run.detail or {}).get("staged")
+    if staged:
+        Path(staged).unlink(missing_ok=True)
+        run.detail = {k: v for k, v in (run.detail or {}).items() if k != "staged"}
+
+
+async def _transfer(db: AsyncSession, job: BackupJob, run: BackupRun, target: BackupTarget, store: "Store") -> None:
+    """Fehlende Teile hochladen, solange das Fenster offen ist."""
+    import time
+    det = dict(run.detail or {})
+    staged = Path(det.get("staged") or "")
+    if not det.get("staged") or not staged.exists():
+        raise BackupError("Die bereitgelegte Datei fehlt – dieser Lauf lässt sich nicht fortsetzen.")
+    part_bytes, total = int(det["part_bytes"]), int(det["parts_total"])
+    sub, name = det.get("sub") or _sub(job), run.file_name
+    done = set(int(n) for n in det.get("parts_done") or [])
+    win = transfer_window(target)
+    small = total == 1 and (target.options or {}).get("small_now", True) is not False
+    lock = _target_locks.setdefault(target.id, asyncio.Lock())
+    async with lock:                       # je Ort eine Uebertragung - sie teilen sich die Leitung
+        if win and not small and not window_open(win, datetime.utcnow()):
+            _pause(run, f"Übertragungsfenster {win['start']}–{win['end']} ist zu – {len(done)}/{total} Teile am Ort, "
+                        "es geht im nächsten Fenster weiter.")
+            await db.commit()
+            return
+        deadline = None if small else window_end(win, datetime.utcnow())
+        todo = [n for n in range(1, total + 1) if n not in done]
+        await asyncio.to_thread(store.prepare, sub)
+        _log(run, f"Übertrage nach „{target.name}“: {len(todo)} von {total} Teil(en), {store.streams} Verbindung(en)"
+                  + (f", bis {win['end']} Uhr" if deadline else "") + " …")
+        await db.commit()
+        t0, sent, errors, step = time.monotonic(), 0, [], max(1, total // 10)
+        progress_before = len(done)
+        while todo:
+            if deadline and datetime.utcnow() >= deadline:
+                break
+            wave, todo = todo[:store.streams], todo[store.streams:]
+            results = await asyncio.gather(*(asyncio.to_thread(store.put_part_retry, staged, sub, name, n, total,
+                                                               part_bytes) for n in wave), return_exceptions=True)
+            for n, res in zip(wave, results):
+                if isinstance(res, BaseException):
+                    errors.append((n, res))
+                else:
+                    done.add(n)
+                    sent += int(res or 0)
+            run.detail = {**(run.detail or {}), "parts_done": sorted(done)}
+            if len(done) // step != (len(done) - len(wave)) // step or len(done) == total:
+                rate = sent / max(1.0, time.monotonic() - t0)
+                _log(run, f"{len(done)}/{total} Teile am Ort · {_fmt_size(rate)}/s")
+            await db.commit()
+            if errors:
+                break
+        if len(done) == total:
+            run.location = store.describe(sub, name)
+            _drop_staged(run)
+            run.detail = {k: v for k, v in (run.detail or {}).items() if k not in ("failed_windows",)}
+            target.last_ok_at, target.last_error = datetime.utcnow(), None
+            took = time.monotonic() - t0
+            _log(run, f"Abgelegt: {run.location} ({_fmt_size(run.size_bytes)}{', verschlüsselt' if run.encrypted else ''}"
+                      f", {int(took // 3600)} h {int(took % 3600 // 60)} min)")
+            run.status = "running"           # der Aufrufer setzt "done"
+            await db.commit()
+            return
+        if errors:
+            n, exc = errors[0]
+            msg = f"Teil {n}: {exc or exc.__class__.__name__}"
+            target.last_error = msg[:500]
+            if not win:
+                raise BackupError(msg)
+            fails = 0 if len(done) > progress_before else int(det.get("failed_windows") or 0) + 1
+            if fails >= MAX_FAILED_WINDOWS:
+                raise BackupError(f"{msg} – {MAX_FAILED_WINDOWS} Fenster nacheinander ohne Fortschritt, Lauf abgebrochen.")
+            run.detail = {**(run.detail or {}), "failed_windows": fails}
+            _pause(run, f"Übertragung unterbrochen ({msg}). {len(done)}/{total} Teile am Ort – "
+                        "nächster Versuch im nächsten Fenster.")
+            await db.commit()
+            return
+        run.detail = {**(run.detail or {}), "failed_windows": 0}
+        _pause(run, f"Fenster zu Ende ({win['end']} Uhr) – {len(done)}/{total} Teile am Ort, "
+                    "der Rest folgt im nächsten Fenster.")
+        await db.commit()
+
+
+async def _resume(job_id: int, run_id: int) -> None:
+    """Pausierten Lauf fortsetzen (aus dem Takt)."""
+    from .database import async_session
+    async with async_session() as db:
+        job = await db.get(BackupJob, job_id)
+        run = await db.get(BackupRun, run_id)
+        if job is None or run is None or run.status != "paused":
+            return
+        run.status, job.last_status = "running", "running"
+        await db.commit()
+        try:
+            target = await db.get(BackupTarget, (run.detail or {}).get("target_id"))
+            if target is None:
+                raise BackupError("Den Ort gibt es nicht mehr.")
+            await _transfer(db, job, run, target, await store_for(db, target))
+            if run.status == "running":
+                run.status = "done"
+        except (BackupError, vault.VaultError, OSError, ValueError) as exc:
+            run.status, run.error = "error", str(exc)
+            _log(run, f"Fehler: {exc}")
+        except Exception as exc:                                    # defensiv
+            logger.exception("Backup-Lauf %s: Fortsetzen fehlgeschlagen", run_id)
+            run.status, run.error = "error", str(exc) or exc.__class__.__name__
+            _log(run, f"Fehler: {run.error}")
+        if run.status == "paused":
+            job.last_status = "paused"
+            await db.commit()
+        else:
+            await _finish(db, job, run)
+
+
+async def resume_paused(db: AsyncSession) -> None:
+    """Takt: pausierte Laeufe starten, sobald ihr Fenster offen ist."""
+    now = datetime.utcnow()
+    rows = (await db.execute(select(BackupRun).where(BackupRun.status == "paused"))).scalars().all()
+    for run in rows:
+        if running(run.job_id):
+            continue
+        target = await db.get(BackupTarget, (run.detail or {}).get("target_id"))
+        if target is None or not target.enabled:
+            continue
+        det = run.detail or {}
+        small = int(det.get("parts_total") or 0) == 1 and (target.options or {}).get("small_now", True) is not False
+        if not small and not window_open(transfer_window(target), now):
+            continue
+        _active[run.job_id] = asyncio.create_task(_resume(run.job_id, run.id))
 
 
 def _sha256(path: Path) -> str:
@@ -1122,23 +1705,22 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
                 enc.close()
         if plain < 20:
             raise BackupError("Vom Rechner kamen keine Daten an.")
-        digest = await asyncio.to_thread(_sha256, tmp)
-        store = await store_for(db, target)
-        where = await asyncio.to_thread(store.put, tmp, _sub(job), name)
-        run.file_name, run.location = name, where
-        run.size_bytes, run.plain_bytes, run.sha256 = float(tmp.stat().st_size), float(plain), digest
-        run.encrypted = bool(job.encrypt)
-        run.detail = {**(run.detail or {}), "target_id": target.id, "sub": _sub(job), "content": "tar.gz"}
-        target.last_ok_at, target.last_error = datetime.utcnow(), None
-        _log(run, f"Abgelegt: {where} ({_fmt_size(run.size_bytes)})")
-        run.status = "done"
+        # Der Rechner wartet auf die Antwort - eine lange Uebertragung (HiDrive)
+        # uebernimmt darum der Takt im Hintergrund (now=False).
+        await _deliver(db, job, run, target, tmp, name, plain, "tar.gz", now=False)
+        if run.status == "running":
+            run.status = "done"
     except Exception as exc:
         run.status, run.error = "error", str(exc) or exc.__class__.__name__
         _log(run, f"Fehler: {run.error}")
         raise
     finally:
         tmp.unlink(missing_ok=True)
-        await _finish(db, job, run)
+        if run.status == "paused":
+            job.last_status = "paused"
+            await db.commit()
+        else:
+            await _finish(db, job, run)
 
 
 async def check_waiting(db: AsyncSession) -> None:
@@ -1164,6 +1746,7 @@ async def check_waiting(db: AsyncSession) -> None:
 # Aufbewahrung, Wiederherstellen
 # =============================================================================
 async def delete_run_file(db: AsyncSession, run: BackupRun) -> None:
+    _drop_staged(run)
     det = run.detail or {}
     if not run.file_name or not det.get("target_id"):
         run.status = "deleted"
@@ -1205,6 +1788,8 @@ async def fetch(db: AsyncSession, run: BackupRun, decrypt: bool = True) -> Tuple
     target = await db.get(BackupTarget, det.get("target_id")) if det.get("target_id") else None
     if target is None or not run.file_name:
         raise BackupError("Zu diesem Lauf liegt keine Datei bei RIMPERIO vor.")
+    if run.status != "done":
+        raise BackupError("Diese Sicherung ist noch nicht vollständig am Ort.")
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     raw = WORK_DIR / f"dl-{run.id}-{secrets.token_hex(4)}"
     store = await store_for(db, target)
@@ -1280,6 +1865,8 @@ async def tick() -> None:
     from .database import async_session
     async with async_session() as db:
         await check_waiting(db)
+        if not await vault.paused(db):
+            await resume_paused(db)
         now = datetime.utcnow()
         jobs = (await db.execute(select(BackupJob).where(BackupJob.enabled.is_(True)))).scalars().all()
         # Tresor gesperrt (unlock_on_boot nach Neustart): geplante Laeufe warten.
@@ -1332,6 +1919,12 @@ async def ensure_schema() -> None:
         async with async_session() as db:
             rows = (await db.execute(select(BackupRun).where(BackupRun.status == "running"))).scalars().all()
             for r in rows:
+                staged = (r.detail or {}).get("staged")
+                if staged and Path(staged).exists():
+                    # Teil-Uebertragung: die Datei liegt bereit, es geht beim naechsten Takt weiter.
+                    r.status = "paused"
+                    _log(r, "RIMPERIO wurde neu gestartet – die Übertragung geht an der Stelle weiter.")
+                    continue
                 r.status, r.error, r.finished_at = "error", "Abgebrochen (RIMPERIO wurde neu gestartet).", datetime.utcnow()
             await db.commit()
     except Exception:                                               # defensiv

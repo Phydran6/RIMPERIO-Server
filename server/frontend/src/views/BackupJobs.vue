@@ -235,7 +235,7 @@ const KINDS = { rimperio: 'RIMPERIO-Server (Datenbank, Einstellungen)', files: '
   nas_config: 'NAS-Konfiguration (Synology .dss)', nas_task: 'Hyper Backup auf dem NAS anstoßen und überwachen', pve: 'Proxmox-VM/-Container (vzdump)',
   fritz_config: 'FRITZ!Box-Konfiguration (.export)' }
 const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], running: ['badge-primary', 'läuft'],
-  waiting: ['badge-primary', 'wartet auf Rechner'], deleted: ['badge-neutral', 'entfernt'] }
+  waiting: ['badge-primary', 'wartet auf Rechner'], paused: ['badge-warning', 'pausiert – nächstes Fenster'], deleted: ['badge-neutral', 'entfernt'] }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 
 const selectedAgent = computed(() => agents.value.find(a => a.agent_uid === form.value?.source?.agent_uid))

@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.30.0 (2026-12-14) – STRATO HiDrive als Backup-Ort, Nachtfenster, Handbuch
+
+- **STRATO HiDrive** ist ein eigener Backup-Ort: per **WebDAV** (jeder Tarif) oder **SFTP** (Protokoll-Paket),
+  Anmeldung mit HiDrive-Benutzer (klein geschrieben) und Passwort, Ordner im eigenen Bereich `/users/<benutzer>`.
+  Dazu der Anbieter **STRATO HiDrive S3** bei Cloud-Speicher (S3) und die neue Art **WebDAV** (Nextcloud & Co.).
+- **Langsame Leitungen ausgleichen:** große Sicherungen gehen in **Teilen** (256 MB) über **mehrere Verbindungen
+  gleichzeitig** (HiDrive: 4) an den Ort, nur über IPv4, jeder Teil mit Wiederholung.
+- **Nur nachts übertragen:** je Ort ein Zeitfenster (z. B. 22:00–06:00). Wird eine Sicherung im Fenster nicht fertig,
+  steht der Lauf auf *pausiert – nächstes Fenster* und macht in der nächsten Nacht beim ersten fehlenden Teil weiter –
+  auch nach einem Neustart von RIMPERIO. Fortschritt (*12 / 40 Teile am Ort*) im Verlauf, *Abbrechen* möglich.
+- **Hilfe → Handbuch:** die komplette Dokumentation in der Oberfläche – Einrichtung, Betrieb, Geräte, Backup,
+  Integrationen, Neuerungen – mit Suche über alle Seiten, Inhaltsverzeichnis und ohne Internetzugang.
+- Doku: [STRATO HiDrive](../backup/hidrive.md), *Übertragung in Teilen und Zeitfenster* im Backup-Bereich; kaputte
+  Verweise und eine zerschnittene Tabelle in der Changelog-Übersicht repariert.
+
+---
+
 ## v0.29.3 (2026-12-14) – Abhängigkeiten aktualisiert
 
 Automatisch von Dependabot, CI und Smoke grün:

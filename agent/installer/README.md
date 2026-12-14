@@ -54,7 +54,7 @@ Die CI ist fertig vorbereitet; es fehlen nur die Zugangsdaten. Ablauf:
 1. **Antrag stellen:** <https://signpath.org/apply>. Die Voraussetzungen erfüllt
    das Repo bereits: MIT-Lizenz, öffentlicher Quellcode, Build in GitHub Actions,
    und die Abschnitte *Code signing policy*, Rollen und Datenschutz stehen im
-   [README](../README.md#code-signing-policy). Zusätzlich verlangt die Foundation
+   [README](../../README.md#code-signing-policy). Zusätzlich verlangt die Foundation
    **2FA** auf GitHub und bei SignPath sowie ein **bereits veröffentlichtes
    Release** (unsigniert ist ok). Die Prüfung dauert einige Tage.
 2. **Nach der Freigabe** in SignPath:

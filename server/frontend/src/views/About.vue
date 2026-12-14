@@ -2,7 +2,8 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Herkunft, Lizenz und haeufige Fragen.
+     Beschreibung: RIMPERIO - Herkunft, Lizenz und haeufige Fragen; Verweis
+                   auf das Handbuch (Hilfe -> Handbuch).
 
      Was hier an die Stelle von etwas anderem tritt: In der Fusszeile stand
      "© 2026 RIMPERIO. All rights reserved." Das war schlicht falsch - RIMPERIO
@@ -73,6 +74,12 @@
           <p class="card-title">Wo alles nachzulesen ist</p>
         </div>
         <div class="card-body grid grid-cols-1 md:grid-cols-2 gap-3">
+          <router-link to="/help/docs" class="link-card text-left">
+            <span class="font-medium" style="color: var(--color-primary)">Handbuch</span>
+            <span class="text-xs mt-0.5 block" style="color: var(--color-text-muted)">
+              Die komplette Dokumentation hier in RIMPERIO – Einrichtung, Betrieb, Geräte, Backup, Integrationen. Mit Suche.
+            </span>
+          </router-link>
           <a
             v-for="link in about.links"
             :key="link.key"

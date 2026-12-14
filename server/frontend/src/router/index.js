@@ -282,6 +282,12 @@ const routes = [
         name: 'About',
         component: () => import('../views/About.vue')
       },
+      // Handbuch: die Dokumentation aus docs/ (eingebaut, ohne Internet lesbar)
+      {
+        path: 'help/docs/:slug(.*)*',
+        name: 'Handbook',
+        component: () => import('../views/Handbook.vue')
+      },
     ]
   },
 

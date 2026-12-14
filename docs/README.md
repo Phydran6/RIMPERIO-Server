@@ -3,6 +3,9 @@
 Alles, was über die [Übersicht](../README.md) hinausgeht — nach Aufgaben
 sortiert, nicht nach Bauteilen.
 
+> **In RIMPERIO selbst nachlesen:** *Hilfe → Handbuch* zeigt genau diese Seiten in der Oberfläche –
+> passend zur installierten Version, mit Suche über alle Seiten und ohne Internetzugang.
+
 ## Nach Aufgabe
 
 | Ich will … | steht in |
@@ -28,7 +31,9 @@ sortiert, nicht nach Bauteilen.
 | auf einen früheren Stand zurückfallen | [Updates → Zurückfallen](updates/README.md#zurückfallen) |
 | einem fehlgeschlagenen Update nachgehen | [Updates → Fehlersuche](updates/README.md#fehlersuche) |
 | sichern und zurückspielen | [Sicherung](backup/README.md) |
-| Rechner, Raspberry Pis, NAS und Proxmox-VMs nach Zeitplan verschlüsselt sichern (NAS per SMB, SFTP) | [Backup-Bereich](backup/jobs.md) |
+| Rechner, Raspberry Pis, NAS und Proxmox-VMs nach Zeitplan verschlüsselt sichern (NAS per SMB, SFTP, HiDrive, S3, WebDAV) | [Backup-Bereich](backup/jobs.md) |
+| in STRATO HiDrive sichern – nur nachts, fortsetzbar über mehrere Nächte | [STRATO HiDrive](backup/hidrive.md) |
+| große Sicherungen in Teilen und nur in einem Zeitfenster übertragen | [Backup-Bereich → Übertragung in Teilen](backup/jobs.md#übertragung-in-teilen-und-zeitfenster) |
 | eine Sicherung ohne RIMPERIO entschlüsseln | [Backup-Bereich → Ohne RIMPERIO entschlüsseln](backup/jobs.md#ohne-rimperio-entschlüsseln) |
 | ein Synology-NAS anbinden, überwachen und aktualisieren | [NAS und Spezialsysteme](rmm/nas.md) |
 | ein NAS an einem anderen Standort anbinden – nur ausgehendes HTTPS, ohne VPN | [NAS an einem anderen Standort](rmm/nas.md#nas-an-einem-anderen-standort) |
@@ -36,7 +41,7 @@ sortiert, nicht nach Bauteilen.
 | Zugangsdaten in Vaultwarden ablegen | [Integrationen → Vaultwarden](integrations/README.md#vaultwarden-zugangsdaten) |
 | Logs von einer KI auswerten lassen | [Integrationen → KI](integrations/README.md#ki-auswertung) |
 | das Ganze mit einer lokalen KI, ohne Datenabfluss | [Integrationen → Open WebUI](integrations/README.md#open-webui) |
-| Mails vom Server bekommen | [Integrationen → Mail](integrations/README.md#mail-postfix) |
+| Mails vom Server bekommen | [Integrationen → Mail](integrations/README.md#mail) |
 | die API benutzen | [API](api/README.md) |
 | RIMPERIO als Systemhaus je Gerät abrechnen | [Lizenz & Abrechnung](license/README.md) |
 | wissen, wann eine Lizenz nötig ist (je Gerät, Instanz, Mandant) | [Lizenz & Abrechnung](license/README.md) |
