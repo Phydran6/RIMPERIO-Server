@@ -75,6 +75,10 @@ Im Verlauf steht je Lauf „12 / 40 Teile am Ort“ und im Protokoll die erreich
 | Verbindungen | 4 (bei schneller Leitung bis 8) |
 | Teilgröße | 256 MB (kleiner = feinere Fortsetzung, größer = weniger Dateien) |
 
+RIMPERIO legt fehlende Ordner selbst an. HiDrive meldet einen fehlenden Ordner manchmal als „Zugriff
+verweigert“ (403) statt „nicht gefunden“ – RIMPERIO versucht dann trotzdem, ihn anzulegen, und sagt
+erst bei echtem Fehlschlag, woran es liegt.
+
 **Speichern und testen** schreibt eine Testdatei, liest sie zurück und löscht sie. Danach den Ort in
 den Aufträgen auswählen. Den Zeitplan des Auftrags so legen, dass die Sicherung kurz vor Fensterbeginn
 fertig ist (z. B. Auftrag 21:30, Fenster ab 22:00).
@@ -99,6 +103,10 @@ Pfad-Adressierung an. Bucket und Schlüssel kommen aus der HiDrive-S3-Verwaltung
 |---|---|
 | `HiDrive: … (HTTP 401) – Anmeldung abgelehnt` | Benutzer oder Passwort falsch; Benutzer klein geschrieben? |
 | `SFTP: Anmeldung abgelehnt … Protokoll-Paket` | SFTP nicht gebucht oder nicht freigeschaltet – Weg WebDAV nehmen |
+| `SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort` (früher `EOF during negotiation`) | Passwort stimmt, aber HiDrive lässt SFTP für diesen Benutzer nicht zu: unter *Kontenverwaltung → Admin- und Protokollrechte* SFTP anhaken (Protokoll-Paket nötig), Benutzernamen prüfen – oder Weg WebDAV |
+| `Ordner /users/… nicht erreichbar … sichtbar unter /users: …` | Der Benutzername im Ort passt nicht zum eigenen Bereich. RIMPERIO zeigt, welche Ordner unter `/users` sichtbar sind – den passenden Namen (klein) eintragen, z. B. `backup-homelab2026` statt `backup-homelab` |
+| `HiDrive zeigt nicht einmal /users` | Anmeldung klappt, aber WebDAV ist für den Benutzer gesperrt – in den *Admin- und Protokollrechten* WebDAV freigeben |
+| `HTTP 403 – Zugriff verweigert` | Der Benutzer darf in den Ordner nicht schreiben (Ordnerfreigabe) – anderen Ordner im eigenen Bereich wählen |
 | `keine Verbindung … timed out` | IPv6-Problem (Haken „nur IPv4“), Firewall lässt 443 bzw. 22 nach außen nicht durch |
 | `HTTP 507 – Kein Platz mehr am Ort` | HiDrive voll – Aufbewahrung im Auftrag verkleinern oder Speicher erweitern |
 | Lauf bleibt „pausiert“ | Fenster ist gerade zu; im Protokoll steht, wie viele Teile schon am Ort sind |

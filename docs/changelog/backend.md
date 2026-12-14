@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.30.1 — HiDrive: Verbindungstest mit klaren Ursachen
+
+### Fixed
+- WebDAV (`_dav_mkdirs`): 403 auf PROPFIND eines fehlenden Ordners gilt wie 404 – Ordner wird per MKCOL angelegt. PROPFIND sendet einen ausdrücklichen Rumpf (`resourcetype`).
+- HiDrive-Diagnose (`_dav_diagnose`): schlägt das Anlegen fehl, listet RIMPERIO `/users` (Depth 1) und meldet falschen Benutzernamen (mit den sichtbaren Ordnern) oder gesperrtes WebDAV.
+- SFTP (`_sftp`): schließt der Server den SFTP-Kanal gleich nach der Anmeldung („EOF during negotiation“), folgt ein zweiter Versuch ohne großes Fenster, danach eine verständliche Meldung (Protokollrechte, Benutzername).
+- Tests: HiDrive-Verhalten (403 statt 404, falscher Benutzer, SFTP-Abbruch) in `tests/test_hidrive.py`.
+
 ## 0.30.0 — STRATO HiDrive, Übertragung in Teilen, Zeitfenster
 
 ### Added

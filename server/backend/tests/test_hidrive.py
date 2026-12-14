@@ -301,5 +301,87 @@ class TransferTest(unittest.TestCase):
             self.go(run, FakeStore())
 
 
+# =============================================================================
+# HiDrive-Eigenheiten: 403 statt 404, falscher Benutzer, SFTP bricht ab
+# =============================================================================
+class HiDriveDav(DavHandler):
+    """Wie HiDrive: fehlende Ordner -> 403; /users listet nur den eigenen Bereich."""
+    def do_PROPFIND(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(n)
+        p = self.path.rstrip("/") or "/"
+        if p == "/users" and self.headers.get("Depth") == "1":
+            body = "".join(f"<d:response><d:href>/users/{u}/</d:href></d:response>"
+                           for u in ["", "backup-homelab2026"])
+            return self._send(207, f'<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">{body}'
+                                   "</d:multistatus>".encode())
+        if p in self.dirs:
+            return self._send(207, b'<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"/>')
+        self._send(403)
+
+    def do_MKCOL(self):
+        p = self.path.rstrip("/")
+        if p in self.dirs:
+            return self._send(405)
+        if not p.startswith("/users/backup-homelab2026/"):
+            return self._send(403)
+        self.dirs.add(p)
+        self._send(201)
+
+
+class HiDriveQuirksTest(unittest.TestCase):
+    def serve(self):
+        DavHandler.files, DavHandler.dirs, DavHandler.seen = {}, {"/", "/users", "/users/backup-homelab2026"}, []
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), HiDriveDav)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def store(self, url, user):
+        st = bj.Store(target(), {"username": user, "password": "p"})
+        st.host = url.split("://", 1)[1]
+        st._dav_base = lambda: url
+        return st
+
+    def test_403_fuer_fehlenden_ordner_legt_an(self):
+        url = self.serve()
+        self.store(url, "backup-homelab2026").prepare("0001-job")
+        self.assertIn("/users/backup-homelab2026/rimperio/0001-job", DavHandler.dirs)
+
+    def test_falscher_benutzer_nennt_sichtbare_ordner(self):
+        url = self.serve()
+        with self.assertRaises(bj.BackupError) as ctx:
+            self.store(url, "backup-homelab").prepare("")
+        msg = str(ctx.exception)
+        self.assertIn("backup-homelab2026", msg)
+        self.assertIn("Benutzername", msg)
+
+    def test_sftp_zweiter_versuch_ohne_grosses_fenster(self):
+        import paramiko
+        st = bj.Store(target(options={"protocol": "sftp"}), {"username": "max", "password": "p"})
+        calls = []
+
+        def open_(big_window):
+            calls.append(big_window)
+            if big_window:
+                raise paramiko.SSHException("EOF during negotiation")
+            return "tr", "sftp"
+        st._sftp_open = open_
+        self.assertEqual(st._sftp(), ("tr", "sftp"))
+        self.assertEqual(calls, [True, False])
+
+    def test_sftp_abbruch_klare_meldung(self):
+        import paramiko
+        st = bj.Store(target(options={"protocol": "sftp"}), {"username": "max", "password": "p"})
+
+        def open_(big_window):
+            raise paramiko.SSHException("EOF during negotiation")
+        st._sftp_open = open_
+        with self.assertRaises(bj.BackupError) as ctx:
+            st._sftp()
+        self.assertIn("Protokollrechte", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
