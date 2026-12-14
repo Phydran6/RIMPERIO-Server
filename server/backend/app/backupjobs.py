@@ -432,25 +432,86 @@ class Store:
         raise BackupError(f"{self._dav_label}: {what} fehlgeschlagen (HTTP {r.status_code})"
                           + (f" – {hints[r.status_code]}" if r.status_code in hints else "."))
 
+    _PROPFIND_BODY = ('<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop>'
+                      '<d:resourcetype/></d:prop></d:propfind>')
+
+    def _dav_propfind(self, client, path: str, depth: str = "0"):
+        return self._dav_call(client, "PROPFIND", path, content=self._PROPFIND_BODY,
+                              headers={"Depth": depth, "Content-Type": "application/xml"})
+
     def _dav_exists(self, client, path: str) -> bool:
-        r = self._dav_call(client, "PROPFIND", path, headers={"Depth": "0"})
+        r = self._dav_propfind(client, path)
         if r.status_code == 404:
             return False
         self._dav_check(r, "Ordner prüfen")
         return True
 
+    def _dav_list(self, client, path: str) -> Optional[list]:
+        """Namen direkt unter path (PROPFIND Depth 1) - None, wenn nicht lesbar."""
+        import re
+        from urllib.parse import unquote, urlsplit
+        try:
+            r = self._dav_propfind(client, path, "1")
+        except BackupError:
+            return None
+        if r.status_code != 207:
+            return None
+        base = "/" + path.strip("/")
+        names = []
+        for href in re.findall(r"<(?:[\w-]+:)?href>\s*([^<]+?)\s*</(?:[\w-]+:)?href>", r.text):
+            p = unquote(urlsplit(href).path).rstrip("/")
+            if p and p != base.rstrip("/") and posixpath.dirname(p) == (base.rstrip("/") or "/"):
+                names.append(posixpath.basename(p))
+        return sorted(set(names))
+
+    def _dav_diagnose(self, client, path: str) -> str:
+        """Hinweis, warum path nicht erreichbar ist (nur HiDrive: Heimatordner sichtbar?)."""
+        if self.t.kind != "hidrive" or not self.user:
+            return ""
+        home = f"/users/{self.user}"
+        if not path.startswith(home):
+            return ""
+        users = self._dav_list(client, "/users")
+        if users is None:
+            return (f" HiDrive zeigt nicht einmal /users – WebDAV ist für „{self.user}“ wohl nicht freigegeben"
+                    " (my.hidrive.com → Kontenverwaltung → Admin- und Protokollrechte).")
+        if self.user not in users:
+            seen = ", ".join(users[:10]) if users else "nichts"
+            return (f" Einen Ordner /users/{self.user} gibt es für diese Anmeldung nicht; sichtbar unter /users: "
+                    f"{seen}. Benutzername im Ort prüfen (genau so, nur klein).")
+        if self._dav_list(client, home) is None:
+            return (f" /users/{self.user} ist sichtbar, aber nicht lesbar – Rechte des Benutzers in HiDrive prüfen"
+                    " (Admin- und Protokollrechte, Ordnerfreigaben).")
+        return ""
+
     def _dav_mkdirs(self, client, path: str) -> None:
         path = "/" + path.strip("/")
-        if path == "/" or self._dav_exists(client, path):
+        if path == "/":
             return
+        r = self._dav_propfind(client, path)
+        if r.status_code == 207 or r.status_code < 300:
+            return
+        if r.status_code not in (403, 404):
+            self._dav_check(r, "Ordner prüfen")
+        # Schritt fuer Schritt anlegen. HiDrive antwortet auf fehlende Ordner teils mit 403 statt 404.
         cur = ""
         for part in path.strip("/").split("/"):
             cur = f"{cur}/{part}"
-            if self._dav_exists(client, cur):
+            r = self._dav_propfind(client, cur)
+            if r.status_code == 207 or r.status_code < 300:
                 continue
-            r = self._dav_call(client, "MKCOL", cur)
-            if r.status_code != 405:               # 405 = gibt es schon
-                self._dav_check(r, f"Ordner {cur} anlegen")
+            if r.status_code == 401:
+                self._dav_check(r, "Anmelden")
+            if r.status_code not in (403, 404):
+                self._dav_check(r, f"Ordner {cur} prüfen")
+            m = self._dav_call(client, "MKCOL", cur)
+            if m.status_code < 300 or m.status_code == 405:       # 405 = gibt es schon
+                continue
+            hint = self._dav_diagnose(client, path)
+            if hint:
+                raise BackupError(f"{self._dav_label}: Ordner {cur} nicht erreichbar (HTTP {r.status_code}/"
+                                  f"{m.status_code}).{hint}")
+            self._dav_check(m, f"Ordner {cur} anlegen")
 
     def _dav_upload(self, client, path: str, fh: BinaryIO, length: int) -> None:
         def body():
@@ -542,10 +603,8 @@ class Store:
             return None
 
     # --- SFTP / FTP ------------------------------------------------------
-    def _sftp(self):
+    def _sftp_socket(self):
         import socket
-
-        import paramiko
         try:
             if self.ipv4:
                 addr = socket.getaddrinfo(self.host, int(self.port or 22), socket.AF_INET, socket.SOCK_STREAM)[0][4]
@@ -556,12 +615,17 @@ class Store:
                 except OSError:
                     sock.close()
                     raise
-            else:
-                sock = socket.create_connection((self.host, int(self.port or 22)), timeout=CONNECT_TIMEOUT)
+                return sock
+            return socket.create_connection((self.host, int(self.port or 22)), timeout=CONNECT_TIMEOUT)
         except OSError as exc:
             raise BackupError(f"SFTP: keine Verbindung zu {self.host}:{self.port or 22} ({exc}).") from exc
+
+    def _sftp_open(self, big_window: bool):
+        import paramiko
+        sock = self._sftp_socket()
         # Grosses Fenster: bei hoher Latenz (Cloud-Speicher) bremst sonst das Warten auf Bestaetigungen.
-        tr = paramiko.Transport(sock, default_window_size=32 * 2**20)
+        tr = (paramiko.Transport(sock, default_window_size=32 * 2**20) if big_window
+              else paramiko.Transport(sock))
         tr.banner_timeout = tr.auth_timeout = CONNECT_TIMEOUT
         try:
             tr.connect(username=self.user, password=self.password)
@@ -574,7 +638,34 @@ class Store:
             tr.close()
             raise
         sock.settimeout(300)
-        return tr, paramiko.SFTPClient.from_transport(tr)
+        try:
+            return tr, paramiko.SFTPClient.from_transport(tr)
+        except Exception:
+            tr.close()
+            raise
+
+    def _sftp(self):
+        """SFTP-Verbindung. Schliesst der Server den SFTP-Kanal gleich nach der Anmeldung
+        ("EOF during negotiation"), einmal mit den Standardwerten von paramiko nachfassen."""
+        import paramiko
+        try:
+            return self._sftp_open(big_window=True)
+        except (paramiko.SSHException, EOFError) as exc:
+            if isinstance(exc, paramiko.AuthenticationException):
+                raise
+            first = exc
+        try:
+            return self._sftp_open(big_window=False)
+        except (paramiko.SSHException, EOFError) as exc:
+            if isinstance(exc, paramiko.AuthenticationException):
+                raise
+            if "negotiation" in str(exc) or "negotiation" in str(first) or isinstance(exc, EOFError):
+                hint = (f" Bei HiDrive: SFTP ist für „{self.user}“ nicht freigegeben (my.hidrive.com →"
+                        " Kontenverwaltung → Admin- und Protokollrechte; Protokoll-Paket nötig) oder der"
+                        " Benutzername stimmt nicht – sonst den Weg WebDAV wählen."
+                        if self.t.kind == "hidrive" else " SFTP ist für diesen Benutzer wohl nicht erlaubt.")
+                raise BackupError("SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort." + hint) from exc
+            raise BackupError(f"SFTP: Verbindung fehlgeschlagen ({exc}).") from exc
 
     def _ftp(self):
         import ftplib

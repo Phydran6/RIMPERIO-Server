@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.30.1 (2026-12-14) – HiDrive: klare Fehlermeldungen beim Verbindungstest
+
+- **WebDAV:** HiDrive meldet fehlende Ordner teils mit „Zugriff verweigert“ (403) – RIMPERIO legt sie jetzt
+  trotzdem an. Klappt das nicht, sagt der Test, woran es liegt: welche Ordner unter `/users` für die Anmeldung
+  sichtbar sind (falscher Benutzername) oder dass WebDAV für den Benutzer gesperrt ist.
+- **SFTP:** Statt „EOF during negotiation“ folgt ein zweiter Versuch mit Standardwerten; danach eine klare
+  Meldung (Anmeldung klappt, SFTP für den Benutzer nicht freigegeben, Benutzername prüfen).
+- Fehlersuche im Handbuch ([STRATO HiDrive](../backup/hidrive.md#fehlersuche)) ergänzt.
+
 ## v0.30.0 (2026-12-14) – STRATO HiDrive als Backup-Ort, Nachtfenster, Handbuch
 
 - **STRATO HiDrive** ist ein eigener Backup-Ort: per **WebDAV** (jeder Tarif) oder **SFTP** (Protokoll-Paket),
