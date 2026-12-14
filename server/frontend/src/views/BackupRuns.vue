@@ -3,7 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Verlauf & Wiederherstellen: jeder Lauf mit
-                   Ort, Groesse, Pruefsumme, Protokoll. Herunterladen (entschluesselt
+                   Ort, Groesse, Pruefsumme, Protokoll; Fortschritt pausierter
+                   Teil-Uebertragungen (HiDrive, Nachtfenster). Herunterladen (entschluesselt
                    oder wie gespeichert), Probe-Wiederherstellung, RIMPERIO zurueckspielen.
      ============================================================================== -->
 <template>
@@ -39,6 +40,8 @@
                 <td><span class="badge" :class="RUN[r.status]?.[0]">{{ RUN[r.status]?.[1] || r.status }}</span>
                   <span v-if="r.encrypted" class="badge badge-success">verschlüsselt</span>
                   <span v-if="r.detail?.verified" class="badge badge-primary" :title="'geprüft ' + fmtTime(r.detail.verified.checked_at)">geprüft</span>
+                  <div v-if="r.detail?.parts_total > 1 && r.status !== 'done'" class="rmm-muted">
+                    {{ (r.detail.parts_done || []).length }} / {{ r.detail.parts_total }} Teile am Ort</div>
                   <div v-if="r.error" class="rmm-muted br-err">{{ r.error }}</div></td>
                 <td class="rmm-code br-loc">{{ r.location || '–' }}</td>
                 <td>{{ fmtBytes(r.size_bytes) }}<div v-if="r.plain_bytes && r.plain_bytes !== r.size_bytes" class="rmm-muted">Inhalt {{ fmtBytes(r.plain_bytes) }}</div></td>
@@ -51,6 +54,8 @@
                     <button v-if="r.detail?.content === 'rimperio-backup'" class="btn btn-primary btn-sm" :disabled="busy" @click="toRestore(r)">Zurückspielen …</button>
                     <button class="btn btn-ghost btn-sm" :disabled="busy" @click="remove(r)">Löschen</button>
                   </template>
+                  <button v-if="auth.isAdmin && r.status === 'paused'" class="btn btn-ghost btn-sm" :disabled="busy"
+                    title="Übertragung abbrechen, schon übertragene Teile am Ort löschen" @click="remove(r)">Abbrechen</button>
                 </td>
               </tr>
               <tr v-if="open[r.id]" class="br-log-row">
@@ -87,7 +92,7 @@ const busy = ref(false)
 let timer = null
 
 const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], running: ['badge-primary', 'läuft'],
-  waiting: ['badge-primary', 'wartet auf Rechner'], deleted: ['badge-neutral', 'entfernt (Aufbewahrung)'] }
+  waiting: ['badge-primary', 'wartet auf Rechner'], paused: ['badge-warning', 'pausiert – nächstes Fenster'], deleted: ['badge-neutral', 'entfernt (Aufbewahrung)'] }
 
 function fmtBytes(v) {
   if (!v) return '–'
@@ -131,7 +136,8 @@ async function toRestore(r) {
   } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function remove(r) {
-  if (!confirm('Diese Sicherung am Ort löschen?')) return
+  const msg = r.status === 'paused' ? 'Übertragung abbrechen? Schon übertragene Teile am Ort werden gelöscht.' : 'Diese Sicherung am Ort löschen?'
+  if (!confirm(msg)) return
   try { await auth.api(`/api/backups/runs/${r.id}`, { method: 'DELETE' }); await load() } catch (e) { error.value = e.message }
 }
 onMounted(load)

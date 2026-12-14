@@ -14,7 +14,11 @@
 | **[Release-Verlauf](releases.md)** | Die Versionsgeschichte des Gesamtprojekts — was in welchem Release dazukam. Stand früher in der Haupt-README. |
 | [Agents](agents.md) | Linux- und Windows-Installer, Forwarder |
 | [Backend](backend.md) | FastAPI-API |
-| [Frontend](frontend.md) | Vue-Ober## Versionsschema
+| [Frontend](frontend.md) | Vue-Oberfläche |
+| [Datenbank](database.md) | Schema und Migrationen |
+| [Syslog](syslog.md) | Syslog-Empfänger |
+
+## Versionsschema
 
 Seit `0.0.1` folgt RIMPERIO dem allgemeinen Standard **Semantic Versioning 2.0.0**:
 

@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.12.14.00.00
+// Version:     2026.12.14.12.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -31,6 +31,7 @@
 //   Lizenz & Abrechnung  Lizenz der Instanz, gezaehlte Geraete, Preise je Geraet
 //   RIMPERIO-Server    Die Maschine, auf der das laeuft
 //   Einstellungen      Wie ist RIMPERIO eingestellt?
+//   Hilfe              Handbuch (docs/ zum Nachlesen, mit Suche), FAQ, API
 //
 // Jeder Menuepunkt ist genau EINE Seite. Es gibt keine Reiterleisten mehr, die
 // zu anderen Menuepunkten fuehren - Reiter innerhalb eines Werkzeugs (etwa
@@ -222,6 +223,7 @@ export const NAV_SECTIONS = [
     title: 'help',
     icon: 'help',
     items: [
+      { key: 'handbook', to: '/help/docs', name: 'Handbook', icon: 'logs', label: 'handbook' },
       { key: 'about', to: '/about', name: 'About', icon: 'help', label: 'about' },
       { key: 'api-reference', to: '/help/api', name: 'ApiReference', icon: 'code', label: 'apiReference', admin: true },
     ],
@@ -234,7 +236,7 @@ export const NAV_SECTIONS = [
 export const TENANT_KEYS = new Set([
   'dashboard', 'computers', 'snmp', 'agent-tokens', 'proxmox', 'pve-patching',
   'logs', 'log-sources', 'alarms', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
-  'sources', 'scripts', 'users', 'password', 'security', 'app', 'about',
+  'sources', 'scripts', 'users', 'password', 'security', 'app', 'about', 'handbook',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
 

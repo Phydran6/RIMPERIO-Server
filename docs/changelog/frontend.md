@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.30.0 — HiDrive, Nachtfenster, Handbuch
+
+### Added
+- **Hilfe → Handbuch** (`views/Handbook.vue`, Route `/help/docs/<seite>`): die Dokumentation aus `docs/` (Kopie unter `src/handbook/files`, `scripts/handbook.sh sync`), Bereiche in der linken Leiste, Volltextsuche über alle Abschnitte, Inhaltsverzeichnis, interne Links bleiben im Handbuch, andere gehen zu GitHub. Eigener Markdown-Renderer `utils/markdown.js` (maskiert alles, Links nur http(s)/mailto/Handbuch). Verweis auf der FAQ-Seite; auch für Mandanten sichtbar.
+- **Backup → Orte:** Arten *STRATO HiDrive* (Weg WebDAV/SFTP, Benutzer klein, nur IPv4) und *WebDAV*; Abschnitt *Übertragung* für HiDrive/WebDAV/SFTP (Zeitfenster von/bis, kleine Sicherungen sofort, Verbindungen, Teilgröße); Karte zeigt Teilgröße, Verbindungen und Fenster.
+- **Backup → Verlauf / Aufträge:** Status *pausiert – nächstes Fenster*, Fortschritt *x / y Teile am Ort*, *Abbrechen* für pausierte Läufe.
+
 ## 0.29.0 — Cluster nach Konzept, Sicherung immer verschlüsselt
 
 ### Added

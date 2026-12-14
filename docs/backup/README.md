@@ -4,7 +4,8 @@
 
 ← [Übersicht](../../README.md) · [Alle Dokumente](../README.md)
 
-> **Neu: der Backup-Bereich.** Sicherungen nach Zeitplan an andere Orte (NAS per SMB, SFTP, FTP),
+> **Neu: der Backup-Bereich.** Sicherungen nach Zeitplan an andere Orte (NAS per SMB, SFTP, FTP,
+> Cloud-Speicher S3, WebDAV, [STRATO HiDrive](hidrive.md)),
 > verschlüsselt, auch von Rechnern, Raspberry Pis, NAS-Konfigurationen, Hyper Backup und Proxmox-VMs –
 > siehe [Backup-Bereich: Aufträge, Orte, Verlauf](jobs.md). Diese Seite beschreibt die Sicherung von
 > RIMPERIO selbst vor Eingriffen.

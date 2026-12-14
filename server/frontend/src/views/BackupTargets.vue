@@ -3,7 +3,9 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Orte: WOHIN gesichert wird. SMB-Freigabe
-                   (z. B. auf dem Synology), SFTP, FTP(S), Cloud-Speicher (S3). RIMPERIO
+                   (z. B. auf dem Synology), STRATO HiDrive (WebDAV/SFTP), WebDAV,
+                   SFTP, FTP(S), Cloud-Speicher (S3). Uebertragung in Teilen mit
+                   mehreren Verbindungen und Nachtfenster (fortsetzbar). RIMPERIO
                    selbst speichert keine Sicherungen (Ordner am Server nur Altbestand).
                    Zugangsdaten liegen in Vaultwarden bzw. lokal verschluesselt.
      ============================================================================== -->
@@ -12,8 +14,9 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">Backup – Orte</h1>
-        <p class="page-subtitle">Wohin gesichert wird – immer außerhalb des RIMPERIO-Servers: eine Freigabe auf dem NAS, ein
-          SFTP-Server oder Cloud-Speicher (S3). Jeder Ort wird beim Testen beschrieben, gelesen und wieder aufgeräumt.</p>
+        <p class="page-subtitle">Wohin gesichert wird – immer außerhalb des RIMPERIO-Servers: eine Freigabe auf dem NAS, STRATO
+          HiDrive, ein SFTP-/WebDAV-Server oder Cloud-Speicher (S3). Jeder Ort wird beim Testen beschrieben, gelesen und wieder
+          aufgeräumt. <router-link to="/help/docs/backup/hidrive" class="link">Anleitung im Handbuch</router-link></p>
       </div>
       <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" @click="openForm()"><AppIcon name="plus" :size="16" /> Ort anlegen</button>
     </div>
@@ -28,11 +31,14 @@
         </header>
         <div class="rmm-code bt-where">{{ t.where || '–' }}</div>
         <dl class="bt-facts">
-          <div><dt>{{ t.kind === 's3' ? 'Access Key' : 'Zugang' }}</dt><dd>{{ t.kind === 'local' ? '–' : (t.username || '–') }}
+          <div><dt>{{ t.kind === 's3' ? 'Access Key' : (t.kind === 'hidrive' ? 'HiDrive-Benutzer' : 'Zugang') }}</dt><dd>{{ t.kind === 'local' ? '–' : (t.username || '–') }}
             <span v-if="t.secret_backend" class="rmm-muted">({{ t.secret_backend === 'vaultwarden' ? 'Vaultwarden' : 'lokal' }})</span></dd></div>
           <div><dt>Aufträge</dt><dd>{{ t.jobs }}</dd></div>
           <div><dt>Zuletzt ok</dt><dd>{{ fmtAgo(t.last_ok_at) }}</dd></div>
           <div v-if="t.free_bytes"><dt>Frei</dt><dd>{{ fmtBytes(t.free_bytes) }}</dd></div>
+          <div v-if="t.transfer" class="bt-wide"><dt>Übertragung</dt><dd>in Teilen à {{ fmtBytes(t.transfer.part_bytes) }},
+            {{ t.transfer.streams }} Verbindung{{ t.transfer.streams === 1 ? '' : 'en' }}
+            <template v-if="t.transfer.window"> · nur {{ t.transfer.window.start }}–{{ t.transfer.window.end }} Uhr</template></dd></div>
         </dl>
         <p v-if="t.deprecated" class="rmm-note is-error">Ordner auf dem RIMPERIO-Server – RIMPERIO speichert keine Sicherungen
           mehr selbst. Aufträge auf einen Ort außerhalb umstellen; vorhandene Sicherungen lassen sich weiter herunterladen.</p>
@@ -55,7 +61,9 @@
           <label>Art
             <select v-model="form.kind" class="select">
               <option value="smb">SMB-Freigabe (NAS, Windows)</option>
-              <option value="s3">Cloud-Speicher (S3: AWS, Hetzner, Wasabi, B2, IONOS, R2, MinIO …)</option>
+              <option value="hidrive">STRATO HiDrive</option>
+              <option value="s3">Cloud-Speicher (S3: AWS, Hetzner, Wasabi, B2, IONOS, R2, HiDrive S3, MinIO …)</option>
+              <option value="webdav">WebDAV (Nextcloud, Synology WebDAV, …)</option>
               <option value="sftp">SFTP</option><option value="ftps">FTPS</option><option value="ftp">FTP (unverschlüsselt)</option>
               <option v-if="form.id && form.kind === 'local'" value="local" disabled>Ordner am RIMPERIO-Server (nicht mehr erlaubt)</option>
             </select></label>
@@ -73,6 +81,23 @@
             <label class="pol-check"><input v-model="form.options.path_style" type="checkbox" /> Pfad-Adressierung (MinIO, R2, eigene Server)</label>
             <label class="pol-check"><input v-model="form.options.insecure" type="checkbox" /> Zertifikat nicht prüfen (nur eigener Server mit selbst signiertem Zertifikat)</label>
           </template>
+          <template v-else-if="form.kind === 'hidrive'">
+            <label>Weg
+              <select v-model="form.options.protocol" class="select">
+                <option value="webdav">WebDAV – in jedem Tarif</option>
+                <option value="sftp">SFTP – braucht das Protokoll-Paket</option>
+              </select></label>
+            <label>HiDrive-Benutzer (klein geschrieben)<input v-model="form.username" class="input" autocomplete="off" placeholder="meier123"
+              @blur="form.username = (form.username || '').trim().toLowerCase()" /></label>
+            <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
+            <label class="pol-check"><input v-model="form.options.ipv4" type="checkbox" /> nur IPv4 (empfohlen – IPv6 zu HiDrive läuft oft in Zeitüberschreitungen)</label>
+          </template>
+          <template v-else-if="form.kind === 'webdav'">
+            <label class="is-wide">Adresse (URL)<input v-model="form.host" class="input" placeholder="https://cloud.example.de/remote.php/dav/files/benutzer" /></label>
+            <label>Benutzer<input v-model="form.username" class="input" autocomplete="off" /></label>
+            <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
+            <label class="pol-check"><input v-model="form.options.insecure" type="checkbox" /> Zertifikat nicht prüfen (nur eigener Server)</label>
+          </template>
           <template v-else-if="form.kind !== 'local'">
             <label v-if="nasList.length">NAS übernehmen (optional)
               <select v-model.number="form.nas_id" class="select" @change="fromNas">
@@ -85,11 +110,29 @@
             <label>Benutzer<input v-model="form.username" class="input" autocomplete="off" /></label>
             <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
           </template>
-          <label class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : 'Unterordner' }}
+          <label class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : (form.kind === 'hidrive' ? 'Ordner (im eigenen Bereich /users/benutzername; mit / am Anfang ab der HiDrive-Wurzel)' : 'Unterordner') }}
             <input v-model="form.path" class="input" placeholder="rimperio" /></label>
+          <fieldset v-if="PARTED.includes(form.kind)" class="is-wide bt-transfer">
+            <legend>Übertragung</legend>
+            <label class="pol-check"><input v-model="form.options.window" type="checkbox" /> nur in einem Zeitfenster übertragen (z. B. nachts)</label>
+            <template v-if="form.options.window">
+              <label>von<input v-model="form.options.window_start" type="time" class="input" /></label>
+              <label>bis<input v-model="form.options.window_end" type="time" class="input" /></label>
+              <label class="pol-check is-wide"><input v-model="form.options.small_now" type="checkbox" /> kleine Sicherungen (bis eine Teilgröße) sofort übertragen</label>
+            </template>
+            <label>Verbindungen gleichzeitig<input v-model.number="form.options.streams" type="number" min="1" max="8" class="input" :placeholder="form.kind === 'hidrive' ? '4' : '2'" /></label>
+            <label>Teilgröße in MB<input v-model="form.options.part_mb" type="number" min="16" max="3072" class="input" placeholder="256" /></label>
+            <p class="is-wide rmm-muted">Große Sicherungen gehen in Teilen an den Ort – über mehrere Verbindungen gleichzeitig, das gleicht die Latenz
+              aus. Schafft RIMPERIO nicht alles im Fenster, wartet der Lauf und macht im nächsten Fenster beim nächsten fehlenden Teil
+              weiter. Bis dahin liegt die verschlüsselte Datei auf dem RIMPERIO-Server bereit.
+              <template v-if="form.kind !== 'hidrive'">Ohne Fenster und ohne Teilgröße geht die Datei wie bisher am Stück.</template></p>
+          </fieldset>
           <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
           <p class="is-wide rmm-muted">Zugangsdaten landen {{ vaultActive ? 'in Vaultwarden' : 'lokal verschlüsselt' }}. Am Ort entsteht je Auftrag ein Unterordner.
-            <template v-if="form.kind === 's3'">S3: Der Schlüssel braucht im Bucket Lesen, Schreiben und Löschen (s3:GetObject, s3:PutObject,
+            <template v-if="form.kind === 'hidrive'">HiDrive: Benutzername so, wie er unter my.hidrive.com → Einstellungen steht – klein geschrieben.
+              SFTP gibt es nur mit Protokoll-Paket (Einstellungen → Kontenverwaltung → „Admin- und Protokollrechte“); WebDAV geht immer.</template>
+            <template v-else-if="form.kind === 'webdav'">WebDAV: Der Benutzer braucht Lese-, Schreib- und Löschrechte im Ordner.</template>
+            <template v-else-if="form.kind === 's3'">S3: Der Schlüssel braucht im Bucket Lesen, Schreiben und Löschen (s3:GetObject, s3:PutObject,
               s3:DeleteObject). Für Schutz vor Ransomware im Bucket Versionierung bzw. Object Lock einschalten.</template>
             <template v-else>SMB: Synology → Systemsteuerung → Freigegebener Ordner, Benutzer mit Lese-/Schreibrecht, SMB2/3.</template></p>
           <p v-if="busy" class="is-wide rmm-note is-info">Speichere und teste den Ort … (höchstens 90 Sekunden)</p>
@@ -120,6 +163,10 @@ const error = ref('')
 const notice = ref('')
 const busy = ref(false)
 const DEFAULT_PORT = { smb: 445, sftp: 22, ftp: 21, ftps: 21 }
+// Orte mit Uebertragung in Teilen (parallel, fortsetzbar, Zeitfenster)
+const PARTED = ['hidrive', 'webdav', 'sftp']
+const DEFAULT_OPTIONS = { provider: 'aws', region: 'eu-central-1', path_style: false, storage_class: '', insecure: false,
+  protocol: 'webdav', ipv4: true, window: false, window_start: '22:00', window_end: '06:00', small_now: true, streams: null, part_mb: null }
 const presets = ref({ aws: { label: 'Amazon S3', endpoint: '', region: 'eu-central-1', path_style: false } })
 const errBox = ref(null)
 
@@ -146,7 +193,14 @@ function validate(f) {
     if (!f.secret_id && (!(f.username || '').trim() || !f.password)) return 'Bitte Access Key und Secret Key angeben.'
     return ''
   }
-  if (f.kind !== 'local' && !(f.host || '').trim()) return 'Bitte Server bzw. NAS-Adresse angeben.'
+  if (PARTED.includes(f.kind) && f.options.window && !(f.options.window_start && f.options.window_end)) return 'Bitte Beginn und Ende des Zeitfensters angeben.'
+  if (PARTED.includes(f.kind) && f.options.part_mb && (f.options.part_mb < 16 || f.options.part_mb > 3072)) return 'Teilgröße zwischen 16 und 3072 MB.'
+  if (f.kind === 'hidrive') {
+    if (!f.secret_id && (!(f.username || '').trim() || !f.password)) return 'Bitte HiDrive-Benutzer und Passwort angeben.'
+    if ((f.username || '') !== (f.username || '').toLowerCase()) return 'HiDrive-Benutzer bitte klein schreiben.'
+    return ''
+  }
+  if (f.kind !== 'local' && !(f.host || '').trim()) return f.kind === 'webdav' ? 'Bitte die WebDAV-Adresse angeben.' : 'Bitte Server bzw. NAS-Adresse angeben.'
   if (f.kind === 'smb' && !(f.share || '').trim()) return 'Für SMB bitte die Freigabe angeben (z. B. Backup).'
   if (f.port && (f.port < 1 || f.port > 65535)) return 'Port zwischen 1 und 65535.'
   return ''
@@ -170,13 +224,25 @@ async function openForm(t) {
   formError.value = ''
   nasList.value = await auth.api('/api/nas').catch(() => [])
   form.value = t
-    ? { ...t, password: '', options: { provider: 'aws', region: '', path_style: false, storage_class: '', insecure: false, ...(t.options || {}) } }
+    ? { ...t, password: '', options: { ...DEFAULT_OPTIONS, region: '', ...(t.options || {}) } }
     : { name: '', kind: 'smb', host: '', port: null, share: '', path: 'rimperio', username: '', password: '', nas_id: null, enabled: true,
-        options: { provider: 'aws', region: 'eu-central-1', path_style: false, storage_class: '', insecure: false } }
+        options: { ...DEFAULT_OPTIONS } }
 }
 function fromNas() {
   const n = nasList.value.find(x => x.id === form.value.nas_id)
   if (n) { form.value.host = n.host; if (!form.value.name) form.value.name = n.name + ' – Backup' }
+}
+function targetOptions(f) {
+  const o = f.options
+  if (f.kind === 's3') return { provider: o.provider, region: o.region, path_style: o.path_style, storage_class: o.storage_class, insecure: o.insecure }
+  if (!PARTED.includes(f.kind)) return {}
+  const out = { window: !!o.window, small_now: o.small_now !== false }
+  if (o.window) { out.window_start = o.window_start; out.window_end = o.window_end }
+  if (o.streams) out.streams = Math.max(1, Math.min(8, Number(o.streams)))
+  if (o.part_mb) out.part_mb = String(Math.round(Number(o.part_mb)))
+  if (f.kind === 'hidrive') { out.protocol = o.protocol === 'sftp' ? 'sftp' : 'webdav'; out.ipv4 = o.ipv4 !== false }
+  if (f.kind === 'webdav') out.insecure = !!o.insecure
+  return out
 }
 async function save() {
   formError.value = ''
@@ -188,7 +254,7 @@ async function save() {
   try {
     const body = { name: f.name.trim(), kind: f.kind, host: f.host || '', port: f.port || null, share: f.share || '', path: f.path || '',
       username: f.username || '', password: f.password || '', nas_id: f.nas_id || null, enabled: f.enabled,
-      options: f.kind === 's3' ? { ...f.options } : {} }
+      options: targetOptions(f) }
     saved = await auth.api(f.id ? `/api/backups/targets/${f.id}` : '/api/backups/targets', { method: f.id ? 'PUT' : 'POST', body })
   } catch (e) {
     busy.value = false
@@ -236,4 +302,9 @@ onMounted(load)
 .bt-facts dt { color: var(--color-text-muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
 .bt-facts dd { margin: 0; }
 .bt-err { color: var(--color-danger); overflow-wrap: anywhere; }
+.bt-wide { grid-column: 1 / -1; }
+.bt-transfer { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .75rem; border: 1px solid var(--color-border);
+  border-radius: 8px; padding: .75rem; }
+.bt-transfer legend { padding: 0 .35rem; font-size: .8rem; color: var(--color-text-muted); }
+.bt-transfer .is-wide { grid-column: 1 / -1; }
 </style>

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - API Backup-Bereich (Orte, Auftraege, Laeufe, Upload)
+# Beschreibung: RIMPERIO - API Backup-Bereich (Orte inkl. STRATO HiDrive/WebDAV, Auftraege, Laeufe, Upload)
 # ==============================================================================
 """
 `/api/backups/…` - der Backup-Bereich. Lesen: angemeldete Benutzer; Orte,
@@ -15,6 +15,7 @@ Benutzeranmeldung, nur mit dem Einmal-Schluessel des Laufs (Header
 
 import hashlib
 import hmac
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -37,7 +38,7 @@ upload_router = APIRouter(prefix="/api/backup-upload", tags=["Backup"])
 
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3)$")
+    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3|hidrive|webdav)$")
     host: str = ""
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     share: str = ""
@@ -45,7 +46,9 @@ class TargetIn(BaseModel):
     username: str = ""
     password: str = Field(default="", description="Leer = unverändert")
     nas_id: Optional[int] = None
-    options: Dict[str, Any] = Field(default_factory=dict, description="S3: region, path_style, storage_class, insecure")
+    options: Dict[str, Any] = Field(default_factory=dict, description=(
+        "S3: region, path_style, storage_class, insecure, provider · HiDrive: protocol (webdav|sftp) · "
+        "HiDrive/WebDAV/SFTP: window, window_start, window_end, streams, part_mb, small_now, ipv4 · WebDAV: insecure"))
     enabled: bool = True
 
 
@@ -109,7 +112,8 @@ async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
 def _check_target(data: TargetIn, current: Optional[BackupTarget] = None) -> None:
     if data.kind == "local" and not (current is not None and current.kind == "local"):
         raise HTTPException(status_code=422, detail="RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort "
-                            "außerhalb des Servers wählen: SMB-Freigabe (NAS), SFTP, FTPS oder Cloud-Speicher (S3).")
+                            "außerhalb des Servers wählen: SMB-Freigabe (NAS), SFTP, FTPS, Cloud-Speicher (S3) "
+                            "oder STRATO HiDrive.")
     if data.kind == "s3":
         if not data.share.strip():
             raise HTTPException(status_code=422, detail="Für S3 bitte den Bucket angeben.")
@@ -117,6 +121,23 @@ def _check_target(data: TargetIn, current: Optional[BackupTarget] = None) -> Non
             raise HTTPException(status_code=422, detail="Für S3 bitte Access Key und Secret Key angeben.")
         if not data.password and not (current is not None and current.secret_id):
             raise HTTPException(status_code=422, detail="Für S3 bitte den Secret Key angeben.")
+        return
+    opts = data.options or {}
+    if opts.get("window"):
+        for key in ("window_start", "window_end"):
+            if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(opts.get(key) or "")):
+                raise HTTPException(status_code=422, detail="Übertragungsfenster bitte als HH:MM angeben (z. B. 22:00).")
+    if str(opts.get("part_mb") or "").strip() and not (str(opts["part_mb"]).isdigit() and 16 <= int(opts["part_mb"]) <= 3072):
+        raise HTTPException(status_code=422, detail="Teilgröße bitte zwischen 16 und 3072 MB.")
+    if data.kind == "hidrive":
+        user = data.username.strip()
+        if not user and not (current is not None and current.secret_id):
+            raise HTTPException(status_code=422, detail="Für HiDrive bitte den HiDrive-Benutzernamen angeben.")
+        if user and user != user.lower():
+            raise HTTPException(status_code=422, detail="Den HiDrive-Benutzernamen bitte in Kleinbuchstaben angeben – "
+                                "STRATO verlangt das bei WebDAV und SFTP.")
+        if not data.password and not (current is not None and current.secret_id):
+            raise HTTPException(status_code=422, detail="Für HiDrive bitte das Passwort angeben.")
         return
     if data.kind != "local" and not data.host.strip():
         raise HTTPException(status_code=422, detail="Bitte Server bzw. NAS-Adresse angeben.")
@@ -126,24 +147,41 @@ def _check_target(data: TargetIn, current: Optional[BackupTarget] = None) -> Non
         raise HTTPException(status_code=422, detail="Lokaler Pfad bitte absolut (z. B. /backups/extern) oder leer.")
 
 
+def _uri(data: TargetIn, t: BackupTarget) -> str:
+    if data.kind == "hidrive":
+        proto = "sftp" if (data.options or {}).get("protocol") == "sftp" else "webdav"
+        return ("sftp://" if proto == "sftp" else "https://") + bj.HIDRIVE_HOSTS[proto]
+    if data.kind == "webdav":
+        return t.host if "://" in t.host else f"https://{t.host}"
+    return f"{data.kind}://{t.host}" + (f"/{t.share}" if t.share else "")
+
+
+TRANSFER_OPTIONS = ("window", "window_start", "window_end", "streams", "part_mb", "small_now")
+TARGET_OPTIONS = {
+    "s3": ("region", "path_style", "storage_class", "insecure", "provider"),
+    "hidrive": ("protocol", "ipv4", *TRANSFER_OPTIONS),
+    "webdav": ("insecure", *TRANSFER_OPTIONS),
+    "sftp": TRANSFER_OPTIONS,
+}
+
+
 async def _save_target(db: AsyncSession, t: BackupTarget, data: TargetIn) -> BackupTarget:
     t.name, t.kind, t.host, t.port = data.name.strip(), data.kind, data.host.strip(), data.port
     t.share, t.path, t.nas_id, t.enabled = data.share.strip(), data.path.strip(), data.nas_id, data.enabled
     opts = data.options or {}
-    t.options = {k: opts[k] for k in ("region", "path_style", "storage_class", "insecure", "provider") if k in opts} \
-        if data.kind == "s3" else {}
+    t.options = {k: opts[k] for k in TARGET_OPTIONS.get(data.kind, ()) if k in opts}
     if data.kind != "local" and (data.username or data.password or t.secret_id):
         if data.password or not t.secret_id:
             secret = await vault.put(db, secret_id=t.secret_id, kind="backup_target", name=f"Backup-Ort {t.name}",
                                      username=data.username, password=data.password if data.password else None,
-                                     uri=f"{data.kind}://{t.host}" + (f"/{t.share}" if t.share else ""))
+                                     uri=_uri(data, t))
             t.secret_id = secret.id
         else:
             # Leerer Benutzer = unveraendert (die Anzeige liest ihn live; war Vaultwarden kurz
             # nicht erreichbar, darf ein leeres Feld den Benutzer im Tresor nicht loeschen).
             secret = await vault.put(db, secret_id=t.secret_id, kind="backup_target", name=f"Backup-Ort {t.name}",
                                      username=data.username.strip() or None, password=None,
-                                     uri=f"{data.kind}://{t.host}" + (f"/{t.share}" if t.share else ""))
+                                     uri=_uri(data, t))
     await db.commit()
     await db.refresh(t)
     return t

@@ -2,12 +2,14 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.14.12.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
 #               Failover-Entscheidung, Compose-Overlay) und die Skripte des
 #               Appliance-ISO (shellcheck, Plattenauswahl, Web-Assistent).
+#               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
+#               aktuell ist (scripts/handbook.sh check).
 #               Branches ohne PR: von Hand über "Run workflow" starten.
 #               Ein neuer Commit im selben PR bricht den alten Lauf ab
 #               (keine Fehlermails für überholte Zwischenstände).
@@ -250,6 +252,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
+      - name: Handbuch aktuell (Kopie von docs/)
+        run: bash scripts/handbook.sh check
       - name: Install + Build
         working-directory: server/frontend
         run: |

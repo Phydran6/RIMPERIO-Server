@@ -143,6 +143,7 @@ export default {
     database: 'Datenbank',
     about: 'Über RIMPERIO & FAQ',
     apiReference: 'API-Referenz',
+    handbook: 'Handbuch',
     // Ältere Schlüssel, die einzelne Seiten noch benutzen
     devices: 'Geräte',
     settings: 'Einstellungen',

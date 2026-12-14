@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.40.00
+# Version:      2026.12.14.12.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -19,6 +19,9 @@
 #
 # Nicht enthalten: MSI (braucht Windows) und Smoke (kompletter Stack per
 # docker compose) - die laufen nur in der CI.
+#
+# frontend: prüft zuerst, ob das Handbuch in der Oberfläche zu docs/ passt
+# (scripts/handbook.sh check; neu schreiben mit scripts/handbook.sh sync).
 #
 # Backend braucht Python 3.12 (wie die CI); unter 3.13 bauen asyncpg und
 # pydantic-core nicht. Das Skript legt dafür eine eigene venv an
@@ -132,6 +135,7 @@ PY
 }
 
 check_frontend() {
+    bash scripts/handbook.sh check || return 1
     (
         cd server/frontend &&
         npm install --no-audit --no-fund --silent &&

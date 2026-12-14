@@ -243,7 +243,7 @@ Nur hier: Agent weg, Gerät und Logs bleiben auf dem Server:
   Das Gerät dann im Web-UI unter *Geräte* von Hand löschen.
 - **Syslog-Agent (Linux):** Er hat keinen Token. Für „komplett“ deshalb Adresse und
   Token mitgeben: `… uninstall-purge --fqdn rimperio.example.com --port 443 --token DEIN-AGENT-TOKEN --yes`
-- **Lieber mit Menü?** Unter Linux den [Setup-Assistenten](../README.md#schnellstart)
+- **Lieber mit Menü?** Unter Linux den [Setup-Assistenten](../../README.md#schnellstart)
   nehmen (Punkt 7/8). Unter Windows den Einzeiler ohne Parameter starten (Punkt 3).
 
 <details>

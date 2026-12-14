@@ -1,0 +1,1638 @@
+# Release-Verlauf
+
+Die Versionsgeschichte des Gesamtprojekts — was in welchem Release dazukam.
+Bis einschließlich `v2026.08.14.14.00.00` stand diese Liste in der
+Haupt-README; sie ist hierher gezogen, damit dort nur noch steht, was RIMPERIO
+*ist* und *kann* (bis Oktober 2026 hieß der Log-Teil LogBot).
+
+Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
+
+← [Changelog-Übersicht](README.md) · [Zur Haupt-README](../README.md)
+
+---
+
+## v0.30.0 (2026-12-14) – STRATO HiDrive als Backup-Ort, Nachtfenster, Handbuch
+
+- **STRATO HiDrive** ist ein eigener Backup-Ort: per **WebDAV** (jeder Tarif) oder **SFTP** (Protokoll-Paket),
+  Anmeldung mit HiDrive-Benutzer (klein geschrieben) und Passwort, Ordner im eigenen Bereich `/users/<benutzer>`.
+  Dazu der Anbieter **STRATO HiDrive S3** bei Cloud-Speicher (S3) und die neue Art **WebDAV** (Nextcloud & Co.).
+- **Langsame Leitungen ausgleichen:** große Sicherungen gehen in **Teilen** (256 MB) über **mehrere Verbindungen
+  gleichzeitig** (HiDrive: 4) an den Ort, nur über IPv4, jeder Teil mit Wiederholung.
+- **Nur nachts übertragen:** je Ort ein Zeitfenster (z. B. 22:00–06:00). Wird eine Sicherung im Fenster nicht fertig,
+  steht der Lauf auf *pausiert – nächstes Fenster* und macht in der nächsten Nacht beim ersten fehlenden Teil weiter –
+  auch nach einem Neustart von RIMPERIO. Fortschritt (*12 / 40 Teile am Ort*) im Verlauf, *Abbrechen* möglich.
+- **Hilfe → Handbuch:** die komplette Dokumentation in der Oberfläche – Einrichtung, Betrieb, Geräte, Backup,
+  Integrationen, Neuerungen – mit Suche über alle Seiten, Inhaltsverzeichnis und ohne Internetzugang.
+- Doku: [STRATO HiDrive](../backup/hidrive.md), *Übertragung in Teilen und Zeitfenster* im Backup-Bereich; kaputte
+  Verweise und eine zerschnittene Tabelle in der Changelog-Übersicht repariert.
+
+---
+
+## v0.29.3 (2026-12-14) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#89)
+
+## v0.29.2 (2026-12-13) – Logo für die Entra-Apps
+
+- Die automatisch angelegten App-Registrierungen **RIMPERIO Anmeldung** und **RIMPERIO Mailversand** bekommen beim
+  Verbinden mit Microsoft 365 das RIMPERIO-Logo (Entra-Portal, Unternehmensanwendungen, „Meine Apps“) statt der
+  Buchstaben-Kachel. Schlägt das Hochladen fehl, läuft die Einrichtung trotzdem durch; der Schritt nennt den Grund.
+  Schon vorhandene Registrierungen erhalten das Logo bei der nächsten Einrichtung über *Mit Microsoft verbinden*.
+
+---
+
+## v0.29.1 (2026-12-13) – 4 GB Arbeitsspeicher als Vorgabe
+
+- **RIMPERIO braucht 4 GB RAM** (Zusatzdienste kommen dazu). Mit 2 GB beendet der Kernel bei Lastspitzen das
+  Backend – die Anmeldung hängt, danach kommt *HTTP 502*, bis es neu gestartet ist.
+- **Systemcheck** warnt, wenn der Server weniger als 4 GB hat, mit Anleitung für Proxmox.
+- **Installer** (`preflight.sh`) und **Zusatzdienste** rechnen mit 4 GB für RIMPERIO; unter 2 GB bricht die
+  Systemprüfung ab.
+- Doku: Hardware-Bedarf, Schnellstart, Cluster-Voraussetzungen, `install.sh`.
+
+---
+
+## v0.29.0 (2026-12-13) – Appliance-ISO, Cluster über Standorte, Failback, Backup-Regeln
+
+Umsetzung des [ISO- und Cluster-Konzepts](../concept/iso-cluster.md) – dort steht auch, was abweicht und was offen ist.
+
+- **Appliance-ISO** auf Basis von Ubuntu Server 24.04 LTS: Bootmenü *installieren · wiederherstellen · von Platte*
+  (BIOS und UEFI, Standard nach 30 s: Platte), Autoinstall fragt nur das Netzwerk, Systemplatte LVM/ext4 und
+  Datenplatte LVM/XFS, root gesperrt. Einrichtung danach **im Browser (Port 8443, Einmalcode aus `/etc/issue`) oder
+  auf der Konsole** – beide mit demselben Backend; erste Frage ist die Betriebsart (**Einzelserver** oder Cluster-Knoten 1/2). Am Ende Startpasswort und **Backup-Schlüssel genau einmal**
+  (auch als Download). 1441 MiB; gebaut, in QEMU getestet (BIOS und UEFI) und mit SHA256 an jedes Release gehängt
+  (`iso-release.yml`). Anleitung: [docs/install/iso.md](../install/iso.md).
+- **Cluster auch über getrennte Netze und Rechenzentren:** beim Beitritt Netzmodus wählen – `vip` (Cluster-IP wie
+  bisher) oder `dns` (DNS-Failover per RFC 2136, Cloudflare oder eigenem Skript, TTL 60 s). Zwischen den Standorten
+  nur SSH.
+- **Beitritt per Copy-&-Paste-Block:** `rimperio-cluster init` auf Knoten 1 gibt einen Block aus (48-stelliger Code,
+  Einmal-SSH-Schlüssel, Host-Schlüssel, Version; 1 Stunde, einmal). `rimperio-cluster join` auf Knoten 2 – kein
+  sudo-Konto auf Knoten 1 mehr nötig. Abweichende Versionen werden abgelehnt.
+- **Failover nach 60 s** (einstellbar) statt 10 s, nur wenn Knoten 2 selbst Gateway bzw. externe Ziele erreicht.
+- **Failback:** Knoten 1 kommt passiv zurück, gleicht sich ab und übernimmt nach 60 s sauberem Mitlaufen wieder
+  (`failback on|off|now`, auch in der Oberfläche).
+- **Split-Brain-Abgleich:** was der alte Primary nach einer Trennung noch geschrieben hat, wird vor dem Neuaufbau
+  übernommen – Konfiguration: neuester Eintrag gewinnt; Logs und Ereignisse: zusammengeführt.
+- **NTP ist Pflicht**, Warnung ab 2 s Abweichung zwischen den Knoten.
+- **Knoten entfernen:** `leave` (geordnet, mit Übergabe), `remove-peer --force` (toter Partner), `dissolve` (letzter
+  Knoten).
+- **Rollierende Updates:** Knoten 2 → Umschalten → Knoten 1 → Rückkehr; das Update aus der Oberfläche macht im Cluster
+  genau das.
+- **Agents kennen beide Knoten** und weichen aus, wenn die Cluster-Adresse nicht antwortet.
+- **Meldungen** je Art (Übernahme, Rückkehr, Umschalten) einmal über alle Kanäle.
+- **Sicherungen immer verschlüsselt** (ohne eigenes Passwort mit dem Backup-Schlüssel des Servers); zurückgespielt wird
+  nur innerhalb derselben Hauptversion und nie auf einen älteren Stand – nicht mehr erzwingbar.
+
+### Grundlage dieses Releases: Cluster: zwei Knoten, eine Cluster-IP, Lastverteilung
+
+- **RIMPERIO lässt sich clustern – mit genau einer zweiten VM.** Eine Cluster-IP (keepalived/VRRP) liegt immer auf
+  einem Knoten, davor entscheidet HAProxy, wohin eine Anfrage geht. Beide Knoten bleiben über ihre eigene IP erreichbar.
+  Anleitung: [docs/cluster](../cluster/README.md).
+- **Active-Passive oder Active-Active** wählbar. Die Datenbank wird live gespiegelt (PostgreSQL-Streaming-Replikation);
+  API-Aufrufe landen immer beim Leader, Log-Annahme bleibt lokal – die Oberfläche ist über jede Adresse gleich.
+- **Übernimmt der Backup-Knoten, kommt genau eine Meldung** (Ereignis „Cluster: Backup übernimmt“) – nicht bei jedem
+  Neustart, bei Flattern höchstens eine je 30 Minuten.
+- **Abgleich der Einstellungen automatisch oder von Hand** (`.env`-Werte, Schlüssel, Zertifikate, Branding), umschaltbar
+  in der Oberfläche unter *RIMPERIO-Server → Cluster*.
+- **Alles zwischen den Knoten nur über SSH:** eigenes Konto ohne Passwort, zwei ed25519-Schlüssel mit getrennten Rechten,
+  fest hinterlegter Host-Schlüssel, Tunnel nur zu Datenbank- und API-Port. Partner per IP oder Hostname (DNS).
+  Zugänge mindestens 20 Zeichen, nur Buchstaben und Ziffern.
+- **Appliance-fähig:** eine NIC für alles oder eine eigene NIC für den Cluster-Sync.
+- **Schutz vor zwei Primaries:** Abschottung der Datenbank nach jedem Neustart, Selbst-Abschottung eines abgeschnittenen
+  Primary, Gateway-Prüfung, getestete Entscheidungsregeln (`server/cluster/tests/test_decide.sh`).
+- **Zu Beginn müssen beide VMs im selben Netz liegen.** Getrennte Netze und Rechenzentren (Abgleich übers Internet, dann
+  nur SSH/Port 22 zwischen den Standorten) sind geplant.
+- Einrichtung im Setup-Assistenten (`server/setup.sh` → *c) Cluster einrichten*) oder direkt mit
+  `server/cluster/rimperio-cluster.sh setup`.
+## v0.28.0 (2026-12-13) – Schwachstellen
+
+- **Neue Seite Schwachstellen** (*Überwachung → Schwachstellen*) und je Rechner der Reiter *Sicherheit*: Kennzahl
+  0–100, Lücken nach Rechner und nach CVE (mit allen betroffenen Rechnern).
+- **Lücken in installierten Paketen** (Debian, Ubuntu, Raspberry Pi OS, Proxmox, Rocky, Alma) per Abgleich mit OSV –
+  nur Lücken, die ein Update behebt, mit installierter und behebender Version. Aktiv ausgenutzte Lücken (CISA KEV)
+  zuerst.
+- **Sicherheitsprüfungen im Agent:** Windows (SMBv1, RDP ohne NLA, UAC, Auto-Anmeldung, Gastkonto, Virenschutz,
+  Signaturen, Firewall, Windows Update, Neustart, BitLocker, Secure Boot), Linux (SSH root/Passwort, Firewall,
+  Neustart, UID 0).
+- **Support-Ende** von Windows, Windows Server, Debian, Ubuntu, CentOS, Rocky/Alma; fehlende Sicherheitsupdates aus
+  dem Patch-Scan.
+- **Alarme** (quittierbar, Ereignis *Schwachstellen und Sicherheitsmängel*): aktiv ausgenutzte Lücke (kritisch),
+  CVSS ≥ 9, Betriebssystem ohne Support, schwere Konfigurationsmängel. Siehe [Schwachstellen](../rmm/vulns.md).
+
+## v0.27.0 (2026-12-13) – Hardware: Specs und Hardware-Fehler
+
+- **Vollständige Specs je Rechner:** Hersteller, Modell, Seriennummer, BIOS, Mainboard, CPU, jeder RAM-Riegel
+  (Steckplatz, Typ, Takt, Teilenummer), Platten mit SMART, Grafik, Netzwerkkarten, Betriebssystem mit Build,
+  Aktivierung und Domäne, angemeldete Benutzer, Virenschutz, Firewall, TPM, Secure Boot, BitLocker/LUKS.
+- **Hardware-Fehler als Alarm** (alle 15 Minuten, quittierbar): Platte sagt Ausfall voraus oder verschleißt (SMART),
+  Speicherfehler (ECC/EDAC, WHEA, Speicherdiagnose), Prozessor- und PCIe-Fehler, Treiberprobleme (Geräte mit
+  Fehlercode, fehlende Firmware), Plattenfehler aus Kernel-Log und Ereignisprotokoll, Bluescreens und unerwartete
+  Neustarts. Neues Ereignis *Hardware-Fehler* für Mail, Telegram, n8n und App.
+- **Neue Seite Hardware** (*Überwachung → Hardware*): Asset-Liste aller Rechner mit Suche, Sortierung und CSV-Export.
+  Je Rechner der Reiter *Hardware*. Siehe [Hardware](../rmm/hardware.md).
+
+## v0.26.0 (2026-12-12) – Proxmox komplett verwalten, auch in der App
+
+- **Gäste steuern:** Starten, Herunterfahren, Neustart, Pausieren/Fortsetzen, hart Stoppen (Wort `STOP`) und Reset
+  (nur VMs, Wort `RESET`).
+- **Snapshots:** anlegen (VMs auch mit Arbeitsspeicher), zurückrollen (Wort `ROLLBACK`, auf Wunsch danach starten),
+  löschen.
+- **Sicherungen:** jetzt sichern (vzdump: Speicher, Modus Snapshot/Pause/Stopp, Kompression, Notiz, geschützt), die
+  Sicherungen eines Gastes ansehen, **wiederherstellen** als neuer Gast (nächste freie VM-ID) oder über den vorhandenen
+  (Wort `RESTORE`), löschen (Wort `DELETE`).
+- **Hardware & Optionen:** Name, Kerne, Sockel, RAM, Ballooning bzw. Swap, Autostart, Start-Reihenfolge, Schutz,
+  QEMU-Gastagent, Tags, Notiz. **Platte vergrößern**, **migrieren** (VM live, Container mit Neustart), **klonen**,
+  **löschen** (VM-ID als Bestätigung, nur gestoppt; die Zuordnung zum Rechner fällt weg).
+- **Knoten:** Zustand (CPU, Last, RAM, Swap, Root, Kernel, Proxmox-Version), Speicher, Dienste, letzte Tasks; alle
+  Gäste starten bzw. stoppen (Wort `STOPALL`), neu starten, herunterfahren (Wort `SHUTDOWN`).
+- **Tasks:** jede Aktion liefert den Proxmox-Task; Status und Protokoll lassen sich verfolgen, laufende abbrechen.
+- **Übersicht** aller Hosts live in einem Aufruf: Knoten, Gäste (mit zugeordnetem Rechner), Vorlagen, Speicher,
+  Cluster-Name und Quorum.
+- Neue Schnittstelle `/api/pve/manage` ([API](../api/README.md#proxmox-verwalten)), Fähigkeit `pve-manage` für die App
+  (ab RIMPERIO-App 0.16.0: Übersicht, Gast, Knoten, Tasks und **Proxmox-Hosts verbinden** direkt in der App).
+  Lesen dürfen alle, Eingriffe nur Administratoren; jeder Eingriff steht im Systemtagebuch (`rmm`, `pve.*`).
+
+## v0.25.0 (2026-12-12) – RAID-Überwachung und quittierbare Alarme
+
+- **RAID-Überwachung:** Der Agent prüft alle 5 Minuten jeden RAID-Verbund und meldet ihn mit dem Check-in:
+  Hardware-Controller (Dell PERC über perccli, Broadcom/LSI MegaRAID über storcli oder MegaCli, Dell OpenManage,
+  HPE Smart Array über ssacli, Adaptec/Microchip über arcconf), Linux-Software-RAID (mdadm), ZFS, Btrfs sowie
+  Windows-Speicherplätze und gespiegelte Datenträger. **Ausgefallen oder eingeschränkt → kritischer Alarm**,
+  Wiederaufbau → Warnung mit Fortschritt, wieder in Ordnung → Entwarnung. Ein Verbund, der plötzlich fehlt, meldet
+  sich als „nicht mehr gefunden“.
+- **Kein blinder Fleck:** Steckt ein RAID-Controller im Rechner, aber das Werkzeug fehlt, warnt RIMPERIO
+  („wird nicht überwacht“) und nennt das Werkzeug.
+- **Alarme quittieren:** „Gesehen, wird erledigt“ mit Name, Zeitpunkt und Notiz. Einzeln, ausgewählt oder alle
+  offenen auf einmal, in der Oberfläche (*Überwachung → Alarme*, je Rechner *Meldungen*) und in der App. Quittierte
+  Alarme bleiben sichtbar, bis der Zustand behoben ist, erinnern aber nicht mehr. Unquittierte kritische Alarme
+  erinnern alle 12 h (einstellbar). Wird ein Alarm schlimmer, ist die Quittung hinfällig. Ein kritischer Alarm, der sich
+  von selbst erledigt, bleibt offen, bis ihn jemand quittiert.
+- **Neue Seite RAID** (*Überwachung → RAID*) mit allen Verbünden aller Rechner, Platten und Wiederaufbau.
+  Rechnerliste und Detailseite zeigen den RAID-Zustand.
+- **Neue Meldeart** „RAID defekt oder eingeschränkt“ (Mail, Telegram, Webhook/n8n, App), ab Werk an.
+- **Linux-Server mit Hardware-RAID:** den Agent-Installer einmal erneut ausführen. Das Hilfsskript bekommt die
+  nur lesenden Aufgaben `storage-report` und `hw-report`, das Agent-Update tauscht nur das Programm.
+  Siehe [RAID & Quittieren](../rmm/raid.md).
+
+## v0.24.4 (2026-12-12) – Sicherheit: python-jose durch PyJWT ersetzt
+
+- **Kritische Lücke geschlossen (CVE-2026-85394, GHSA-3qf3-8w2g-rqmx):** In python-jose bis 3.5.0 lässt sich der Schutz
+  gegen Algorithmus-Verwechslung mit DER-kodierten öffentlichen Schlüsseln umgehen. Eine korrigierte Fassung gibt es
+  nicht. RIMPERIO nutzt jetzt **PyJWT 2.15.1** für Sitzungen, Einmal-Zugänge und die Prüfung der ID-Tokens bei der
+  Anmeldung über Microsoft 365 / Entra ID.
+- **ID-Tokens:** Der Schlüssel des Anbieters wird fest an das zugelassene (asymmetrische) Verfahren gebunden. Ein mit
+  HMAC über den öffentlichen Schlüssel „unterschriebenes“ Token wird abgelehnt. 60 Sekunden Spielraum für abweichende Uhren.
+- Bestehende Sitzungen bleiben gültig (gleiches Verfahren HS256, gleiches Geheimnis).
+
+## v0.24.3 (2026-12-11) – Windows-Agent: „Zugriff verweigert“ auf agent.json
+
+- **Gesperrte `agent.json` wird repariert:** Brach die Einrichtung mit `open C:\ProgramData\RIMPERIO\agent.json:
+  Zugriff verweigert` ab (Rest einer früheren Installation: fremder Besitzer, eigene Rechte oder Schreibschutz),
+  übernehmen jetzt die Administratoren die Datei (`takeown /a`), sie erbt wieder die Rechte des Verzeichnisses
+  (`icacls /reset`) und verliert den Schreibschutz. Danach wird erneut geprüft.
+- **Erst prüfen, dann anmelden:** `setup` und `enroll` prüfen vor der Anmeldung am Server, ob die Konfiguration
+  geschrieben werden kann. Bisher war das Gerät danach am Server angemeldet und die Einladung verbraucht, der Rechner
+  kannte sein Token aber nicht – ein zweiter Versuch scheiterte mit „bereits angemeldet“.
+- **Klarere Meldung:** Bleibt der Zugriff verweigert, nennt der Agent die verbleibende Ursache (nicht als
+  Administrator gestartet oder Virenschutz/EDR blockiert das unsignierte Programm).
+
+## v0.24.2 (2026-12-11) – Linux-Agent: Neuinstallation nach „Agent deinstallieren“ klar gemeldet
+
+- **„Der Dienst startet nicht“ war oft gar kein Startfehler:** Lag auf dem Server für den Rechner noch eine
+  Deinstallation (in der Oberfläche *Agent deinstallieren*, während der Agent nicht lief), übernahm `install-agent.sh`
+  die bisherige Anmeldung. Der Agent bekam beim ersten Check-in den Auftrag, entfernte sich samt Dienstkonto und
+  `/opt/RMM/rimperio` – und der Installer meldete nur „startet nicht“. Jetzt wartet er auf den ersten Check-in (höchstens
+  20 s), erkennt die Selbst-Deinstallation und sagt, dass ein zweiter Lauf mit `--secret` reicht.
+- **Startet der Dienst wirklich nicht,** zeigt der Installer gleich die Meldungen aus dem Journal; klappt nur der
+  Check-in nicht, gibt es einen Hinweis statt eines Abbruchs.
+- **Keine `getcwd`-Flut mehr:** Der Installer arbeitet in `/`. Stand die Shell in einem gelöschten Ordner (etwa nach
+  `rimperio-agent uninstall` aus `/opt/RMM/rimperio` heraus), meldete bisher jeder Schritt „Kann das aktuelle Verzeichnis
+  nicht wiederfinden“. `rimperio-agent uninstall` weist jetzt selbst auf `cd /` hin.
+- Agent: Zeile „Erster Check-in ok“ im Journal; die Übersicht nennt `sudo journalctl …` (ohne sudo sieht ein normales
+  Konto die Meldungen des Dienstes nicht).
+
+## v0.24.1 (2026-12-11) – FRITZ!Box-Sicherung mit TOTP: kein Tastendruck, klare Meldung
+
+- **Kein Warten auf den Tastendruck mehr:** Ist im Zugang der FRITZ!Box ein TOTP hinterlegt, bittet RIMPERIO nie mehr
+  um eine Bestätigung an der Box (*11581/Taste). Bisher wartete der Lauf dann zwei Minuten auf „Bitte bestätigen“, und
+  danach war die Box oft gesperrt (Fehler 867).
+- **Zweiter Ablauf:** Liefert die Box nach dem Einmalkennwort keine Sicherung, fordert RIMPERIO im nächsten 30-Sekunden-
+  Fenster erst die Sicherung an, bestätigt dann mit dem Einmalkennwort und holt die Sicherung erneut.
+- **Fehlermeldung mit den Antworten der Box:** Scheitert beides, steht im Lauf, was die Box auf jeden Schritt geantwortet
+  hat (`tfa_start`, `tfa_googleauth`, `tfa_active`, `firmwarecfg`). Sitzungs-ID und Code sind darin unkenntlich gemacht.
+## v0.24.0 (2026-12-11) – Open WebUI & Co. selbst aktualisieren, im Web und in der App
+
+- **Versionen statt Abdrücke:** Unter *RIMPERIO-Server → Container* steht je Zusatzdienst, welche Version läuft
+  und welche erschienen ist – wie Open WebUI es selbst anzeigt (`0.6.32 → 0.6.34 erschienen`), mit Link zur
+  Veröffentlichung und *Was ist neu?* (Release-Notizen von GitHub). Open WebUI und Portainer fragt RIMPERIO
+  direkt nach ihrer Version, sonst gilt das Image-Label. Bei festen Linien (`:lts`, `:16`) wird bewusst nicht mit
+  der neuesten Version verglichen.
+- **„Auf Updates prüfen“ ging im Web nicht:** Die Seite fragte per GET, der Server erwartet POST (HTTP 405).
+  Behoben; beim Öffnen zeigt die Seite jetzt gleich den zuletzt geprüften Stand.
+- **Update läuft im Hintergrund:** Sicherung, Image holen und Container neu erzeugen laufen als Auftrag auf dem
+  Server – das Image von Open WebUI ist mehrere GB groß. Die Seite zeigt den Fortschritt und darf zwischendurch
+  geschlossen werden; Erfolg und Fehlschlag stehen im Systemtagebuch (mit der Version vorher).
+- **Unter *Zusatzdienste*** führt *Version & Update* bei jedem eingeschalteten Dienst direkt dorthin.
+- **App (ab App 0.14.0):** *Mehr → Zusatzdienste* – dieselbe Übersicht mit Version, *Was ist neu?*, *Jetzt
+  aktualisieren* (vorher Sicherung, abschaltbar) und Protokoll. Neu: `/api/app/server/containers`, Fähigkeit
+  `server-containers`. Nur Betreiber-Administratoren.
+
+## v0.23.0 (2026-12-10) – Provider-Check: Leitung gegen Modem, Störung nach 4 Stunden
+
+- **Provider-Check für jedes Modem, von selbst:** Jede FRITZ!Box und jede Digitalisierungsbox (Smart 4 und andere
+  bintec-elmeg-Router als SNMP-Gerät mit der neuen Vorlage „DSL-Leitung“) bekommt einen Check. Alle 30 Minuten misst
+  ein RIMPERIO-Agent im Netz des Modems Ping, Download und Upload und vergleicht sie mit der Leitung laut Modem
+  (bzw. den eingetragenen Vertragswerten).
+- **Geduldig statt nervös:** Eine Provider-Störung wird erst gemeldet, wenn die Leitung länger als 4 Stunden unter
+  50 % der Erwartung liegt (mindestens 75 % der Messungen in dieser Zeit); zwei gute Messungen hintereinander geben
+  Entwarnung. Einzelne Ausreißer, Fehlmessungen und Latenz lösen nichts aus. Schwelle, Dauer und Intervall sind je
+  Leitung einstellbar. Die Meldung enthält alle Zahlen für die Störungsmeldung beim Anbieter.
+- **Keine falschen Störungen durch das eigene Netz:** Bei der FRITZ!Box zählen auch die Byte-Zähler der Box während
+  des Tests (belegte Leitung), und hängt der messende Rechner nur am WLAN oder an einem langsamen Port, wird die
+  Erwartung darauf gedeckelt.
+- **Oberfläche:** *Geräte → Provider-Check* (alle Leitungen, Verlauf, Leitung ohne Modem anlegen), Reiter
+  *Provider-Check* auf der FRITZ!Box-Seite, Karte beim SNMP-Gerät. Neue Meldung *Provider-Störung (Leitung zu
+  langsam)*, ab Werk an, auch in der App.
+- **Agent 0.23.0:** Geschwindigkeitstest über die vorhandene Warte-Verbindung (`speedtest`, abschaltbar). Das
+  automatische Agent-Update bringt bestehende Agents auf den Stand.
+
+## v0.22.0 (2026-12-10) – FRITZ!Box-Sicherung mit TOTP repariert, Zugänge nur noch als Referenz auf Vaultwarden
+
+- **FRITZ!Box-Sicherung per Einmalkennwort klappt wieder:** Die Box hatte den Code angenommen, RIMPERIO las ihre
+  Rückmeldung („Vorgang abgeschlossen“) aber als Ablehnung, wich auf die Taste aus und lief so in die Sperre
+  (Fehler 867). Jetzt: Zugang live aus Vaultwarden, Code aus dem TOTP berechnen, an der Box bestätigen, Sicherung
+  holen, am Ziel speichern – ohne Tastendruck. Sperrt die Box schon, versucht RIMPERIO nichts weiter (sonst
+  verlängert sich die Sperre auf bis zu 60 Minuten).
+- **Alle Vaultwarden-Einträge in der Auswahl:** Einträge, die neuere Bitwarden-Apps mit eigenem Schlüssel
+  speichern, fehlten still. Keine Grenze von 200 Einträgen mehr; was sich nicht entschlüsseln lässt, wird gezählt
+  und genannt.
+- **Immer live:** RIMPERIO liest den Zugang bei jedem Gebrauch per HTTPS aus Vaultwarden – kein Zwischenspeicher
+  mehr; ein geändertes Passwort oder TOTP gilt sofort.
+- **In RIMPERIO nur eine verschlüsselte Referenz:** Für Zugänge in Vaultwarden steht in der Datenbank nur noch die
+  verschlüsselte ID des Eintrags – kein Benutzer, keine Adresse, kein Passwort. Altbestand wird beim Start
+  umgeschrieben. Ein bisher lokal gespeicherter Zugang zieht beim nächsten Ändern nach Vaultwarden.
+- **Vorschlag beim Einrichten:** Für FRITZ!Box und NAS schlägt RIMPERIO den passenden Vaultwarden-Eintrag vor
+  (Adresse, Name, bei der FRITZ!Box mit TOTP) – in der App *Übernehmen* oder einen anderen wählen.
+
+## v0.21.4 (2026-12-10) – Tägliche Backup-Aufträge laufen wieder täglich
+
+- **„Täglich“ lief nur sonntags:** Die Weboberfläche speicherte beim Anlegen und Ändern eines Auftrags die
+  Wochentage (Vorgabe: Sonntag) auch bei „täglich“ mit, und der Zeitplan wertete sie aus. Jetzt gelten Wochentage
+  nur bei „wöchentlich“. Bestehende Aufträge werden ohne Zutun richtig geplant: ein gespeicherter nächster Termin, der
+  bei „täglich“ mehr als einen Tag entfernt liegt, wird neu berechnet.
+- „Überfällig“ für tägliche Aufträge wieder nach 30 Stunden statt nach 8 Tagen.
+- Backup-Aufträge bearbeiten jetzt auch in der App (App 0.13.0, nutzt die vorhandene Schnittstelle).
+
+## v0.21.3 (2026-12-10) – FRITZ!Box-Sicherung: TOTP auch aus dem eigenen Vaultwarden-Eintrag
+
+- **TOTP aus dem vorhandenen Vaultwarden-Eintrag:** Hat der Zugang der Box kein TOTP (etwa weil RIMPERIO einen
+  eigenen Eintrag angelegt hat), sucht RIMPERIO vor der Sicherung in Vaultwarden einen anderen Eintrag dieser Box mit
+  TOTP – gleicher Benutzer und eine Adresse mit dem Host der Box, sonst der Name der Box im Eintrag (z. B. der Eintrag,
+  mit dem bisher n8n gesichert hat). Passt genau einer, bestätigt RIMPERIO mit dessen Einmalkennwort; das Protokoll
+  nennt den Eintrag. Passen mehrere, nennt der Hinweis sie zum Zuordnen.
+- **Sagen, warum doch eine Taste nötig ist:** Muss jemand an der Box bestätigen, steht am laufenden Auftrag (App und
+  Oberfläche), in der Meldung und in der Fehlermeldung jetzt der Grund – kein TOTP im Zugang bzw. in Vaultwarden
+  gefunden, oder die Box hat das Einmalkennwort abgelehnt (mit deren Begründung).
+
+## v0.21.2 (2026-12-10) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump js-yaml from 4.3.2 to 4.3.3 in /server/frontend in the frontend group (#72)
+- Sicherheit: Bump golang.org/x/sys from 0.50.0 to 0.51.0 in /agent in the agent group (#71)
+
+## v0.21.1 (2026-12-09) – OpenRouter kostenlos nutzen
+
+- **OpenRouter ohne Guthaben:** Vorgabe ist jetzt `openrouter/free` (nur kostenlose Modelle) statt `openrouter/auto`,
+  das meist an bezahlte Modelle weitergibt und deshalb Guthaben braucht. In der Modellliste stehen die kostenlosen
+  oben und sind markiert; `openrouter/auto` stand dort fälschlich als „kostenlos“.
+- Websuche bei der Update-Einschätzung über OpenRouter nur noch mit bezahlten Modellen (das Web-Plugin kostet
+  Guthaben); Musikmodelle (Lyria) fallen aus der Liste. HTTP 402 nennt jetzt den kostenlosen Ausweg.
+- Wer schon mit `openrouter/auto` verbunden ist: unter *KI-Auswertung* bzw. in der App *KI verbinden → OpenRouter*
+  das Modell `openrouter/free` wählen.
+
+## v0.21.0 (2026-12-09) – Zugang jederzeit ändern, Vaultwarden-Eintrag zuordnen, FRITZ!Box-Sicherung mit TOTP
+
+- **Zugang eines Systems jederzeit ändern:** FRITZ!Box und NAS haben einen Bereich *Zugang* (Web: Reiter bzw.
+  Abschnitt, App: *Zugang*). Er zeigt, welcher Zugang benutzt wird (Vaultwarden oder lokal, Passwort und TOTP
+  vorhanden?), und ändert Benutzer, Passwort und TOTP-Schlüssel. Bei einer FRITZ!Box prüft RIMPERIO die Anmeldung
+  vorher an der Box – ein falsches Kennwort ändert nichts.
+- **Vorhandenen Vaultwarden-Eintrag zuordnen:** Im Zugang Vaultwarden durchsuchen (Name, Benutzer, Adresse, Ordner)
+  und einen eigenen Eintrag wählen. RIMPERIO liest ihn bei jedem Gebrauch frisch – Passwort und TOTP in Vaultwarden
+  geändert gilt beim nächsten Lauf. Zugeordnete Einträge werden nie umbenannt und nie gelöscht; mehrere Systeme
+  können sich einen Eintrag teilen.
+- **FRITZ!Box-Sicherung ohne Tastendruck:** Verlangt FRITZ!OS für den Export eine Bestätigung (Fehler 866), muss
+  seit 0.19.1 jemand an der Box eine Taste drücken. Ist im Zugang ein TOTP hinterlegt (*Bestätigung per App* des
+  Box-Benutzers), bestätigt RIMPERIO jetzt selbst mit dem Einmalkennwort über die Weboberfläche der Box und holt
+  die Sicherung dort – nachts ohne Menschen. Scheitert das, bleibt der Weg über die Taste. Ohne TOTP nennt die
+  Meldung beides; in der App führt ein Knopf in der Sicherung direkt zum Zugang.
+
+## v0.20.0 (2026-12-09) – Härtung Geheimnis-Speicher: Schlüssel raus aus Volume und Sicherung
+
+Ziel: Wer eine RIMPERIO-Sicherung oder das Volume `app_data` erbeutet, kommt nicht mehr an das
+Vaultwarden-Master-Passwort.
+
+- **Schlüssel nicht mehr in der Sicherung:** Der Bereich *NAS, Backup & Zugangsdaten* nimmt `secret.key` nicht
+  mehr mit. Schlüssel separat sichern! Fehlt er beim Zurückspielen, meldet RIMPERIO „Schlüssel fehlt, bitte
+  hinterlegen“ samt betroffener Zugänge. Alte Sicherungen mit `secret.key` bleiben zurückspielbar – am Ziel löschen.
+- **Passwort-Pflicht für sensible Bereiche:** Benutzer, Token, Zugangsdaten usw. werden nur noch verschlüsselt
+  gesichert (Oberfläche, Backup-Aufträge, API). Sicherungen vor Eingriffen ohne eigenes Passwort (z. B. Update aus
+  der App) nehmen den Backup-Schlüssel des Servers; beim Zurückspielen auf diesem Server wird er automatisch benutzt.
+  PBKDF2 jetzt 600 000 Runden (alte Dateien bleiben lesbar).
+- **Schlüssel außerhalb des Volumes:** `RIMPERIO_SECRET_KEY_FILE` → `<install>/secrets/secret_key` (chmod 600),
+  angelegt von `install.sh` und vom Update. Beim Start wird alles vom alten `secret.key` auf den neuen Schlüssel
+  umgeschrieben; danach *Integrationen → Vaultwarden → Alten Schlüssel entfernen*.
+- **Kein stiller JWT-Rückfall mehr:** Ohne Schlüssel bricht RIMPERIO ab, statt still aus `JWT_SECRET` abzuleiten.
+- **Klartext-Altbestand** wird beim Start verschlüsselt; `RIMPERIO_SECRETBOX_STRICT=true` lehnt ihn ab.
+- **Eigenes Vaultwarden-Konto:** Hinweis in der Oberfläche; *Verbinden*/*Testen* warnt, wenn das Konto Einträge
+  außerhalb des RIMPERIO-Ordners bzw. der Sammlung enthält.
+- **Master-Passwort nur im Arbeitsspeicher (optional):** Nach jedem Neustart ist der Tresor gesperrt, bis ein
+  Administrator ihn mit Master-Passwort und eigenem Zweitfaktor entsperrt. Bis dahin pausieren Backup-Aufträge,
+  NAS- und FRITZ!Box-Abfragen; Meldung „Tresor gesperrt“. Empfohlen, wenn RIMPERIO aus dem Internet erreichbar ist.
+## v0.19.1 (2026-12-08) – Konfigurationssicherung von FRITZ!Box und Synology repariert
+
+- **FRITZ!Box: Bestätigung an der Box.** Neuere FRITZ!OS verlangen für die Konfigurationssicherung eine
+  zusätzliche Bestätigung (Fehler 866 „second factor authentication required“). RIMPERIO holt sie jetzt ein wie
+  von AVM beschrieben (`X_AVM-DE_Auth`): Hinweis am laufenden Auftrag in App und Oberfläche plus Meldung
+  „FRITZ!Box: Bestätigung an der Box nötig“ – *eine Taste an der Box drücken* bzw. *am Telefon der Box den
+  Code wählen*, innerhalb von 2 Minuten. Danach läuft die Sicherung von selbst weiter. Mehrere Aufträge für
+  dieselbe Box laufen nacheinander (die Box kennt nur eine Bestätigung zugleich).
+- **Synology: Konfigurationssicherung (.dss).** `SYNO.Backup.Config.Backup` wie die Systemsteuerung –
+  Version 1, `start` liefert eine Aufgabe, `status` bis `finish`, `download` dieser Aufgabe. Bisher Version 2
+  ohne Aufgabe, worauf DSM mit „Methode gibt es nicht“ (103) antwortete.
+## v0.19.0 (2026-12-08) – OpenRouter als KI-Anbieter
+
+- **OpenRouter:** neuer Weg unter *KI-Auswertung* – ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral,
+  DeepSeek und viele weitere Modelle. *Modelle laden* zeigt alle Modelle mit Preis; Vorgabe `openrouter/auto`.
+  Gilt für Logauswertung, Logzeile erklären, Update-Einschätzung, DB-Update-Prüfung und den Analyse-Chat.
+- **Websuche bei der Update-Einschätzung** jetzt auch mit OpenRouter (Web-Plugin, Quellen kommen mit).
+- Klarer Hinweis bei HTTP 402 (Guthaben aufgebraucht).
+- Einrichtung in [docs/integrations](../integrations/README.md#openrouter).
+
+## v0.18.0 (2026-12-08) – Grundpatches ohne Freigabe, NAS nach Stufe mit Dienste-Check, Agent-Update, Meldung führt zum System
+
+- **Grundpatches laufen von selbst:** Die unterste Stufe heißt jetzt *Grundpatch* und braucht nie eine Freigabe –
+  Sicherheitsupdates, die monatlichen Sicherheits- und kritischen Windows-Updates, Defender-Definitionen, das
+  Tool zum Entfernen bösartiger Software, Edge/WebView2, Zeitzonen und Zertifikate. Sie warten weder auf die
+  KI noch auf die Systemliste (*Grundpatches auch vor der Bestätigung*). Nur wenn derselbe Patch auf einem anderen
+  Rechner fehlgeschlagen ist, wird gefragt. *Wichtig* fragt nur noch bei echtem Risiko (KI: hohes Risiko oder
+  „zurückhalten“, anderswo fehlgeschlagen). Unveränderte alte Standardregeln werden einmalig umgestellt, eigene
+  Regeln bleiben.
+- **NAS-Updates nach Stufe:** Pakete und kleine DSM-Updates sind Grundpatches, Minor-Updates *Wichtig* – beide
+  laufen im Wartungsfenster von selbst. Nur Kritisches (Major-DSM, Datenbank-/Web-/Login-Container, Ausnahmen,
+  oder was vorher fehlschlug) wartet auf **Freigeben** – je Update oder *Alle freigeben*, auch in der App. Statt
+  einer Rückfrage für jedes Paket kommt eine Meldung je Stand (die Meldungen wiederholten sich bisher bei jeder
+  Abfrage).
+- **Dienste-Check nach jedem NAS-Update:** Vorher und nachher prüft RIMPERIO Paket, Container und Volumes; erst
+  wenn alles wieder läuft (bis zu *Prüfzeit* Minuten), gilt das Update als erledigt – sonst Meldung mit dem Befund,
+  und dieses Update braucht beim nächsten Mal eine Freigabe.
+- **Agent-Update:** Agents bringen sich auf die Version des Servers – **von Hand** (je Rechner oder alle veralteten,
+  im Web und in der App) oder **automatisch** (Vorgabe an, im Web und in der App umschaltbar): erst ein Rechner als
+  Vorreiter, dann in Gruppen, optional nur im Zeitfenster und nur, wenn sich am Agent etwas geändert hat. Linux
+  über das Hilfsskript (Prüfsumme ist Pflicht), Windows per MSI bzw. Programmdatei (Prüfsumme und Signatur).
+  Fertig erst, wenn sich der Agent mit der neuen Version meldet; ein Fehlschlag hält die Automatik an.
+  **Einmalig:** Linux-Agents vor 0.18.0 kennen das noch nicht – einmal den Installer laufen lassen (mit
+  `--sudo full` geht es auch ohne).
+- **Meldung führt zum System:** Jede Meldung nennt ihr Ziel (Rechner, NAS, FRITZ!Box, Patch-Lauf, DB-Update,
+  Sicherung, Server). Die App öffnet beim Antippen einer Benachrichtigung die Meldung und gleich das System.
+- **App:** neue Rechner-Seite (Zustand, Live-Shell/PowerShell, RDP, Updates, Agent aktualisieren),
+  *Mehr → Agent-Update*, NAS-Freigaben.
+
+## v0.17.2 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump the python group across 2 directories with 18 updates (#61)
+
+## v0.17.1 (2026-12-08) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the frontend group across 1 directory with 7 updates (#60)
+- Update websockets requirement from <18,>=13 to >=17.4,<18 in /server/backend (#59)
+- Bump the agent group in /agent with 3 updates (#55)
+- Bump the actions group with 6 updates (#56)
+- Sicherheit: Bump python-multipart from 0.0.20 to 0.0.31 in /server/backend (#51)
+- Sicherheit: Bump js-yaml from 4.1.0 to 4.3.2 in /server/frontend (#52)
+- Sicherheit: Bump paramiko from 3.4.0 to 5.0.0 in /server/backend (#53)
+
+## v0.17.0 (2026-12-07) – Automatisch patchen, weniger Eigenbau, KI aus der App verbinden
+
+- **Sicherheitslücken ohne Klick schließen:** Eine Lücke, für die es einen Fix gibt, ist von selbst zu – auf dem
+  RIMPERIO-Server und auf den verwalteten Rechnern. Übersicht „wer patcht was wann“ in
+  [docs/updates](../updates/README.md#automatisch-patchen--wer-kümmert-sich-um-was).
+- **Verwaltete Rechner:** Sicherheitsupdates unter Linux und Docker laufen jetzt **sofort** (außerhalb des
+  Wartungsfensters, mit Snapshot und Prüfung wie sonst) – auch für sonst „kritische“ Pakete wie nginx, OpenSSH oder
+  Datenbanken, solange kein Versionssprung dabei ist. Updates mit Neustart (Kernel) und Windows bleiben im
+  Wartungsfenster. Beides in den Patch-Richtlinien abschaltbar.
+- **Autopilot des Servers:** holt neue Stände der fremden Images (Caddy, guacd, n8n, Portainer, Open WebUI, Postfix)
+  alle 6 Stunden statt nur im Wartungsfenster, baut die **eigenen Container neu, sobald ihr Basis-Image (nginx, Python,
+  Node) einen Fix bekommt** – mit Rückfall auf die alten Images – und richtet **unattended-upgrades + needrestart**
+  (Debian/Ubuntu) bzw. **dnf-automatic** (RHEL-Familie) für Betriebssystem und Docker-Engine ein; ein nötiger Neustart
+  liegt am Beginn des Wartungsfensters. Für bestehende Installationen einmalig eingeschaltet.
+- **Dependabot statt Handarbeit:** Python-, npm- und Go-Pakete, Basis-Images und GitHub-Actions im Quellcode hält
+  Dependabot aktuell. Sind CI und Smoke grün, wird der PR automatisch zusammengeführt und als Patch-Release
+  veröffentlicht; die Server spielen es von selbst ein.
+- **Weniger Eigenbau:** Tugtainer ist raus (der Autopilot kann das selbst, ohne zweiten Dienst am Docker-Socket);
+  Images auf mitlaufenden Tags; ungenutzter Code und Importe entfernt. **Kein Redis:** brächte bei einem
+  Backend-Prozess nur einen weiteren Dienst zum Pflegen – Begründung in
+  [docs/operate](../operate/README.md#warum-kein-redis-und-keine-aufgaben-warteschlange).
+- **KI aus der App verbinden:** neue App-Fähigkeit `ai-connect` – Open WebUI, Ollama, Claude (Anthropic Console),
+  ChatGPT, OpenAI-kompatibel und n8n mit Assistent je Weg (App ab 0.10.0). Wechselt der Anbieter, bleibt der alte
+  API-Schlüssel nicht mehr stehen.
+- Claude-Vorgabemodell: `claude-opus-5-5`.
+
+## v0.16.0 (2026-12-07) – FRITZ!Box: komplette Oberfläche, Protokolle, Einstellungen, Konfig-Sicherung
+
+- **Oberfläche der Box öffnen:** Auf der Detailseite einer FRITZ!Box öffnet ein Klick die komplette Weboberfläche der
+  Box in einem neuen Fenster – jede Einstellung, die die Box kennt, über die Sonde, ohne offenen Port, ohne MyFRITZ!,
+  ohne VPN. RIMPERIO meldet sich dabei selbst mit dem hinterlegten Benutzer an. Die Sitzung gilt nur in diesem
+  Browser, endet nach 30 Minuten ohne Klick (spätestens nach 8 Stunden) und steht im Systemtagebuch.
+- **Protokolle:** Reiter *Protokolle* mit dem Ereignisprotokoll der Box (Filter nach Stufe, Bereich, Text; „Jetzt von
+  der Box holen“) und der **Anrufliste** live von der Box (verpasst, eingehend, ausgehend, abgewiesen).
+- **Einstellungen direkt in RIMPERIO:** WLAN je Funknetz (an/aus, Name, Schlüssel, Kanal, sichtbar) und
+  **Portfreigaben** (anlegen, an/aus, entfernen).
+- **Alle Funktionen (TR-064):** jede Funktion, die die Box über TR-064 anbietet – aus ihrer eigenen Beschreibung, mit
+  Formular. Lesen ändert nichts; alles andere fragt nach und steht im Systemtagebuch.
+- **Konfigurationssicherung:** „Jetzt sichern und herunterladen“ (.export wie *System → Sicherung* an der Box) und
+  die neue Auftragsart **FRITZ!Box-Konfiguration** unter *Backup → Aufträge* (Zeitplan, Ort, Aufbewahrung,
+  Verschlüsselung). Das Kennwort der Sicherung legt RIMPERIO an und verwahrt es im Tresor. Vor einem FRITZ!OS-Update
+  aus RIMPERIO läuft der Auftrag automatisch.
+
+## v0.15.2 (2026-12-06) – FRITZ!Box: Fehlermeldung sagt, was die Box wirklich gemeldet hat
+
+- **FRITZ!Box verbinden:** Lehnt die Box eine TR-064-Abfrage ab, zeigt RIMPERIO jetzt den Fehlercode und den
+  Originaltext der Box, den Benutzer und welche Box unter der Adresse geantwortet hat (Modell, Version, Adresse),
+  z. B. `GetInfo: Aktion nicht erlaubt … [Box: Fehler 606 „Action Not Authorized“, Benutzer „…“] – geantwortet hat
+  FRITZ!Box 6690 Cable (Version 275.08.22) unter fritz.box`. Bisher stand dort nur die Vermutung „fehlt dem Benutzer
+  das Recht FRITZ!Box Einstellungen?“ – auch dann, wenn das gar nicht die Ursache war.
+- **Fehler 401 richtig gedeutet:** Im SOAP-Fehler heißt 401 „Invalid Action“ (die Box kennt die Aktion an dieser
+  Adresse nicht) und nicht „keine Berechtigung“. Er wird nicht mehr als Rechteproblem gemeldet und bricht beim
+  Abfragen des Zustands nicht mehr alles ab, sondern betrifft nur den einen Teil. Als Rechteproblem gelten nur noch
+  606 sowie 866–868 (zusätzliche Bestätigung an der Box).
+
+## v0.15.1 (2026-12-06) – App: Microsoft-Anmeldung springt von selbst zurück
+
+- **Microsoft 365 in der App:** Nach der Anmeldung im Browser leitet der Server jetzt direkt in die App zurück,
+  wenn der letzte Schritt bei Microsoft ein Fingertipp war („Anmelden“, „Angemeldet bleiben?“). Bisher blieb der
+  Browser auf der Seite „Angemeldet – Zurück zur RIMPERIO-App …“ stehen. Ohne Fingertipp (automatische Anmeldung)
+  bleibt es bei der Seite mit dem Knopf *Zur App*. Dazu gehört RIMPERIO-App 0.8.0, deren Rückweg auch dann
+  ankommt, wenn die App zwischendurch beendet wurde.
+
+## v0.15.0 (2026-12-03) – Remotedesktop im Browser repariert, Installer je Mandant, Mandanten-Umschalter links
+
+### Remotedesktop im Browser repariert
+
+- **RDP im Browser funktioniert wieder:** Jede RDP-Verbindung zu Windows-Rechnern scheiterte, weil guacd
+  (Apache Guacamole) schreibgeschützt läuft und FreeRDP darin seinen Zertifikatsspeicher `~/.config/freerdp` nicht
+  anlegen konnte – die Verbindung brach bei der Sicherheitsaushandlung ab („Security negotiation failed“).
+  guacd bekommt jetzt ein Home-Verzeichnis im Arbeitsspeicher (tmpfs); der Schreibschutz bleibt.
+  **Nach dem Update** wird guacd automatisch neu angelegt (`install.sh update` bzw. `docker compose up -d`).
+- Die Oberfläche erklärt RDP-Fehler jetzt verständlich (gescheiterte Aushandlung, abgelehnte oder nicht erlaubte
+  Anmeldung) statt der rohen guacd-Meldung.
+
+### Installer je Mandant
+
+- **„Agent hinzufügen“ ist mandantenfähig:** Der Betreiber wählt oben, für welchen Mandanten die Installer gelten.
+  Die Einladung gehört dann diesem Mandanten – Rechner, die sich damit anmelden, landen direkt bei ihm, ohne vorher
+  die Ansicht umzuschalten. Kunden-Admins bekommen wie bisher immer ihren eigenen Mandanten.
+- **Verschiedene Installer je Mandant:** Unter *Benutzer → Mandanten → Bearbeiten* legt der Betreiber fest, welche
+  Installer ein Mandant angeboten bekommt (PowerShell, MSI, Linux, Synology-Paket), welcher Standort in die Befehle
+  kommt und welche sudo-Stufe der Linux-Agent bekommt. Ohne Einstellung gibt es wie bisher alle.
+- **Synology-Paket direkt aus „Agent hinzufügen“**, mit Einladung für den gewählten Mandanten. Beim Einspielen auf ein
+  NAS gehört die Einladung jetzt dem Mandanten des NAS. Einzelheiten: [Mandanten](../tenants/README.md#installer-je-mandant).
+
+### Mandant auch im linken Menü umschalten
+
+- **Mandanten-Ansicht links wechseln:** Der Umschalter *Alle Mandanten / Nur Betreiber / einzelner Mandant* steht
+  jetzt auch im linken Menü unter dem Logo – eingeklappt als Symbol, ein Klick öffnet die Auswahl. Kunden-Konten
+  sehen dort ihren Mandanten. Der Umschalter oben rechts bleibt.
+
+## v0.14.0 (2026-12-02) – Windows-Agent als vollwertiges Programm mit Tray-Symbol
+
+- **RIMPERIO-Logo im Infobereich:** Das MSI installiert neben dem Dienst das Tray-Programm `rimperio-tray.exe`.
+  Es startet für jeden Benutzer bei der Anmeldung und zeigt, ob der Agent mit dem Server verbunden ist, wann er sich
+  zuletzt gemeldet hat und den letzten Fehler; aus dem Menü heraus lassen sich die Weboberfläche öffnen und der
+  Dienst neu starten (mit UAC-Abfrage).
+- **Startmenü und „Apps & Features“:** Eintrag *RIMPERIO Agent* im Startmenü; unter *Apps & Features* mit Logo,
+  Hersteller, Installationsordner und Links zu Hilfe und Releases.
+- **Logo überall scharf:** Das Windows-Symbol enthält jetzt alle Größen von 16 bis 256 px (vorher nur 256 px, im
+  Infobereich und Startmenü verwaschen) und liegt einmal unter `agent/internal/brand/rimperio.ico` für exe, Tray,
+  Startmenü und MSI.
+- Auch `install-agent.ps1` (ohne MSI) richtet Tray, Startmenü und Autostart ein (`-NoTray` lässt es weg); die
+  Deinstallation räumt alles wieder ab. Einzelheiten: [Agents](agents.md),
+  [Installer](../../agent/installer/README.md#was-auf-dem-rechner-zu-sehen-ist).
+- **Behoben:** Das MSI war ein 32-Bit-Paket und legte den (64-Bit-)Agent nach `C:\Program Files (x86)`. Jetzt
+  64-Bit-Paket nach `C:\Program Files\RIMPERIO Agent`; ein Update zieht eine bestehende Installation dorthin um.
+- Das Release enthält `rimperio-tray.exe` samt Prüfsumme; `install-agent.ps1` prüft sie wie beim Agent.
+- **Für SignPath:** Die Artefakt-Konfiguration `agent-exe` signiert jetzt zwei Dateien – den Inhalt von
+  `agent/installer/signpath/agent-exe.xml` in SignPath übernehmen.
+
+## v0.13.0 (2026-12-02) – FRITZ!Box über den Agent als Sonde
+
+- **FRITZ!Box über den Agent ansprechen:** Steht im Netz ein Windows- oder Linux-Rechner mit RIMPERIO-Agent, fragt
+  RIMPERIO die FRITZ!Box dieses Netzes über ihn ab – kein offener Port, kein MyFRITZ!, kein VPN. Zustand, Internet
+  (externe IP, Leitung, Datenmenge), WLAN, Geräte im Heimnetz, FRITZ!OS-Update; **Neustart**, **Update einspielen** und
+  **Wake-on-LAN**. Das Ereignisprotokoll landet ohne n8n in den Logs. *Geräte → NAS, FRITZ!Box & Spezialsysteme →
+  FRITZ!Box*. Agent ab 0.5.0, kein Agent-Update nötig. In der App ab RIMPERIO-App 0.7.0.
+  Einzelheiten: [FRITZ!Box über den Agent](../rmm/fritzbox.md).
+
+## v0.12.0 (2026-12-02) – Ausgeschaltet ist nicht ausgefallen
+
+- **Windows-Arbeitsplätze dürfen aus sein:** Der Agent meldet sich beim Server ab, bevor der Rechner
+  herunterfährt, in den Ruhezustand geht (auch „Herunterfahren“ mit Windows-Schnellstart) oder der Dienst stoppt.
+  Ein Arbeitsplatz (Windows ohne „Server“, macOS) gilt dann als **ausgeschaltet** – grauer Punkt, kein Alarm,
+  keine Entwarnung am nächsten Morgen, nicht auf der Dashboard-Liste „Rechner offline“.
+- **Server melden weiter, aber sinnvoll:** Verstummt ein Server ohne Abmeldung (Absturz, Strom, Netz), kommt der
+  Alarm wie bisher nach „Server offline nach (s)“. Hat er sich abgemeldet (Neustart), bekommt er eine
+  Neustart-Frist (Standard 30 min) und meldet erst, wenn er danach nicht zurück ist.
+- **Arbeitsplatz ohne Abmeldung verstummt** (Stecker gezogen, Absturz): ab Werk kein Alarm; unter
+  Rechner-Alarme → Schwellen lässt sich eine Frist in Stunden einstellen.
+- **Je Rechner umstellbar** (Detailansicht → „Offline melden“): Automatisch, Arbeitsplatz, Server, Nie melden.
+- Agent ab dieser Version nötig für die Abmeldung; ältere Agents gelten bei Schweigen als „offline“
+  (Arbeitsplätze ohne Alarm, Server wie bisher).
+  Einzelheiten: [Backend](backend.md), [Agents](agents.md), [Frontend](frontend.md).
+
+## v0.11.1 (2026-12-02) – Live-Sitzung: Einrichtung repariert
+
+- **„Einrichten bzw. reparieren“ der Live-Sitzung (TightVNC)** blieb auf manchen Windows-Rechnern ohne Rückmeldung
+  stehen: Das Skript stoppte den VNC-Dienst über `tvnserver -controlservice`, das bei Problemen ein Meldungsfenster
+  öffnet – als SYSTEM sieht und schließt das niemand, der Auftrag hing. Jetzt über den Windows-Dienst selbst.
+- **Fehler immer mit Grund:** Jeder Schritt (Download, Installation, Dienst, Port 5900) meldet sich; schlägt etwas fehl,
+  zeigt die Oberfläche Exitcode und Ursache (bei der Installation auch die Zeilen aus dem MSI-Protokoll, z. B.
+  „andere Installation läuft gerade“). Gewartet wird bis zum Zeitlimit des Auftrags statt nur 6 Minuten.
+- **Agent:** Ein Auftrag, dessen Skript ein weiterlaufendes Programm hinterlässt, blockiert den Agent nicht mehr; beim
+  Zeitlimit endet unter Windows der ganze Prozessbaum. **Agent aktualisieren**, damit das greift.
+
+## v0.11.0 (2026-12-02) – Agent per Active Directory, Analyse-Chat, Container auf dem NAS, Dienste & Endpunkte, Sicherheitsdurchsicht
+
+Sammelrelease: alle bis dahin offenen Änderungen in einem Schritt (Update-Erinnerung, Live-Shell, Systemliste und RDP ohne VPN kamen schon mit 0.8.1, 0.8.2, 0.9.0 und 0.10.0). Passende App: RIMPERIO-App 0.6.0.
+
+### Agent per Active Directory (GPO)
+
+- **RIMPERIO-Agent automatisch auf alle Windows-Server und -Clients einer Domäne:** *Geräte → Rechner → Agent
+  hinzufügen → Windows per Active Directory (GPO)* baut ein Paket für den Domänencontroller – MSI, Startskript und
+  Einrichtungsskript, mit eigener Einladung. Ein Skriptlauf auf dem DC legt die Gruppenrichtlinie an (Startskript,
+  „auf das Netzwerk warten“), stellt die Dateien in NETLOGON bereit (nur Computerkonten dürfen lesen) und verknüpft
+  sie mit den gewählten OUs, auf Wunsch nur für eine AD-Gruppe. Danach installiert sich der Agent beim nächsten Start
+  jedes Rechners selbst, startet einen angehaltenen Dienst wieder und aktualisiert sich, sobald in der Freigabe ein
+  neueres MSI liegt. Standort fest oder aus dem AD-Standort des Rechners. Anleitung:
+  [Agent per Active Directory](../rmm/active-directory.md).
+
+### Windows-Server per IP einbinden
+
+- **Windows automatisch einbinden:** Unter Systeme im Netz gibt es für Windows jetzt „Automatisch einbinden (WinRM)“.
+  RIMPERIO meldet sich mit einem Administratorkonto über WinRM an (HTTPS 5986 mit bestätigtem Zertifikat, HTTP 5985
+  nur auf ausdrücklichen Wunsch) und richtet den RIMPERIO-Agent ein. Danach liefert der Server Ereignisprotokoll,
+  Inventur, Patches und Checks – ohne Anmeldung am Server selbst. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+- **Linux per SSH:** richtet nur noch den RIMPERIO-Agent ein (er liest seit 0.7.1 auch journald) statt erst den
+  früheren Log-Agent, den der Agent gleich wieder ablöste.
+- **Behoben:** Der Windows-Einzeiler in der Netzwerksuche installierte noch den früheren Log-Agent; der Einzeiler im
+  Kopf von `install-agent.ps1` zeigte auf einen falschen Pfad (404).
+
+### Dienste & Endpunkte, API-Referenz
+
+- **Health-Check auf einen Blick:** Neue Seite *RIMPERIO-Server → Dienste & Endpunkte*. Ampel und Antwortzeit für
+  Backend-API, Datenbank, Log-Eingang, Hintergrundaufgaben, Server-Ressourcen, Caddy, Weboberfläche, Syslog,
+  guacd und Agents. Je Dienst die zugehörigen Endpunkte (im Browser ausführbar, curl zum Kopieren), Links in die
+  Oberfläche und Prüfschritte zum Selbermachen. Auch in der App (ab App 0.6.0) unter *Mehr → Dienste-Status*.
+- **API-Referenz:** *Hilfe → API-Referenz* listet alle Endpunkte aus dem OpenAPI-Schema – durchsuchbar, mit
+  Parametern, Beispiel-Rumpf, curl und „Ausprobieren“. Dazu Swagger UI und neu ReDoc.
+- **Sicherheit, behoben:** `/api/docs` und `/api/openapi.json` waren seit einer Zusammenführung wieder ohne
+  Anmeldung erreichbar. Jetzt wieder nur für Administratoren (wie in 0.x dokumentiert); Tests halten das fest.
+
+### Analyse-Chat: „Was ist los?“
+
+- **Fragen statt suchen:** In der App, per Telegram oder über n8n einfach fragen, was los ist. RIMPERIO prüft dazu
+  selbst die passenden Logs, Alarme, Prüfungen, offline Geräte, NAS und Meldungen und antwortet mit „Das hier könnte es
+  sein: …“ samt Belegen. Die KI ist die unter *KI-Auswertung* eingestellte – auch Open WebUI/Ollama im eigenen Netz.
+- **Telegram ohne n8n:** *Meldungen → Telegram → Analyse-Chat* einschalten, Chat freigeben, fertig.
+- **n8n:** neuer Endpunkt `/api/webhook/{id}/chat` und fertige Workflows (Telegram-Bot, KI-Backend).
+  Einzelheiten: [Integrationen](../integrations/README.md#analyse-chat), [Backend](backend.md).
+
+### Container auf dem NAS
+
+- **Container auf Synology und TrueNAS verwalten:** Auf der NAS-Seite stehen jetzt die Container aus dem Container
+  Manager (bzw. die TrueNAS-Apps) – mit Zustand, Neustart, Anhalten, Starten und **Updates**, wenn es ein neues Image
+  gibt. Von Hand oder im Wartungsfenster, mit Protokoll und Meldung. Compose-Projekte lassen sich starten, anhalten
+  und ändern. Auch in der App. Einzelheiten: [NAS](../rmm/nas.md#container-auf-dem-nas), [Backend](backend.md).
+
+### Sicherheitsdurchsicht
+
+- **Behoben (Mandanten):** Admins eines Mandanten konnten das Branding der ganzen Instanz ändern, Logos hochladen
+  und alles zurücksetzen – inklusive eigenem CSS, das jeder Besucher und der Betreiber ausgeliefert bekam. Das darf
+  jetzt nur noch der Betreiber; Mandanten sehen das Branding weiter.
+- **API-Dokumentation nicht mehr öffentlich:** `/api/docs`, `/api/redoc` und `/api/openapi.json` verlangen eine
+  Anmeldung als Admin (Öffnen unter *Hilfe → API-Referenz* oder „Über“).
+- **Tickets wirklich einmalig:** Ein Ticket für Konsole, Ereignisströme oder Downloads gilt genau einmal – ein aus
+  einem Proxy-Protokoll gefischtes Ticket bringt nichts mehr.
+- **Links aus fremden Quellen** (Sicherheitshinweise, KI-Quellen, Geräte-Adressen) werden nur noch als http(s)/mailto
+  verlinkt.
+- **Syslog über TCP begrenzt:** Höchstens 1000 Verbindungen (50 je Absender), stille Verbindungen schließen nach
+  15 Minuten – vorher konnte jeder im Netz den Empfänger mit offen gehaltenen Verbindungen lahmlegen.
+- **Agent-Installer prüfen Prüfsummen:** Das Release legt zu jedem Agent-Programm eine `.sha256` ab; die Installer
+  für Linux und Windows brechen ab, wenn der Download nicht dazu passt – bevor er als root/Administrator startet.
+- **`.env` von Anfang an nur für root lesbar** (Server-Installer). Einzelheiten: [Backend](backend.md),
+  [Frontend](frontend.md), [Syslog](syslog.md), [Agents](agents.md).
+
+### Remotedesktop repariert
+
+- **Behoben:** Remotedesktop und Live-Sitzung im Browser brachen mit „Server timeout.“ ab, wenn der Rechner länger als
+  15 s für den Tunnel brauchte. Abgebrochene Versuche ließen außerdem eine RDP-Anmeldung im Hintergrund offen.
+- „Remotedesktop einschalten“ wartet auf den Dienst und sagt, warum es auf einem Windows Server nicht geht
+  (Gruppenrichtlinie, gebundene Netzwerkkarte, anderer Port).
+- Der RDP-Link der App öffnet die Windows App jetzt mit Adresse und Benutzer.
+- Kein Agent-Update nötig. Einzelheiten: [Backend](backend.md), [Frontend](frontend.md).
+
+## v0.10.0 (2026-12-01) – RDP mit der Windows App aus der Handy-App, ohne VPN
+
+- **Remotedesktop mit der RDP-App des Handys durch den Agent-Tunnel:** In der RIMPERIO-App (Android, ab App 0.6.0)
+  *Geräte → Windows-Rechner → Remotedesktop (RDP)* öffnet einen Tunnel und startet die Microsoft „Windows App“.
+  Die verbindet sich mit `127.0.0.1:13389` auf dem Handy, von dort geht es verschlüsselt über RIMPERIO und den
+  Agent zu `127.0.0.1:3389` am Rechner – kein VPN, kein offener RDP-Port. Benutzer und Kennwort gibt man nur in der
+  Windows App ein; RIMPERIO sieht sie nicht. Am Agent ändert sich nichts (Fernzugriff ab Agent 0.4.0).
+- **Behoben:** Die `rdp://`-Adresse für den direkten Weg (gleiches Netz/VPN) hatte nicht das Format der
+  Microsoft-Apps (`full%20address=s:…` statt `full%20address:s:…`).
+  Einzelheiten: [Backend](backend.md).
+
+## v0.9.0 (2026-12-01) – Systemliste: erst bestätigen, dann Updates
+
+- **Was läuft auf dem Rechner?** Der Agent erkennt Dienste, Container und – auf Proxmox-Knoten – die laufenden
+  VMs/LXC. Die Liste wird **einmal bestätigt** (*Patch-Center → Systeme*); erst danach bekommt der Rechner Updates.
+  **Wichtig nach dem Update auf 0.9.0:** Bis die Listen bestätigt sind, laufen keine Patch-Läufe – abschaltbar je Richtlinie.
+- **Sicherung erst weg, wenn alles läuft:** Bevor RIMPERIO den Snapshot/die vzdump-Sicherung eines Patch-Laufs
+  löscht, prüft es alle bestätigten Systeme. Fehlt eines, bleibt die Sicherung, und es kommt eine Meldung.
+  Einzelheiten: [Patchmanagement](../rmm/patching.md#systemliste-erst-bestätigen-dann-updates--und-prüfen-bevor-die-sicherung-geht).
+
+## v0.8.2 (2026-12-01) – Live-Shell in der App
+
+- **Live-Shell in der App:** Shell (Linux) und PowerShell (Windows) auf Rechnern mit Agent sind in der App jetzt in
+  Echtzeit mit dem System verbunden – über den verschlüsselten Tunnel des Agents, wie in der Weboberfläche. Echtes
+  Terminal mit Farben, `top`, `vim` und Passwortabfragen statt einzelner Befehle. Braucht RIMPERIO-App 0.5.0; ältere
+  Apps und Agents ohne Tunnel arbeiten weiter mit Einzelbefehlen. Einzelheiten: [Backend](backend.md).
+- Der Smoke-Test prüft die Live-Shell jetzt bei jedem Lauf.
+
+## v0.8.1 (2026-12-01) – Tägliche Erinnerung an Server-Updates
+
+- **Server-Update per App-Push:** Gibt es eine neue RIMPERIO-Version, meldet sich der Server einmal am Tag
+  (Standard 09:00) in der App – bis das Update eingespielt oder die Version übersprungen ist. Wartet die Version auf
+  Freigabe, lässt sie sich direkt aus der Benachrichtigung heraus freigeben. Abschaltbar und Uhrzeit einstellbar
+  unter *RIMPERIO-Server → Updates → Autopilot*. Einzelheiten: [Backend](backend.md).
+
+## v0.8.0 (2026-11-30) – Microsoft-365-Anmeldung in der App
+
+- **Single Sign-on jetzt auch in der App:** Ist unter *Einstellungen → Single Sign-on* die Anmeldung mit
+  Microsoft 365 eingeschaltet, zeigt die RIMPERIO-App (ab 0.4.0) denselben Knopf wie die Weboberfläche. Die
+  Anmeldung läuft im Browser des Handys bei Microsoft – samt der dort eingerichteten MFA – und kehrt danach in die
+  App zurück. In Entra ID ist nichts zusätzlich einzutragen: die Rückadresse bleibt dieselbe wie im Web.
+- **Kein doppelter Zweitfaktor:** Wer über Microsoft kommt, hat die MFA dort schon bestanden. Der RIMPERIO-eigene
+  Zweitfaktor wird – wie bisher im Web – nicht noch einmal abgefragt. Einzelheiten: [Backend](backend.md).
+
+## v0.7.1 (2026-11-29) – Logs über den Agent, App „RIMPERIO Agent“ auf dem NAS repariert
+
+- **Ein Agent für alles:** Der RIMPERIO-Agent schickt jetzt auch die Logs seines Rechners (journald/Windows-Ereignisse)
+  an RIMPERIO – kein eigener Log-Agent und kein Log-Schlüssel mehr nötig. Auf Proxmox-Knoten lässt sich der Agent
+  direkt aus RIMPERIO installieren. Einzelheiten: [Agents](agents.md), [Backend](backend.md).
+- **Behoben:** Die App im DSM-Hauptmenü zeigte nur „Seite nicht gefunden“. DSM 7 erlaubt Paketen einen Teil der
+  Anmeldeprüfung nicht; die Seite holt die Anmeldung jetzt über den Browser. Neues Paket einspielen bzw. über die
+  Paketquelle aktualisieren.
+- Die Patch-Suche meldet auf Synology DSM verständlich, dass Updates über Geräte → NAS laufen.
+
+## v0.7.0 (2026-11-29) – RIMPERIO als Paketquelle für Synology
+
+- **Automatische Updates für das Paket „RIMPERIO Agent“:** RIMPERIO ist jetzt eine Paketquelle für das DSM-Paket-Zentrum.
+  In DSM unter *Paket-Zentrum → Einstellungen → Paketquellen* die Adresse `https://<RIMPERIO>/api/dsm/packages`
+  eintragen (steht auf der NAS-Seite zum Kopieren). Danach findet DSM neue Versionen selbst, und „Automatisch
+  aktualisieren“ greift. Die Anmeldung des NAS bleibt bei Updates erhalten.
+
+## v0.6.0 (2026-11-29) – RIMPERIO auf dem NAS sichtbar und einstellbar
+
+- **App „RIMPERIO Agent“ im DSM-Hauptmenü** (nur Administratoren): zeigt, ob der Agent läuft und mit welchem Server
+  er verbunden ist, samt letzter Protokollzeilen. Server-Adresse, Einladung (Zugangsschlüssel), Standort und
+  Zertifikatsprüfung lassen sich dort ändern, der Agent neu starten. Starten, Anhalten und Deinstallieren wie gehabt
+  im Paket-Zentrum.
+- **Behoben:** Das Paket startete den Agent im falschen Modus.
+- Neues Paket aus RIMPERIO herunterladen (oder „Direkt auf dem NAS installieren“) und über das vorhandene einspielen –
+  die Anmeldung bleibt erhalten.
+  Die App braucht das Agent-Programm 0.6.0. Das lädt der Server aus dem GitHub-Release, sobald es gebaut ist.
+
+## v0.5.2 (2026-11-28) – NAS-Paket-Updates, zweiter Teil
+
+- **Paket-Updates auf Synology:** Der Ausweichweg aus 0.5.1 (geladene Datei installieren) scheiterte an einer
+  falsch kodierten Angabe – behoben. Das gilt auch für die direkte Installation des Pakets „RIMPERIO Agent“.
+
+## v0.5.1 (2026-11-28) – NAS-Paket-Updates
+
+- **Paket-Updates auf Synology laufen durch:** Scheitert das Aktualisieren nach dem Download (DSM-Fehler 4501),
+  installiert RIMPERIO die geladene Datei so, wie es eine manuelle Installation tun würde. Ein alter, liegengebliebener
+  Download wird erkannt und neu geladen, und erst wenn DSM die neue Version meldet, gilt das Update als erledigt.
+- **Backup-Auftrag:** „Behalten (letzte n)“ = 0 wurde abgelehnt. 0 bedeutet jetzt „nur nach Tagen aufbewahren“
+  (die neueste Sicherung bleibt immer); sind beide Werte 0, sagt das Formular das vor dem Speichern.
+
+## v0.5.0 (2026-11-28) – NAS an einem anderen Standort, nur über HTTPS
+
+- **Kein VPN, kein offener Port:** Ein NAS, das der RIMPERIO-Server nicht erreicht (anderes Netz, anderer Ort),
+  wird über einen Agent an seinem Standort angebunden. Der Agent baut nur ausgehend HTTPS auf, auf derselben
+  Verbindung, über die er seine Befehle bekommt, und stellt die Anfragen ans NAS im eigenen Netz. Zustand,
+  Prüfliste, DSM- und Paket-Updates (auch im Wartungsfenster), Hyper Backup und Konfigurationssicherung laufen
+  über diesen Weg. SNMP fragt der Agent am Standort ab.
+- **Steht nur das NAS dort:** das Paket „RIMPERIO Agent“ (vom Server gebaut, Server und Einladung vorbelegt) auf dem
+  NAS installieren – der Assistent bietet den Download an. Der Agent spricht dann mit DSM unter `127.0.0.1`.
+- **Einrichten:** *NAS verbinden → Über einen Agent am Standort*. Ein Agent auf dem NAS selbst wird erkannt
+  („läuft auf dem NAS“), Adresse und Port stehen dann schon da. Vorhandene NAS lassen sich unter *Einstellungen →
+  Weg zum NAS* umstellen. Die NAS-Seite zeigt den Weg und ob er gerade offen ist.
+- **Sicher:** Der Agent leitet nur an lokale Adressen weiter (privat, Loopback, Link-Local, CGNAT/VPN) und wird so
+  kein offener Proxy. Abschaltbar mit `"relay": "off"`.
+- Anleitung: [NAS an einem anderen Standort](../rmm/nas.md#nas-an-einem-anderen-standort).
+
+## v0.4.0 (2026-11-28) – Fernzugriff, Autopilot, Docker-Stacks, S3, DSM-Paket
+
+- **Fernzugriff wie bei NinjaOne:** *Live-Shell* für Linux und Windows (echtes Terminal im Browser),
+  **Remotedesktop (RDP)** und **Live-Sitzung** (Bildschirm der angemeldeten Person) für Windows – alles durch
+  einen verschlüsselten Tunnel, den der Agent selbst per HTTPS aufbaut. Auf dem Rechner ist dafür kein Port
+  offen. RDP einschalten und die Live-Sitzung (VNC nur für localhost) vorbereiten geht mit einem Klick.
+  Neuer Container `guacd` (Apache Guacamole) zeichnet RDP/VNC im Browser. **Agent aktualisieren**, damit der
+  Fernzugriff geht.
+- **Autopilot – RIMPERIO hält sich selbst aktuell:** Fehlerbehebungen und neue Funktionen im Wartungsfenster,
+  Sicherheits-Releases sofort, fremde Images und auf Wunsch Sicherheitsupdates des Host-Betriebssystems.
+  Hauptversionen und Releases mit „[Freigabe]“ warten auf eine Freigabe – per App mit einem Tipp.
+- **Docker-Stacks:** Compose-Dateien und `.env` auf den Rechnern im Browser bearbeiten, Image-Tags umstellen,
+  prüfen (`docker compose config`), ausrollen – mit Sicherung und automatischem Zurückholen bei Fehlern.
+- **Backup:** neuer Ort **Cloud-Speicher (S3)** (AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO).
+  Fehler beim Anlegen eines Orts werden angezeigt statt still zu scheitern. RIMPERIO speichert selbst keine
+  Sicherungen mehr: Aufträge brauchen einen Ort außerhalb des Servers.
+- **NAS:** Paket-Updates scheiterten, wenn die regelmäßige Zustandsabfrage die Sitzung beendete – behoben.
+  Neues **Paket „RIMPERIO Agent“ für Synology DSM 7**: im Paketzentrum sichtbar, herunterladen oder direkt
+  installieren.
+- **KI:** Open WebUI über seine HTTPS-Adresse, **Ollama direkt**, OpenAI-kompatible Dienste; Modelle als
+  Auswahlliste; Vorlagen für die Anweisungen je Bereich (Logs, Logzeile, Updates, DB-Updates).
+- **Raspberry Pi:** Aktionen je Pi (Konsole, Updates, Checks, Sichern, Zustand prüfen, Neustart), Hinweise
+  zu Temperatur, Unterspannung und Speicherkarte, Pis mit nur Log-Agent werden erkannt.
+- **Behoben:** Proxmox-VMs per QEMU-Gastagent einbinden lieferte HTTP 500. DB-Update-Probeläufe schlugen oft
+  fehl (Init-Server der Datenbank, wachsende Tabellen, Passwort per Datei). Die erneute Anmeldung eines Agents
+  mit bekanntem Namen lieferte HTTP 500 statt eines Hinweises. Untermenüs ließen sich nicht schließen.
+
+## v0.3.0 (2026-11-27) – Mandanten lizenzieren und abrechnen
+
+- **Mandanten bleiben frei nutzbar** – wer sie seinen Kunden berechnen will, kann sie jetzt lizenzieren und abrechnen.
+- **Lizenz „je Mandant“** zählt die angelegten Mandanten (auch ohne Geräte), nicht mehr die Standorte. Bei einer
+  Höchstzahl bekommen die zuerst angelegten die Plätze; Geräte des Betreibers zählen nicht mit.
+- **Grundgebühr je Mandant** in der Abrechnung – für jeden Mandanten, auch ohne Geräte, je Mandant änderbar.
+- *Benutzer → Mandanten* zeigt den Lizenzstand.
+- **Release-Seite:** der Hinweis zu den Agent-Dateien steht nur noch einmal da, Links aus dem Release-Verlauf
+  führen auf GitHub statt ins Leere.
+
+## v0.2.1 (2026-11-27) – Lizenzen werden geprüft
+
+- Der öffentliche Schlüssel des Herausgebers ist jetzt eingetragen: Lizenzen aus dem GitHub-Lizenz-Repository, von einem
+  eigenen Lizenz-Endpunkt oder als hochgeladene Datei werden ab dieser Version erkannt. Ohne Lizenz bleibt alles wie
+  bisher (Community, lizenzfrei).
+
+## v0.2.0 (2026-11-27) – Mandantenfähig, auf Wunsch
+
+- **Eine Instanz, mehrere Kunden:** RIMPERIO lässt sich mandantenfähig betreiben. Jeder Kunde (Mandant) hat eigene
+  Konten und sieht nur seine Geräte, Logs, Alarme, Updates, Proxmox-Hosts, SNMP-Geräte und Meldungen. Systemfunktionen
+  (Konsole, Updates, Sicherung, Container, Netzwerk …) bleiben beim Betreiber – auch für Kunden-Admins. Getrennt wird
+  zentral in der Datenbankschicht, nicht in jeder Ansicht einzeln.
+- **Einschalten beim Installieren** (`--multi-tenant`, der Installer fragt im manuellen Modus, der Assistent immer)
+  **oder jederzeit später** unter *Benutzer → Mandanten*. Den bisherigen Bestand kann der erste Mandant übernehmen,
+  oder Geräte, Schlüssel und Proxmox-Hosts werden einzeln zugeordnet.
+- **Betreiber schalten um:** oben rechts in der Oberfläche und in der App (*Mehr → Mandant*) – dann sieht man genau,
+  was der Kunde sieht.
+- **Je Mandant:** eigene Zugangsschlüssel und Generalschlüssel (Geräte landen automatisch beim richtigen Kunden, auch
+  bei gleichen Hostnamen und IPs), eigene Skripte, Checks und Patch-Richtlinien neben den gemeinsamen des Betreibers,
+  Meldungen zusätzlich an eigene Adressen.
+- **Oder eine Instanz je Kunde** auf demselben Server: `install.sh --instance kunde1` – eigenes Verzeichnis, eigene
+  Datenbank, eigene Container und freie Ports.
+- Anleitung: [Mandanten](../tenants/README.md).
+
+## v0.1.0 (2026-11-27) – Lizenz je Gerät, Instanz oder Mandant; Abrechnung für Systemhäuser
+
+- **Der Server bleibt lizenzfrei.** Ohne Lizenz läuft RIMPERIO als Community-Ausgabe – vollständig, ohne
+  Gerätegrenze. Eine Lizenz braucht nur der gewerbliche Einsatz; sie schaltet Abrechnung, Abrechnungs-API und
+  (künftig) Mandanten frei.
+- **Lizenzmodelle:** je Gerät (mit Kontingent oder nach Nutzung), je Instanz, je Mandant.
+- **Gesteuert über GitHub:** Jede Instanz holt ihre signierte Lizenz aus einem eigenen Lizenz-Repository
+  (`licenses/<instanz-id>.json`). Ausstellen, verlängern, Kontingent ändern, aussetzen, widerrufen – alles per
+  Commit; eine Action signiert. Alternativ ein eigener Lizenz-API-Endpunkt oder die Datei von Hand.
+- **Geräte lizenzieren sich selbst:** Rechner, Log-Quellen, SNMP-Geräte, Proxmox-Hosts bekommen automatisch einen
+  Platz. Über dem Kontingent wird weiter überwacht und gemeldet.
+- **Abrechnung je Gerät:** Preise frei wählbar – Standard, je Geräteklasse, je Mandant, je Gerät; Grundgebühr,
+  Mindestbetrag, Rabatt, Inklusiv-Geräte, Steuer. Zählweise je angefangenem Monat, anteilig oder Höchststand.
+  Monatsabrechnung mit Festschreiben, CSV-Export und Gerätenachweis, **Abrechnungs-API** für ERP/Rechnungsprogramm.
+
+## v0.0.1 (2026-11-27) – Semantic Versioning
+
+Das erste Release nach dem allgemeinen Standard **[Semantic Versioning 2.0.0](https://semver.org/lang/de/)**. Ab jetzt
+heißt jede Version `MAJOR.MINOR.PATCH`: Fehlerbehebungen zählen `PATCH` hoch, neue Funktionen `MINOR`, Inkompatibles
+`MAJOR`. Das Release-Tag ist `v` + Version, also `v0.0.1`. Einzelheiten: [Versionsschema](README.md#versionsschema).
+
+- Inhaltlich gleich mit `v2026.11.27.14.00.00`: nur die Nummer wechselt.
+- **Server, die noch vor `v2026.11.27.14.00.00` stehen**, zeigen bei `0.0.1` „Server ist voraus“ statt eines
+  Updates. Einmalig, ohne Kommandozeile: *RIMPERIO-Server → Updates* → Kanal **Festgelegt** → `v2026.11.27` →
+  einspielen → danach den Kanal wieder auf **Stabil** stellen; dann wird `0.0.1` normal angeboten.
+  Oder direkt auf dem Server: `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh apply --ref v0.0.1`
+
+## v2026.11.27.14.00.00 (2026-11-27) – Vorbereitung auf Semantic Versioning
+
+Der letzte Stand mit Zeitstempel-Version. Das **nächste Release heißt `v0.0.1`** — ab dann gilt der allgemeine
+Standard **Semantic Versioning** (`MAJOR.MINOR.PATCH`, siehe [Versionsschema](README.md#versionsschema)).
+
+- **Bitte dieses Update einspielen, bevor `v0.0.1` erscheint.** Ältere Server lesen `0.0.1` als „älter als
+  2026.11.25“ und würden es als Rückschritt sperren. Ab diesem Stand gilt jede SemVer-Version als neuer als jeder
+  Zeitstempel; der Update-Kanal „Stabil“ nimmt das **höchste** Release statt des zuletzt angelegten.
+- **Sicherungen** werden über den Wechsel hinweg richtig eingeordnet (Sicherung `2026.11.x` auf Server `0.0.1` = älter).
+- **Agent:** trägt die Version aus `VERSION` (auch `rimperio-agent version` und im Check-in) statt einer fest
+  eingetragenen Nummer. Das MSI lässt sich über den Wechsel `26.11.x` → `0.0.1` hinweg drüberinstallieren, der
+  Linux-Installer nimmt SemVer-Agents an.
+- **Release-Automatik:** `VERSION` = `0.0.1` → Tag `v0.0.1`; Vorab-Stände wie `0.1.0-rc.1` werden Prerelease. Das
+  alte Schema wird nach dem ersten SemVer-Release abgelehnt.
+- **Neu:** `scripts/version.sh bump patch|minor|major` zieht die Nummer an allen Stellen nach; die CI prüft das.
+
+## v2026.11.26.22.00.00 (2026-11-26) – NAS per HTTPS (Synology), Backup-Bereich, Vaultwarden, Raspberry Pi
+
+- **NAS ohne Agent, nur über HTTPS** (Geräte → NAS & Spezialsysteme → NAS). Schwerpunkt **Synology DSM**: Die
+  Netzwerksuche erkennt DSM an seiner Schnittstelle, der Assistent übernimmt die IP, Anmeldung mit einem
+  Administratorkonto **samt TOTP** – danach vertraut DSM RIMPERIO als Gerät. Beim Einrichten wird alles geprüft
+  (Zertifikat, Zwei-Faktor, Rechte, Speicher, Updates, Hyper Backup) und **SNMP v2c automatisch eingeschaltet**
+  und als SNMP-Gerät angelegt. Laufend: Volumes, Pools, Platten (S.M.A.R.T., Temperatur), CPU/RAM, Pakete,
+  Zertifikat – Probleme als Meldung.
+- **DSM- und Paket-Updates automatisieren:** von Hand oder im Wartungsfenster je NAS (`aus` / `nur melden` /
+  `installieren`), Hauptversionen nur auf Wunsch, Pakete ausschließbar, vorher Konfigurationssicherung; nach einem
+  DSM-Update wartet RIMPERIO den Neustart ab und prüft die Version. TrueNAS mit API-Schlüssel (Zustand, Update).
+- **Backup als eigener Bereich:** **Aufträge** (was & wann: RIMPERIO, Ordner auf Rechnern und Raspberry Pis,
+  NAS-Konfiguration, Hyper Backup anstoßen und überwachen, Proxmox-VMs), **Orte** (wohin: SMB-Freigabe am NAS,
+  SFTP, FTP(S), Ordner am Server), **Verlauf** mit Herunterladen, Probe-Wiederherstellung und Zurückspielen.
+  Alles **AES-256-GCM-verschlüsselt** (Format `RIMPBAK1`, Notfall-Entschlüsselung ohne RIMPERIO:
+  `docs/backup/rimperio-decrypt.py`), Zeitplan, Aufbewahrung, Meldung bei Fehlschlag und Überfälligkeit.
+- **Zugangsdaten in Vaultwarden:** NAS-Anmeldungen (mit TOTP und Geräte-Token), Backup-Passwort und Zugänge zu
+  Backup-Orten liegen in deinem Vaultwarden – angesprochen nur per HTTPS, ver-/entschlüsselt in RIMPERIO.
+  Ohne Vaultwarden lokal AES-verschlüsselt; ein Klick verschiebt alles in den Tresor.
+- **Raspberry Pi & Spezialsysteme:** Agent auch für 32-Bit-ARM (armv7, armv6 – bis Pi Zero), Modell,
+  SoC-Temperatur und Drosselung (Unterspannung!) in der Inventur und auf eigener Seite; Pis ohne Agent erkennt
+  die Netzwerksuche an der MAC.
+- **App:** neue Bereiche *NAS* (Zustand, DSM-/Paket-Updates anstoßen) und *Backup* (Aufträge, jetzt sichern,
+  Verlauf, Prüfen).
+
+## v2026.11.25.22.00.00 (2026-11-25) – Patchmanagement mit Stufen und Dringlichkeit
+
+- **Drei Stufen** für Betriebssystem- und Docker-Updates: **Normal** läuft immer von selbst, **Wichtig** läuft von
+  selbst und braucht nur dann eine Freigabe, wenn es Fehler auslösen könnte (KI sieht Risiko oder Probleme,
+  Hauptversion, anderswo fehlgeschlagen), **Kritisch** nie ohne Freigabe – Datenbanken, Webserver/Reverse-Proxys,
+  Anmeldung und Zugang (SSH, PAM, LDAP, SSO, VPN), Proxmox, Funktionsupdates, Versionssprünge.
+- **Drei Dringlichkeiten:** **sofort** (aktiv ausgenutzte Lücke, per Regel oder KI) wird direkt installiert, auch
+  außerhalb des Wartungsfensters – bei Kritischem direkt nach der Freigabe; **zeitnah** im nächsten Fenster;
+  **irgendwann** nach einigen Tagen Rückstellung.
+- **Ein Fehlschlag bremst den Rest:** schlägt ein Update auf einem Rechner fehl, läuft es auf den anderen erst nach
+  einer Freigabe.
+- **Datenbanken:** Sicherung und Probelauf laufen schon vor der Freigabe; die Freigabe kommt mit Ergebnis.
+- Vorhandene Richtlinien mit den mitgelieferten Regeln bekommen die neuen automatisch; eigene Regeln bleiben
+  (automatisch → Normal, Freigabe → Kritisch).
+
+## v2026.11.23.21.00.00 (2026-11-23) – Proxmox-Knoten patchen mit Zeitplan, Menü: Integrationen als Oberbegriff
+
+- **Proxmox-Knoten patchen** (Geräte → Proxmox VE → Knoten patchen & Konsole): „Alle Knoten patchen“ geht einen
+  Host oder Cluster **Knoten für Knoten** durch – Paketlisten auffrischen, `pveupgrade`, Neustart nach neuem Kernel
+  (einstellbar: nie / bei neuem Kernel / nach jedem Upgrade), warten bis der Knoten wieder online ist, erst dann der
+  nächste. Vor jedem Neustart im Cluster wird das Quorum geprüft; bei einem Fehler hält der Lauf an.
+- **Zeitplan je Proxmox-Host:** Wochentage, Beginn, Dauer des Wartungsfensters, Zeitzone, nur bestimmte Knoten,
+  „nur bei Sicherheitsupdates“. Nach dem Fenster wird kein weiterer Knoten mehr angefangen. Ergebnis als Meldung
+  (auch in der App) und im Verlauf.
+- **Patch-Center:** eigene Kachel mit den offenen Updates der Proxmox-Knoten.
+- **Menü:** **Proxmox VE** steht jetzt unter **Geräte** (Hosts & Gäste, Knoten patchen & Konsole). **Integrationen**
+  ist der Oberbegriff für alles, was an RIMPERIO angebunden wird, mit Untermenüs: *Anmeldung & Verzeichnisdienste*
+  (Microsoft 365 / Entra ID, Active Directory / LDAP), *E-Mail* (Postfix, SMTP, Microsoft 365), *KI*.
+  Alte Adressen (`/integrations/proxmox…`, `/rmm/proxmox`) leiten weiter.
+- **Release kommt nicht mehr abhanden.** Bisher musste nach jedem Merge von Hand ein Tag gesetzt werden – fehlte es,
+  bot der Kanal „Stabil“ den neuen Stand nie an. Jetzt legt `.github/workflows/auto-release.yml` Tag und Release
+  selbst an, sobald auf `main` eine neue `VERSION` liegt (`vJJJJ.MM.TT`, am selben Tag `.2`, `.3` …), und startet den
+  Agent-Build darauf.
+
+## v2026.11.23.06.00.00 (2026-11-23) – Logs verständlich und ohne Rauschen, DB-Updates mit Probelauf, Proxmox-Updates, App-Fernzugriff
+
+- **Logs auf Deutsch erklärt.** Jede Zeile bekommt einen Klartext („SSH-Anmeldung als root von
+  203.0.113.7 fehlgeschlagen“), einen Themenbereich (Anmeldung, Dienste, Netzwerk, Hardware …) und –
+  wo sinnvoll – einen Hinweis, was zu tun ist. Rund 50 Muster (sshd, PAM, sudo, systemd, Kernel/OOM,
+  Platten/SMART/ZFS, UFW/Netfilter, Fail2ban, DHCP/WLAN, Cron, apt, Docker, Postfix, Webserver,
+  Proxmox) plus die wichtigsten Windows-Ereignis-IDs. Für den Einzelfall: **„KI erklärt“**.
+- **Log-Handling** (Logs → Log-Handling & Rauschen): **Rausch-Erkennung** zeigt, welche Info/Hinweis-Meldungen
+  den Platz fressen; **Sperrregeln** verwerfen Unnötiges schon beim Empfang (HTTPS und Syslog) oder
+  behalten es nur kurz – mit einem Klick aus der Rausch-Liste oder aus einer Logzeile. Fehler und
+  Kritisches lassen sich bewusst nicht sperren.
+- **Aufbewahrung nach Stufen.** Debug 1 Tag, Info 7, Hinweis 14, Warnung 60, Fehler 180, Kritisch 365 Tage
+  (einstellbar); die allgemeine Aufbewahrung bleibt die Obergrenze.
+- **Dubletten über Lieferungen hinweg.** Dieselbe Info/Hinweis-Meldung (Zahlen, IPs, IDs egal)
+  innerhalb von 5 Minuten wird keine neue Zeile, sondern zählt die erste hoch.
+- **App-Meldungen kommen an.** Bisher landeten nur Patch- und SNMP-Ereignisse im App-Eingang. Jetzt alles,
+  was Aufmerksamkeit braucht – Rechner offline, fehlgeschlagene Checks, volle Platte, neue kritische und
+  Fehler-Logzeilen, RIMPERIO-Update … – mit eigener Auswahl (Meldungen → „📱“). Die App holt Meldungen mit
+  einem eigenen Geräteschlüssel ab, der nicht nach 24 Stunden abläuft.
+- **Freigaben tauchen wieder auf.** Schlug in der KI-Prüfung die Websuche fehl, blieben Updates für immer
+  „in Prüfung“ und erschienen nie zur Freigabe. Das ist behoben; hängende Prüfungen werden nach 2 h
+  aufgelöst.
+- **DB-Updates mit Probelauf** (Patchmanagement → DB-Updates): Datenbank-Container (PostgreSQL, MariaDB/MySQL,
+  MongoDB, Redis/Valkey) werden nie mehr blind aktualisiert. Analyse → Sicherung → Probelauf mit dem neuen
+  Image in einem Wegwerf-Container → Vergleich jeder Tabelle → KI-Prüfung und Anpassungen → Freigabe →
+  Ausführung (bei Hauptversion: Abzug, Archiv des Datenverzeichnisses, neu einspielen) → automatischer
+  Rückweg. Auch Patch-Läufe leiten Datenbank-Container dorthin um. Siehe [docs/updates/db-updates.md](../updates/db-updates.md).
+- **Proxmox-Knoten aktualisieren** (Integrationen → Proxmox-Updates & Konsole): verfügbare Pakete,
+  Paketlisten auffrischen, Upgrade mit mitgeschnittener Ausgabe, Neustart – in der Weboberfläche und in der App.
+- **Konsole für Proxmox:** Shell auf dem Knoten, Konsole von LXC-Containern, serielle Konsole von VMs –
+  im Browser und in der App. **Agent in LXC per `pct exec`** automatisch installieren.
+- **App:** Updates je Rechner/Container installieren, Proxmox, DB-Updates, RIMPERIO-Update, Fernzugriff
+  (Shell als `rimperio`, PowerShell, RDP) – siehe RIMPERIO-App.
+
+## v2026.11.21.12.00.00 (2026-11-21) – Menü neu, Startpasswort-Pflicht, M365-Automatik, externe Datenbank
+
+- **Menü neu gegliedert.** Eigener Bereich **Logs** (Ansicht, Quellen, Aufbewahrung, Archivierung),
+  **Proxmox VE** unter dem neuen Bereich **Integrationen** statt im Patchmanagement,
+  **Benutzer & Anmeldung** mit Active Directory/LDAP und Microsoft 365 gleichrangig. Alle Bereiche
+  sind ab Werk zugeklappt, Sprache und Design stehen unten untereinander.
+- **Startpasswort muss ersetzt werden.** admin/admin gilt nie mehr; das Zufallspasswort aus der
+  Installation gilt für genau eine Anmeldung, danach verlangt RIMPERIO ein eigenes. Die
+  Anmeldeseite zeigt bis dahin, wo das Startpasswort steht (nie das Passwort selbst).
+  Beim Ändern des eigenen Passworts in der Benutzerverwaltung gibt es jetzt das Feld „Aktuelles Passwort“.
+- **Microsoft 365 automatisch einrichten.** Ein Microsoft-Anmeldefenster genügt: RIMPERIO legt
+  die App-Registrierung samt Rückadresse, Zustimmung, Admin-Rolle und Geheimnis selbst an.
+  Von Hand eintragen geht weiterhin.
+- **Eigener Datenbankserver.** Unter Einstellungen → Datenbank lässt sich auf einen externen
+  PostgreSQL-Server umziehen (Test, Datenübernahme, Umschalten) und wieder zurück.
+- **Netzwerksuche findet mehr SNMP-Geräte.** Gefragt wird jetzt jede Adresse, mit allen
+  hinterlegten Zugangsdaten (v1, v2c, v3), mehreren Communities und Wiederholung – auch Geräte,
+  die Ping sperren. Weitere Netze (VLANs, VM-Netze) lassen sich mit Name und Gateway eintragen;
+  vor der Aufnahme wird getestet, ob sie erreichbar sind, dann startet die Suche.
+- **SNMP-Gerät hinzufügen** öffnet ein eigenes Fenster mit Abbrechen; die Reiter bleiben bedienbar.
+- **Agent hinzufügen** erzeugt den Zugangsschlüssel selbst (Einladung, änderbar) und setzt ihn in
+  die Einzeiler ein; jeder Befehl lässt sich mit einem Klick kopieren.
+- **Proxmox-Gäste als Rechner einbinden.** IPs der VMs (QEMU-Gastagent) und Container werden
+  gelesen; VMs mit Gastagent bindet RIMPERIO direkt über Proxmox ein, Container per `pct exec`-Befehl.
+
+## v2026.11.21.02.00.00 (2026-11-21) – Proxmox per Login verbinden
+
+- **Proxmox-Host mit root + Passwort einrichten.** RIMPERIO meldet sich einmal an, legt sich
+  den API-Token selbst an und speichert nur diesen. Adressen ohne Port nutzen jetzt 8006
+  (bisher 443 → „All connection attempts failed“), Verbindungsfehler sagen, woran es liegt.
+
+## v2026.11.20.23.00.00 (2026-11-20) – Update-Prüfung trotz GitHub-API-Limit
+
+- **Updates werden auch beim GitHub-API-Limit erkannt.** Bisher stand dann „aktuell“ da,
+  obwohl ein neuer Stand bereitlag. Jetzt vergleicht der Server die VERSION-Datei über
+  einen Weg ohne Limit und zeigt „unbekannt“, wenn gar nichts lesbar ist.
+
+## v2026.11.20.22.00.00 (2026-11-20) – SSH-Einbindung mit RMM-Agent, Linux-Agents ohne root
+
+- **Automatisch einbinden (SSH) richtet jetzt auch den RMM-Agent ein.** Bisher kam nur
+  der Log-Agent auf das System, es erschien deshalb nur als Log-Quelle. Jetzt landen beide
+  Agents darauf, und das System taucht unter *Geräte → Rechner* auf. Der Haken lässt sich
+  im Einbinden-Dialog abwählen.
+- **Fehler beim Einbinden stehen im Backend-Log** (`docker logs rimperio-app-backend`).
+- **Bitte einmal neu einbinden:** Systeme, die schon per SSH eingebunden sind, auf „Systeme
+  im Netz“ erneut automatisch einbinden. Der alte Log-Agent (root, `/opt/rimperio-logship`
+  oder `/opt/rimperio-agent`) wird dabei übernommen.
+- **Kein root mehr auf den Rechnern:** Fernwartungs- und Log-Agent laufen unter Linux als
+  eigenes Dienstkonto (Standard `rimperio`, wählbar mit `--user`, beim automatischen
+  Einbinden per SSH direkt in der Oberfläche). Fehlt das Konto, legt der Installer es an.
+- **Ein Ort:** Programm, Hilfsskript, Konfiguration und Zustand liegen unter
+  `/opt/RMM/rimperio`; außerhalb nur die Unit-Dateien und die sudo-Regel.
+- **Rechte nur, wo nötig:** Updates, Neustart und Deinstallation gehen über ein festes
+  Hilfsskript per sudo, das jede Angabe prüft und jede Aufgabe ins Journal schreibt
+  (`--sudo limited`, Standard). `full` erlaubt Befehlen aus der Oberfläche sudo, `none`
+  nimmt alle Rechte.
+- **Aktualisieren ohne neue Anmeldung**; ältere Installationen, die als root liefen, werden
+  übernommen — samt Anmeldung, Schlüssel und Leseposition.
+- **Behoben:** Log- und Fernwartungs-Agent hießen als Dienst gleich und schlossen sich aus;
+  die Einzeiler auf „Systeme im Netz“ zeigten auf einen alten Pfad.
+- **Bitte einmal neu ausrollen:** den Linux-Installer über die vorhandenen Agents laufen
+  lassen (ohne Schlüssel — die Anmeldung bleibt).
+
+## v2026.11.07.23.00.00 (2026-11-07) – Oberfläche als RMM, HTTPS hinter NPM, App-QR
+
+- **Neues Menü:** nach RMM-Arbeitsbereichen gegliedert (Geräte, Überwachung,
+  Patchmanagement, Automatisierung, Benutzer & Zugang, Mein Konto, RIMPERIO-Server,
+  Einstellungen). Jeder Menüpunkt ist eine Seite, ohne Reiterleisten dazwischen.
+  Dazu Suchfeld, Zähler für Alarme und Freigaben und eine neue Übersicht.
+- **HTTPS hinter Nginx Proxy Manager & Co.:** wird jetzt auch über die
+  Browser-Adresse erkannt und automatisch übernommen, sobald ein Administrator die
+  Oberfläche über den Proxy öffnet.
+- **App verbinden repariert:** Der QR-Code nennt die https-Adresse statt `http://`,
+  und der Countdown steht nicht mehr sofort auf „abgelaufen“.
+- **Öffentliche Adresse** lässt sich unter *Einstellungen → HTTPS & Adresse*
+  eintragen.
+
+## v2026.11.07.02.30.00 (2026-11-07) – Agent sauber deinstallieren
+
+- **Deinstallieren heißt jetzt: alles weg.** Am Rechner (MSI oder
+  `rimperio-agent uninstall`) meldet sich der Agent am Server ab, Dienst, Programm und
+  Konfiguration verschwinden. Wer den Eintrag behalten will: `KEEP_RECORD=1` bzw.
+  `-keep-record`. Ein Gerät mit Logs bleibt mit ihnen unter *Geräte* stehen.
+- **Aus der Oberfläche deinstallieren:** *Agent entfernen* fragt, ob der Agent auch
+  auf dem Rechner deinstalliert werden soll (Standard). Er erledigt das beim nächsten
+  Check-in selbst; die Liste zeigt bis dahin „wird deinstalliert“.
+- **MSI:** Der Zugangsschlüssel verschwindet nach der Anmeldung aus der Registry, eine
+  Neuinstallation mit korrigierter Adresse greift auch vor der ersten Anmeldung, die
+  Ereignisanzeige zeigt lesbare Meldungen, und `C:\ProgramData\RIMPERIO` bleibt nach
+  dem Deinstallieren nicht mehr liegen.
+- **CI:** Das MSI wird bei jedem Push gebaut, auf Windows installiert und wieder
+  entfernt; der Smoke-Test spielt alle drei Deinstallationswege durch.
+
+## v2026.11.06.23.28.43 (2026-11-06) – LogBot und RIMPERIO werden eins
+
+- **Ein System statt zwei.** Der Log-Server LogBot ist in RIMPERIO aufgegangen; alles,
+  was LogBot kann, kann RIMPERIO. LogBot bleibt nutzbar, wird aber nicht weiterentwickelt.
+- **Fernwartung (RMM)** als eigener Bereich: Rechner, Befehle, Skript-Bibliothek, Checks,
+  Patches, Rechner-Alarme, Dashboard-Kacheln. Ein Gerät ist eine Zeile für Logs *und*
+  Fernwartung. Anmeldung der Agents über die vorhandenen Zugangsschlüssel/Einladungen.
+- **Meldungen** für Rechner (offline, Schwelle, Check, Updates) über Mail/Telegram/n8n.
+- **Sicherung** mit eigenem Bereich „Fernwartung (RMM)“.
+- **HTTPS gleich bei der Installation:** Assistent und Installer fragen die Domain ab,
+  direkt per `--domain`, `--tls`, `--email`. Hinweise nennen `sudo docker compose`.
+- **Aufgeräumtes Repository:** `server/` (Backend, Oberfläche, Syslog, Caddy, DB),
+  `agent/` (RMM-Agent, Installer, Log-Agents), `docs/`. Marke in Gold/Nachtblau.
+
+## v2026.10.18.22.00.00 (2026-10-18)
+
+- **Hochgeladenes Zertifikat wurde nicht genutzt.** „Zertifikat speichern“
+  meldete Erfolg, Caddy lieferte aber weiter das alte aus: Die neue Datei heißt
+  wieder `custom.crt`, die Konfiguration blieb gleich — und bei gleicher
+  Konfiguration überspringt Caddy das Neuladen. Caddy wird jetzt immer neu
+  geladen; ist der Modus „Eigenes Zertifikat“ aktiv, direkt nach dem Hochladen.
+- **Zertifikat und Key werden vor dem Speichern geprüft:** ungültig,
+  vertauscht/nicht zusammengehörig oder passwortgeschützt gibt eine klare
+  Fehlermeldung. Die Erfolgsmeldung nennt das Ablaufdatum.
+
+## v2026.10.11.21.00.00 (2026-10-11)
+
+- **„Auf Updates prüfen“ sah ein frisch veröffentlichtes Release nicht.** Die
+  Release-Liste lag 15 Minuten im Zwischenspeicher, der Knopf fragte nur den
+  Commit neu ab — beim Kanal „Stabil“ blieb der alte Stand stehen. Der Knopf holt
+  jetzt auch die Release-Liste frisch. Der automatische Beobachter (alle 120 s)
+  lässt sie bewusst im Zwischenspeicher, sonst wäre das GitHub-Limit für anonyme
+  Abfragen (60/h) allein durch ihn verbraucht; er sieht neue Releases also nach
+  spätestens 15 Minuten.
+
+## v2026.10.11.20.00.00 (2026-10-11)
+
+Die restlichen Funde aus der Code-Prüfung nach dem Ausfall vom 10.10. — alles
+dieselbe Fehlerklasse: Dinge, die still verloren gehen oder still wachsen.
+
+- **Windows-Agent verlor Ereignisse.** Er holte je Kanal die *neuesten* 100 und
+  filterte nach Zeit — kamen zwischen zwei Durchläufen mehr, waren die älteren
+  weg. Ein gescheitertes Senden verwarf das Paket. Jetzt liest er lückenlos ab
+  einer gemerkten Position je Kanal (RecordId, gespeichert in `positions.json`,
+  übersteht Neustarts), die erst nach dem erfolgreichen Senden vorrückt; wachsende
+  Pause nach Fehlern, `Retry-After` wird beachtet, dauerhaft abgelehnte Pakete
+  blockieren nichts. Zeitstempel und Event-ID gehen mit (Duplikat-Erkennung).
+  Auf einem Windows-Rechner getestet: 450 von 450 Ereignissen trotz simuliertem
+  Serverausfall, nichts doppelt. Die Aufgabenplanung beendete den Agent nach 365
+  Tagen und gab nach drei Abstürzen auf — beides behoben.
+- **Ingest-Limit pro Agent statt pro IP.** Hinter NAT teilten sich alle Agents ein
+  Limit und bekamen gemeinsam 429.
+- **Update-Skript:** kein Datenbank-Abzug mehr, wenn er nicht auf die Platte passt
+  (er hätte sie vollgeschrieben); alte Sicherungen werden auch nach Fehlschlägen
+  aufgeräumt — vorher häufte jeder gescheiterte Versuch einen vollen Abzug an.
+- **Aufbewahrung je Gerät** löscht häppchenweise statt mit einem riesigen DELETE.
+- **Abgewiesene Lieferungen** (zurückgezogener Schlüssel) schreiben höchstens alle
+  10 Minuten einen Tagebucheintrag statt alle 5 Sekunden.
+- **Syslog:** höchstens 5.000 UDP-Meldungen gleichzeitig in Arbeit (vorher ohne
+  Grenze, wenn die Datenbank langsam war); Geräte-Zwischenspeicher wird ausgedünnt.
+- **Zusatzdienste** (n8n, Open WebUI, Postfix, Portainer, Tugtainer) haben jetzt
+  auch eine Log-Obergrenze.
+
+> **Windows-Agents:** Installer einfach erneut ausführen. Beim ersten Start beginnt
+> jeder Kanal „ab jetzt“ — es gibt keine Flut alter Ereignisse.
+
+## v2026.10.11.00.15.00 (2026-10-11)
+
+- **Konsole: Rechtsklick bot nur „Kopieren“.** Das unsichtbare Eingabefeld wurde über
+  Vue unter den Mauszeiger geschoben — das kam erst nach dem Rechtsklick-Menü an,
+  der Browser sah nur Text. Jetzt wird es sofort direkt am Element verschoben (wie
+  xterm.js): über HTTP zeigt das Browsermenü „Einfügen“, über HTTPS fügt der
+  Rechtsklick direkt ein. Lehnt man die Zwischenablage-Freigabe ab, kommt danach das
+  Browsermenü statt nichts.
+
+## v2026.10.10.23.45.00 (2026-10-10)
+
+- **Konsole: Einfügen mit Strg+V und Rechtsklick.** Der Bildschirm war ein `div` —
+  dort löst der Browser weder bei Strg+V ein Einfügen aus noch bietet er im
+  Rechtsklick-Menü „Einfügen“ an. Die Tastatur läuft jetzt über ein unsichtbares
+  Eingabefeld (wie bei xterm.js). Rechtsklick fügt direkt ein wie in PuTTY; über
+  HTTP, wo der Browser die Zwischenablage nicht direkt herausgibt, erscheint das
+  normale Menü mit „Einfügen“. Dazu Umschalt+Einfg, Strg+Umschalt+C und
+  Handy-Tastaturen.
+- Hinweis unter der Konsole: LogBot-Updates nicht dort starten — das Update baut den
+  Container neu, über den die Konsole läuft.
+
+## v2026.10.10.23.30.00 (2026-10-10)
+
+- **Kanalauswahl verschwand beim zweiten Öffnen der Update-Seite.** Die Antwort
+  aus dem Zwischenspeicher der Release-Liste enthielt die drei Kanäle nicht — übrig
+  blieb nur „Übernehmen“, man kam nicht mehr von „Stabil“ weg. Behoben im Server;
+  die Oberfläche kennt die Kanäle zusätzlich selbst und hakt den gespeicherten an,
+  auch wenn GitHub gerade nicht antwortet.
+
+## v2026.10.10.23.00.00 (2026-10-10)
+
+Kleine Korrektur an der Update-Seite, gefunden beim ersten Test:
+
+- **„Entspricht GitHub“ stimmte nicht immer.** Beim Kanal „Stabil“ wird gegen das
+  neueste *Release* geprüft. Liegt auf `main` schon ein neuerer Stand ohne Release,
+  stand dort trotzdem „aktuell“ — und als Quelle `…@main`, obwohl gegen das
+  Release-Tag geprüft wurde. Jetzt steht dort „Geprüft gegen …@&lt;Tag&gt;“, und ein
+  Hinweis nennt den neueren Stand auf `main` samt Weg dorthin.
+- **Uhrzeiten passten scheinbar nicht zusammen.** Sicherungen heißen nach der
+  Serverzeit (meist UTC), „Update vom“ zeigte die Zeit des Browsers — zwei Stunden
+  auseinander. Die Sicherungsliste zeigt jetzt die Browserzeit (Name daneben),
+  die Zeilen im Update-Protokoll tragen ihre Zeitzone.
+
+## v2026.10.10.22.00.00 (2026-10-10)
+
+Ein Release aus einem echten Ausfall. Am 10.10. reagierte LogBot „nicht mehr“:
+Die Platte war zu 100 % voll, Postgres startete nicht mehr, und **seit dem 23.09.
+war kein einziger Log gespeichert worden — ohne dass es jemand gemerkt hat.**
+Die Oberfläche lud, `/api/health` meldete „healthy“. Ursache war eine
+Endlosschleife im Linux-Agent, die einen Proxmox-Host 14 Millionen Zeilen am Tag
+schicken ließ. Der rote Faden dieses Releases: **ein Log-Sammler darf nie still
+stehen bleiben — und wenn doch, muss er es laut sagen.**
+
+### Die Ursache: Wiederholschleifen
+
+- **Linux-Agent schickte bei jedem Fehler alles noch einmal.** Scheiterte ein
+  Paket mitten im Rückstand (Server kurz weg, „zu viele Anfragen“, ein abgelehntes
+  Paket), rückte die Position nicht vor — beim nächsten Durchlauf ging der ganze
+  Rückstand erneut raus, alle 5 s, für immer. Jetzt rückt die Position nach jedem
+  angekommenen Paket vor, Fehler führen zu wachsender Wartezeit (5 s … 5 min),
+  Rückstand wird gedrosselt nachgeholt, und ein dauerhaft abgelehntes Paket
+  blockiert nicht mehr alles dahinter.
+- **Der Agent schickt jetzt den echten Zeitstempel mit.** Der Server erkennt damit
+  doppelt gelieferte Einträge und verwirft sie, und nachgeholte Logs landen zur
+  richtigen Uhrzeit statt alle „jetzt“.
+- **Server lehnt keine ganzen Pakete mehr wegen Kleinigkeiten ab:** zu lange
+  Quellnamen werden gekürzt (vorher 422 für das ganze Paket), NUL-Zeichen
+  entfernt (vorher 500), große Lieferungen in Stücken gespeichert (vorher 500 ab
+  ~2.700 Einträgen). Gilt auch für ältere Agents, sofort.
+- **Windows-Agent:** mehrzeilige Meldungen gingen fast alle verloren, Umlaute
+  ließen den Server ganze Pakete ablehnen, und zwischen den Kanälen gingen
+  Ereignisse durch die Lücke.
+
+### Nie wieder unbemerkt
+
+- **Benachrichtigungen per Mail, Telegram oder Webhook (n8n)** — neue Seite
+  System → Benachrichtigungen. Gemeldet wird: Datenbank weg, Platte voll,
+  keine neuen Logs mehr, ein Gerät flutet, ein Gerät verstummt, neues Update.
+  Mit Entwarnung, sobald es wieder passt. **Funktioniert auch ohne Datenbank** —
+  die Einstellungen liegen zusätzlich als Datei auf dem Server.
+- **Ehrlicher Health-Check.** `/api/health` meldet jetzt `degraded` samt Grund,
+  wenn die Datenbank fehlt oder nichts mehr ankommt. Neu: `/api/health/ready`
+  für Uptime Kuma & Co. — 503, sobald LogBot nicht sammelt.
+- **Die alten Mail-Haken „Benachrichtigen bei …“ hatten nie eine Wirkung** (es gab
+  keinen Aufrufer). Ihre Einstellung wird übernommen.
+
+### Die Platte darf den Server nicht mehr umbringen
+
+- **Notreserve:** LogBot legt eine Platzhalter-Datei an (Standard 1 GB, höchstens
+  5 % der Platte) und gibt sie bei 97 % frei — dann hat Postgres Luft zum Weiterlaufen
+  und der Wächter zum Aufräumen. Vorher half nur Handarbeit per SSH.
+- **Annahme-Stopp ab 95 %:** Agents bekommen „später nochmal“ und puffern bei
+  sich, statt die Datenbank zu ersticken.
+- **Die eingestellte Aufbewahrung gilt jetzt immer** — stündlich. Bisher wurde sie
+  erst durchgesetzt, wenn die Platte schon zu 80 % voll war.
+- **INFO/DEBUG dürfen früher altern** als Warnungen und Fehler (Einstellungen →
+  Aufbewahrung). Gespeichert wird weiterhin alles.
+- **Plattenwächter kürzt sanfter:** Zwischen 80 und 88 % halbierte er jede Minute
+  weiter, bis nur noch 24 h übrig waren — auch wenn ganz andere Dateien die Platte
+  füllten.
+- **Docker-Protokolle haben eine Obergrenze** (5 × 10 MB je Container). Vorher wuchsen
+  sie ohne Grenze — 1,3 GB beim Ausfall.
+
+### Wiederholungen zusammenfassen statt wegwerfen
+
+- Dieselbe Meldung mehrfach innerhalb einer Minute wird **eine Zeile mit Anzahl**
+  („×5.000“ in der Logliste). Die Information bleibt vollständig, der Platz nicht.
+  Gilt für HTTPS-Agents und Syslog; die FRITZ!Box ist ausgenommen.
+
+### Updates: Konsole wie bei Proxmox
+
+- Die Update-Seite hat jetzt ein Terminal: die fertige Befehlszeile steht da,
+  **Enter** → Rückfrage `[J/n]` zur Sicherung → das Update läuft, und die Ausgabe
+  vom Server läuft live mit. Das Update-Protokoll beginnt pro Lauf neu (vorher
+  wuchs es endlos und die Live-Ansicht zeigte zuerst den alten Lauf).
+
+### Weitere Fehler aus der Code-Prüfung
+
+- Halb gebaute Indizes (abgebrochener Start) ließen jede Lieferung mit Zeitstempel
+  scheitern — werden jetzt erkannt und neu gebaut.
+- Mail-Benachrichtigungs-Schalter, Archivierungs-Verlauf und „Gerät stilllegen“
+  zeigten „gespeichert“, speicherten aber nichts.
+- Ein Syslog-Stapel scheiterte komplett an einer einzigen kaputten Meldung.
+- Der Live-Kanal ins Browserfenster konnte unbemerkt abreißen.
+- Ein Geräteschlüssel für das falsche Gerät bekam 500 statt 403.
+- Das Systemtagebuch wurde bei häufigen Neustarts nie aufgeräumt.
+
+> **Für bestehende Linux-Agents:** den Installations-Einzeiler einfach noch einmal
+> ausführen. Er ersetzt das Agent-Skript, behält die Position und startet neu.
+
+## v2026.10.08.22.00.00 (2026-10-08)
+
+**Was im Netz hängt, findet und bindet sich selbst ein.**
+
+- **Systeme im Netz** (*Überwachung → Systeme im Netz*). LogBot sucht das Netz
+  ab — eigene Subnetze, eingetragene Bereiche und **subnetzübergreifend über
+  Router** (SNMP: ARP-, Adress- und Routingtabelle). Jedes gefundene System
+  wird mit den Geräten abgeglichen, die schon liefern, und für den Rest sagt
+  LogBot, wie man es einbindet: HTTPS-Agent für Linux und Windows, Syslog für
+  Netzwerkgeräte, Drucker und NAS, der n8n-Sammler für die FRITZ!Box.
+  Smartphones werden als „nicht einbindbar“ erkannt. Gesucht wird automatisch
+  (einmal nach dem Start, danach täglich) oder auf Knopfdruck.
+- **Linux per SSH selbst einbinden.** Fingerabdruck bestätigen, Benutzer und
+  Passwort eingeben — den Rest macht der Server: verbinden (normaler Benutzer
+  mit sudo, nicht root), prüfen, Installer über dieselbe SSH-Verbindung
+  übertragen und ausführen, warten bis Logs kommen. Die Zugangsdaten gelten nur
+  für den einen Vorgang und werden danach verworfen; nichts davon landet in der
+  Datenbank oder im Tagebuch.
+- **Installer vom Server.** Der Einzeiler funktioniert auch ohne GitHub-Zugang:
+  erst GitHub, sonst dieser LogBot-Server.
+
+Nur Administratoren. Jeder Suchlauf und jedes Einbinden steht im Systemtagebuch
+(neuer Bereich „Netzwerksuche“). Im gehärteten Betrieb bleibt die Suche auf
+eingetragene Bereiche und Router beschränkt.
+
+---
+
+## v2026.09.23.10.00.00 (2026-09-23)
+
+Ein großes Release. Der rote Faden: **es soll auf diesem Server nichts mehr
+passieren, das hinterher niemand nachvollziehen kann** — und nichts mehr
+stillschweigend schiefgehen.
+
+### Sicherheit
+
+- **Agent-Schlüssel waren für jedes angemeldete Konto im Klartext lesbar.** Das
+  war eine echte Lücke: ein Konto mit reinen Leserechten auf die Logs kam an den
+  Generalschlüssel. Die Schlüsselverwaltung ist jetzt Administratoren
+  vorbehalten.
+- **Jedes Gerät bekommt einen eigenen Schlüssel.** Bisher lag auf jedem Rechner
+  derselbe. Wer einen aufmachte, hatte den Schlüssel für alle — und konnte im
+  Namen jedes beliebigen Geräts Logzeilen erfinden oder Geräte samt Logs
+  löschen. Die Agent-Installer holen sich beim Einrichten ihren eigenen.
+- **Kein Schlüssel liegt mehr im Klartext in der Datenbank.** Nur noch ein
+  SHA-256-Abdruck; angezeigt wird der Schlüssel genau einmal nach dem Erzeugen.
+  Bestehende Schlüssel funktionieren unverändert weiter und lassen sich mit
+  einem Klick überführen.
+- **Der Generalschlüssel bleibt** — für Sammler wie n8n und für den Notfall —,
+  ist aber eingrenzbar auf Absenderbereiche, mit Ablaufdatum versehbar, und
+  jede Benutzung wie jeder Fehlversuch steht im Systemtagebuch.
+- **Anmeldung über Microsoft 365** (OpenID Connect). Ohne Zusatzkosten: SAML für
+  eine eigene Anwendung verlangt bei Microsoft einen kostenpflichtigen
+  Entra-Plan, eine OIDC-App-Registrierung ist in jedem Tarif enthalten. Andere
+  Anbieter (Keycloak, Authentik, Google Workspace, Okta) gehen genauso.
+
+### Behoben
+
+- **Die Aufräum-Automatik versagte genau ab 95 % — also dann, wenn man sie
+  braucht.** Ursache: Sie rief bei 90 % `VACUUM FULL`. Das schreibt die Tabelle
+  komplett neu und braucht dafür noch einmal so viel freien Platz, wie sie groß
+  ist. Bei 90 % Belegung ist der nicht da; der Lauf brach ab oder trieb die
+  Belegung über 95 %, und ab dort half nur noch „alle Logs weg“. Dazu kam der
+  erste Blick auf die Platte erst fünf Minuten nach dem Start.
+
+  Der Plattenwächter ist neu geschrieben: sieht im Minutentakt nach und sofort
+  nach dem Start, rechnet wie `df` statt zu optimistisch, fängt ab 80 % an,
+  löscht in Häppchen statt in einer Riesentransaktion, und `VACUUM FULL` läuft
+  nur noch, wenn der Platz dafür wirklich reicht. **Ein automatisches „alles
+  weg“ gibt es nicht mehr:** die letzten 24 Stunden bleiben immer stehen.
+
+### Neu
+
+- **Systemtagebuch.** Jeder Eingriff steht dort: Update, Sicherung,
+  Aufräumlauf, Container-Aktion, Terminal-Sitzung, Anmeldung und abgewiesene
+  Anmeldung, geänderte Einstellung, erzeugter Schlüssel. Eigene Tabelle, damit
+  ein Aufräumlauf die eigene Spur nicht mitnimmt. Läuft live mit.
+- **Live-Ausgabe beim Update.** Ein Fortschrittsbalken sagt „43 %“ — er sagt
+  nicht, woran es hängt. Jetzt läuft mit, was das Wartungsskript auf dem Server
+  tatsächlich ausgibt.
+- **Container-Übersicht.** Für jeden Container steht da, *wie* er aktualisiert
+  wird: LogBot-eigen (aus dem Quellcode) oder fremdes Image. Die Prüfung fragt
+  die Registry direkt, ohne Zusatzdienst; eingespielt wird auf Klick.
+- **Konsole im Browser**, wie in Proxmox VE — eine echte Shell auf dem Server,
+  ab Werk verfügbar und lückenlos protokolliert.
+- **Lesbare Logs.** Der Anzeige-Parser wirkt jetzt auch in der Liste: statt der
+  Rohzeile ein Satz plus die wichtigsten Angaben als Abzeichen. Die Rohzeile
+  bleibt darunter stehen.
+- **Open WebUI als KI-Anbieter.** Mit einem lokalen Modell (Ollama) dahinter
+  verlässt bei der Auswertung keine Logzeile den Server.
+- **Speicherplatz-Seite** mit Belegung, Schwellen und einem Bericht darüber, was
+  beim Aufräumen getan wurde — und was bewusst nicht.
+- **Über LogBot & FAQ**: Herkunft, Lizenz, Verweise ins Repository, und wie man
+  prüft, dass hier wirklich das läuft, was auf GitHub steht.
+
+### Geändert
+
+- **Die Container heißen jetzt so, dass man ihnen ansieht, wem sie gehören.**
+  `logbot-app-*` wird aus diesem Quellcode gebaut (Update über System →
+  Updates), `logbot-ext-*` sind fremde Images wie PostgreSQL und Caddy (Update
+  über System → Container). Vorher hieß alles `logbot-…`, und damit sah es so
+  aus, als gehörte PostgreSQL zu LogBot. Alte Namen bleiben im Docker-Netz als
+  Alias erreichbar.
+- **Menüstruktur nach Fragen statt nach Technik** — fünf Bereiche, sauber
+  verschachtelt, jeder mit einer klaren Zuständigkeit.
+- Die Fußzeile sagt nicht mehr „All rights reserved“. Bei einer MIT-Lizenz sind
+  die Rechte eingeräumt, nicht vorbehalten.
+
+### Entfernt
+
+- **Watchtower.** Es hat Container eigenmächtig ausgetauscht — nachts, ohne
+  Ansage, hinterher schwer zuzuordnen. **Tugtainer** nimmt seinen Platz ein und
+  macht nur eines: nachsehen und melden. Der Docker-Socket ist dort nur lesend
+  eingehängt, es *kann* also gar nichts austauschen.
+
+---
+
+## v2026.09.15.20.30.00 (2026-09-15)
+
+Erstes Release seit `v2026.09.10.20.00.00`. Es enthält auch die Stände
+`2026.09.12.12.00.00` und `2026.09.15.20.00.00` (unten), die nicht einzeln
+veröffentlicht wurden.
+
+### Geändert
+
+- **Doku zum Kopieren gebaut.** In allen READMEs steht jeder Befehl in einem
+  eigenen Codeblock, die Erklärung als Text darüber. Der Kopier-Knopf nimmt damit
+  immer genau einen lauffähigen Befehl mit, ohne Kommentare. `.env`- und
+  rsyslog-Ausschnitte enthalten nur die einzutragenden Zeilen, die Liste der
+  Log-Endpunkte in der API-Doku ist eine Tabelle.
+- **Agents deinstallieren als Einzeiler.** Die Agents-README beginnt den Abschnitt
+  mit den fertigen Befehlen für Linux und Windows („komplett“ oder „nur hier“)
+  und einer Tabelle, was jeweils entfernt wird. Die Technik der Zuordnung auf dem
+  Server ist eingeklappt.
+
+### Aus 2026.09.12.12.00.00
+
+- **`--ref` im Installer:** `install.sh` holt ein bestimmtes Release, Tag oder
+  Commit, beim Installieren wie beim Aktualisieren. Vorher verwarf der Installer
+  den Schalter und aktualisierte trotzdem auf den neuesten Stand. Die Update-Seite
+  gibt genau diesen Einzeiler aus.
+- `install.sh` setzt `safe.directory` vor Git-Zugriffen. Sonst bricht `git pull`
+  als root mit „dubious ownership“ ab.
+- README und `docs/updates` mit allen Update-Einzeilern an einem Ort.
+
+## v2026.09.15.20.00.00 (2026-09-15)
+
+### Neu
+
+- **Setup-Assistent** für Linux: `curl -sSL …/setup.sh | sudo bash`. Ein Menü für Server
+  und Linux-Agent (installieren, aktualisieren, testen, deinstallieren, komplett
+  entfernen) plus Systemprüfung. Alle Optionen werden abgefragt, und vor dem Start
+  steht der passende direkte Einzeiler.
+- README: **Deinstallieren** als eigener Abschnitt, mit einer Tabelle, was bleibt und was
+  gelöscht wird, für Server, Linux- und Windows-Agent.
+- Linux-Agent: `--proto udp|tcp` für den Syslog-Modus.
+
+### Behoben
+
+- **Linux-Agent erschien als „Windows-Agent“ mit einer Docker-IP wie `172.18.0.3`.**
+  Die IP gehörte zu Caddy: Das Backend nahm die Adresse des Proxys statt der des
+  Geräts. Der Typ fiel mangels Angabe auf „Windows“ zurück. Der Server nimmt jetzt
+  die echte Absender-IP. Die Agents melden Geräteart und eigene IP selbst, das
+  funktioniert auch hinter NPM. Schon vorhandene falsche Karten korrigiert der
+  Server beim nächsten Eingang von selbst.
+
+### Sicherheit
+
+- Login- und Webhook-Rate-Limits zählten für alle Nutzer gemeinsam (alle kamen
+  „von Caddy“). Jetzt zählen sie pro Client.
+
+## v2026.09.09.22.00.00 (2026-09-09)
+
+### Neu
+
+- **Sicherung und Wiederherstellung** unter *System → Sicherung*. Sicherungen sind
+  ZIP-Dateien, granular nach sechs Bereichen (Einstellungen, Erscheinungsbild,
+  Benutzer, Geräte, Webhooks, Logdaten) — beim Sichern wie beim Zurückspielen.
+  Optional mit Passwort verschlüsselt (AES-256-GCM, PBKDF2). Das Manifest bleibt
+  dabei immer lesbar, damit die **Versionsprüfung vor** der Passwortabfrage läuft:
+  eine Sicherung, die neuer ist als der Server, wird abgewiesen. Herunterladen,
+  hochladen und auf einem anderen Server einspielen inbegriffen.
+- **Sicherungsfrage vor jedem Systemeingriff.** Update, Rückfall, Zurückspielen und
+  das Zu- oder Abschalten eines Zusatzdienstes laufen durch denselben Dialog:
+  vorher sichern — ja oder nein? Die Frage hängt am Endpunkt, nicht an der
+  Oberfläche: ohne beantwortete Entscheidung antwortet der Server mit HTTP 400.
+  Scheitert die Sicherung, läuft der Eingriff gar nicht erst an.
+- **Sofortmeldung bei neuem Stand.** Der Server sieht selbst alle zwei Minuten bei
+  GitHub nach und meldet einen neuen Stand per Server-Sent Events in jedes offene
+  Fenster — ohne Neuladen. Wer den Server aus dem Internet erreichbar hat, trägt
+  zusätzlich einen **GitHub-Webhook** ein (HMAC-signiert); dann kommt die Meldung
+  im Moment des Pushes.
+- **Release-Auswahl.** Drei Kanäle: *Stabil* (letztes Release), *Aktuell* (Kopf des
+  Zweiges) und *Festgelegt* (ein bestimmtes Release, Tag oder Commit). Das
+  Wartungsskript kennt dafür `--ref`.
+- **KI-Auswertung** unter *System → KI-Auswertung*, mit vier Wegen: aus (Vorgabe),
+  Claude direkt, ChatGPT direkt, n8n extern per Webhook oder n8n als Container
+  daneben. Vorher zeigt eine Vorschau genau, was den Server verlassen würde.
+  Standardmäßig dürfen nur Administratoren fragen.
+- **Zusatzdienste** unter *System → Zusatzdienste*: Portainer, Watchtower, n8n und
+  Postfix, je einzeln zuschaltbar (`deploy/optional.yml`, Compose-Profile). Die
+  Zugangsdaten sind dort für Administratoren jederzeit einsehbar — ein Passwort,
+  das man nur beim Installieren einmal sieht, ist zwei Wochen später verloren.
+- **Mailversand** unter *System → Mail*. Die gesamte Postfix-Konfiguration entsteht
+  im Browser; das Backend schreibt daraus `data/postfix/settings.env`. Wahlweise
+  über den mitgelieferten Container (mit Smarthost) oder direkt an einen
+  vorhandenen Mailserver. Mit Probemail und Benachrichtigungen je Ereignis.
+- **Terminal im Browser** unter *System → Terminal*: eine Root-Shell auf dem Server,
+  über WebSocket. Bewusst standardmäßig **aus** (`LOGBOT_WEBSHELL=true`), nur für
+  Administratoren, mit Sitzungsgrenze, Leerlauf-Abbruch und Protokollierung.
+- **Sprachumschaltung** (Deutsch / English) unten im Seitenmenü. Gilt sofort, wird
+  im Browser gemerkt. Fehlt eine Übersetzung, greift Deutsch.
+- **Anzeige-Parser für Rohzeilen** (`backend/app/logparse.py`): macht aus RFC 5424 und
+  3164, UniFi, Cisco IOS, `key=value` (Fortinet, Netfilter), JSON und journald eine
+  lesbare Zusammenfassung samt benannten Feldern und Abzeichen. Die Rohzeile bleibt
+  unverändert daneben stehen; die Datenbank wird nie angefasst.
+- **Eigene Schnittstelle für die App** unter `/api/app`: Blättern per Cursor statt
+  Seitenzahl, Nachlaufen per `since_id`, kompakte Antworten ohne Rohzeilen und
+  lesbar aufbereitete Logzeilen. `bootstrap` liefert alles für den Start in einem
+  Aufruf und meldet `api_level` samt `capabilities`.
+- **Systemprüfung vor der Installation** (`install/preflight.sh`): Architektur,
+  Kernel, RAM, Platte, Kerne, Docker, Ports, DNS, Uhrzeit — gerechnet gegen die
+  Auswahl an Zusatzdiensten. Dreistufige Antwort: passt / wird knapp / geht nicht.
+- **Feature-Auswahl im Installer**: `--with portainer,watchtower`, `--no-addons`,
+  `--skip-preflight`. Im manuellen Modus als Menü.
+- **Windows-Agent als Einzeiler**: `install-windows.ps1` nimmt jetzt Parameter
+  (`-Action`, `-Fqdn`, `-Token`, `-Mode`, `-Yes`, `-PurgeServer`) und läuft ohne
+  Menü durch.
+
+### Geändert
+
+- **Seitenmenü vollständig links.** Die Einstellungen haben ihre Unterpunkte jetzt
+  im linken Baum statt als Reiterleiste rechts im Inhalt — drei Ebenen: Bereich,
+  Eintrag, Unterpunkt. Alte Adressen wie `/settings/ldap` funktionieren weiter.
+- **Einklappen klappt wirklich ein.** Vorher blieben Text und Unterpunkte stehen,
+  weil nur einzelne Elemente ausgeblendet wurden; jetzt schaltet die Leiste auf
+  reine Icons um. Der Pfeil ist immer sichtbar und zeigt in die Richtung, in die
+  es geht.
+- **Repository aufgeräumt.** Compose-Varianten nach `deploy/`, der n8n-Ablauf nach
+  `n8n/telegram-chat-flow.json`, die Dokumentation nach `docs/`. Jedes Verzeichnis
+  hat eine eigene README; die Haupt-README beschreibt nur noch, was LogBot ist und
+  kann — ohne Version und ohne Changelog.
+- **Release-Verlauf aus der Haupt-README** hierher verschoben.
+- Das **LogBot-Zeichen** aus der Android-App ist jetzt Standard-Favicon und
+  Kopfbild der README.
+
+### Behoben
+
+- **Agent-Installer blieb an Rückfragen stehen.** `ask` wartete unbegrenzt — über
+  eine Pipe, per SSH ohne Terminal oder aus einem Automatismus heraus blieb das
+  Skript an der ersten Frage hängen. Jetzt: 60 s Zeitlimit
+  (`LOGBOT_ASK_TIMEOUT`), ohne Terminal wird gar nicht erst gefragt.
+- **Deinstallation des Agents hing.** `systemctl stop` bekommt jetzt 20 s, danach
+  wird der Dienst abgeschossen; der Aufruf an den Server hat ein Zeitlimit von
+  20 s statt gar keines. Beim Abmelden wird nur noch gefragt, was wirklich fehlt.
+- **Aufräumen auf dem Server traf womöglich den Falschen.** Der Agent merkt sich
+  jetzt die Gerätenummer, die der Server beim ersten Senden zurückmeldet
+  (`agent_id` in der Ingest-Antwort), und nennt sie beim Deinstallieren. Zusätzlich
+  räumt `all_for_hostname` alle weiteren Einträge desselben Hostnamens ab — nach
+  einem IP-Wechsel blieben sonst Karteileichen samt Logs liegen.
+- **Zurückspielen scheiterte an Zeitstempeln.** In JSON gibt es keinen
+  Datumstyp; der Treiber verlangte beim Einfügen aber echte `datetime`-Objekte.
+  Jeder Wert wird jetzt als Text übergeben und per doppeltem `CAST` von PostgreSQL
+  selbst umgewandelt. ID-Zähler werden nach dem Einspielen nachgezogen.
+
+---
+
+## v2026.08.14.14.00.00 (2026-08-14)
+- FIX: **Systemzustand zeigte die Datenbank rot, obwohl sie verbunden war.** Die vier Kacheln teilten sich eine Farbregel, die für Auslastung gedacht ist (ab 80 % rot) — die Datenbank-Kachel setzte bei „verbunden" aber 100 als vollen Balken. Reiner Anzeigefehler, der Zustand war immer korrekt. Jede Kachel bringt ihre Farbe jetzt selbst mit; die Datenbank steht auf grün/„Verbunden" bzw. rot/„Nicht erreichbar".
+
+## v2026.08.14.12.00.00 (2026-08-14)
+- **Systemcheck** unter *System → Systemzustand*: 24 Prüfungen in fünf Bereichen (Kern, Dienste, Sicherheit, Betrieb, Netz & Updates) auf einen Knopfdruck. Zu jedem Fund steht, was nicht geht, woran das gemessen wurde und was zu tun ist — angezeigt werden zuerst nur die Auffälligkeiten.
+- **Patchmanagement** unter *System → Updates*: vergleicht den installierten Stand mit GitHub, spielt das Update ein und kann auf eine vorherige Sicherung zurückfallen. Vor jedem Eingriff steht eine Rückfrage, die auf möglichen Datenverlust hinweist; die Datenbank lässt sich vorher sichern. Schlägt das Update fehl, fährt das System **selbsttätig** auf den alten Stand zurück. Als Kommandozeilen-Weg bleibt der Einzeiler `curl -sSL … | sudo bash -s -- update -y` — ein Update von Hand mit `docker compose build` ist nicht mehr nötig.
+- **Linkes Menü aufgeräumt**: sichtbar sind nur noch *Überwachung*, *Verwaltung* und *System*; die Unterpunkte klappen bei Bedarf auf.
+- **System entwirrt**: *Verzeichnis (LDAP)*, *Archivierung*, *Erscheinungsbild* und *Anmeldesicherheit* sind keine eigenen Menüpunkte mehr, sondern Reiter der Einstellungen. Alte Links wie `/settings/ldap` funktionieren weiter.
+- ENTFERNT: Impressum, Datenschutzerklärung und Cookie-Hinweis. LogBot ist ein internes Werkzeug, keine Website.
+
+## v2026.08.02.20.00.00 (2026-08-02)
+- FIX: **Backend startete nicht, alles antwortete mit HTTP 502** (Oberfläche, Login und Agenten-Ingest). `backend/app/branding.py` lag als Windows-1252 statt UTF-8 vor — ein einzelnes Byte statt „ü". Python liest Quelldateien immer als UTF-8 und brach beim Import ab. Datei zurück auf UTF-8 gebracht; alle übrigen Dateien wurden byteweise geprüft.
+
+## v2026.08.02.18.00.00 (2026-08-02)
+- **Anmeldung mit Passkey** (Windows Hello, Face ID, Fingerabdruck, Sicherheitsschlüssel). Einrichten unter *System → Anmeldesicherheit*, anmelden über den Knopf auf der Login-Seite. Der geheime Teil bleibt auf dem Gerät, die Signatur gilt nur für diese Adresse — eine nachgebaute Anmeldeseite bekommt nichts Verwertbares. Voraussetzung: HTTPS mit gültigem Zertifikat.
+- SICHERHEIT: **PostgreSQL war auf allen Netzwerkschnittstellen erreichbar** — der Port ist jetzt auf `127.0.0.1` beschränkt (`DB_BIND=0.0.0.0` hebt das bewusst wieder auf).
+- SICHERHEIT: Neues **`docker-compose.hardened.yml`** nimmt dem Backend die weitreichenden Container-Rechte (`privileged`, `pid: host`, `SYS_BOOT`). Sie existieren nur für den Neustart-Knopf und die DNS-Übernahme, heben aber die Trennung zwischen Container und Server praktisch auf. Start: `docker compose -f docker-compose.yml -f docker-compose.hardened.yml up -d`.
+- PERFORMANCE: Die Systemzustand-Seite zählt die Logzeilen nicht mehr einzeln durch, sondern nimmt die Schätzung der Datenbank.
+
+## v2026.08.02.16.00.00 (2026-08-02)
+- **Externe Datenbank:** LogBot kann die Daten auf einem eigenen Datenbankserver ablegen und selbst nur noch als Anwendung laufen. Konfiguration über `DATABASE_URL` (oder `DB_HOST`/`DB_PORT`) und `DB_SSLMODE` in der `.env`, Start mit `docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d`. Der mitgelieferte Postgres-Container bleibt dabei stehen, das Volume unangetastet — der Rückweg ist offen. Unter *Systemzustand* steht, welche Datenbank tatsächlich aktiv ist und ob die Verbindung verschlüsselt läuft.
+- **Anmeldung über LDAP / Active Directory** (optional, unter *System → Verzeichnis*): Schlägt die lokale Anmeldung fehl, wird zusätzlich das Verzeichnis gefragt — lokale Konten bleiben unberührt. Gruppen lassen sich auf Rollen abbilden, eine Pflichtgruppe kann den Zugang begrenzen, neue Benutzer werden auf Wunsch beim ersten Anmelden angelegt. Ein Testfeld spielt eine echte Anmeldung durch und zeigt Gruppen und Rolle.
+- **Archivierung alter Logs** (unter *System → Archivierung*): Logs ab einem einstellbaren Alter werden gepackt auf **SFTP, FTPS, FTP, SMB** oder in einen eingebundenen Ordner geschrieben — täglich zur festgelegten Stunde oder auf Knopfdruck, auf Wunsch mit anschließendem Löschen in der Datenbank. Mit Verbindungstest und Historie der letzten Läufe.
+
+## v2026.08.02.14.00.00 (2026-08-02)
+- **Oberfläche neu gestaltet.** Neues Design-System (Farb-Tokens, Karten, Knöpfe, Formularfelder, Abzeichen, Tabellen) — die Zustandsfarben leiten sich aus der Markenfarbe ab, eine im Branding geänderte Primärfarbe zieht überall mit. Dunkles Schema kontrastreicher, helles ruhiger.
+- **Seitenmenü** mit gruppierter Navigation (Überwachung / Verwaltung / System), eigenen Icons statt Emoji und klar erkennbarem aktivem Eintrag — auch im angedockten Zustand. Darüber eine Kopfleiste mit dem Titel der aktuellen Seite.
+- **Anmeldung** zweispaltig mit Markenseite; **Dashboard** mit Kennzahl-Kacheln, die in die passend gefilterte Log-Ansicht führen, plus Verteilung nach Schweregrad und aktivsten Quellen; **Geräte** als Karten mit Statuspunkt.
+- SICHERHEIT: **Branding-Endpunkte waren ohne Anmeldung beschreibbar** — inklusive `custom_css`, das jedem Besucher ausgeliefert wird. Jetzt nur noch für Admins. Ebenfalls behoben: Pfad-Ausbruch beim Asset-Abruf und Uploads ohne Größenlimit.
+- FIX: Zoom auf Mobilgeräten war gesperrt; weißes Aufblitzen beim Start; Tastatur-Fokus jetzt durchgängig sichtbar.
+- PERFORMANCE: Der globale CSS-Übergang galt für jedes Element im Dokument und bremste lange Loglisten — gilt jetzt nur noch für die Bausteine, die beim Theme-Wechsel wirklich umfärben.
+
+## v2026.07.31.23.30.00 (2026-07-31)
+- **FRITZ!Box-Logs anbindbar:** `POST /api/agents/ingest` nimmt jetzt Lieferungen von Sammlern (z. B. n8n) an — `ip_address`, `device_type` und pro Eintrag `timestamp`/`event_id`/`group`/`facility`. Das gemeldete Gerät erscheint mit eigener IP und eigenem Namen in der Geräteliste statt unter der IP des Sammlers. Paketgröße 50 → 1000.
+- **Keine doppelten Logs mehr:** Einträge mit eigenem Zeitstempel bekommen einen `dedup_key`; wiederholte Lieferungen derselben Ereignisse werden verworfen (`ON CONFLICT DO NOTHING`). Die Antwort meldet `accepted` und `duplicates`. Bestands-Datenbanken bekommen Spalte + Index beim Start automatisch.
+- **Einstufung von FRITZ!Box-Ereignissen** (`backend/app/fritzbox.py`): die Box liefert keinen Schweregrad — bekannte Ereignis-IDs werden über eine Tabelle eingestuft, unbekannte über Stichwörter. Die Dienstnamen (`fritzbox-net`, `-wlan`, `-sys`, `-auth`, `-audit`) zählen zu den vorhandenen Logtyp-Kategorien.
+- **UI:** Geräteart „FRITZ!Box" mit Klarnamen in Geräteliste, Geräte-Ansicht und Log-Filter.
+
+## v2026.07.31.23.00.00 (2026-07-31)
+- **Reverse Proxy:** Port 80 bleibt in jeder Konfiguration ein vollwertiger Zugang (kein Zwangs-Redirect mehr) – IP und FQDN funktionieren parallel auf 80 und 443. Konfiguration wird vor dem Anwenden geprüft, bei Fehler automatischer Rollback. Neu: selbstsigniertes HTTPS (interne CA), zusätzliche HTTPS-Adressen, „Zurück auf HTTP" und Notausstieg `CADDY_FORCE_HTTP=true`. FIX: manuelle Änderungen im Caddyfile-Editor wurden verworfen.
+- **Logs:** Filter nach **Logtypen** – Schweregrad-Gruppen, Kategorie (Auth, Kernel, Netzwerk, Firewall, Container, Cron, Mail, System, Audit), Syslog-Facility und Geräteart. Filter stehen in der URL und gelten auch für den Export.
+- **Log-Ansicht pro Gerät** unter `/devices/<hostname>` mit Steckbrief; erreichbar per Klick auf Agent-Karte, Dashboard- oder Listen-Hostname.
+- **UI:** Seitenmenü lässt sich zur Icon-Leiste einklappen (Zustand wird gemerkt); Hinweisbalken bei unverschlüsselter Verbindung.
+- **Installation:** `install.sh` als One-Liner (`curl … | sudo bash`) mit `install`/`update`/`uninstall`/`uninstall-purge`. FIX: bestehende `.env` wird nicht mehr überschrieben (das neue DB-Passwort passte nicht zum vorhandenen Postgres-Volume).
+- **Aufräumen:** `portainer-agent` ist nicht mehr Teil des Stacks (mountete den Docker-Socket = Root-Zugriff auf den Host).
+- FIX: CSV-/JSON-Export der Logs funktionierte nicht – der Endpoint `/api/logs/export` fehlte im Backend.
+
+## v2026.07.18.18.30.00 (2026-07-18)
+- FIX: **Linux-Installer ignorierte Tastatureingabe beim One-Liner.** Statt 5-s-Timeout pro Abfrage jetzt **ein** Countdown am Start: Taste drücken = manueller Modus (alle Werte werden blockierend abgefragt), sonst automatischer Ablauf. Details: [agents.md](agents.md).
+
+## v2026.07.18.16.00.00 (2026-07-18)
+- NEU: **Linux-Agent One-Liner-Installation** (`curl … | sudo bash`), teilautomatisch (5 s-Timeout je Abfrage), **Standard = HTTPS** (verschlüsselt + Token, DNS/FQDN, auch übers Internet). FQDN/Token via Parameter, Env-Variable oder Platzhalter. Alle Agent-Daten unter `/opt/logbot-agent/*`. Details: [agents/README.md](../../agent/logship/README.md).
+- FIX: Linux-Installer Deinstallation/Menü (fehlerhafte Umlaut-Ausgaben, kaputte awk-MAC-Regex); Uninstall räumt Syslog- **und** HTTPS-Modus auf.
+- BACKEND: Ingest setzt `device_type` dynamisch aus dem Agent-Token (`linux` → Linux-Agent). UI: Gerätetyp „Linux-Agent" ergänzt.
+
+## v2026.05.30.18.02.35 (2026-05-30)
+- UI: Benutzer-Bearbeiten-Modal scrollbar mit fixiertem Header & Footer (max. 90 % Viewport-Höhe) – verhindert dass MFA + App-QR den Bildschirm sprengen.
+
+## v2026.05.30.17.22.26 (2026-05-30)
+- NEU: MFA / 2FA via TOTP (Backend-Teil) – kompatibel mit allen gängigen Authenticator-Apps (Google Authenticator, Authy, 1Password, Aegis, Bitwarden, …)
+  - Endpoints `/api/auth/mfa/setup`, `/verify`, `/disable`, `/status`, `/backup-codes/regenerate`
+  - 10 Einmal-Backup-Codes (bcrypt-gehasht)
+  - Zwei-Stufen-Login: `/api/auth/login` liefert bei aktivem MFA ein `mfa_token`, `POST /api/auth/login/mfa` tauscht es gegen Access-Token
+  - Lockout: 10 Falschversuche → 15 Min Sperre
+  - Admin-Notfall-Reset: `POST /api/users/{id}/mfa/reset`
+  - Schema-Migrationen laufen automatisch beim Start
+
+## v2026.05.13.20.58.33 (2026-05-13)
+- NEU: MIT-Lizenz hinzugefügt
+- DOCS: GitHub Badges in README (Stars, Forks, Issues, letzter Commit, Release)
+
+## v2026.04.17.15.17.18 (2026-04-17)
+- FIX: QR-Code App-Login Timezone-Bug (Countdown zeigte sofort "Abgelaufen")
+- FIX: SITE_URL wird jetzt korrekt an Backend-Container weitergegeben (docker-compose)
+- UI: App-Login QR-Code in Benutzer-Edit-Modal integriert (statt eigenem Nav-Tab)
+- DOCS: SITE_URL in .env.example dokumentiert
+
+## v2026.03.31.17.26.46 (2026-03-31)
+- Version-Bump Settings-View + Backend-App-Version auf 2026.04.02.16.32.39.
+
+## v2026.03.31.10.48.35 (2026-03-31)
+- NEU: Agent-Decommission/Purge Endpoint + Installer-Option „Server + Logs entfernen“.
+- NEU: Installer-Hauptmenü (Installieren/Deinstallieren/Test) und FQDN-Check.
+- FIX: Umlaute/Encoding in README, Syslog-Server, Agents-UI.
+- UI: Delete-Prompt + Label „Löschen“ korrigiert.
+
+## v2026.03.30.10.40.54 (2026-03-19)
+- Admin-Button „System neu starten“ ergänzt (Backend führt Reboot über SysRq/nsenter/reboot/shutdown aus; Container pid:host/privileged).
+- Health-Uptime bleibt in der Health-Ansicht; System-Karte in den Einstellungen ohne Uptime.
+- Backend/Frontend-Versionen auf 2026.03.19.13.26.52 angehoben.
+
+## v2026.03.03.17.18.19 (2026-03-03)
+- Datenbank-Passwort im Einstellungsbereich (nur Admins) anzeigen/ausblenden/kopieren; neuer API-Endpoint `/api/settings/database`.
+
+## v2026.02.20 (2026-02-20)
+- NEU: Web-UI Seite „Agent Token“ zeigt/erneuert den HTTPS-Agent-Token und Kopierlink.
+- NEU: Backend erzeugt beim Start automatisch ein Default-Agent-Token (falls keins vorhanden).
+- FIX: Robustere Login-Fehlerbehandlung im Frontend (verhindert JSON-Parse-Fehler).
+
+## v2026.02.16 (2026-02-16)
+- FIX: Agent löschen schlug fehl (async SQLAlchemy + FK-Konflikt)
+- FIX: Health-Seite nicht erreichbar bei hoher DB-Last
+- PERFORMANCE: Syslog Server überarbeitet
+  - Agent-Cache im Speicher (vermeidet DB-Lookup pro Nachricht)
+  - Batch-Inserts via PostgreSQL COPY
+  - Gebündelte `last_seen` Updates (alle 2 s)
+  - Ergebnis: ~96 DB-Ops/s → ~2 DB-Ops/s
+- PERFORMANCE: Dashboard/Logs/Health `COUNT(*)` über Millionen Zeilen eliminiert
+  - Gesamtzahl via `pg_class.reltuples` (Schätzung)
+  - Unique Hosts aus `agents` statt `COUNT(DISTINCT)` über `logs`
+  - Level/Source-Statistiken nur für heute (nutzt timestamp-Index)
+- PERFORMANCE: Index `idx_logs_agent_id` ergänzt
+
+## v2026.01.30.17.30.00 (2026-01-30)
+- NEU: Whitelabel-System mit Dark/Light Mode
+- NEU: Branding-Einstellungen im Web-Interface
+- NEU: Logo- und Favicon-Upload
+- NEU: Custom CSS Support
+- NEU: Theme-Toggle Komponente
+
+## v2026.01.30.13.30.00 (2026-01-30)
+- UniFi Netconsole Parsing Fix (Hex-ID ≠ Hostname)
+- Öffentliche Webhook-Endpoints ohne Bearer Token
+- Verbessertes Health Monitoring
+- Settings-Verwaltung im Web-Interface
+- Log-Retention Funktion
+
+## v1.1.0
+- Webhook-Integration für n8n
+- PostgreSQL statt SQLite
+- Verbessertes Agent-Management
+
+## v1.0.0
+- Initiale Version
+- Basis Syslog-Empfang
+- Web-Interface
+

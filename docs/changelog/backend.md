@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.30.0 — STRATO HiDrive, Übertragung in Teilen, Zeitfenster
+
+### Added
+- **Backup-Orte `hidrive` und `webdav`** (`backupjobs.Store`): WebDAV über `httpx` (PROPFIND, MKCOL, PUT mit fester Länge, GET, DELETE, freier Platz per `quota-available-bytes`); HiDrive per WebDAV (`webdav.hidrive.strato.com`) oder SFTP (`sftp.hidrive.strato.com`), Pfade relativ zu `/users/<benutzer>`. S3-Vorlage `hidrive` (`s3.hidrive.strato.com`, `eu-central-1`, Pfad-Adressierung).
+- **Übertragung in Teilen** (HiDrive immer, WebDAV/SFTP mit `part_mb` oder Fenster): Datei unter `/backups/staging` bereitlegen, Teile `<name>.partNNN` parallel (`streams`, HiDrive 4) hochladen, je Teil zwei Wiederholungen; `get`/`delete` setzen Teile wieder zusammen bzw. entfernen sie (WebDAV und SFTP). Nur IPv4 für HiDrive, SFTP mit 32-MB-Fenster.
+- **Zeitfenster** (`options.window`, `window_start`, `window_end`): nach Fensterende kein neuer Teil, Lauf-Status **`paused`**; der Takt (`resume_paused`) setzt im nächsten Fenster fort. Drei Fenster ohne Fortschritt → Fehler. Kleine Dateien (ein Teil) gehen sofort (`small_now`). Je Ort eine Übertragung zur Zeit.
+- Agent-Uploads mit Teil-Übertragung antworten sofort, die Übertragung übernimmt der Takt.
+- Beim Start: Läufe mitten in einer Teil-Übertragung werden `paused` statt `error`.
+- Tests: `tests/test_hidrive.py` (eigener WebDAV-Server im Test, Fenster über Mitternacht, Fortsetzen, Pausieren).
+
+### Changed
+- `POST/PUT /api/backups/targets`: Arten `hidrive`, `webdav`; Optionen je Art (`TARGET_OPTIONS`); HiDrive-Benutzer muss klein geschrieben sein. `public_target` liefert `transfer` (Teilgröße, Verbindungen, Fenster).
+- Ein Auftrag startet nicht neu, solange sein letzter Lauf pausiert ist; Herunterladen/Prüfen nur für vollständige Läufe; Löschen eines pausierten Laufs bricht ab und räumt Teile und Zwischendatei weg.
+
 ## 0.29.2 — Logo für die Entra-Apps
 
 ### Added

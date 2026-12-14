@@ -12,14 +12,35 @@ Eingriffen steht weiter unter [Sicherung](README.md) und ist dort mit dabei.
 
 | Art | Wofür |
 |---|---|
-| **Ordner am RIMPERIO-Server** | Volume `backup_data` (`/backups/jobs/…`) oder ein eingebundener Pfad. Schnell, aber auf demselben Rechner – nur zusammen mit einem zweiten Ort sinnvoll |
 | **SMB-Freigabe** | NAS (Synology, QNAP, TrueNAS) oder Windows-Server. SMB2/3. Für ein verbundenes NAS lässt sich die Adresse übernehmen |
-| **SFTP** | jeder Linux-Server, viele NAS |
+| **STRATO HiDrive** | Cloud-Speicher in Deutschland, per WebDAV (jeder Tarif) oder SFTP (Protokoll-Paket). Überträgt in Teilen über mehrere Verbindungen, auf Wunsch nur nachts – siehe [STRATO HiDrive](hidrive.md) |
+| **Cloud-Speicher (S3)** | AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, STRATO HiDrive S3, MinIO |
+| **WebDAV** | Nextcloud, ownCloud, Synology WebDAV und andere |
+| **SFTP** | jeder Linux-Server, viele NAS, Hetzner Storage Box |
 | **FTPS / FTP** | wenn nichts anderes geht (FTP unverschlüsselt) |
+| **Ordner am RIMPERIO-Server** | nur noch Altbestand: lässt sich lesen und herunterladen, neue Sicherungen gehen an einen Ort außerhalb |
 
 Beim Speichern wird jeder Ort **geprüft**: Testdatei schreiben, zurücklesen, vergleichen, löschen.
 Zugangsdaten liegen in [Vaultwarden](../integrations/README.md#vaultwarden-zugangsdaten), sonst lokal
 verschlüsselt. Je Auftrag entsteht am Ort ein Unterordner `0007-<Name>/`.
+
+### Übertragung in Teilen und Zeitfenster
+
+Für Orte im Internet (HiDrive immer, WebDAV und SFTP auf Wunsch) geht eine große Sicherung **in
+Teilen** an den Ort (Vorgabe 256 MB je Teil, `<datei>.part001`, `.part002` …):
+
+* **mehrere Verbindungen gleichzeitig** (HiDrive: 4) – das gleicht die Latenz aus, eine einzelne
+  Verbindung schafft zu Cloud-Speichern oft nur einen Bruchteil der Leitung;
+* **Wiederholung je Teil** – ein kurzer Aussetzer kostet einen Teil, nicht den ganzen Lauf;
+* **Zeitfenster** (z. B. 22:00–06:00): nach Fensterende beginnt kein neuer Teil mehr. Der Lauf steht
+  dann auf **„pausiert – nächstes Fenster“** und macht im nächsten Fenster beim ersten fehlenden Teil
+  weiter – Schritt für Schritt, auch über mehrere Nächte. Bis dahin liegt die verschlüsselte Datei
+  unter `/backups/staging` auf dem RIMPERIO-Server bereit. Kleine Sicherungen (bis eine Teilgröße,
+  etwa NAS- und FRITZ!Box-Konfigurationen) gehen auf Wunsch sofort.
+* Solange ein Lauf noch übertragen wird, startet derselbe Auftrag nicht neu. Scheitert die Übertragung
+  in drei Fenstern nacheinander ohne jeden Fortschritt, ist der Lauf fehlgeschlagen.
+* Beim Zurückholen setzt RIMPERIO die Teile wieder zusammen und prüft die Prüfsumme. Von Hand:
+  `cat datei.rimpbak.part* > datei.rimpbak` (Linux) bzw. `copy /b datei.rimpbak.part001+datei.rimpbak.part002 datei.rimpbak` (Windows).
 
 **Synology als Ort:** *Systemsteuerung → Freigegebener Ordner* → z. B. `Backup` anlegen, einen eigenen
 Benutzer mit Lese-/Schreibrecht nur auf diesen Ordner, SMB (*Dateidienste*) an. In RIMPERIO:
@@ -97,6 +118,7 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | **Prüfen** | Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln, Archiv lesen (Einträge zählen) – ersetzt nichts |
 | **Zurückspielen …** | nur RIMPERIO-Sicherungen: entschlüsselt unter *Sicherung* bereitlegen, dort Bereiche wählen und zurückspielen |
 | **Löschen** | Datei am Ort löschen |
+| **Abbrechen** | nur pausierte Läufe: Übertragung abbrechen, schon übertragene Teile am Ort und die bereitgelegte Datei löschen |
 
 ## Meldungen
 
@@ -110,9 +132,10 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | GET | `/api/backups/overview` | Kennzahlen, Schlüssel, Arten |
 | GET/POST/PUT/DELETE | `/api/backups/targets[/{id}]` | Orte (`password` leer = unverändert) |
 | POST | `/api/backups/targets/{id}/test` | schreiben, lesen, löschen |
+| | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |
-| GET | `/api/backups/runs?job_id=` | Verlauf |
+| GET | `/api/backups/runs?job_id=` | Verlauf (Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total`) |
 | GET | `/api/backups/runs/{id}/download?decrypt=true` | Kopf `Authorization` oder `?token=` (Ticket `backup-download`) |
 | POST | `/api/backups/runs/{id}/verify` | Probe-Wiederherstellung |
 | POST | `/api/backups/runs/{id}/to-restore` | RIMPERIO-Sicherung unter *Sicherung* bereitlegen |
