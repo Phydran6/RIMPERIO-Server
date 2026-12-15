@@ -153,6 +153,12 @@ async def write_env_values(updates: Dict[str, str]) -> bool:
     Kommentare und Werte, die niemand hier kennt (eigene Anpassungen des
     Betreibers). Die duerfen nicht verschwinden, nur weil ein Profil dazukommt.
     """
+    for key, value in updates.items():
+        # Eine Zeile je Wert - ein Zeilenumbruch wuerde weitere Variablen in
+        # die .env schreiben (DB-Passwort, JWT_SECRET, Compose-Dateien ...).
+        if any(ch in f"{key}{value}" for ch in "\r\n\x00") or "=" in key or not key.strip():
+            raise ValueError(f"Ungültiger Wert für {key!r} in der .env.")
+
     raw = await hostexec.read_host_file(_env_path())
     if raw is None:
         return False

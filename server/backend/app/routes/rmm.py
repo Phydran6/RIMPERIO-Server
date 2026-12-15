@@ -18,6 +18,7 @@ Zwei Router:
 import asyncio
 import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
@@ -279,6 +280,25 @@ async def current_agent(authorization: str = Header(default=""),
     return agent
 
 
+# Abgewiesene Anmeldungen: hoechstens ein Tagebucheintrag je Absender und
+# Grund alle 10 Minuten. Der Weg ist ohne Anmeldung erreichbar - sonst liesse
+# sich das Systemtagebuch mit geratenen Schluesseln beliebig fuellen.
+_ENROLL_DENIED_EVERY = 600
+_enroll_denied: Dict[tuple, float] = {}
+
+
+def _enroll_denied_due(ip: str, reason: str) -> bool:
+    now = time.monotonic()
+    key = (ip, reason)
+    last = _enroll_denied.get(key)
+    if last is not None and now - last < _ENROLL_DENIED_EVERY:
+        return False
+    if len(_enroll_denied) > 10_000:
+        _enroll_denied.clear()
+    _enroll_denied[key] = now
+    return True
+
+
 @agent_router.post("/enroll")
 async def enroll(data: EnrollIn, request: Request, db: AsyncSession = Depends(get_db)) -> dict:
     """Erst-Anmeldung. Der Zugangsschlüssel (Generalschlüssel oder Einladung)
@@ -287,9 +307,10 @@ async def enroll(data: EnrollIn, request: Request, db: AsyncSession = Depends(ge
     ip = client_ip(request)
     key, reason = await tokens.resolve(db, data.enroll_secret, ip)
     if key is None or not tokens.may_enroll(key):
-        rmm.record("enroll.denied", f"RMM-Anmeldung von {data.hostname} abgelehnt: "
-                   f"{reason or 'Schlüssel darf keine Geräte anmelden.'}",
-                   actor=data.hostname, target=data.hostname, source_ip=ip)
+        why = reason or "Schlüssel darf keine Geräte anmelden."
+        if _enroll_denied_due(ip, why):
+            rmm.record("enroll.denied", f"RMM-Anmeldung von {data.hostname} abgelehnt: {why}",
+                       actor=data.hostname, target=data.hostname, source_ip=ip)
         raise HTTPException(status_code=401, detail="Zugangsschlüssel ungültig.")
     tokens.note_use(key, ip)
     if key.tenant_id is not None:

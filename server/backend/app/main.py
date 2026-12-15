@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.13.19.12.51
+# Version:     2026.12.15.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -854,7 +854,10 @@ async def ingest_logs(
         # Nach aussen immer dieselbe Antwort - von dort soll nicht erkennbar
         # sein, ob ein Schluessel unbekannt, abgelaufen oder nur aus dem
         # falschen Netz vorgelegt wurde. Der Grund steht im Systemtagebuch.
-        suppressed = _rejection_due(("rejected", source_ip, data.hostname, deny_reason))
+        # Ohne den Hostnamen im Schluessel: den waehlt der Absender selbst -
+        # mit wechselnden Namen haette jede abgewiesene Lieferung einen
+        # Tagebucheintrag geschrieben (bei 600/min je Schluesselkopf).
+        suppressed = _rejection_due(("rejected", source_ip, deny_reason))
         if suppressed is not None:
             await journal.record(
                 db, category="token", event="ingest.rejected", level="warning",

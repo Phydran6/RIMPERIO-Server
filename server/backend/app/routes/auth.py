@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.07.23.00.00
+# Version:     2026.12.15.23.30.00
 # Beschreibung: RIMPERIO - Auth API Endpoints + App-Login (QR-Code) + MFA-Login
 # ==============================================================================
 
@@ -16,7 +16,7 @@ from typing import Optional, Union
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 import qrcode
 
@@ -338,23 +338,28 @@ async def exchange_app_token(
     Tauscht einen App-Einmal-Token gegen einen vollwertigen JWT aus.
     Öffentlicher Endpoint – wird von der Android-App nach QR-Code-Scan aufgerufen.
     """
-    result = await db.execute(
-        select(AppLoginToken).where(
-            AppLoginToken.token == data.token,
-            AppLoginToken.used_at == None,  # noqa: E711
-            AppLoginToken.expires_at > datetime.utcnow(),
-        )
-    )
-    app_token = result.scalar_one_or_none()
-    if not app_token:
+    # In EINEM Schritt pruefen und verbrauchen: vorher lagen Lesen und
+    # Markieren auseinander - zwei gleichzeitige Aufrufe mit demselben
+    # (z. B. mitfotografierten) Code bekamen beide eine Sitzung.
+    now = datetime.utcnow()
+    user_id = (await db.execute(
+        update(AppLoginToken)
+        .where(AppLoginToken.token == data.token,
+               AppLoginToken.used_at == None,  # noqa: E711
+               AppLoginToken.expires_at > now)
+        .values(used_at=now)
+        .returning(AppLoginToken.user_id)
+        .execution_options(synchronize_session=False)
+    )).scalar_one_or_none()
+    if user_id is None:
+        await db.rollback()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token ungültig oder abgelaufen")
 
-    # Token sofort als benutzt markieren (verhindert Replay)
-    app_token.used_at = datetime.utcnow()
-
-    user = await db.get(User, app_token.user_id)
+    user = await db.get(User, user_id)
     if not user or not user.is_active:
-        await db.rollback()
+        # Verbraucht bleibt er trotzdem - ein Code fuer ein gesperrtes Konto
+        # soll nicht spaeter doch noch gelten.
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Benutzer nicht verfügbar")
 
     await db.commit()

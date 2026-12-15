@@ -1,8 +1,8 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.05.13.20.58.33
-     Beschreibung: RIMPERIO - Webhook-Verwaltung mit Theme-Support
+     Version:     2026.12.15.23.30.00
+     Beschreibung: RIMPERIO - Webhook-Verwaltung mit Theme-Support (Schlüssel nur für Admins)
      ============================================================================== -->
 
 <template>
@@ -61,7 +61,10 @@
         <!-- Webhook URL -->
         <div class="rounded p-3 mb-4" :style="codeBlockStyle">
           <label class="text-xs mb-1 block" :style="{ color: 'var(--color-text-muted)' }">Webhook URL (kein Login erforderlich)</label>
-          <div class="flex gap-2">
+          <p v-if="!webhook.token" class="text-sm" :style="{ color: 'var(--color-text-muted)' }">
+            Die Adresse samt Schlüssel sehen nur Administratoren – wer sie kennt, kommt ohne Anmeldung an die Logs.
+          </p>
+          <div v-else class="flex gap-2">
             <code class="flex-1 text-sm px-3 py-2 rounded font-mono overflow-x-auto" :style="{ backgroundColor: 'var(--color-surface)', color: 'var(--color-text-primary)' }">
               {{ getWebhookUrl(webhook) }}
             </code>
@@ -97,7 +100,7 @@
             {{ webhook.include_raw ? 'Mit Raw-Message' : 'Ohne Raw-Message' }}
           </div>
           <div class="flex gap-4">
-            <button @click="testWebhook(webhook)" class="hover:underline" :style="{ color: 'var(--color-success)' }">Testen</button>
+            <button v-if="webhook.token" @click="testWebhook(webhook)" class="hover:underline" :style="{ color: 'var(--color-success)' }">Testen</button>
             <template v-if="authStore.isAdmin">
               <button @click="regenerateToken(webhook)" class="hover:underline" :style="{ color: 'var(--color-warning)' }">Token erneuern</button>
               <button @click="editWebhook(webhook)" class="hover:underline" :style="{ color: 'var(--color-primary)' }">Bearbeiten</button>
