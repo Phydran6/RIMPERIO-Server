@@ -18,7 +18,7 @@ from unittest import mock
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app import dsmpackage, mail, sso, stacks
+from app import dsmpackage, mail, sso, stacks, tenancy
 from app.routes import settings as settings_routes
 from app.routes import webhooks as webhook_routes
 
@@ -144,6 +144,18 @@ class OneLineValues(unittest.TestCase):
             asyncio.run(stacks.write_env_values({"COMPOSE_PROFILES": "a\nJWT_SECRET=x"}))
         with self.assertRaises(ValueError):
             asyncio.run(stacks.write_env_values({"A=B": "x"}))
+
+
+class TenantPaths(unittest.TestCase):
+    def test_instance_wide_and_operator_paths_closed(self):
+        for method, path in (("PUT", "/api/rmm/vulns/config"), ("POST", "/api/backups/hidrive/setup"),
+                             ("POST", "/api/backups/cloud/start"), ("GET", "/api/backups/cloud/abc"),
+                             ("POST", "/api/backups/cloud/abc/finish"), ("DELETE", "/api/backups/cloud/abc")):
+            self.assertFalse(tenancy.tenant_path_allowed(path, method), (method, path))
+
+    def test_own_vulns_still_readable(self):
+        self.assertTrue(tenancy.tenant_path_allowed("/api/rmm/vulns", "GET"))
+        self.assertTrue(tenancy.tenant_path_allowed("/api/backups/targets", "GET"))
 
 
 class DsmSourceCache(unittest.TestCase):
