@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.33.0 (2026-12-15) – Ein Gerät auf beliebig viele Orte sichern
+
+- **Mehrere Orte je Gerät:** Beim Anlegen eines Backup-Auftrags unter *Wohin* beliebig viele Orte anhaken –
+  RIMPERIO legt je Ort einen Auftrag an (z. B. FRITZ!Box → NAS, → HiDrive, → S3). Jeder Ort mit eigenem Verlauf,
+  eigener Aufbewahrung und eigener Übertragung; fällt einer aus, laufen die anderen.
+- **Kopieren:** In der Auftragsliste legt *Kopieren* einen weiteren Auftrag mit gleicher Quelle und gleichem
+  Zeitplan für einen anderen Ort an. Auf der FRITZ!Box-Seite heißt der Knopf *Weiteres Ziel hinzufügen*.
+- **Gerät nur einmal fragen:** Mehrere Aufträge derselben FRITZ!Box bzw. desselben NAS (Konfiguration) holen
+  die Datei zur selben Uhrzeit nur einmal – bei der FRITZ!Box höchstens eine Bestätigung an der Box.
+- **Vor Updates alle Orte:** Vor einem FRITZ!OS- bzw. DSM-Update laufen alle Aufträge des Geräts, nicht nur der
+  erste; das Update geht weiter, sobald mindestens ein Ort die Sicherung hat.
+
 ## v0.32.1 (2026-12-15) – HiDrive: richtiger Menüweg in Meldungen und Handbuch
 
 - Fehlermeldungen und *Noch zu tun* des HiDrive-Assistenten nennen den echten Weg in der HiDrive-Oberfläche:

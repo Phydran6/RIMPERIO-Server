@@ -70,6 +70,7 @@
                   <button class="btn btn-primary btn-sm" :disabled="busy || j.running" @click="run(j)">{{ j.running ? 'läuft …' : 'Jetzt sichern' }}</button>
                   <router-link class="btn btn-ghost btn-sm" :to="{ path: '/backups/runs', query: { job: j.id } }">Verlauf</router-link>
                   <button class="btn btn-ghost btn-sm" @click="openForm(j)">Bearbeiten</button>
+                  <button v-if="!['nas_task', 'pve'].includes(j.kind)" class="btn btn-ghost btn-sm" title="Gleiche Quelle und gleicher Zeitplan, anderer Ort" @click="copyJob(j)">Kopieren</button>
                   <button class="btn btn-ghost btn-sm" @click="remove(j)">Entfernen</button>
                 </template>
               </td>
@@ -151,14 +152,24 @@
             <label class="is-wide">Speicher in Proxmox (leer = Standard des Hosts)<input v-model="form.source.storage" class="input" placeholder="local / pbs" /></label>
           </template>
 
-          <!-- Ziel -->
-          <label v-if="!['nas_task', 'pve'].includes(form.kind)" class="is-wide">Wohin
+          <!-- Ziel: beim Anlegen beliebig viele Orte (je Ort ein Auftrag) -->
+          <fieldset v-if="!form.id && !['nas_task', 'pve'].includes(form.kind) && usableTargets.length" class="is-wide bj-targets">
+            <legend>Wohin – ein oder mehrere Orte</legend>
+            <label v-for="t in usableTargets" :key="t.id" class="pol-check"><input v-model="form.target_ids" type="checkbox" :value="t.id" />
+              {{ t.name }} <span class="rmm-muted">– {{ t.kind_label }}</span>
+              <span v-if="usedFor(t.id)" class="badge badge-neutral" title="Für diese Quelle gibt es schon einen Auftrag auf diesem Ort">schon vorhanden</span></label>
+            <p class="rmm-muted">Mehrere Orte = ein Auftrag je Ort, mit gleicher Quelle und gleichem Zeitplan. Jeder Ort hat seinen
+              eigenen Verlauf und seine eigene Aufbewahrung; ist ein Ort einmal nicht erreichbar, laufen die anderen trotzdem.
+              Geräte wie die FRITZ!Box oder das NAS werden dabei zur selben Uhrzeit nur einmal abgefragt.</p>
+          </fieldset>
+          <label v-else-if="!['nas_task', 'pve'].includes(form.kind)" class="is-wide">Wohin
             <select v-model.number="form.target_id" class="select">
               <option :value="null">— Ort wählen —</option>
               <option v-for="t in usableTargets" :key="t.id" :value="t.id">{{ t.name }} – {{ t.kind_label }}</option>
             </select>
             <span v-if="!usableTargets.length" class="rmm-note is-error">Kein Ort vorhanden. Bitte zuerst unter
-              <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</span></label>
+              <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</span>
+            <span v-if="form.id" class="rmm-muted">Weitere Orte für dieselbe Quelle: in der Liste „Kopieren“.</span></label>
           <template v-if="!['nas_task', 'pve'].includes(form.kind)">
             <label class="pol-check"><input v-model="form.encrypt" type="checkbox" :disabled="needsEncrypt && form.encrypt" /> verschlüsseln (empfohlen)</label>
             <span v-if="needsEncrypt" class="rmm-note is-wide">Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.</span>
@@ -302,7 +313,7 @@ function taskName() {
 
 function blank(kind = 'rimperio') {
   return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null },
-    target_id: usableTargets.value[0]?.id ?? null, encrypt: true, own_key: false,
+    target_id: usableTargets.value[0]?.id ?? null, target_ids: [], encrypt: true, own_key: false,
     schedule: { type: 'daily', time: '02:30', days: [6], every_hours: 6, tz: 'Europe/Berlin' },
     keep_last: 14, keep_days: 0, max_age_hours: 0, enabled: true, note: '' }
 }
@@ -320,17 +331,46 @@ async function openForm(j, preset) {
     if (preset?.agent) form.value.source.agent_uid = String(preset.agent)
     if (preset?.task) { form.value.source.task_id = isNaN(Number(preset.task)) ? preset.task : Number(preset.task); form.value.source.task_name = preset.task_name || '' }
     if (['nas_config', 'fritz_config'].includes(preset?.kind)) form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '02:00' }
+    // Vorschlag: der erste Ort, auf den diese Quelle noch nicht gesichert wird
+    const free = usableTargets.value.find(t => !usedFor(t.id))
+    form.value.target_ids = free ? [free.id] : []
   }
   pathsText.value = (form.value.source.paths || []).join('\n')
   excludesText.value = (form.value.source.excludes || []).join('\n')
   guestKey.value = form.value.source.vmid ? `${form.value.source.node}|${form.value.source.vmid}|${form.value.source.guest_type || 'qemu'}` : ''
   await loadTasks()
 }
+// Gleiche Quelle wie die Formular-Quelle (fuer „schon vorhanden“ und den Vorschlag)
+function sameSource(j, f) {
+  if (!f || j.kind !== f.kind) return false
+  const a = j.source || {}; const b = f.source || {}
+  if (f.kind === 'fritz_config') return a.fritz_id === b.fritz_id
+  if (f.kind === 'nas_config') return a.nas_id === b.nas_id
+  if (f.kind === 'files') return a.agent_uid === b.agent_uid && (a.paths || []).join('|') === (b.paths || []).join('|')
+  return f.kind === 'rimperio'
+}
+function usedFor(targetId) {
+  return jobs.value.some(j => j.target_id === targetId && sameSource(j, form.value))
+}
+async function copyJob(j) {
+  await openForm(j)
+  const f = form.value
+  delete f.id
+  f.name = j.name.replace(/\s+→\s+[^→]+$/, '')
+  f.last_run = null
+  f.own_key = false
+  const free = usableTargets.value.find(t => !usedFor(t.id))
+  f.target_ids = free ? [free.id] : []
+}
 async function save() {
   formError.value = ''
   const f = form.value
   const body = { ...f, name: (f.name || '').trim() || suggestName.value, source: { ...f.source } }
   delete body.id; delete body.target; delete body.last_run; delete body.running
+  if (!f.id && !['nas_task', 'pve'].includes(f.kind)) {
+    body.target_ids = (f.target_ids || []).filter(id => usableTargets.value.some(t => t.id === id))
+    body.target_id = body.target_ids[0] ?? null
+  } else delete body.target_ids
   if (f.kind === 'files') {
     body.source.paths = pathsText.value.split('\n').map(s => s.trim()).filter(Boolean)
     body.source.excludes = excludesText.value.split('\n').map(s => s.trim()).filter(Boolean)
@@ -353,9 +393,9 @@ async function save() {
   }
   busy.value = true
   try {
-    await auth.api(f.id ? `/api/backups/jobs/${f.id}` : '/api/backups/jobs', { method: f.id ? 'PUT' : 'POST', body })
+    const res = await auth.api(f.id ? `/api/backups/jobs/${f.id}` : '/api/backups/jobs', { method: f.id ? 'PUT' : 'POST', body })
     form.value = null
-    notice.value = 'Gespeichert.'
+    notice.value = Array.isArray(res) ? `${res.length} Aufträge angelegt – je Ort einer: ${res.map(r => r.name).join(', ')}.` : 'Gespeichert.'
     await load()
   } catch (e) { formError.value = e.message } finally { busy.value = false }
 }
@@ -389,6 +429,9 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 .bj-src { max-width: 22rem; overflow-wrap: anywhere; }
 .bj-err { color: var(--color-danger); max-width: 18rem; overflow-wrap: anywhere; }
 .bj-confirm { color: var(--color-warning); font-weight: 600; max-width: 18rem; overflow-wrap: anywhere; }
+.bj-targets { display: flex; flex-direction: column; gap: .35rem; border: 1px solid var(--color-border); border-radius: 8px; padding: .75rem; }
+.bj-targets legend { padding: 0 .35rem; font-size: .8rem; color: var(--color-text-muted); }
+.bj-targets p { margin: .25rem 0 0; font-size: .8rem; }
 .bj-scopes, .bj-days { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
 td .badge + .badge { margin-left: .25rem; }
 </style>

@@ -62,6 +62,29 @@ Europe/Berlin). **Aufbewahrung:** die letzten *n*, optional „aber mindestens *
 werden am Ort gelöscht. **Überfällig:** ohne erfolgreichen Lauf seit dem 2,5-Fachen des Takts (täglich:
 30 h, wöchentlich: 8 Tage) oder der eingestellten Stundenzahl gibt es eine Meldung.
 
+### Ein Gerät auf mehrere Orte sichern
+
+Ein Gerät (FRITZ!Box, NAS, Rechner, RIMPERIO selbst) lässt sich auf **beliebig viele Orte** sichern –
+z. B. die FRITZ!Box aufs NAS, zu STRATO HiDrive und in einen S3-Speicher:
+
+1. *Auftrag anlegen* (oder auf der Geräteseite *Backup-Auftrag anlegen* bzw. *Weiteres Ziel hinzufügen*).
+2. Unter **Wohin** alle gewünschten Orte anhaken. Orte, auf die diese Quelle schon gesichert wird, tragen
+   „schon vorhanden“; vorgeschlagen ist der erste noch freie.
+3. *Speichern* – RIMPERIO legt **je Ort einen Auftrag** an („FRITZ!Box – Konfiguration → HiDrive“ …).
+
+Für einen weiteren Ort zu einem vorhandenen Auftrag: in der Liste **Kopieren** – gleiche Quelle, gleicher
+Zeitplan, anderer Ort.
+
+Warum je Ort ein eigener Auftrag: Jeder Ort hat seinen eigenen Verlauf, seine eigene Aufbewahrung und
+seine eigene Übertragung. Ist ein Ort nicht erreichbar oder wartet HiDrive aufs Nachtfenster, laufen die
+anderen trotzdem fertig.
+
+**Das Gerät wird trotzdem nur einmal gefragt:** Laufen mehrere Aufträge derselben FRITZ!Box bzw.
+desselben NAS (Konfiguration) nach Zeitplan, holt RIMPERIO die Datei nur einmal und legt sie an allen
+Orten ab – bei der FRITZ!Box also höchstens eine Bestätigung an der Box. Abfragen werden 15 Minuten lang
+übernommen; *Jetzt sichern* holt immer frisch. **Vor einem FRITZ!OS- bzw. DSM-Update** laufen alle
+Aufträge des Geräts nacheinander; das Update geht weiter, sobald mindestens ein Ort die Sicherung hat.
+
 ### Rechner-Sicherungen im Detail
 
 1. RIMPERIO legt den Lauf mit einem **Einmal-Schlüssel** an und schickt dem Agent ein kurzes Skript.
@@ -135,6 +158,7 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | POST | `/api/backups/hidrive/setup` | HiDrive-Assistent: `username`, `password` (leer + `target_id` = hinterlegtes), `name`, `path`, `options` – probiert WebDAV und SFTP, legt den Ordner an, testet und speichert den Ort nur, wenn ein Weg geht; Antwort mit `steps`, `protocol` bzw. `todo` |
 | | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
+| POST | `/api/backups/jobs` mit `target_ids: [1, 2, 3]` | ein Auftrag je Ort (Name „… → Ort“), Antwort ist dann eine Liste |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |
 | GET | `/api/backups/runs?job_id=` | Verlauf (Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total`) |
 | GET | `/api/backups/runs/{id}/download?decrypt=true` | Kopf `Authorization` oder `?token=` (Ticket `backup-download`) |

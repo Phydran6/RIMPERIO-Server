@@ -63,8 +63,12 @@ Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
 - **Sofort:** *Sicherung → Jetzt sichern und herunterladen* – dieselbe `.export`-Datei wie *System → Sicherung*
   an der Box (TR-064 `DeviceConfig#X_AVM-DE_GetConfigFile`).
 - **Regelmäßig:** *Backup → Aufträge → Neu → FRITZ!Box-Konfiguration* (oder *Sicherung → Backup-Auftrag anlegen*):
-  Zeitplan, Ort außerhalb von RIMPERIO (NAS, SFTP, S3), Aufbewahrung, Verschlüsselung wie jeder Backup-Auftrag.
-  Vor einem FRITZ!OS-Update aus RIMPERIO läuft er automatisch.
+  Zeitplan, Ort außerhalb von RIMPERIO (NAS, SFTP, HiDrive, S3), Aufbewahrung, Verschlüsselung wie jeder
+  Backup-Auftrag. Vor einem FRITZ!OS-Update aus RIMPERIO läuft er automatisch.
+- **Auf mehrere Orte:** unter *Wohin* mehrere Orte anhaken oder *Sicherung → Weiteres Ziel hinzufügen* – je Ort
+  ein Auftrag. Zur selben Uhrzeit holt RIMPERIO die Datei nur **einmal** von der Box (also höchstens eine
+  Bestätigung) und legt sie an allen Orten ab; vor einem FRITZ!OS-Update laufen alle. Siehe
+  [Ein Gerät auf mehrere Orte sichern](../backup/jobs.md#ein-gerät-auf-mehrere-orte-sichern).
 - **Bestätigung an der Box:** Neuere FRITZ!OS verlangen für die Sicherung eine zusätzliche Bestätigung
   (TR-064 `X_AVM-DE_Auth`, Fehler 866). RIMPERIO fragt sie an und wartet bis zu 2 Minuten; der Hinweis steht am
   laufenden Auftrag (App und Oberfläche), dazu kommt die Meldung *FRITZ!Box: Bestätigung an der Box nötig*:

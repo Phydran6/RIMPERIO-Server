@@ -67,6 +67,9 @@ class JobIn(BaseModel):
     kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config)$")
     source: Dict[str, Any] = Field(default_factory=dict)
     target_id: Optional[int] = None
+    target_ids: List[int] = Field(default_factory=list, description=(
+        "Nur beim Anlegen: mehrere Orte = ein Auftrag je Ort (gleiche Quelle, gleicher Zeitplan). "
+        "Ein Gerät lässt sich so auf beliebig viele Orte sichern."))
     encrypt: bool = True
     own_key: bool = Field(default=False, description="Eigenen Schlüssel statt des Standard-Backup-Schlüssels")
     schedule: Dict[str, Any] = Field(default_factory=lambda: {"type": "daily", "time": "02:30", "tz": "Europe/Berlin"})
@@ -405,19 +408,39 @@ async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn) -> None:
 
 
 @router.post("/jobs", status_code=201)
-async def create_job(data: JobIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
-    await _validate_job(db, data)
-    job = BackupJob(created_by=user.username)
-    db.add(job)
-    try:
-        await _apply_job(db, job, data)
-    except vault.VaultError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+async def create_job(data: JobIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> Any:
+    """Auftrag anlegen. Mit ``target_ids`` (mehr als ein Ort) entsteht je Ort ein eigener Auftrag –
+    Antwort ist dann eine Liste."""
+    ids = list(dict.fromkeys(i for i in data.target_ids if i)) or ([data.target_id] if data.target_id else [])
+    if len(ids) <= 1:
+        return (await _create_jobs(db, [data.model_copy(update={"target_id": ids[0] if ids else data.target_id})], user))[0]
+    names = {}
+    for tid in ids:
+        t = await db.get(BackupTarget, tid)
+        names[tid] = t.name if t is not None else str(tid)
+    base = data.name.strip()
+    variants = [data.model_copy(update={"target_id": tid, "name": f"{base} → {names[tid]}"[:128]}) for tid in ids]
+    return await _create_jobs(db, variants, user)
+
+
+async def _create_jobs(db: AsyncSession, variants: List[JobIn], user: User) -> List[dict]:
+    for v in variants:                                   # erst alles pruefen, dann anlegen
+        await _validate_job(db, v)
+    created = []
+    for v in variants:
+        job = BackupJob(created_by=user.username)
+        db.add(job)
+        try:
+            await _apply_job(db, job, v)
+        except vault.VaultError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        created.append(job)
     await db.commit()
-    await db.refresh(job)
-    journal.fire(category="backup", event="backup.job.created", actor=user.username,
-                 message=f"Backup-Auftrag „{job.name}“ ({bj.KINDS.get(job.kind)}) angelegt.")
-    return (await _jobs_out(db, [job]))[0]
+    for job in created:
+        await db.refresh(job)
+        journal.fire(category="backup", event="backup.job.created", actor=user.username,
+                     message=f"Backup-Auftrag „{job.name}“ ({bj.KINDS.get(job.kind)}) angelegt.")
+    return await _jobs_out(db, created)
 
 
 @router.put("/jobs/{job_id}")
