@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.31.1 (2026-12-15) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump fastapi from 0.167.0 to 0.168.0 in /server/backend in the python group across 1 directory (#94)
+- Sicherheit: Bump postcss from 8.5.34 to 8.5.35 in /server/frontend in the frontend group (#93)
+
 ## v0.31.0 (2026-12-15) – HiDrive-Assistent: nur Benutzer und Passwort
 
 - **STRATO HiDrive einrichten ohne Handarbeit:** Benutzer und Passwort eingeben, *Automatisch einrichten* drücken.
