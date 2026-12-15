@@ -1,9 +1,9 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.08.22.35.00
+     Version:     2026.12.15.21.00.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - FRITZ!Box: Konfigurationssicherung (.export) -
+     Beschreibung: RIMPERIO - FRITZ!Box: Konfigurationssicherung (.export) - auf beliebig viele Orte,
                    sofort herunterladen, als Backup-Auftrag mit Zeitplan,
                    Kennwort, Wiederherstellen
      ============================================================================== -->
@@ -32,11 +32,12 @@
     <section class="card">
       <div class="card-header fz-head">
         <h2 class="card-title">Regelmäßig sichern</h2>
-        <router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :to="{ path: '/backups/jobs', query: { new: 'fritz_config', fritz: box.id } }">Backup-Auftrag anlegen</router-link>
+        <router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :to="{ path: '/backups/jobs', query: { new: 'fritz_config', fritz: box.id } }">{{ data.jobs.length ? 'Weiteres Ziel hinzufügen' : 'Backup-Auftrag anlegen' }}</router-link>
       </div>
       <div class="card-body text-sm">
         <p v-if="!data.jobs.length" class="rmm-muted">Noch kein Auftrag. Ein Backup-Auftrag sichert nach Zeitplan an einen Ort außerhalb von RIMPERIO
-          (NAS, SFTP, S3), behält die letzten Stände und läuft automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.</p>
+          (NAS, SFTP, HiDrive, S3), behält die letzten Stände und läuft automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.
+          Beliebig viele Orte möglich – je Ort ein Auftrag; die Box wird zur selben Uhrzeit trotzdem nur einmal abgefragt.</p>
         <ul v-else class="fz-list">
           <li v-for="j in data.jobs" :key="j.id">
             <span class="badge" :class="j.last_status === 'done' ? 'badge-success' : (j.last_status === 'error' ? 'badge-danger' : 'badge-neutral')">{{ STATUS[j.last_status] || 'noch nie' }}</span>

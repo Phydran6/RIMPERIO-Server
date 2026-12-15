@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.33.0 — Ein Gerät auf mehrere Orte
+
+### Added
+- `POST /api/backups/jobs` mit `target_ids`: ein Auftrag je Ort (Name „… → Ort“), Antwort als Liste; erst alle prüfen, dann anlegen.
+- Gemeinsame Abfrage je Gerät (`source_key`, `_from_source`): FRITZ!Box- und NAS-Konfiguration werden je Gerät nur von einem Lauf zur Zeit geholt; Läufe nach Zeitplan übernehmen eine Abfrage der letzten 15 Minuten (`SOURCE_REUSE_SECONDS`), „Jetzt sichern“ holt frisch.
+- Tests: `tests/test_backup_multi.py`.
+
+### Changed
+- `run_fritz_config_before_update` / `run_nas_config_before_update` (`_run_before_update`): alle aktiven Aufträge des Geräts nacheinander; Fehler nur, wenn keiner geklappt hat.
+
 ## 0.32.1 — HiDrive: Menüweg in den Meldungen
 
 ### Changed

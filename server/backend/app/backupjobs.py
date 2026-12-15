@@ -66,7 +66,7 @@ import struct
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
 
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1594,6 +1594,82 @@ async def _run_rimperio(db: AsyncSession, job: BackupJob, run: BackupRun) -> Non
 
 
 # --- NAS-Konfiguration ------------------------------------------------------
+# =============================================================================
+# Ein Geraet, mehrere Auftraege (z. B. FRITZ!Box auf NAS, HiDrive und S3)
+# =============================================================================
+# Je Geraet holt immer nur ein Auftrag zur Zeit die Daten - die Box bzw. das NAS
+# wird nicht von mehreren Laeufen gleichzeitig angesprochen. Laeufe nach Zeitplan
+# (und vor Updates) uebernehmen eine Abfrage, die hoechstens SOURCE_REUSE_SECONDS
+# alt ist: drei Ziele zur selben Uhrzeit = eine Abfrage (bei der FRITZ!Box
+# hoechstens eine Bestaetigung an der Box), drei Ablagen. "Jetzt sichern" holt
+# immer frisch.
+SOURCE_REUSE_SECONDS = 900
+_source_locks: Dict[str, asyncio.Lock] = {}
+_source_cache: Dict[str, Tuple[datetime, Any]] = {}
+
+
+def source_key(job: BackupJob) -> Optional[str]:
+    """Welches Geraet ein Auftrag abfragt (None = keine gemeinsame Abfrage)."""
+    src = job.source or {}
+    if job.kind == "fritz_config" and src.get("fritz_id"):
+        return f"fritz:{src['fritz_id']}"
+    if job.kind == "nas_config" and src.get("nas_id"):
+        return f"nas:{src['nas_id']}"
+    return None
+
+
+async def _from_source(job: BackupJob, run: BackupRun, fetch) -> Any:
+    """fetch() einmal je Geraet zur Zeit; frische Ergebnisse anderer Auftraege uebernehmen."""
+    key = source_key(job)
+    if key is None:
+        return await fetch()
+    async with _source_locks.setdefault(key, asyncio.Lock()):
+        now = datetime.utcnow()
+        for k in [k for k, (at, _) in _source_cache.items() if (now - at).total_seconds() > SOURCE_REUSE_SECONDS]:
+            _source_cache.pop(k, None)
+        hit = _source_cache.get(key)
+        if hit is not None and run.trigger != "manual":
+            age = max(1, int((now - hit[0]).total_seconds() // 60))
+            _log(run, f"Dieselbe Abfrage wie ein anderer Auftrag für dieses Gerät vor {age} min – übernommen "
+                      "(das Gerät wird nur einmal abgefragt).")
+            return hit[1]
+        data = await fetch()
+        _source_cache[key] = (datetime.utcnow(), data)
+        return data
+
+
+async def _run_before_update(db: AsyncSession, kind: str, field: str, dev_id: int, why: str) -> Optional[str]:
+    """Vor einem Update: alle aktiven Auftraege des Geraets nacheinander laufen lassen.
+    Ergebnis: die Orte der erfolgreichen Laeufe; Fehler nur, wenn keiner geklappt hat."""
+    jobs = (await db.execute(select(BackupJob).where(BackupJob.kind == kind, BackupJob.enabled.is_(True))
+                             .order_by(BackupJob.id))).scalars().all()
+    jobs = [j for j in jobs if (j.source or {}).get(field) == dev_id and j.target_id]
+    if not jobs:
+        return None
+    done: List[str] = []
+    errors: List[str] = []
+    for job in jobs:
+        try:
+            run_id = await start(job.id, why, trigger="schedule")
+        except BackupError as exc:                                  # laeuft gerade / pausiert
+            errors.append(f"{job.name}: {exc}")
+            continue
+        task = _active.get(job.id)
+        if task:
+            await asyncio.wait_for(task, timeout=600)
+        run = await db.get(BackupRun, run_id)
+        await db.refresh(run)
+        if run.status == "done":
+            done.append(run.location or job.name)
+        elif run.status == "paused":
+            errors.append(f"{job.name}: liegt bereit, Übertragung im nächsten Fenster")
+        else:
+            errors.append(f"{job.name}: {run.error or 'fehlgeschlagen'}")
+    if not done:
+        raise BackupError("; ".join(errors) or "Konfigurationssicherung fehlgeschlagen")
+    return " · ".join(done) + (f" (nicht überall: {'; '.join(errors)})" if errors else "")
+
+
 async def _run_nas_config(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     from . import nas as nas_module
     nas = await db.get(NasDevice, (job.source or {}).get("nas_id"))
@@ -1601,7 +1677,7 @@ async def _run_nas_config(db: AsyncSession, job: BackupJob, run: BackupRun) -> N
         raise BackupError("Das NAS gibt es nicht mehr.")
     _log(run, f"Konfiguration von „{nas.name}“ wird geholt …")
     try:
-        data = await nas_module.config_backup(db, nas)
+        data = await _from_source(job, run, lambda: nas_module.config_backup(db, nas))
     except nas_module.NasError as exc:
         raise BackupError(str(exc)) from exc
     run.detail = {"nas_id": nas.id, "firmware": nas.firmware, "model": nas.model}
@@ -1609,21 +1685,8 @@ async def _run_nas_config(db: AsyncSession, job: BackupJob, run: BackupRun) -> N
 
 
 async def run_nas_config_before_update(db: AsyncSession, nas: NasDevice) -> Optional[str]:
-    """Vor einem NAS-Update: vorhandenen Konfigurations-Auftrag laufen lassen (und abwarten)."""
-    jobs = (await db.execute(select(BackupJob).where(BackupJob.kind == "nas_config",
-                                                     BackupJob.enabled.is_(True)))).scalars().all()
-    job = next((j for j in jobs if (j.source or {}).get("nas_id") == nas.id and j.target_id), None)
-    if job is None:
-        return None
-    run_id = await start(job.id, "vor NAS-Update", trigger="schedule")
-    task = _active.get(job.id)
-    if task:
-        await asyncio.wait_for(task, timeout=600)
-    run = await db.get(BackupRun, run_id)
-    await db.refresh(run)
-    if run.status != "done":
-        raise BackupError(run.error or "Konfigurationssicherung fehlgeschlagen")
-    return run.location
+    """Vor einem NAS-Update: alle Konfigurations-Auftraege des NAS laufen lassen (und abwarten)."""
+    return await _run_before_update(db, "nas_config", "nas_id", nas.id, "vor NAS-Update")
 
 
 # --- FRITZ!Box-Konfiguration -------------------------------------------------
@@ -1647,7 +1710,8 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
         await db.commit()
 
     try:
-        data = await fritzprobe.export_config(db, dev, actor=run.created_by or "Zeitplan", on_confirm=confirm)
+        data = await _from_source(job, run, lambda: fritzprobe.export_config(
+            db, dev, actor=run.created_by or "Zeitplan", on_confirm=confirm))
     except fritzprobe.FritzError as exc:
         raise BackupError(str(exc)) from exc
     finally:
@@ -1660,21 +1724,8 @@ async def _run_fritz_config(db: AsyncSession, job: BackupJob, run: BackupRun) ->
 
 
 async def run_fritz_config_before_update(db: AsyncSession, dev: FritzDevice) -> Optional[str]:
-    """Vor einem FRITZ!OS-Update: vorhandenen Konfigurations-Auftrag laufen lassen (und abwarten)."""
-    jobs = (await db.execute(select(BackupJob).where(BackupJob.kind == "fritz_config",
-                                                     BackupJob.enabled.is_(True)))).scalars().all()
-    job = next((j for j in jobs if (j.source or {}).get("fritz_id") == dev.id and j.target_id), None)
-    if job is None:
-        return None
-    run_id = await start(job.id, "vor FRITZ!OS-Update", trigger="schedule")
-    task = _active.get(job.id)
-    if task:
-        await asyncio.wait_for(task, timeout=600)
-    run = await db.get(BackupRun, run_id)
-    await db.refresh(run)
-    if run.status != "done":
-        raise BackupError(run.error or "Konfigurationssicherung fehlgeschlagen")
-    return run.location
+    """Vor einem FRITZ!OS-Update: alle Konfigurations-Auftraege der Box laufen lassen (und abwarten)."""
+    return await _run_before_update(db, "fritz_config", "fritz_id", dev.id, "vor FRITZ!OS-Update")
 
 
 # --- Hyper Backup -----------------------------------------------------------

@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.33.0 — Ein Gerät auf mehrere Orte
+
+### Added
+- **Backup → Aufträge:** *Wohin* beim Anlegen als Liste zum Ankreuzen (mehrere Orte = je Ort ein Auftrag), Kennzeichen „schon vorhanden“, Vorschlag des ersten freien Orts; Knopf *Kopieren* je Auftrag (gleiche Quelle und Zeitplan, anderer Ort).
+- **FRITZ!Box → Sicherung:** *Weiteres Ziel hinzufügen*, sobald es einen Auftrag gibt.
+
 ## 0.32.0 — Mehrere Snapshots auf einmal löschen
 
 ### Added
