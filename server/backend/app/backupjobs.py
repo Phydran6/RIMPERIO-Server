@@ -110,6 +110,12 @@ DEFAULT_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21, "smb": 445}
 # Grenze. Das Heimatverzeichnis liegt auf beiden Wegen unter /users/<benutzer>.
 # Fuer den Objektspeicher "HiDrive S3" gibt es eine S3-Vorlage (S3_PRESETS).
 HIDRIVE_HOSTS = {"webdav": "webdav.hidrive.strato.com", "sftp": "sftp.hidrive.strato.com"}
+
+
+def hidrive_rights_path(user: str) -> str:
+    """Wo ein HiDrive-Administrator die Protokolle eines Nutzers freigibt (Weboberflaeche, Stand 12/2026)."""
+    return (f"my.hidrive.com als Administrator → Verwaltung → Nutzer → Stift beim Nutzer „{user}“ → "
+            "„Zugriffsrechte und Protokolle“ → Stift → WebDAV und FTPS/SFTP anhaken")
 HIDRIVE_PART_BYTES = 3 * 2**30          # sicher unter der WebDAV-Grenze von 4 GB je Datei
 
 # Uebertragung in Teilen (HiDrive immer, WebDAV/SFTP auf Wunsch): Die Datei wird
@@ -485,8 +491,8 @@ class Store:
             return (f" Einen Bereich {home} gibt es für diese Anmeldung nicht; sichtbar unter /users: "
                     f"{', '.join(users[:10])}. Benutzername prüfen.")
         return (f" Der eigene Bereich {home} ist für diese Anmeldung nicht erreichbar (HTTP {code}). Entweder ist"
-                f" WebDAV für „{self.user}“ nicht freigegeben (my.hidrive.com → Einstellungen → Kontenverwaltung →"
-                " Benutzer → Admin- und Protokollrechte) oder der Benutzername ist ein anderer.")
+                f" WebDAV für „{self.user}“ nicht freigegeben ({hidrive_rights_path(self.user)}) oder der"
+                " Benutzername ist ein anderer (steht dort unter „Nutzerdaten → Benutzername“).")
 
     def _dav_mkdirs(self, client, path: str) -> None:
         path = "/" + path.strip("/")
@@ -631,8 +637,8 @@ class Store:
             tr.connect(username=self.user, password=self.password)
         except paramiko.AuthenticationException as exc:
             tr.close()
-            hint = (" Bei HiDrive braucht SFTP das Protokoll-Paket – sonst den Weg WebDAV wählen."
-                    if self.t.kind == "hidrive" else "")
+            hint = (" Bei HiDrive: Benutzername so wie unter „Verwaltung → Nutzer → Nutzerdaten → Benutzername“,"
+                    " nicht die E-Mail-Adresse." if self.t.kind == "hidrive" else "")
             raise BackupError("SFTP: Anmeldung abgelehnt – Benutzer oder Passwort falsch." + hint) from exc
         except Exception:
             tr.close()
@@ -660,9 +666,8 @@ class Store:
             if isinstance(exc, paramiko.AuthenticationException):
                 raise
             if "negotiation" in str(exc) or "negotiation" in str(first) or isinstance(exc, EOFError):
-                hint = (f" Bei HiDrive: SFTP ist für „{self.user}“ nicht freigegeben (my.hidrive.com →"
-                        " Kontenverwaltung → Admin- und Protokollrechte; Protokoll-Paket nötig) oder der"
-                        " Benutzername stimmt nicht – sonst den Weg WebDAV wählen."
+                hint = (f" Bei HiDrive: SFTP ist für „{self.user}“ nicht freigegeben ({hidrive_rights_path(self.user)})"
+                        " oder der Benutzername stimmt nicht."
                         if self.t.kind == "hidrive" else " SFTP ist für diesen Benutzer wohl nicht erlaubt.")
                 raise BackupError("SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort." + hint) from exc
             raise BackupError(f"SFTP: Verbindung fehlgeschlagen ({exc}).") from exc
@@ -970,11 +975,11 @@ def hidrive_setup(username: str, password: str, folder: str = "rimperio", prefer
                 "where": res["where"], "free_bytes": res.get("free_bytes")}
     if denied == len(order):
         todo = ("HiDrive lehnt Benutzer oder Passwort ab. Den Benutzernamen genau so eintragen, wie er unter "
-                "my.hidrive.com → Einstellungen steht, und das Passwort prüfen.")
+                "my.hidrive.com → Verwaltung → Nutzer → Stift → „Nutzerdaten → Benutzername“ steht (nicht die "
+                "E-Mail-Adresse), und das Passwort prüfen.")
     else:
         todo = (f"Die Anmeldung als „{user}“ klappt, aber HiDrive lässt weder WebDAV noch SFTP in den eigenen "
-                "Bereich. Einmalig in HiDrive als Administrator: my.hidrive.com → Einstellungen → Kontenverwaltung → "
-                f"Benutzer „{user}“ → Admin- und Protokollrechte → WebDAV (und SFTP) anhaken. Danach hier noch "
+                f"Bereich. Einmalig: {hidrive_rights_path(user)}, speichern. Danach hier noch "
                 "einmal „Automatisch einrichten“.")
     return {"ok": False, "username": user, "path": folder, "steps": steps, "todo": todo}
 

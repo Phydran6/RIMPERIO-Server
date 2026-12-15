@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.31.2 (2026-12-15) – HiDrive: richtiger Menüweg in Meldungen und Handbuch
+
+- Fehlermeldungen und *Noch zu tun* des HiDrive-Assistenten nennen den echten Weg in der HiDrive-Oberfläche:
+  *my.hidrive.com als Administrator → Verwaltung → Nutzer → Stift beim Nutzer → Zugriffsrechte und Protokolle →
+  Stift → WebDAV und FTPS/SFTP anhaken*. Beim Benutzernamen der Hinweis auf *Nutzerdaten → Benutzername*
+  (nicht die E-Mail-Adresse).
+- Handbuch [STRATO HiDrive](../backup/hidrive.md#1-hidrive-vorbereiten-im-browser): Vorbereitung Schritt für
+  Schritt nach diesem Menü, Fehlersuche angepasst.
+
+## v0.31.1 (2026-12-15) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump fastapi from 0.167.0 to 0.168.0 in /server/backend in the python group across 1 directory (#94)
+- Sicherheit: Bump postcss from 8.5.34 to 8.5.35 in /server/frontend in the frontend group (#93)
+
 ## v0.31.0 (2026-12-15) – HiDrive-Assistent: nur Benutzer und Passwort
 
 - **STRATO HiDrive einrichten ohne Handarbeit:** Benutzer und Passwort eingeben, *Automatisch einrichten* drücken.
