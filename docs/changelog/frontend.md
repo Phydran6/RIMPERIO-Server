@@ -9,6 +9,7 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - **Detailseite** (`HypervisorDetail.vue`): offene Probleme, Reiter Knoten, Gäste (Suche, Filter, aufklappbar mit Prüfpunkten/Snapshots, Platten, Netz, Verlauf), Speicher (mit ZFS-Pools, physischen Platten, Switches), Replikation & Sicherung (HA, vzdump, ohne Sicherung), Ereignisse/Tasks; *Jetzt abfragen* für Proxmox.
 - `HvChart.vue`: Verlauf je Knoten, Gast, Speicher (CPU, RAM, Belegung, Netz, Platten-IO; 6 h – 14 Tage); `utils/hypervisor.js`.
 - Alarme: Kategorie „Hypervisor“, Link auf den Hypervisor bei Alarmen ohne Rechner.
+
 ## 0.34.0 — Proxmox-VMs an einen Ort sichern
 
 ### Added
