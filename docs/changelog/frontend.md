@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.36.1 — Sicherheitsdurchsicht
+
+### Changed
+- **Webhooks** (`Webhooks.vue`): ohne Adminrechte statt der Adresse ein Hinweis, dass nur Administratoren Adresse und Schlüssel sehen; *Testen* nur mit Schlüssel.
+
 ## 0.36.0 — Hypervisor-Überwachung
 
 ### Added
