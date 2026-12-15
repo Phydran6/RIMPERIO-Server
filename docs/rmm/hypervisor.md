@@ -2,7 +2,7 @@
 
 Alle Hypervisoren an einer Stelle: Knoten, jede VM und jeder Container, Speicher,
 Replikation, Sicherungen und Hochverfügbarkeit – mit Alarmen und Verlauf. In der
-Oberfläche unter **Überwachung → Hypervisoren**, in der App ab Server 0.35.0 über die
+Oberfläche unter **Überwachung → Hypervisoren**, in der App ab Server 0.36.0 über die
 Fähigkeit `hypervisors`.
 
 ← [Fernwartung](README.md) · [Proxmox & Patchen](patching.md#proxmox-sicherung-vorher-aufräumen-danach) · [RAID & Quittieren](raid.md)
@@ -12,7 +12,7 @@ Fähigkeit `hypervisors`.
 | Hypervisor | Wer fragt | Takt | Braucht |
 |---|---|---|---|
 | **Proxmox VE** (einzeln oder Cluster) | der RIMPERIO-Server über die Proxmox-API | alle 5 Minuten (einstellbar 1–60 min) | den Host unter *Geräte → Proxmox* verbunden – sonst nichts, kein Agent auf den Knoten |
-| **Hyper-V** (einzeln oder Failover-Cluster) | der RIMPERIO-Agent auf dem Hyper-V-Host | alle 5 Minuten mit dem Check-in | Agent ab 0.35.0; die Rolle wird an `vmms.exe` erkannt, andere Rechner starten dafür nichts |
+| **Hyper-V** (einzeln oder Failover-Cluster) | der RIMPERIO-Agent auf dem Hyper-V-Host | alle 5 Minuten mit dem Check-in | Agent ab 0.36.0; die Rolle wird an `vmms.exe` erkannt, andere Rechner starten dafür nichts |
 
 Ein Proxmox-Host erscheint nach dem Verbinden von selbst (der erste Stand kommt innerhalb einer Minute),
 ein Hyper-V-Host nach dem ersten Check-in des aktualisierten Agents. *Jetzt abfragen* auf der Detailseite

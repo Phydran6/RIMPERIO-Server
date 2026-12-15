@@ -87,7 +87,7 @@ CAPABILITIES = [
     "rmm-hardware",      # Specs und Hardware-Zustand je Rechner: /api/rmm/agents/{uid}/hardware,
                          # Asset-Liste /api/rmm/specs
     "rmm-vulns",         # Schwachstellen: /api/rmm/agents/{uid}/vulns, Uebersicht /api/rmm/vulns
-    "hypervisors",       # ab 0.35.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
+    "hypervisors",       # ab 0.36.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
                          # /api/hypervisors/{key}, .../history?obj=&hours=, .../refresh (Admin)
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst

@@ -2,13 +2,18 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.35.0 — Hypervisor-Überwachung
+## 0.36.0 — Hypervisor-Überwachung
 
 ### Added
 - **Überwachung → Hypervisoren** (`Hypervisors.vue`): Kacheln (Hypervisoren, Knoten online, Gäste, Probleme), Karte je Hypervisor mit Plattform, Cluster, CPU/RAM, Stand; Schwellen für Betreiber-Admins.
 - **Detailseite** (`HypervisorDetail.vue`): offene Probleme, Reiter Knoten, Gäste (Suche, Filter, aufklappbar mit Prüfpunkten/Snapshots, Platten, Netz, Verlauf), Speicher (mit ZFS-Pools, physischen Platten, Switches), Replikation & Sicherung (HA, vzdump, ohne Sicherung), Ereignisse/Tasks; *Jetzt abfragen* für Proxmox.
 - `HvChart.vue`: Verlauf je Knoten, Gast, Speicher (CPU, RAM, Belegung, Netz, Platten-IO; 6 h – 14 Tage); `utils/hypervisor.js`.
 - Alarme: Kategorie „Hypervisor“, Link auf den Hypervisor bei Alarmen ohne Rechner.
+
+## 0.35.0 — Cloud-Orte per Assistent
+
+### Added
+- **Backup → Orte:** Arten *SharePoint*, *OneDrive for Business*, *OneDrive (privat)*, *Google Drive*, *Dropbox* mit Assistent (`components/CloudTargetWizard.vue`): Gerätecode bzw. Dropbox-Code, Fortschritt Schritt für Schritt, Auswahl und Anlegen von Website, Bibliothek, Benutzer, geteilter Ablage und Ordner (Pfadleiste), Anleitungen für Google-Client und Dropbox-App. Ortskarte zeigt *Recht der App* und Ablauf des Geheimnisses; *Neu einrichten (Assistent)* beim Bearbeiten.
 
 ## 0.34.0 — Proxmox-VMs an einen Ort sichern
 

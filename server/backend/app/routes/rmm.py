@@ -110,7 +110,7 @@ class CheckinIn(BaseModel):
     raid: Optional[Dict[str, Any]] = None
     # Hardware-Zustand (Agent ab 0.27.0, alle 15 Minuten) - app/hwhealth.py
     hwhealth: Optional[Dict[str, Any]] = None
-    # Hypervisor (Hyper-V; Agent ab 0.35.0, alle 5 Minuten) - app/hypervisor.py
+    # Hypervisor (Hyper-V; Agent ab 0.36.0, alle 5 Minuten) - app/hypervisor.py
     hypervisor: Optional[Dict[str, Any]] = None
 
 

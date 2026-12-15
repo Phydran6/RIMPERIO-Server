@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.35.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
+## v0.36.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
 
 - **Überwachung → Hypervisoren:** alle Proxmox-VE- und Hyper-V-Hosts auf einen Blick – Knoten, Gäste,
   Auslastung, offene Probleme. Die Detailseite zeigt Knoten (CPU, RAM, Swap, Last, IO-Wartezeit, Zertifikat),
@@ -20,12 +20,27 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Replikation, Sicherungen (vzdump), Hyper-V-Switches und die Fehler der Hyper-V-Protokolle.
 - **Proxmox ohne Agent:** Der Server fragt jeden verbundenen Proxmox-Host alle 5 Minuten über die API ab.
 - **Hyper-V über den Agent:** Der Windows-Agent erkennt die Hyper-V-Rolle und meldet alle 5 Minuten
-  Host, Failover-Cluster, VMs, Volumes und CSV. Agent auf 0.35.0 aktualisieren.
+  Host, Failover-Cluster, VMs, Volumes und CSV. Agent auf 0.36.0 aktualisieren.
 - **Alarme** (Ereignis „Hypervisor: Problem“): Knoten offline, kein Quorum, Gast läuft nicht mehr oder
   reagiert nicht, Speicher voll/offline, Replikation, fehlgeschlagene Sicherung, SMART, ZFS, HA,
   Zertifikat, alte Snapshots – Schwellen unter *Hypervisoren → Schwellen*.
 - **Verlauf:** CPU, RAM, Belegung und (Proxmox) Netz- und Plattendurchsatz je Knoten, Gast und Speicher, 14 Tage.
 - **App:** Fähigkeit `hypervisors` mit `/api/hypervisors` – [Handbuch](../rmm/hypervisor.md).
+
+## v0.35.0 (2026-12-15) – SharePoint, OneDrive, Google Drive und Dropbox als Backup-Ort
+
+- **SharePoint und OneDrive for Business:** Assistent wie bei der Microsoft-365-Anmeldung – als Entra-Administrator
+  anmelden, RIMPERIO legt sich eine eigene App „RIMPERIO Backup“ **mit Logo** an. Danach Website, Bibliothek und
+  Ordner (bzw. Benutzer und Ordner im OneDrive) **wählen oder gleich im Assistenten anlegen** – auch eine neue
+  Website (Microsoft-365-Gruppe mit Teamwebsite) oder Bibliothek. Am Ende darf die App nur an genau diesem Ort
+  schreiben (`Sites.Selected`), die vorläufigen Rechte zum Auswählen werden wieder entzogen.
+- **OneDrive (privat):** Die App für private Microsoft-Konten legt der Assistent ebenfalls in Entra an (oder nimmt
+  eine vorhandene App-ID); danach meldet sich das private Konto per Code an. Ordner wählen oder anlegen.
+- **Google Drive:** Google-Konto mit eigenem OAuth-Client (Gerätecode, nur Recht `drive.file`) oder Google Workspace
+  mit Dienstkonto – geteilte Ablage wählen oder anlegen, Ordner wählen oder anlegen.
+- **Dropbox:** eigener App-Key, Freigabe per Code (PKCE), auch der Team-Bereich. Ordner wählen oder anlegen.
+- Große Sicherungen gehen in Stücken über die Upload-Schnittstelle des Anbieters; verschlüsselt ist alles schon
+  vorher durch RIMPERIO. Neue Handbuchseite [Cloud-Orte](../backup/cloud.md).
 
 ## v0.34.0 (2026-12-15) – Proxmox-VMs in die Cloud sichern (z. B. STRATO HiDrive)
 

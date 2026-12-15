@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - API Backup-Bereich (Orte inkl. STRATO HiDrive/WebDAV, Auftraege, Laeufe, Upload)
+# Beschreibung: RIMPERIO - API Backup-Bereich (Orte inkl. STRATO HiDrive/WebDAV und Cloud-Orten,
+#               Auftraege, Laeufe, Upload); Cloud-Assistent in routes/backupcloud.py
 # ==============================================================================
 """
 `/api/backups/…` - der Backup-Bereich. Lesen: angemeldete Benutzer; Orte,
@@ -38,7 +39,9 @@ upload_router = APIRouter(prefix="/api/backup-upload", tags=["Backup"])
 
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3|hidrive|webdav)$")
+    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3|hidrive|webdav|sharepoint|onedrive_biz|onedrive|gdrive|dropbox)$",
+                      description="Cloud-Orte (sharepoint, onedrive_biz, onedrive, gdrive, dropbox) legt nur der "
+                                  "Assistent an (/api/backups/cloud/…); hier lassen sich nur Name und aktiv ändern.")
     host: str = ""
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     share: str = ""
@@ -123,6 +126,13 @@ async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
 
 
 def _check_target(data: TargetIn, current: Optional[BackupTarget] = None) -> None:
+    if data.kind in bj.backupcloud.CLOUD_KINDS:
+        if current is None or current.kind != data.kind:
+            raise HTTPException(status_code=422, detail="SharePoint, OneDrive, Google Drive und Dropbox bitte mit dem "
+                                "Assistenten einrichten (Backup → Orte → Ort anlegen → Art wählen).")
+        return
+    if current is not None and current.kind in bj.backupcloud.CLOUD_KINDS:
+        raise HTTPException(status_code=422, detail="Die Art eines Cloud-Orts lässt sich nicht ändern – neuen Ort anlegen.")
     if data.kind == "local" and not (current is not None and current.kind == "local"):
         raise HTTPException(status_code=422, detail="RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort "
                             "außerhalb des Servers wählen: SMB-Freigabe (NAS), SFTP, FTPS, Cloud-Speicher (S3) "
@@ -179,6 +189,12 @@ TARGET_OPTIONS = {
 
 
 async def _save_target(db: AsyncSession, t: BackupTarget, data: TargetIn) -> BackupTarget:
+    if data.kind in bj.backupcloud.CLOUD_KINDS:
+        # Ort und Zugang gehoeren dem Assistenten - hier nur Name und aktiv.
+        t.name, t.enabled = data.name.strip(), data.enabled
+        await db.commit()
+        await db.refresh(t)
+        return t
     t.name, t.kind, t.host, t.port = data.name.strip(), data.kind, data.host.strip(), data.port
     t.share, t.path, t.nas_id, t.enabled = data.share.strip(), data.path.strip(), data.nas_id, data.enabled
     opts = data.options or {}
