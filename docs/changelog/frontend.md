@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.32.0 — Mehrere Snapshots auf einmal löschen
+
+### Added
+- **Proxmox VE → Snapshots:** Auswahlkästchen (auch „alle“), *Ausgewählte löschen* / *ohne Prüfung löschen* über `/api/patching/snapshots/delete`; Spalte zeigt „wird gerade gelöscht …“ bzw. „Systeme werden geprüft …“, die Liste lädt sich dabei von selbst nach.
+
+### Changed
+- **Patch-Center → Läufe:** „wird gerade gelöscht …“, Zurückrollen währenddessen gesperrt.
+
 ## 0.31.0 — HiDrive-Assistent
 
 ### Added

@@ -2,10 +2,22 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.31.2 — HiDrive: Menüweg in den Meldungen
+## 0.32.1 — HiDrive: Menüweg in den Meldungen
 
 ### Changed
 - HiDrive-Meldungen (`_dav_diagnose`, `_sftp`, `hidrive_setup`) nennen über `hidrive_rights_path()` den Weg *Verwaltung → Nutzer → Stift → Zugriffsrechte und Protokolle*; Benutzername-Hinweis auf *Nutzerdaten → Benutzername* statt Protokoll-Paket.
+## 0.32.0 — Snapshots zuverlässig löschen, mehrere auf einmal
+
+### Fixed
+- `patchmgmt._delete_snapshot`: setzt `deleted_at` nicht mehr gleich nach dem DELETE, sondern merkt sich den Task (`delete_upid`); `_confirm_delete` prüft Task und Snapshot-Liste (`pve.snapshot_names`, `pve.backup_exists`), bei Fehler (z. B. „VM is locked“) neuer Versuch nach 1 h, ab dem 3. Fehlversuch eine Meldung. Knoten über `pve.current_node` (`/cluster/resources`) – nach Migration richtig; VM nicht mehr vorhanden = gelöscht.
+- Löschfrist für alle fertigen Läufe (`failed`, `rolled_back` bisher ohne `delete_after` – die Sicherung blieb für immer).
+- Aufräumen (`cleanup_snapshots`) in eigener Sitzung; ein Fehler in Suche/Fenster (Schritt 3, jetzt je Rechner abgefangen) verhindert es nicht mehr. Je Gast höchstens eine Löschung gleichzeitig.
+- Nachprüfung alter Löschungen (ohne `delete_verified`, 5 je Takt): liegt der Snapshot noch da, wird er erneut gelöscht.
+- Zurückrollen wird abgelehnt, wenn der Snapshot gelöscht ist oder gerade gelöscht wird.
+
+### Added
+- `POST /api/patching/snapshots/delete` und `POST /api/app/patching/snapshots/delete` `{run_ids, force}` (`pm.delete_snapshots`): vormerken, gelöscht wird im Takt. `GET /api/app/patching/snapshots`, `snapshot_state` in `/api/app/patching/runs`. Fähigkeit `snapshot-bulk-delete`.
+- `POST /api/pve/manage/{id}/guests/{node}/{type}/{vmid}/snapshots/delete` `{names}` und `GET /api/pve/manage/{id}/snapshot-jobs/{job}` (`pvemanage.start_snapshot_bulk_delete`): Snapshots eines Gasts nacheinander löschen, Patch-Läufe werden nachgezogen (`pm.mark_deleted_by_name`).
 
 ## 0.31.0 — HiDrive-Assistent
 

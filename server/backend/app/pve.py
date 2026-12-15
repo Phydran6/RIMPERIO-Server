@@ -3,7 +3,7 @@
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Proxmox VE: Verbindung (API-Client), Snapshot bzw.
-#               Sicherung vor dem Patchen
+#               Sicherung vor dem Patchen, Snapshots pruefen (vorhanden, aktueller Knoten)
 # ==============================================================================
 """
 Proxmox VE als Sicherheitsnetz fuers Patchen.
@@ -497,6 +497,32 @@ async def delete_snapshot(host: PveHost, link_or_ref: dict, name: str) -> str:
     path = f"/nodes/{link_or_ref['node']}/{link_or_ref['guest_type']}/{link_or_ref['vmid']}/snapshot/{quote(name)}"
     async with PveClient(host) as pve:
         return str(await pve.delete(path) or "")
+
+
+async def current_node(host: PveHost, ref: dict) -> Optional[str]:
+    """Der Knoten, auf dem der Gast jetzt liegt. Nach einer Migration stimmt
+    der gespeicherte Knoten nicht mehr - ein Loeschen dort ginge ins Leere.
+    None: den Gast gibt es nicht mehr. Netzfehler: PveError."""
+    async with PveClient(host, timeout=15.0) as pve:
+        rows = await pve.get("/cluster/resources", type="vm") or []
+    for r in rows:
+        if str(r.get("vmid")) == str(ref.get("vmid")) and r.get("node"):
+            return str(r["node"])
+    return None
+
+
+async def snapshot_names(host: PveHost, ref: dict) -> List[str]:
+    """Namen der Snapshots, die der Gast in Proxmox wirklich hat."""
+    path = f"/nodes/{ref['node']}/{ref['guest_type']}/{ref['vmid']}/snapshot"
+    async with PveClient(host, timeout=15.0) as pve:
+        rows = await pve.get(path) or []
+    return [str(r.get("name")) for r in rows if r.get("name") and r.get("name") != "current"]
+
+
+async def backup_exists(host: PveHost, node: str, storage: str, volid: str, vmid) -> bool:
+    async with PveClient(host, timeout=15.0) as pve:
+        rows = await pve.get(f"/nodes/{node}/storage/{storage}/content", content="backup", vmid=vmid) or []
+    return any(r.get("volid") == volid for r in rows)
 
 
 async def rollback_snapshot(host: PveHost, ref: dict, name: str) -> str:

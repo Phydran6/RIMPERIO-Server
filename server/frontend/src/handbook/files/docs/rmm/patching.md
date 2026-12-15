@@ -191,6 +191,20 @@ Bevor ein Rechner Updates bekommt, muss klar sein, **was auf ihm alles läuft**:
    und in 6 Stunden neu geprüft. „Ohne Prüfung löschen“ gibt es nur nach einer fehlgeschlagenen
    Prüfung, ausdrücklich.
 
+**Löschfrist und Aufräumen (ab 0.32.0).** Jede Sicherung eines fertigen Laufs bekommt eine
+Löschfrist (*Aufbewahrung* der Richtlinie, Vorgabe 3 Tage) – auch bei fehlgeschlagenen und
+zurückgerollten Läufen. Als gelöscht gilt eine Sicherung erst, wenn der Lösch-Task in Proxmox
+durch ist und sie dort wirklich fehlt. Ist die VM gesperrt (z. B. durch eine laufende
+Sicherung), versucht RIMPERIO es stündlich erneut; nach drei Fehlversuchen kommt eine Meldung.
+Je VM wird eine Sicherung nach der anderen gelöscht, nach einer Migration auf dem neuen Knoten.
+Ältere Läufe, die schon als gelöscht vermerkt waren, prüft RIMPERIO nach – liegt der Snapshot
+noch in Proxmox, wird er erneut gelöscht.
+
+**Mehrere auf einmal löschen:** *Geräte → Proxmox VE → Snapshots* – Kästchen anhaken,
+*Ausgewählte löschen* (mit Prüfung der Systeme) oder *ohne Prüfung löschen*. In der App unter
+*Patches → Läufe → Sicherungen*. Snapshots direkt an einem Gast (*Proxmox → Gast → Snapshots*
+in der App) lassen sich ebenfalls mehrfach auswählen und löschen.
+
 Neu hinzugekommene oder verschwundene Systeme zeigt die Liste an; erneut bestätigen übernimmt
 sie. *Bestätigung zurücknehmen* sperrt Updates wieder. Windows-Dienste mit manuellem Start
 zählen – wie beim Vorher-Nachher-Vergleich – nur, wenn sie automatisch starten sollen.
