@@ -55,7 +55,7 @@ Art SMB, Server = IP des NAS, Freigabe `Backup`, Unterordner `rimperio`.
 | **NAS-Konfiguration** | DSM-Konfiguration als `.dss` (Benutzer, Freigaben, Einstellungen) – klein, ideal vor Updates | ✓ |
 | **FRITZ!Box-Konfiguration** | Konfiguration der Box als `.export` (wie *System → Sicherung*), über die Sonde; läuft automatisch vor einem FRITZ!OS-Update aus RIMPERIO. Kennwort der Datei im Tresor, siehe [FRITZ!Box](../rmm/fritzbox.md#konfigurationssicherung) | ✓ |
 | **Hyper Backup auf dem NAS** | Aufgabe auf dem NAS anstoßen und das Ergebnis abwarten; Ziel und Versionen regelt Hyper Backup | (Hyper Backup) |
-| **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS | (Proxmox) |
+| **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS – **mit Ort** weiter an STRATO HiDrive, S3, NAS …, siehe [unten](#proxmox-vms-in-die-cloud-sichern) | ohne Ort: (Proxmox), mit Ort: ✓ |
 
 **Zeitplan:** täglich zur Uhrzeit, an bestimmten Tagen, alle n Stunden oder nur von Hand (Zeitzone
 Europe/Berlin). **Aufbewahrung:** die letzten *n*, optional „aber mindestens *x* Tage“ – ältere Dateien
@@ -98,6 +98,50 @@ Aufträge des Geräts nacheinander; das Update geht weiter, sobald mindestens ei
    verschlüsselt beim Empfang und legt die Datei am Ort ab. **Der Rechner bekommt nie Zugang zum Ort.**
    Ein zweiter Upload mit demselben Schlüssel wird abgelehnt.
 4. Ist der Rechner offline, wartet der Lauf bis zu 12 Stunden auf ihn.
+
+### Proxmox-VMs in die Cloud sichern
+
+Eine VM oder ein Container auf Proxmox VE lässt sich wie jedes andere Gerät an einen **Ort** sichern –
+z. B. zu **STRATO HiDrive**, in einen S3-Speicher oder aufs NAS, auch auf mehrere Orte zugleich:
+
+1. *Backup → Aufträge → Auftrag anlegen*, Art **Proxmox-VM/-Container**.
+2. Proxmox-Host und VM/Container wählen. *Speicher in Proxmox* leer lassen (dann `local` bzw. der erste
+   Datei-Speicher des Knotens) oder einen Datei-Speicher nennen (Verzeichnis, NFS, CIFS).
+3. Unter **Wohin** den Ort anhaken (z. B. *HiDrive*). Kein Ort angehakt = wie bisher, die Sicherung bleibt
+   nur auf dem Proxmox-Speicher.
+4. Verschlüsselung, Zeitplan und Aufbewahrung wie bei den anderen Aufträgen.
+
+So läuft ein Lauf:
+
+1. Proxmox legt die Sicherung mit `vzdump` auf dem Speicher ab (Proxmox-Task, Ergebnis wird geprüft).
+2. Über die Knoten-Shell startet RIMPERIO auf dem Knoten einen Upload (`curl`, losgelöst im Hintergrund):
+   Die Datei geht per HTTPS mit einem **Einmal-Schlüssel** an `PUT /api/backup-upload/<Lauf>` – wie bei
+   Rechner-Sicherungen. **Proxmox bekommt nie Zugang zum Ort.**
+3. RIMPERIO prüft die Größe gegen Proxmox, verschlüsselt beim Empfang und bringt die Datei an den Ort
+   (bei HiDrive in Teilen und im Nachtfenster, siehe oben). Der Dateiname bleibt der von vzdump
+   (`vzdump-qemu-100-….vma.zst` + `.rimpbak`).
+4. Ist die Sicherung am Ort, löscht RIMPERIO die Kopie in Proxmox – außer *Kopie zusätzlich in Proxmox
+   behalten* ist an. Scheitert der Lauf, bleibt sie in Proxmox liegen.
+
+**Voraussetzungen:**
+
+* Der Zugang zu Proxmox braucht **Shell-Rechte** auf dem Knoten (`root@pam` per Passwort bzw. ein Token mit
+  `Sys.Console`) und `VM.Backup`, `Datastore.AllocateSpace` auf dem Speicher.
+* Der Speicher legt **Dateien** ab – Proxmox Backup Server (PBS) geht dafür nicht.
+* Der Knoten erreicht RIMPERIO unter der **öffentlichen Adresse** (*Einstellungen → HTTPS*); ohne sie nimmt
+  RIMPERIO seine Adresse im Netz des Knotens und prüft das Zertifikat nicht. Vertraut der Knoten einem
+  selbstsignierten Zertifikat nicht (Fehler `curl 60`), im Auftrag *Zertifikat von RIMPERIO nicht prüfen*
+  einschalten.
+* Auf RIMPERIO ist kurzzeitig Platz für eine ganze Sicherung nötig (`/backups`).
+
+**Zurückspielen:** Im *Verlauf* die Sicherung herunterladen (RIMPERIO entschlüsselt dabei), die Datei
+nach `/var/lib/vz/dump/` auf den Knoten kopieren und in Proxmox unter *Speicher local → Backups →
+Wiederherstellen* bzw. mit `qmrestore` / `pct restore` zurückspielen.
+
+**Fehlersuche:** Der Lauf nennt den Rückgabewert von `curl` mit Hinweis – `7` = Knoten erreicht RIMPERIO
+nicht (Firewall, Adresse), `60` = Zertifikat, `22` = RIMPERIO hat den Upload abgelehnt (Grund steht im Lauf).
+RIMPERIO sieht alle fünf Minuten auf dem Knoten nach; kommt nach 12 Stunden nichts an, ist der Lauf
+fehlgeschlagen.
 
 ## Verschlüsselung
 
@@ -159,9 +203,10 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
 | POST | `/api/backups/jobs` mit `target_ids: [1, 2, 3]` | ein Auftrag je Ort (Name „… → Ort“), Antwort ist dann eine Liste |
+| | | Art `pve` mit `target_id`/`target_ids`: vzdump, dann an den Ort (ohne Ort: bleibt in Proxmox); `source`: `host_id`, `node`, `vmid`, `guest_type`, `storage`, `keep_on_pve`, `insecure` |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |
 | GET | `/api/backups/runs?job_id=` | Verlauf (Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total`) |
 | GET | `/api/backups/runs/{id}/download?decrypt=true` | Kopf `Authorization` oder `?token=` (Ticket `backup-download`) |
 | POST | `/api/backups/runs/{id}/verify` | Probe-Wiederherstellung |
 | POST | `/api/backups/runs/{id}/to-restore` | RIMPERIO-Sicherung unter *Sicherung* bereitlegen |
-| PUT | `/api/backup-upload/{run}` | Upload des Agents (Kopf `X-Upload-Token`, einmalig) |
+| PUT | `/api/backup-upload/{run}` | Upload des Agents bzw. des Proxmox-Knotens (Kopf `X-Upload-Token`, einmalig) |

@@ -107,6 +107,8 @@ CAPABILITIES = [
     "snapshot-bulk-delete",  # ab 0.32.0: Sicherungen der Patch-Läufe: GET /api/app/patching/snapshots,
                          # mehrere löschen POST /api/app/patching/snapshots/delete {run_ids, force};
                          # Snapshots eines Gasts: POST /api/pve/manage/…/{vmid}/snapshots/delete {names}
+    "pve-offsite-backup",  # ab 0.34.0: Backup-Auftrag Art "pve" mit Ort (target_id/target_ids): vzdump, dann
+                         # weiter an HiDrive, S3, NAS …; source.keep_on_pve, source.insecure, encrypt, keep_last
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]

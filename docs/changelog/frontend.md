@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- **Backup → Aufträge:** Proxmox-VM/-Container mit *Wohin* (ein oder mehrere Orte, keiner = nur Proxmox-Speicher), Verschlüsselung und Aufbewahrung, *Kopie zusätzlich in Proxmox behalten*, *Zertifikat von RIMPERIO nicht prüfen*; *Kopieren* auch für Proxmox-Aufträge.
+
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 
 ### Added

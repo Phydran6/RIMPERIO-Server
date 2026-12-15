@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- Backup-Aufträge `pve` mit `target_id`: nach `vzdump` startet `_pve_send` über die Knoten-Shell (`pveterm.run_on_node`) einen losgelösten `curl`-Upload (`pve_upload_command`) an `/api/backup-upload/{run}` mit Einmal-Schlüssel; der Lauf wartet (`waiting`) wie bei Rechner-Sicherungen.
+- `receive_upload`: Name und Inhalt aus dem Lauf (`upload_name`/`upload_ext`, vzdump-Dateiname), Größenprüfung gegen Proxmox.
+- `check_waiting`: für Proxmox-Läufe höchstens alle 5 min den Upload-Stand auf dem Knoten lesen (`_pve_upload_failed`, `curl_hint`).
+- `_pve_cleanup` in `_finish`: Kopie in Proxmox löschen, sobald die Sicherung am Ort ist (außer `source.keep_on_pve`).
+- `pve.file_storages`, `pve.find_backup_item`; Fähigkeit `pve-offsite-backup`; Tests `tests/test_pve_offsite.py`.
+
+### Changed
+- `pve`-Aufträge mit Ort: Verschlüsselung und Aufbewahrung wie bei anderen Arten (`_keeps`), `prune` greift.
+
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 
 ### Added
