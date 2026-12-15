@@ -2,6 +2,12 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.36.0 — Hyper-V überwachen
+
+### Added
+- **`internal/core/hyperv.go`, `hyperv_windows.go`:** Auf Hyper-V-Hosts (erkannt an `vmms.exe`) alle 5 Minuten ein Bericht im Check-in (`hypervisor`): Host (Hypervisor-CPU, RAM, Laufzeit, Version), Failover-Cluster-Knoten, alle VMs (Zustand, CPU, RAM inkl. Bedarf/dynamisch, Takt-Signal, Integrationsdienste, Replikation, Prüfpunkte, VHDs, Netzwerkadapter mit IPs), Volumes und CSV (mit „hier liegen VM-Dateien“), virtuelle Switches, Fehler der Hyper-V-Protokolle (24 h). PowerShell als `-EncodedCommand`, Ausgabe UTF-8; erhoben im Hintergrund, der Check-in wartet nie darauf.
+- Tests: `hyperv_test.go`.
+
 ## 0.29.0 — Cluster: beide Knoten kennen
 
 ### Added

@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.14.12.00.00
+// Version:     2026.12.15.12.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -95,6 +95,7 @@ export const NAV_SECTIONS = [
     icon: 'bell',
     items: [
       { key: 'alarms', to: '/rmm/alerts', name: 'RmmAlerts', icon: 'warning', label: 'alarms' },
+      { key: 'hypervisors', to: '/rmm/hypervisors', name: 'Hypervisors', match: ['HypervisorDetail'], icon: 'stacks', label: 'hypervisors' },
       { key: 'raid', to: '/rmm/raid', name: 'RmmRaid', icon: 'database', label: 'raid' },
       { key: 'hardware', to: '/rmm/hardware', name: 'RmmHardware', icon: 'devices', label: 'hardware' },
       { key: 'vulns', to: '/rmm/vulns', name: 'RmmVulns', icon: 'shield', label: 'vulns' },
@@ -235,7 +236,7 @@ export const NAV_SECTIONS = [
 // es ohnehin (app/tenancy.py, TENANT_PATHS).
 export const TENANT_KEYS = new Set([
   'dashboard', 'computers', 'snmp', 'agent-tokens', 'proxmox', 'pve-patching',
-  'logs', 'log-sources', 'alarms', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
+  'logs', 'log-sources', 'alarms', 'hypervisors', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about', 'handbook',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
