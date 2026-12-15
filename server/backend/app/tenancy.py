@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.23.45.00
+# Version:     2026.12.16.00.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -205,6 +205,7 @@ TENANT_PATHS = [
     r"/api/notifications(/.*)?",
     r"/api/snmp(/.*)?",
     r"/api/pve(/.*)?",
+    r"/api/hypervisors(/.*)?",
     r"/api/db-updates(/.*)?",
     r"/api/app(/.*)?",
     r"/api/branding(/.*)?",
@@ -219,6 +220,8 @@ TENANT_PATHS = [
 # ganze Instanz gelten, und Wege, die den Server selbst betreffen.
 TENANT_DENY = [
     r"/api/rmm/settings/.*",                 # Schwellen gelten fuer alle
+    r"/api/hypervisors/settings",            # Hypervisor-Schwellen gelten fuer alle
+    r"/api/hypervisors/[^/]+/refresh",       # fragt vom Server aus ab
     r"/api/patching/sources/.+",             # Update-Quellen der Instanz (Lesen: /advisories)
     r"/api/app/server(/.*)?",                # Server-Update aus der App
     r"/api/agent-tokens/harden",
@@ -405,6 +408,10 @@ def install() -> None:
     # Provider-Check (seit 0.23.0): gehoert dem Mandanten seines Modems.
     _strict.append(m.LineCheck)
     _via_parent.append((m.LineSample, "check_id", m.LineCheck))
+    # Hypervisor-Ueberwachung (seit 0.36.0): Stand gehoert dem Mandanten seines
+    # Proxmox-Hosts bzw. Rechners, der Verlauf haengt am Stand.
+    _strict.append(m.HvState)
+    _via_parent.append((m.HvSample, "state_id", m.HvState))
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
     event.listen(Session, "before_flush", _before_flush)
@@ -416,7 +423,8 @@ def install() -> None:
 # ------------------------------------------------------------------------------
 OWNED_TABLES = ("users", "agents", "agent_tokens", "scripts", "checks", "patch_policies",
                 "pve_hosts", "notifications", "snmp_credentials", "snmp_templates", "snmp_devices",
-                "nas_devices", "backup_targets", "backup_jobs", "fritz_devices", "line_checks")
+                "nas_devices", "backup_targets", "backup_jobs", "fritz_devices", "line_checks",
+                "hv_states")
 
 
 async def ensure_schema(engine) -> None:

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.23.45.00
+# Version:     2026.12.16.00.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -56,6 +56,7 @@ from .routes.snmp import router as snmp_router
 from .routes.loghandling import router as loghandling_router
 from .routes.pveconsole import router as pveconsole_router
 from .routes.pvemanage import router as pvemanage_router
+from .routes.hypervisors import router as hypervisors_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
 from .routes.agentupdate import router as agentupdate_router
@@ -71,7 +72,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
-from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns
+from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns
 
 # =============================================================================
 # Security-Headers Middleware
@@ -221,6 +222,7 @@ app.include_router(snmp_router)
 app.include_router(loghandling_router)
 app.include_router(pveconsole_router)
 app.include_router(pvemanage_router)
+app.include_router(hypervisors_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
 app.include_router(agentupdate_router)
@@ -1270,6 +1272,10 @@ async def _start_background_tasks_now():
     _spawn(snmpmon.loop())
     # Proxmox-Knoten im Wartungsfenster patchen (app/pvepatch.py).
     _spawn(pvepatch.loop())
+    # Hypervisor-Ueberwachung: Proxmox alle 5 min abfragen, Hyper-V kommt mit
+    # dem Check-in des Agents (app/hypervisor.py, app/hvpve.py).
+    await hypervisor.ensure_schema()
+    _spawn(hypervisor.loop())
     # NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates im Wartungsfenster,
     # und der Backup-Bereich mit Zeitplan (app/nas.py, app/backupjobs.py).
     await nas.ensure_schema()

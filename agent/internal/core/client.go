@@ -3,13 +3,15 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.15.30.00
+// Version:      2026.12.15.12.00.00
 //
 // Beschreibung: Der schmale HTTP-Weg zum Server. Anmeldung (enroll), Check-in
 //               mit Messwerten, Inventur, Ergebnisse, Abmeldung und der
 //               kurze Gruß vor dem Ausschalten (Goodbye). Immer HTTPS mit dem
 //               persönlichen Agent-Token im Authorization-Header; -insecure
-//               nur fürs Labor mit Selbstzertifikat.
+//               nur fürs Labor mit Selbstzertifikat. Mit dem Check-in gehen
+//               RAID, Hardware-Zustand und (auf Hyper-V-Hosts) der
+//               Hypervisor-Bericht mit.
 // ---------------------------------------------------------------------------
 
 package core
@@ -97,6 +99,8 @@ type CheckinRequest struct {
 	Raid *RaidReport `json:"raid,omitempty"`
 	// Hardware-Zustand (SMART, RAM, Treiber, Abstürze) – alle 15 Minuten
 	HwHealth *HwHealth `json:"hwhealth,omitempty"`
+	// Hypervisor (Hyper-V, hyperv.go) – alle 5 Minuten, nur auf Hypervisoren
+	Hypervisor *HvReport `json:"hypervisor,omitempty"`
 }
 
 type WaitResponse struct {

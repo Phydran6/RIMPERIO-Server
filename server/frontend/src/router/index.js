@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.12.10.12.00.00
+ * Version:        2026.12.15.12.00.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -94,6 +94,9 @@ const routes = [
       { path: 'rmm/patches', name: 'RmmPatches', component: () => import('../views/RmmPatches.vue') },
       { path: 'rmm/alerts', name: 'RmmAlerts', component: () => import('../views/RmmAlerts.vue') },
       { path: 'rmm/raid', name: 'RmmRaid', component: () => import('../views/RmmRaid.vue') },
+      // Hypervisor-Ueberwachung: Proxmox VE (vom Server abgefragt) und Hyper-V (Agent)
+      { path: 'rmm/hypervisors', name: 'Hypervisors', component: () => import('../views/Hypervisors.vue') },
+      { path: 'rmm/hypervisors/:key', name: 'HypervisorDetail', component: () => import('../views/HypervisorDetail.vue') },
       { path: 'rmm/hardware', name: 'RmmHardware', component: () => import('../views/RmmHardware.vue') },
       { path: 'rmm/vulns', name: 'RmmVulns', component: () => import('../views/RmmVulns.vue') },
       { path: 'rmm/policies', name: 'RmmPolicies', component: () => import('../views/RmmPolicies.vue') },

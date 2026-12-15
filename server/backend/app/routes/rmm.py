@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, cluster, diskguard, gpopackage, hwhealth, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -111,6 +111,8 @@ class CheckinIn(BaseModel):
     raid: Optional[Dict[str, Any]] = None
     # Hardware-Zustand (Agent ab 0.27.0, alle 15 Minuten) - app/hwhealth.py
     hwhealth: Optional[Dict[str, Any]] = None
+    # Hypervisor (Hyper-V; Agent ab 0.36.0, alle 5 Minuten) - app/hypervisor.py
+    hypervisor: Optional[Dict[str, Any]] = None
 
 
 class CommandResultIn(BaseModel):
@@ -492,6 +494,12 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                 await hwhealth.ingest(db, agent, data.hwhealth)
             except Exception as exc:                                # defensiv: Check-in geht vor
                 logger.warning("Hardware-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
+    if data.hypervisor is not None:
+        if len(json.dumps(data.hypervisor, default=str)) <= hypervisor.MAX_REPORT_BYTES:
+            try:
+                await hypervisor.ingest_agent(db, agent, data.hypervisor)
+            except Exception as exc:                                # defensiv: Check-in geht vor
+                logger.warning("Hypervisor-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
     if data.restarted:
         await _abandon_running(db, agent.id)
@@ -1166,6 +1174,11 @@ async def resolve(alert_id: int, db: AsyncSession = Depends(get_db),
         if agent is not None and raid.forget(agent, a.kind):
             rmm.record("raid.forgotten", f"{user.username}: RAID-Verbund vergessen ({a.kind[5:]})",
                        actor=user.username, target=agent.hostname)
+    if a.kind.startswith("hv:"):
+        state = await hypervisor.state_for_alert(db, a)
+        if state is not None and hypervisor.forget(state, a.kind):
+            rmm.record("hypervisor.forgotten", f"{user.username}: Gast wird nicht mehr als „läuft nicht mehr“ "
+                       f"gemeldet ({a.message})", actor=user.username, target=state.name)
     await db.commit()
     rmm.record("alert.closed", f"{user.username} hat geschlossen: {a.message}", actor=user.username)
     return {"status": "ok"}
