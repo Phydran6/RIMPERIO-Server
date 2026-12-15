@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.34.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
+
+- **Überwachung → Hypervisoren:** alle Proxmox-VE- und Hyper-V-Hosts auf einen Blick – Knoten, Gäste,
+  Auslastung, offene Probleme. Die Detailseite zeigt Knoten (CPU, RAM, Swap, Last, IO-Wartezeit, Zertifikat),
+  jede VM und jeden Container (Zustand, CPU, RAM, Platten, Netz, Laufzeit, Takt-Signal, Replikation,
+  Prüfpunkte/Snapshots, HA, „ohne Sicherung“), Speicher, ZFS-Pools, physische Platten (SMART, SSD-Verschleiß),
+  Replikation, Sicherungen (vzdump), Hyper-V-Switches und die Fehler der Hyper-V-Protokolle.
+- **Proxmox ohne Agent:** Der Server fragt jeden verbundenen Proxmox-Host alle 5 Minuten über die API ab.
+- **Hyper-V über den Agent:** Der Windows-Agent erkennt die Hyper-V-Rolle und meldet alle 5 Minuten
+  Host, Failover-Cluster, VMs, Volumes und CSV. Agent auf 0.34.0 aktualisieren.
+- **Alarme** (Ereignis „Hypervisor: Problem“): Knoten offline, kein Quorum, Gast läuft nicht mehr oder
+  reagiert nicht, Speicher voll/offline, Replikation, fehlgeschlagene Sicherung, SMART, ZFS, HA,
+  Zertifikat, alte Snapshots – Schwellen unter *Hypervisoren → Schwellen*.
+- **Verlauf:** CPU, RAM, Belegung und (Proxmox) Netz- und Plattendurchsatz je Knoten, Gast und Speicher, 14 Tage.
+- **App:** Fähigkeit `hypervisors` mit `/api/hypervisors` – [Handbuch](../rmm/hypervisor.md).
+
 ## v0.33.0 (2026-12-15) – Ein Gerät auf beliebig viele Orte sichern
 
 - **Mehrere Orte je Gerät:** Beim Anlegen eines Backup-Auftrags unter *Wohin* beliebig viele Orte anhaken –

@@ -334,6 +334,8 @@ _EVENT_FOR_KIND = {"offline": "rmm_offline", "cpu": "rmm_threshold",
 
 
 def _event(kind: str) -> str:
+    if kind.startswith("hv:"):
+        return "rmm_hypervisor"
     if kind.startswith("raid"):
         return "rmm_raid"
     if kind.startswith("hw:"):
@@ -345,6 +347,8 @@ def _event(kind: str) -> str:
 
 def alert_category(kind: str, agent_id: Optional[int] = 1) -> str:
     """Grobe Einordnung für Filter und Anzeige."""
+    if kind.startswith("hv:"):
+        return "hypervisor"
     if kind.startswith("raid"):
         return "raid"
     if kind.startswith("check:"):
@@ -471,11 +475,13 @@ async def remind_unacknowledged(db: AsyncSession, hours: float) -> int:
         name = hostname or a.subject or "?"
         a.notified_at = now
         sent += 1
-        await alerts.dispatch(_event(a.kind) if a.agent_id else "snmp_alert", f"RIMPERIO: {name}",
+        event = _event(a.kind) if a.agent_id or a.kind.startswith("hv:") else "snmp_alert"
+        await alerts.dispatch(event, f"RIMPERIO: {name}",
                               f"Erinnerung – seit {since} offen und nicht quittiert: {a.message}",
                               level="critical", key=f"rmm-remind:{a.id}",
                               detail={"hostname": name, "kind": a.kind, "alert_id": a.id,
-                                      "link": f"/rmm/agents/{uid}" if uid else "/rmm/alerts"})
+                                      "link": f"/rmm/agents/{uid}" if uid else
+                                      (a.detail or {}).get("link") or "/rmm/alerts"})
     return sent
 
 

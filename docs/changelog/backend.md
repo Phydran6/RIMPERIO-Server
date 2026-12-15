@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.34.0 — Hypervisor-Überwachung (Proxmox VE, Hyper-V)
+
+### Added
+- `app/hypervisor.py`: gemeinsames Datenmodell aller Hypervisoren, Auswertung (`evaluate`) mit Gedächtnis („lief beim letzten Mal“), Alarme `hv:<schlüssel>` (Hyper-V, am Rechner) bzw. `hv:pve<id>:<schlüssel>` (Proxmox, ohne Rechner, Betreff = Host), Verlauf `hv_samples` (14 Tage), Einstellungen `hypervisor_monitor`, Takt `loop()` (Proxmox je `interval`, Aufräumen ausgeschalteter/gelöschter Hosts).
+- `app/hvpve.py`: Proxmox-Abfrage – `/cluster/resources`, `/cluster/status`, HA, Tasks (letzte vzdump je Knoten), `backup-info/not-backed-up`, je Knoten `status`, `disks/list`, `disks/zfs`, `certificates/info`, `replication`; Snapshots alle 30 min; Raten aus Zählern; nicht lesbare Knoten in `unread` (keine falsche Entwarnung).
+- Tabellen `hv_states` (Mandant wie Host/Rechner) und `hv_samples` (über den Stand).
+- API `routes/hypervisors.py`: `GET /api/hypervisors`, `GET /api/hypervisors/{key}`, `GET …/history`, `POST …/refresh`, `GET`/`PUT /api/hypervisors/settings`.
+- Check-in nimmt `hypervisor` an (Hyper-V-Bericht des Agents, bis 4 MB).
+- Ereignis `rmm_hypervisor` („Hypervisor: Problem“), Alarm-Kategorie `hypervisor`, App-Fähigkeit `hypervisors`.
+- Tests: `tests/test_hypervisor.py`.
+
+### Changed
+- Alarm von Hand schließen: Gast „läuft nicht mehr“ wird vergessen (`hypervisor.forget`).
+- Erinnerungen an Alarme ohne Rechner nutzen bei Hypervisor-Alarmen das richtige Ereignis und den Link.
+
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 
 ### Added

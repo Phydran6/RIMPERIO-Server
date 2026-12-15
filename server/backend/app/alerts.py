@@ -102,6 +102,12 @@ EVENTS: Dict[str, Dict[str, Any]] = {
                 "läuft ohne volle Redundanz, wird neu aufgebaut oder ein Controller wird nicht überwacht.",
         "default": True,
     },
+    "rmm_hypervisor": {
+        "label": "Hypervisor: Problem",
+        "hint": "Proxmox VE oder Hyper-V: Knoten offline, kein Quorum, VM läuft nicht mehr oder reagiert nicht, "
+                "Speicher voll oder offline, Replikation, Sicherung, Platte, ZFS-Pool, HA oder Zertifikat.",
+        "default": True,
+    },
     "rmm_hardware": {
         "label": "Hardware-Fehler",
         "hint": "Platte meldet Ausfall oder Verschleiß (SMART), Speicherfehler (RAM/ECC), "
@@ -596,7 +602,7 @@ async def dispatch(event: str, title: str, text: str, level: str = "warning",
 
 
 _APP_CATEGORY = {
-    "rmm_offline": "rmm", "rmm_threshold": "rmm", "rmm_check": "rmm", "rmm_raid": "rmm", "rmm_hardware": "rmm", "rmm_security": "rmm", "rmm_patches": "patch",
+    "rmm_offline": "rmm", "rmm_threshold": "rmm", "rmm_check": "rmm", "rmm_raid": "rmm", "rmm_hypervisor": "rmm", "rmm_hardware": "rmm", "rmm_security": "rmm", "rmm_patches": "patch",
     "patch_approval": "patch", "patch_failed": "patch", "patch_done": "patch",
     "agent_update_failed": "rmm", "snmp_alert": "snmp", "agent_offline": "rmm", "log_critical": "logs", "log_error": "logs",
     "update_available": "system", "db_down": "system", "disk": "system", "silence": "system",

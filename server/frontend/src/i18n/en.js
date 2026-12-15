@@ -87,6 +87,7 @@ export default {
     discovery: 'Network discovery',
     agentTokens: 'Enrollment keys',
     alarms: 'Alerts',
+    hypervisors: 'Hypervisors',
     raid: 'RAID',
     hardware: 'Hardware',
     vulns: 'Vulnerabilities',

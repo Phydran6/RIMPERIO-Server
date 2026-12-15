@@ -54,6 +54,7 @@
             <td><span class="badge" :class="STATUS_BADGE[a.severity]">{{ STATUS_LABEL[a.severity] || a.severity }}</span></td>
             <td v-if="!agentUid">
               <router-link v-if="a.agent_uid" :to="`/rmm/agents/${a.agent_uid}`">{{ a.hostname || '–' }}</router-link>
+              <router-link v-else-if="a.detail && a.detail.link" :to="a.detail.link">{{ a.hostname || '–' }}</router-link>
               <span v-else>{{ a.hostname || '–' }}</span>
             </td>
             <td><span class="badge badge-neutral">{{ CATEGORY_LABEL[a.category] || a.category }}</span></td>
@@ -113,7 +114,7 @@ const STATES = [
   { key: 'all', label: 'Alle' },
 ]
 const CATEGORY_LABEL = {
-  raid: 'RAID', offline: 'Offline', threshold: 'Schwelle', check: 'Check',
+  raid: 'RAID', hypervisor: 'Hypervisor', offline: 'Offline', threshold: 'Schwelle', check: 'Check',
   snmp: 'SNMP', hardware: 'Hardware', security: 'Sicherheit', other: 'Sonstiges',
 }
 

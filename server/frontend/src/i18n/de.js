@@ -87,6 +87,7 @@ export default {
     discovery: 'Netzwerksuche',
     agentTokens: 'Zugangsschlüssel',
     alarms: 'Alarme',
+    hypervisors: 'Hypervisoren',
     raid: 'RAID',
     hardware: 'Hardware',
     vulns: 'Schwachstellen',

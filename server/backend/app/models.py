@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.12.00.00
+# Version:     2026.12.15.12.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -565,6 +565,49 @@ class PveHost(Base):
     guests = Column(JSON, default=list)                 # zuletzt gelesene VMs/Container
     guests_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class HvState(Base):
+    """Letzter Stand eines Hypervisors (app/hypervisor.py): Proxmox-Host
+    (vom Server abgefragt) oder Hyper-V-Host (Bericht des Agents).
+
+    `source` ist eindeutig: ``pve:<host_id>`` bzw. ``agent:<agent_id>``.
+    `known` merkt sich, was beim letzten Mal lief (für „läuft nicht mehr“),
+    und Zähler für Tasks und Fehlversuche."""
+    __tablename__ = "hv_states"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    source = Column(String(48), unique=True, nullable=False)
+    platform = Column(String(16), nullable=False)          # proxmox | hyperv
+    name = Column(String(255), default="")
+    pve_host_id = Column(Integer, ForeignKey("pve_hosts.id", ondelete="CASCADE"), nullable=True, index=True)
+    agent_id = Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=True, index=True)
+    report = Column(JSON, nullable=True)
+    known = Column(JSON, nullable=True)
+    collected_at = Column(DateTime, nullable=True)
+    fails = Column(Integer, default=0)                     # Abfragen ohne Erfolg in Folge
+    last_error = Column(Text, nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class HvSample(Base):
+    """Verlauf je Knoten, Gast und Speicher eines Hypervisors (alle 5 min,
+    14 Tage). `obj`: ``node:<name>``, ``guest:<id>``, ``storage:<node>/<name>``.
+    Raten (Netz, Platte) in Byte/s, sofern der Hypervisor Zähler liefert."""
+    __tablename__ = "hv_samples"
+    id = Column(Integer, primary_key=True)
+    state_id = Column(Integer, ForeignKey("hv_states.id", ondelete="CASCADE"), nullable=False)
+    obj = Column(String(160), nullable=False)
+    ts = Column(DateTime, default=datetime.utcnow, nullable=False)
+    cpu = Column(Float, nullable=True)                     # Prozent
+    mem = Column(Float, nullable=True)                     # Bytes
+    maxmem = Column(Float, nullable=True)
+    disk = Column(Float, nullable=True)
+    maxdisk = Column(Float, nullable=True)
+    netin = Column(Float, nullable=True)                   # Byte/s
+    netout = Column(Float, nullable=True)
+    diskread = Column(Float, nullable=True)
+    diskwrite = Column(Float, nullable=True)
 
 
 class PveLink(Base):
