@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Patchmanagement: Richtlinien, Freigaben, KI-Pruefung, Laeufe
+# Beschreibung: RIMPERIO - Patchmanagement: Richtlinien, Freigaben, KI-Pruefung, Laeufe,
+#               Sicherungen aufraeumen (erst geloescht, wenn Proxmox sie wirklich entfernt hat)
 # ==============================================================================
 """
 Patchmanagement fuer Windows, Linux und Docker - vollautomatisch, wo es geht,
@@ -94,6 +95,7 @@ OPEN_STATES = ("review", "auto", "needs_approval", "approved")
 INSTALLABLE = ("auto", "approved")
 FINAL_STATES = ("installed", "superseded")
 
+DONE_RUN = ("succeeded", "failed", "rolled_back")
 ACTIVE_RUN = ("pending", "snapshotting", "baseline", "installing", "rebooting",
               "settling", "verifying", "rolling_back")
 
@@ -1578,6 +1580,10 @@ async def _rollback(db: AsyncSession, run: PatchRun, user: str) -> None:
     host = await db.get(PveHost, snap.get("host_id") or 0)
     if host is None or not snap.get("name"):
         raise ValueError("Für diesen Lauf gibt es keinen Snapshot.")
+    if snap.get("deleted_at"):
+        raise ValueError("Der Snapshot ist schon gelöscht.")
+    if snap.get("delete_upid"):
+        raise ValueError("Der Snapshot wird gerade gelöscht.")
     upid = await pve.rollback_snapshot(host, snap, snap["name"])
     run.snapshot = {**snap, "rollback_upid": upid, "rollback_by": user}
     _stage(run, "rolling_back", f"{user}: Zurückrollen auf {snap['name']} angestoßen.", "warning")
@@ -1595,38 +1601,76 @@ async def rollback(db: AsyncSession, run_id: int, user: str) -> PatchRun:
     return run
 
 
+def _zulu(dt: datetime) -> str:
+    return dt.isoformat(timespec="seconds") + "Z"
+
+
+def _guest_key(snap: dict) -> Tuple[int, str]:
+    return int(snap.get("host_id") or 0), str(snap.get("vmid") or "")
+
+
+def _check_is_fresh(snap: dict) -> bool:
+    fc = snap.get("final_check") or {}
+    if not (fc.get("ok") and fc.get("at")):
+        return False
+    try:
+        return datetime.utcnow() - datetime.fromisoformat(fc["at"].rstrip("Z")) < systemlist.CHECK_FRESH
+    except ValueError:
+        return False
+
+
+def _request_delete(run: PatchRun, user: str, force: bool = False) -> bool:
+    """Sicherung zum Loeschen vormerken. Geloescht wird im Takt (`tick`), je
+    Gast eine nach der anderen - Proxmox sperrt den Gast waehrend eines
+    Loeschens, ein zweites gleichzeitig wuerde scheitern. Ohne `force` werden
+    vorher alle Systeme des Rechners geprueft. False = nichts zu loeschen."""
+    snap = dict(run.snapshot or {})
+    if not (snap.get("name") or snap.get("volid")) or snap.get("deleted_at"):
+        return False
+    if snap.get("delete_upid"):
+        return True                         # wird gerade geloescht
+    if run.status in ACTIVE_RUN:
+        raise ValueError("Der Lauf ist noch aktiv.")
+    skip = force or not _systems_check_wanted(run) or _check_is_fresh(snap)
+    if not skip:
+        snap.pop("final_check", None)
+    snap.pop("delete_error", None)
+    snap.update({"keep": False, "delete_after": _zulu(datetime.utcnow()), "delete_requested_by": user,
+                 "skip_check": bool(skip)})
+    run.snapshot = snap
+    if skip:
+        _log(run, f"{user}: Sicherung soll gelöscht werden" + (" (ohne Prüfung)." if force else "."))
+    else:
+        _log(run, f"{user}: Sicherung soll gelöscht werden – vorher werden alle Systeme des Rechners geprüft.")
+    return True
+
+
 async def delete_snapshot_now(db: AsyncSession, run_id: int, user: str, force: bool = False) -> PatchRun:
-    """Sicherung loeschen. Ohne `force` erst, wenn alle Systeme des Rechners
-    laufen: liegt keine frische, bestandene Pruefung vor, wird sie angestossen
-    und die Sicherung danach von selbst geloescht."""
+    """Eine Sicherung loeschen (vormerken, der Takt loescht sie gleich)."""
     run = await db.get(PatchRun, run_id)
     if run is None:
         raise ValueError("Unbekannter Lauf.")
-    snap = dict(run.snapshot or {})
-    if snap.get("deleted_at"):
-        return run
-    if not force and _systems_check_wanted(run):
-        fc = snap.get("final_check") or {}
-        fresh = False
-        if fc.get("ok") and fc.get("at"):
-            try:
-                fresh = datetime.utcnow() - datetime.fromisoformat(fc["at"].rstrip("Z")) < systemlist.CHECK_FRESH
-            except ValueError:
-                fresh = False
-        if not fresh:
-            if run.status in ACTIVE_RUN:
-                raise ValueError("Der Lauf ist noch aktiv.")
-            snap.pop("final_check", None)
-            snap["keep"] = False
-            snap["delete_after"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
-            snap["delete_requested_by"] = user
-            run.snapshot = snap
-            _log(run, f"{user}: Sicherung soll gelöscht werden – vorher werden alle Systeme des Rechners geprüft.")
-            await db.commit()
-            return run
-    await _delete_snapshot(db, run, user + (" (ohne Prüfung)" if force else ""))
+    _request_delete(run, user, force)
     await db.commit()
     return run
+
+
+async def delete_snapshots(db: AsyncSession, run_ids: List[int], user: str, force: bool = False) -> List[dict]:
+    """Mehrere Sicherungen auf einmal loeschen. Liefert je Lauf
+    {"run_id", "ok", "error"}; ein Fehler bei einem haelt die anderen nicht auf."""
+    out = []
+    for rid in dict.fromkeys(int(r) for r in run_ids):
+        run = await db.get(PatchRun, rid)
+        if run is None:
+            out.append({"run_id": rid, "ok": False, "error": "Unbekannter Lauf."})
+            continue
+        try:
+            ok = _request_delete(run, user, force)
+            out.append({"run_id": rid, "ok": ok, "error": None if ok else "Keine offene Sicherung."})
+        except ValueError as exc:
+            out.append({"run_id": rid, "ok": False, "error": str(exc)})
+    await db.commit()
+    return out
 
 
 def _systems_check_wanted(run: PatchRun) -> bool:
@@ -1707,9 +1751,35 @@ async def keep_snapshot(db: AsyncSession, run_id: int, user: str, keep: bool = T
     return run
 
 
+DELETE_TASK_TIMEOUT = timedelta(hours=1)    # so lange darf ein Loesch-Task in Proxmox laufen
+DELETE_RETRY = timedelta(hours=1)           # neuer Versuch, wenn Proxmox nicht loeschen konnte
+DELETE_NOTIFY_AFTER = 3                     # ab so vielen Fehlversuchen eine Meldung
+
+
+def _mark_deleted(run: PatchRun, snap: dict, user: str, note: str = "") -> None:
+    for k in ("delete_upid", "delete_started_at", "delete_error", "skip_check"):
+        snap.pop(k, None)
+    snap.update({"deleted_at": _zulu(datetime.utcnow()), "deleted_by": user, "delete_verified": True})
+    run.snapshot = snap
+    _log(run, f"{user}: Sicherung {snap.get('name') or snap.get('volid')} gelöscht{note}.")
+
+
+async def _still_there(host: PveHost, snap: dict) -> bool:
+    """Gibt es die Sicherung in Proxmox noch?"""
+    if snap.get("mode") == "backup":
+        return await pve.backup_exists(host, snap.get("node", ""), snap.get("storage", ""),
+                                       snap.get("volid", ""), snap.get("vmid"))
+    return snap.get("name") in await pve.snapshot_names(host, snap)
+
+
 async def _delete_snapshot(db: AsyncSession, run: PatchRun, user: str) -> None:
+    """Loeschen in Proxmox anstossen. Proxmox antwortet sofort mit einem Task;
+    ob er klappt (der Gast kann z. B. von einer laufenden Sicherung gesperrt
+    sein), zeigt sich erst danach - `_confirm_delete` prueft das und versucht
+    es sonst spaeter erneut. Als geloescht gilt die Sicherung erst, wenn sie in
+    Proxmox wirklich fehlt."""
     snap = dict(run.snapshot or {})
-    if snap.get("deleted_at"):
+    if snap.get("deleted_at") or snap.get("delete_upid"):
         return
     host = await db.get(PveHost, snap.get("host_id") or 0)
     if host is None:
@@ -1717,13 +1787,81 @@ async def _delete_snapshot(db: AsyncSession, run: PatchRun, user: str) -> None:
     if snap.get("mode") == "backup":
         if not snap.get("volid"):
             raise ValueError("Die Sicherungsdatei ist unbekannt — bitte in Proxmox löschen.")
-        await pve.delete_volume(host, snap["node"], snap.get("storage", ""), snap["volid"])
+        if not await _still_there(host, snap):
+            _mark_deleted(run, snap, user, " (war in Proxmox schon weg)")
+            return
+        upid = await pve.delete_volume(host, snap["node"], snap.get("storage", ""), snap["volid"])
     else:
-        await pve.delete_snapshot(host, snap, snap["name"])
-    snap["deleted_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
-    snap["deleted_by"] = user
+        node = await pve.current_node(host, snap)
+        if node is None:
+            _mark_deleted(run, snap, user, f" (VM {snap.get('vmid')} gibt es in Proxmox nicht mehr)")
+            return
+        if node != snap.get("node"):
+            _log(run, f"VM {snap.get('vmid')} liegt jetzt auf {node} (vorher {snap.get('node')}).")
+            snap["node"] = node
+        if not await _still_there(host, snap):
+            _mark_deleted(run, snap, user, " (war in Proxmox schon weg)")
+            return
+        upid = await pve.delete_snapshot(host, snap, snap["name"])
+    snap.pop("delete_error", None)
+    snap.update({"delete_upid": upid or "-", "delete_started_at": _zulu(datetime.utcnow()), "delete_by": user})
     run.snapshot = snap
-    _log(run, f"{user}: Sicherung {snap.get('name') or snap.get('volid')} gelöscht.")
+    _log(run, f"{user}: Löschen der Sicherung {snap.get('name') or snap.get('volid')} in Proxmox angestoßen.")
+
+
+async def _confirm_delete(db: AsyncSession, run: PatchRun, now: datetime) -> None:
+    """Ist der Loesch-Task durch und die Sicherung wirklich weg?"""
+    snap = dict(run.snapshot or {})
+    upid = snap.get("delete_upid") or ""
+    host = await db.get(PveHost, snap.get("host_id") or 0)
+    if host is None:
+        _mark_deleted(run, snap, snap.get("delete_by") or "system", " (Proxmox-Host entfernt)")
+        return
+    try:
+        started = datetime.fromisoformat(str(snap.get("delete_started_at", "")).rstrip("Z"))
+    except ValueError:
+        started = now
+    try:
+        st = await pve.task_status(host, pve.node_of_upid(upid, snap.get("node", "")), "" if upid == "-" else upid)
+    except pve.PveError as exc:
+        st = {"done": False, "ok": False, "exitstatus": str(exc)}
+    if not st["done"] and now - started < DELETE_TASK_TIMEOUT:
+        return
+    try:
+        still = await _still_there(host, snap)
+    except pve.PveError:
+        still = None                        # nicht pruefbar - dann zaehlt der Task
+    if still is False or (still is None and st["ok"]):
+        _mark_deleted(run, snap, snap.get("delete_by") or "system")
+        return
+    reason = st["exitstatus"] if st["done"] and not st["ok"] else (
+        "Zeitüberschreitung" if not st["done"] else "Sicherung ist nach dem Löschen noch da")
+    attempts = int(snap.get("delete_attempts") or 0) + 1
+    for k in ("delete_upid", "delete_started_at"):
+        snap.pop(k, None)
+    snap.update({"delete_error": f"Proxmox: {reason}"[:300], "delete_attempts": attempts,
+                 "delete_after": _zulu(now + DELETE_RETRY), "skip_check": True})
+    run.snapshot = snap
+    _log(run, f"Sicherung nicht gelöscht ({reason}) — neuer Versuch in 1 h.", "warning")
+    if attempts == DELETE_NOTIFY_AFTER:
+        agent = await db.get(Agent, run.agent_id)
+        await notify.push(db, category="patch", level="warning",
+                          title=f"{agent.hostname if agent else 'Rechner'}: Sicherung von Lauf #{run.id} "
+                                f"lässt sich nicht löschen",
+                          body=f"Proxmox: {reason}. RIMPERIO versucht es stündlich weiter.",
+                          link=f"/rmm/proxmox?tab=snapshots", event="patch_failed",
+                          data={"run_id": run.id}, key=f"patch:snapdelete:{run.id}", commit=False)
+
+
+async def mark_deleted_by_name(db: AsyncSession, host_id: int, vmid: int, name: str, user: str) -> None:
+    """Ein Snapshot eines Patch-Laufs wurde direkt am Gast geloescht
+    (Proxmox verwalten): den Lauf nachziehen."""
+    rows = (await db.execute(select(PatchRun).where(PatchRun.status.in_(DONE_RUN)))).scalars().all()
+    for run in rows:
+        snap = dict(run.snapshot or {})
+        if snap.get("mode") == "snapshot" and snap.get("name") == name and int(snap.get("host_id") or 0) == host_id \
+                and str(snap.get("vmid")) == str(vmid) and not snap.get("deleted_at"):
+            _mark_deleted(run, snap, user, " (in Proxmox verwalten)")
 
 
 async def advance(db: AsyncSession, run: PatchRun) -> None:
@@ -2153,12 +2291,17 @@ async def tick() -> None:
             settings = effective_settings(policy)
             if not is_online(agent, 300):
                 continue
-            if scan_due(settings, agent.patch_scan_queued_at, now):
-                await queue_scan(db, agent, settings)
-                # Systeme gleich mit erkennen, damit die Liste zur Bestaetigung
-                # bereitliegt, bevor das erste Update ansteht.
-                if systemlist.required(settings) and await systemlist.get(db, agent) is None:
-                    await systemlist.detect(db, agent)
+            try:
+                if scan_due(settings, agent.patch_scan_queued_at, now):
+                    await queue_scan(db, agent, settings)
+                    # Systeme gleich mit erkennen, damit die Liste zur Bestaetigung
+                    # bereitliegt, bevor das erste Update ansteht.
+                    if systemlist.required(settings) and await systemlist.get(db, agent) is None:
+                        await systemlist.detect(db, agent)
+            except Exception as exc:                                # defensiv
+                logger.warning("Patch-Suche für %s nicht gestartet: %s", agent.hostname, exc)
+                await db.rollback()
+                continue
             if agent.id in active_agents:
                 continue
             try:
@@ -2173,33 +2316,122 @@ async def tick() -> None:
             await db.commit()
         await db.commit()
 
-        # 4. Sicherungen nach Frist loeschen - erst nach der Pruefung aller Systeme
-        done = (await db.execute(select(PatchRun).where(PatchRun.status.in_(
-            ("succeeded", "failed", "rolled_back"))))).scalars().all()
-        for run in done:
-            snap = run.snapshot or {}
-            if not snap.get("delete_after") or snap.get("deleted_at") or snap.get("keep"):
-                continue
+    # 4. Sicherungen nach Frist loeschen - eigene Sitzung, damit ein Fehler
+    #    weiter oben (Suche, Fenster) das Aufraeumen nicht jedes Mal verhindert.
+    async with async_session() as db:
+        try:
+            await cleanup_snapshots(db, datetime.utcnow())
+        except Exception as exc:                                    # defensiv
+            logger.warning("Sicherungen aufräumen: %s", exc)
+            await db.rollback()
+
+
+VERIFY_PER_TICK = 5                         # alte Loeschungen nachpruefen, je Takt hoechstens so viele
+
+
+async def cleanup_snapshots(db: AsyncSession, now: datetime) -> None:
+    """Sicherungen der fertigen Laeufe aufraeumen:
+
+    1. laufende Loesch-Tasks pruefen (erst dann gilt eine Sicherung als geloescht),
+    2. jedem fertigen Lauf - auch fehlgeschlagenen und zurueckgerollten - eine
+       Loeschfrist geben (bisher bekamen nur erfolgreiche eine; die anderen
+       blieben fuer immer liegen),
+    3. faellige loeschen, je Gast eine nach der anderen (Proxmox sperrt den Gast
+       beim Loeschen), vorher alle Systeme pruefen,
+    4. frueher als geloescht vermerkte nachpruefen: frueher wurde nicht
+       abgewartet, ob Proxmox wirklich geloescht hat - liegt so ein Snapshot
+       noch da, wird er erneut geloescht.
+    """
+    done = (await db.execute(select(PatchRun).where(PatchRun.status.in_(DONE_RUN))
+                             .order_by(PatchRun.id))).scalars().all()
+    runs = [r for r in done if (r.snapshot or {}).get("name") or (r.snapshot or {}).get("volid")]
+
+    busy: Set[Tuple[int, str]] = set()
+    for run in runs:
+        snap = run.snapshot or {}
+        if snap.get("delete_upid") and not snap.get("deleted_at"):
             try:
-                due = datetime.fromisoformat(snap["delete_after"].rstrip("Z"))
-            except ValueError:
-                continue
-            if due > now:
-                continue
-            try:
-                if _systems_check_wanted(run):
-                    verdict = await _final_check(db, run, now)
-                    if verdict is not True:
-                        await db.commit()
-                        continue
-                await _delete_snapshot(db, run, (run.snapshot or {}).get("delete_requested_by") or "system")
-            except Exception as exc:
-                snap = dict(run.snapshot or {})
-                snap["delete_error"] = str(exc)[:300]
-                snap["delete_after"] = (now + timedelta(hours=6)).isoformat(timespec="seconds") + "Z"
-                run.snapshot = snap
-                _log(run, f"Sicherung nicht gelöscht ({exc}) — neuer Versuch in 6 h.", "warning")
+                await _confirm_delete(db, run, now)
+            except Exception as exc:                                # defensiv
+                logger.warning("Lauf #%s: Löschen prüfen: %s", run.id, exc)
             await db.commit()
+            if (run.snapshot or {}).get("delete_upid"):
+                busy.add(_guest_key(run.snapshot))
+
+    for run in runs:
+        snap = dict(run.snapshot or {})
+        if snap.get("deleted_at") or snap.get("delete_after") or snap.get("keep"):
+            continue
+        days = int(((run.settings or {}).get("snapshot") or {}).get("retention_days", 3))
+        due = (run.finished_at or now) + timedelta(days=days)
+        snap["delete_after"] = _zulu(due)
+        if snap.get("failed"):
+            snap["skip_check"] = True       # Anlegen gescheitert - nichts zu schuetzen
+        run.snapshot = snap
+        _log(run, f"Sicherung wird am {due:%d.%m.%Y %H:%M} UTC gelöscht.")
+    await db.commit()
+
+    for run in runs:
+        snap = run.snapshot or {}
+        if not snap.get("delete_after") or snap.get("deleted_at") or snap.get("keep") or snap.get("delete_upid"):
+            continue
+        try:
+            due = datetime.fromisoformat(snap["delete_after"].rstrip("Z"))
+        except ValueError:
+            continue
+        if due > now or _guest_key(snap) in busy:
+            continue
+        try:
+            if _systems_check_wanted(run) and not snap.get("skip_check"):
+                verdict = await _final_check(db, run, now)
+                if verdict is not True:
+                    await db.commit()
+                    continue
+            await _delete_snapshot(db, run, snap.get("delete_requested_by") or "system")
+        except Exception as exc:
+            snap = dict(run.snapshot or {})
+            snap["delete_error"] = str(exc)[:300]
+            snap["delete_after"] = _zulu(now + timedelta(hours=6))
+            run.snapshot = snap
+            _log(run, f"Sicherung nicht gelöscht ({exc}) — neuer Versuch in 6 h.", "warning")
+        if (run.snapshot or {}).get("delete_upid"):
+            busy.add(_guest_key(run.snapshot))
+        await db.commit()
+
+    checked = 0
+    for run in runs:
+        snap = dict(run.snapshot or {})
+        if not snap.get("deleted_at") or snap.get("delete_verified") or checked >= VERIFY_PER_TICK:
+            continue
+        try:
+            if datetime.fromisoformat(str(snap.get("verify_after", "")).rstrip("Z")) > now:
+                continue
+        except ValueError:
+            pass
+        checked += 1
+        host = await db.get(PveHost, snap.get("host_id") or 0)
+        try:
+            node = await pve.current_node(host, snap) if host is not None else None
+            if node and snap.get("mode") != "backup":
+                snap["node"] = node
+            still = node is not None and await _still_there(host, snap)
+        except pve.PveError as exc:
+            snap["verify_after"] = _zulu(now + timedelta(hours=6))
+            run.snapshot = snap
+            logger.info("Lauf #%s: Löschung nicht nachprüfbar: %s", run.id, exc)
+            await db.commit()
+            continue
+        if still:
+            for k in ("deleted_at", "deleted_by", "verify_after"):
+                snap.pop(k, None)
+            snap.update({"delete_after": _zulu(now), "skip_check": True, "keep": False})
+            run.snapshot = snap
+            _log(run, "Sicherung war trotz Löschung noch in Proxmox vorhanden — wird erneut gelöscht.", "warning")
+        else:
+            snap["delete_verified"] = True
+            snap.pop("verify_after", None)
+            run.snapshot = snap
+        await db.commit()
 
 
 async def loop() -> None:

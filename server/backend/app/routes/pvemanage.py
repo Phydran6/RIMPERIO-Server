@@ -19,6 +19,8 @@
     POST   …/{vmid}/snapshots                                  Snapshot anlegen                      (Admin)
     POST   …/{vmid}/snapshots/{name}/rollback                  zurückrollen (Wort ROLLBACK)          (Admin)
     DELETE …/{vmid}/snapshots/{name}                           Snapshot löschen                      (Admin)
+    POST   …/{vmid}/snapshots/delete                           mehrere löschen, nacheinander {names} (Admin)
+    GET    /api/pve/manage/{id}/snapshot-jobs/{job}            Stand eines solchen Löschauftrags
     POST   …/{vmid}/backup                                     Sicherung jetzt (vzdump)              (Admin)
     POST   …/{vmid}/migrate                                    auf einen anderen Knoten              (Admin)
     POST   …/{vmid}/clone                                      klonen                                (Admin)
@@ -79,6 +81,10 @@ def _log(user: User, h: PveHost, event: str, target: str, message: str, level: s
 # =============================================================================
 class ConfirmIn(BaseModel):
     confirm: str = Field("", max_length=40)
+
+
+class SnapshotBulkDeleteIn(BaseModel):
+    names: list[str] = Field(min_length=1, max_length=100)
 
 
 class NodeActionIn(ConfirmIn):
@@ -284,6 +290,32 @@ async def snapshot_rollback(host_id: int, node: str, guest_type: str, vmid: int,
     _log(user, h, "snapshot.rollback", f"{node}/{vmid}", level="warning",
          message=f"Proxmox-Gast {vmid} ({h.name}/{node}) auf Snapshot „{name}“ zurückgerollt.")
     return {"upid": upid}
+
+
+@router.post(_GUEST + "/snapshots/delete", status_code=202)
+async def snapshot_bulk_delete(host_id: int, node: str, guest_type: str, vmid: int, data: SnapshotBulkDeleteIn,
+                               db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)):
+    """Mehrere Snapshots löschen - nacheinander im Hintergrund (Proxmox sperrt
+    den Gast je Löschung). Den Stand liefert GET /{host_id}/snapshot-jobs/{job}."""
+    h = await _host(db, host_id)
+    try:
+        job = pm.start_snapshot_bulk_delete(h, node, guest_type, vmid, data.names, user.username)
+    except pve.PveError as exc:
+        raise _bad(exc) from exc
+    _log(user, h, "snapshot.bulk_delete", f"{node}/{vmid}",
+         message=f"{job['total']} Snapshot(s) von Proxmox-Gast {vmid} ({h.name}/{node}) werden gelöscht: "
+                 + ", ".join(i["name"] for i in job["items"])[:400] + ".")
+    return {"job": job}
+
+
+@router.get("/{host_id}/snapshot-jobs/{job_id}")
+async def snapshot_bulk_job(host_id: int, job_id: str, db: AsyncSession = Depends(get_db),
+                            _: User = Depends(get_current_user)):
+    h = await _host(db, host_id)
+    job = pm.snapshot_job(job_id)
+    if job is None or job["host_id"] != h.id:
+        raise HTTPException(status_code=404, detail="Unbekannter Löschauftrag (nach einem Neustart des Servers vergessen).")
+    return {"job": job}
 
 
 @router.delete(_GUEST + "/snapshots/{name}")
