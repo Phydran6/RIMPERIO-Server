@@ -549,15 +549,28 @@ async def vzdump(host: PveHost, link: PveLink, storage: str, note: str) -> str:
         return str(await pve.post(f"/nodes/{link.node}/vzdump", data) or "")
 
 
-async def find_backup(host: PveHost, ref: dict, storage: str, since: datetime) -> Optional[str]:
-    """Die vzdump-Datei, die nach `since` fuer diese VM entstanden ist."""
+async def find_backup_item(host: PveHost, ref: dict, storage: str, since: datetime) -> Optional[dict]:
+    """Der Eintrag (volid, size, ctime, format …) der vzdump-Datei, die nach `since` entstanden ist."""
     async with PveClient(host) as pve:
         items = await pve.get(f"/nodes/{ref['node']}/storage/{storage}/content",
                               content="backup", vmid=ref["vmid"]) or []
     cutoff = since.timestamp() - 60
     fresh = [i for i in items if float(i.get("ctime", 0)) >= cutoff]
     fresh.sort(key=lambda i: float(i.get("ctime", 0)), reverse=True)
-    return fresh[0]["volid"] if fresh else None
+    return fresh[0] if fresh else None
+
+
+async def find_backup(host: PveHost, ref: dict, storage: str, since: datetime) -> Optional[str]:
+    """Die vzdump-Datei, die nach `since` fuer diese VM entstanden ist."""
+    item = await find_backup_item(host, ref, storage, since)
+    return item["volid"] if item else None
+
+
+async def file_storages(host: PveHost, node: str) -> List[dict]:
+    """Speicher des Knotens fuer Sicherungen, die als Datei vorliegen (nicht Proxmox Backup Server)."""
+    async with PveClient(host) as pve:
+        items = await pve.get(f"/nodes/{node}/storage", content="backup", enabled=1) or []
+    return [i for i in items if i.get("storage") and i.get("type") != "pbs" and i.get("active", 1)]
 
 
 async def delete_volume(host: PveHost, node: str, storage: str, volid: str) -> str:

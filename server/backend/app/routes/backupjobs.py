@@ -326,11 +326,15 @@ async def hidrive_setup(data: HiDriveSetupIn, db: AsyncSession = Depends(get_db)
 # =============================================================================
 # Auftraege
 # =============================================================================
+def _keeps(data: JobIn) -> bool:
+    """Legt RIMPERIO die Dateien selbst am Ort ab (Verschluesselung, Aufbewahrung)?"""
+    return data.kind != "nas_task" and (data.kind != "pve" or bool(data.target_id))
+
+
 async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     src = data.source
+    # Proxmox: ohne Ort bleibt die Sicherung auf dem Proxmox-Speicher, mit Ort geht sie weiter (HiDrive, S3 …).
     if data.kind not in ("nas_task", "pve") and not data.target_id:
-        raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
-    if data.kind in ("rimperio", "files", "nas_config", "fritz_config") and not data.target_id:
         raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
     target = await db.get(BackupTarget, data.target_id) if data.target_id else None
     if data.target_id and target is None:
@@ -365,7 +369,7 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
-    if data.kind not in ("nas_task", "pve") and not data.keep_last and not data.keep_days:
+    if _keeps(data) and not data.keep_last and not data.keep_days:
         raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.")
     st = data.schedule or {}
     if st.get("type", "daily") not in ("daily", "weekly", "hourly", "manual"):
@@ -390,7 +394,7 @@ async def jobs(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
 
 async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn) -> None:
     job.name, job.kind, job.source, job.target_id = data.name.strip(), data.kind, dict(data.source), data.target_id
-    job.encrypt = data.encrypt and data.kind not in ("nas_task", "pve")
+    job.encrypt = data.encrypt and _keeps(data)
     job.schedule = {"tz": "Europe/Berlin", **(data.schedule or {})}
     job.keep_last, job.keep_days, job.max_age_hours = data.keep_last, data.keep_days, data.max_age_hours
     job.enabled, job.note = data.enabled, data.note
