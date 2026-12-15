@@ -53,13 +53,21 @@ Im Verlauf steht je Lauf „12 / 40 Teile am Ort“ und im Protokoll die erreich
 
 ### 1. HiDrive vorbereiten (im Browser)
 
-1. Anmelden unter **my.hidrive.com**.
-2. Benutzernamen nachsehen: *Einstellungen* – oben steht der Kontoname. **Immer klein schreiben**,
-   STRATO verlangt das bei WebDAV und SFTP.
-3. Für SFTP: *Einstellungen → Kontenverwaltung → Konteneinstellungen → „Admin- und Protokollrechte“* –
-   SFTP muss angehakt sein. Fehlt es, ist das Protokoll-Paket nicht gebucht (in Business Essential und
-   Standard sind nur WebDAV und SMB enthalten). Dann den Weg **WebDAV** nehmen.
-4. Am besten einen eigenen HiDrive-Benutzer nur für die Sicherungen anlegen.
+1. Unter **my.hidrive.com** mit dem **Administrator-Konto** anmelden.
+2. Links **Verwaltung → Nutzer** öffnen. Am besten gibt es einen eigenen Nutzer nur für die Sicherungen
+   (z. B. „Backup“); neue Nutzer gibt es dort über *Jetzt bestellen*.
+3. Beim Nutzer rechts auf den **Stift** klicken. Es öffnet sich die Seite des Nutzers:
+   - **Nutzerdaten → Benutzername** – genau diesen Namen in RIMPERIO eintragen (z. B. `backup-homelab`),
+     **nicht** die E-Mail-Adresse und nicht den Anzeigenamen („Vor- und Zuname“).
+   - **Zugriffsrechte und Protokolle** – rechts auf den **Stift**, dann mindestens **WebDAV** und
+     **FTPS / SFTP** anhaken und speichern. Ohne diese Haken lässt HiDrive den Nutzer zwar anmelden,
+     aber nicht an seine Dateien – RIMPERIO meldet dann „Der eigene Bereich … ist nicht erreichbar“ bzw.
+     „Server beendet SFTP sofort“.
+   - Unter **Servernamen und URLs** stehen die Adressen (`webdav.hidrive.strato.com`,
+     `sftp.hidrive.strato.com`) – eintragen muss man sie nicht, RIMPERIO kennt sie.
+
+Fehlt FTPS / SFTP in der Liste, ist es im Tarif nicht enthalten (Protokoll-Paket). WebDAV reicht – der
+Assistent nimmt dann automatisch WebDAV.
 
 ### 2. Ort in RIMPERIO anlegen – der Assistent macht den Rest
 
@@ -77,7 +85,8 @@ RIMPERIO probiert dann selbst:
 - speichert den Ort mit dem Weg, der funktioniert hat.
 
 Jeder Schritt steht mit ✓ oder ✗ im Fenster. Geht kein Weg, steht darunter **„Noch zu tun“** – genau das
-eine, was nur in HiDrive selbst geht (meist: WebDAV für den Benutzer freigeben, siehe Schritt 1.3).
+eine, was nur in HiDrive selbst geht (meist: WebDAV für den Nutzer freigeben, siehe Schritt 1.3 –
+das kann RIMPERIO nicht selbst, weil nur der HiDrive-Administrator Protokolle freigeben darf).
 Danach noch einmal „Automatisch einrichten“; Benutzer und Passwort bleiben stehen.
 
 Unter **Erweitert** lassen sich bei Bedarf der zuerst probierte Weg, der Ordner, die Zahl der
@@ -113,10 +122,10 @@ Pfad-Adressierung an. Bucket und Schlüssel kommen aus der HiDrive-S3-Verwaltung
 | Meldung | Ursache / Lösung |
 |---|---|
 | `HiDrive: … (HTTP 401) – Anmeldung abgelehnt` | Benutzer oder Passwort falsch; Benutzer klein geschrieben? |
-| `SFTP: Anmeldung abgelehnt … Protokoll-Paket` | SFTP nicht gebucht oder nicht freigeschaltet – Weg WebDAV nehmen |
-| `SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort` (früher `EOF during negotiation`) | Passwort stimmt, aber HiDrive lässt SFTP für diesen Benutzer nicht zu: unter *Kontenverwaltung → Admin- und Protokollrechte* SFTP anhaken (Protokoll-Paket nötig), Benutzernamen prüfen – oder Weg WebDAV |
+| `SFTP: Anmeldung abgelehnt` | Benutzername (*Verwaltung → Nutzer → Stift → Nutzerdaten → Benutzername*, nicht die E-Mail-Adresse) oder Passwort falsch |
+| `SFTP: Anmeldung klappt, aber der Server beendet SFTP sofort` (früher `EOF during negotiation`) | Passwort stimmt, aber SFTP ist für den Nutzer nicht freigegeben: *Verwaltung → Nutzer → Stift → Zugriffsrechte und Protokolle → Stift → FTPS / SFTP* anhaken |
 | `Einen Bereich /users/… gibt es für diese Anmeldung nicht; sichtbar unter /users: …` | Der Benutzername im Ort passt nicht zum eigenen Bereich. RIMPERIO zeigt, welche Ordner unter `/users` sichtbar sind – den passenden Namen (klein) eintragen, z. B. `backup-homelab2026` statt `backup-homelab` |
-| `Der eigene Bereich /users/… ist für diese Anmeldung nicht erreichbar` | WebDAV ist für den Benutzer nicht freigegeben (*Admin- und Protokollrechte*) oder der Benutzername ist ein anderer |
+| `Der eigene Bereich /users/… ist für diese Anmeldung nicht erreichbar` | WebDAV ist für den Nutzer nicht freigegeben (*Verwaltung → Nutzer → Stift → Zugriffsrechte und Protokolle → Stift → WebDAV*) oder der Benutzername ist ein anderer |
 | `HTTP 403 – Zugriff verweigert` | Der Benutzer darf in den Ordner nicht schreiben (Ordnerfreigabe) – anderen Ordner im eigenen Bereich wählen |
 | `keine Verbindung … timed out` | IPv6-Problem (Haken „nur IPv4“), Firewall lässt 443 bzw. 22 nach außen nicht durch |
 | `HTTP 507 – Kein Platz mehr am Ort` | HiDrive voll – Aufbewahrung im Auftrag verkleinern oder Speicher erweitern |

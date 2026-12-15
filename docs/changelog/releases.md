@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.32.1 (2026-12-15) – HiDrive: richtiger Menüweg in Meldungen und Handbuch
+
+- Fehlermeldungen und *Noch zu tun* des HiDrive-Assistenten nennen den echten Weg in der HiDrive-Oberfläche:
+  *my.hidrive.com als Administrator → Verwaltung → Nutzer → Stift beim Nutzer → Zugriffsrechte und Protokolle →
+  Stift → WebDAV und FTPS/SFTP anhaken*. Beim Benutzernamen der Hinweis auf *Nutzerdaten → Benutzername*
+  (nicht die E-Mail-Adresse).
+- Handbuch [STRATO HiDrive](../backup/hidrive.md#1-hidrive-vorbereiten-im-browser): Vorbereitung Schritt für
+  Schritt nach diesem Menü, Fehlersuche angepasst.
 ## v0.32.0 (2026-12-15) – Automatische Snapshots werden zuverlässig gelöscht, mehrere auf einmal löschen
 
 - **Fix: Snapshots blieben in Proxmox liegen.** RIMPERIO vermerkte eine Sicherung als gelöscht, sobald Proxmox

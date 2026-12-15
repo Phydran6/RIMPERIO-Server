@@ -372,7 +372,7 @@ class HiDriveQuirksTest(unittest.TestCase):
         with self.assertRaises(bj.BackupError) as ctx:
             self.store(url, "backup-homelab").prepare("")
         msg = str(ctx.exception)
-        self.assertIn("Admin- und Protokollrechte", msg)
+        self.assertIn("Zugriffsrechte und Protokolle", msg)
         self.assertIn("/users/backup-homelab", msg)
 
     def test_falscher_benutzer_nennt_sichtbare_ordner(self):
@@ -406,7 +406,7 @@ class HiDriveQuirksTest(unittest.TestCase):
         st._sftp_open = open_
         with self.assertRaises(bj.BackupError) as ctx:
             st._sftp()
-        self.assertIn("Protokollrechte", str(ctx.exception))
+        self.assertIn("Zugriffsrechte und Protokolle", str(ctx.exception))
 
 
 
@@ -443,7 +443,7 @@ class HiDriveSetupTest(unittest.TestCase):
         res, _ = self.run_setup({"webdav": bj.BackupError("HiDrive: 403"), "sftp": bj.BackupError("SFTP: EOF")},
                                 username="u", password="p")
         self.assertFalse(res["ok"])
-        self.assertIn("Protokollrechte", res["todo"])
+        self.assertIn("Verwaltung → Nutzer", res["todo"])
 
     def test_falsches_passwort(self):
         e = bj.BackupError("SFTP: Anmeldung abgelehnt – Benutzer oder Passwort falsch.")

@@ -2,6 +2,10 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.32.1 — HiDrive: Menüweg in den Meldungen
+
+### Changed
+- HiDrive-Meldungen (`_dav_diagnose`, `_sftp`, `hidrive_setup`) nennen über `hidrive_rights_path()` den Weg *Verwaltung → Nutzer → Stift → Zugriffsrechte und Protokolle*; Benutzername-Hinweis auf *Nutzerdaten → Benutzername* statt Protokoll-Paket.
 ## 0.32.0 — Snapshots zuverlässig löschen, mehrere auf einmal
 
 ### Fixed
