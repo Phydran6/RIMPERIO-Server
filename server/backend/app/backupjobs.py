@@ -4,7 +4,8 @@
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Backup-Bereich: Orte, Auftraege, Laeufe; verschluesselt
 #               (AES-256-GCM, Strom-Format RIMPBAK1), Zeitplan, Aufbewahrung;
-#               Orte: SMB, SFTP, FTP(S), S3, WebDAV und STRATO HiDrive
+#               Orte: SMB, SFTP, FTP(S), S3, WebDAV, STRATO HiDrive, SharePoint,
+#               OneDrive (Business und privat), Google Drive und Dropbox
 # ==============================================================================
 """
 Das Backup-System von RIMPERIO.
@@ -13,7 +14,9 @@ Drei Begriffe:
 
 * **Ort** (``BackupTarget``) - WOHIN gesichert wird: ein Ordner am
   RIMPERIO-Server, eine SMB-Freigabe (typisch: das Synology-NAS), SFTP, FTP(S),
-  Cloud-Speicher (S3), WebDAV oder STRATO HiDrive (WebDAV bzw. SFTP).
+  Cloud-Speicher (S3), WebDAV, STRATO HiDrive (WebDAV bzw. SFTP), SharePoint,
+  OneDrive for Business, OneDrive (privat), Google Drive oder Dropbox (diese
+  fuenf in ``app/backupcloud.py``, eingerichtet per Assistent).
   Zugangsdaten liegen in Vaultwarden bzw. lokal verschluesselt (app/vault.py).
 * **Auftrag** (``BackupJob``) - WAS gesichert wird, WANN und WOHIN:
 
@@ -71,7 +74,7 @@ from typing import Any, AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import journal, vault
+from . import backupcloud, journal, vault
 from .models import (Agent, BackupJob, BackupRun, BackupTarget, Command, FritzDevice, NasDevice, PveHost,
                      PveLink, Setting, StoredSecret)
 
@@ -96,11 +99,13 @@ KINDS = {
 TARGET_KINDS = {"smb": "SMB-Freigabe (NAS, Windows)", "s3": "Cloud-Speicher (S3)",
                 "hidrive": "STRATO HiDrive", "webdav": "WebDAV",
                 "sftp": "SFTP", "ftp": "FTP", "ftps": "FTPS",
+                "sharepoint": "SharePoint", "onedrive_biz": "OneDrive for Business", "onedrive": "OneDrive (privat)",
+                "gdrive": "Google Drive", "dropbox": "Dropbox",
                 "local": "Ordner am RIMPERIO-Server (veraltet)"}
 # Neue Orte: RIMPERIO selbst speichert keine Sicherungen - sie gehoeren an einen
 # Ort ausserhalb des Servers (NAS, SFTP, Cloud). "local" bleibt nur lesbar fuer
 # Altbestand (Wiederherstellen, Herunterladen), neue Laeufe lehnt run_job ab.
-NEW_TARGET_KINDS = ("smb", "s3", "hidrive", "webdav", "sftp", "ftps", "ftp")
+NEW_TARGET_KINDS = ("smb", "s3", "hidrive", "webdav", "sftp", "ftps", "ftp", *backupcloud.CLOUD_KINDS)
 DEFAULT_PORTS = {"sftp": 22, "ftp": 21, "ftps": 21, "smb": 445}
 
 # STRATO HiDrive: zwei Wege. WebDAV gibt es in jedem Tarif, nimmt aber je Datei
@@ -259,7 +264,12 @@ class Store:
         part_mb = int(opts["part_mb"]) if str(opts.get("part_mb") or "").isdigit() else 0
         self.part_bytes = 0          # > 0: in Teilen uebertragen (fortsetzbar, parallel)
         self.ipv4 = bool(opts.get("ipv4"))
-        if target.kind == "hidrive":
+        # Cloud-Orte (SharePoint, OneDrive, Google Drive, Dropbox): eigene Klasse, am Stueck
+        # (die Anbieter haben eigene fortsetzbare Uploads in Stuecken).
+        self.cloud = backupcloud.make(target, cred) if target.kind in backupcloud.CLOUD_KINDS else None
+        if self.cloud is not None:
+            self.proto, self.host, self.port = target.kind, "", None
+        elif target.kind == "hidrive":
             # Weg zu HiDrive: WebDAV (jeder Tarif) oder SFTP (Protokoll-Paket).
             self.proto = "sftp" if opts.get("protocol") == "sftp" else "webdav"
             self.host = HIDRIVE_HOSTS[self.proto]
@@ -304,6 +314,8 @@ class Store:
 
     def describe(self, sub: str, name: str) -> str:
         k = self.t.kind
+        if self.cloud is not None:
+            return self.cloud.describe(sub, name)
         if k == "local":
             return str(self._local_base() / sub / name).rstrip("/")
         if k == "s3":
@@ -702,6 +714,14 @@ class Store:
                 except Exception:
                     pass
 
+    # --- Cloud -------------------------------------------------------------
+    @staticmethod
+    def _cloud_call(fn, *args):
+        try:
+            return fn(*args)
+        except backupcloud.CloudError as exc:
+            raise BackupError(str(exc)) from exc
+
     # --- Teile (fortsetzbar, parallel) -----------------------------------
     def remote_name(self, name: str, n: int, total: int) -> str:
         """Name am Ort: ein einziger Teil heisst wie die Datei, sonst <name>.part001 …"""
@@ -766,6 +786,8 @@ class Store:
     # --- Schnittstelle ---------------------------------------------------
     def put(self, local: Path, sub: str, name: str) -> str:
         k = self.t.kind
+        if self.cloud is not None:
+            return self._cloud_call(self.cloud.put, local, sub, name)
         if k == "s3":
             from boto3.s3.transfer import TransferConfig
             key = self._s3_key(sub, name)
@@ -817,6 +839,9 @@ class Store:
 
     def get(self, sub: str, name: str, local: Path) -> None:
         k = self.t.kind
+        if self.cloud is not None:
+            self._cloud_call(self.cloud.get, sub, name, local)
+            return
         if k == "s3":
             try:
                 self._s3().download_file(self.t.share, self._s3_key(sub, name), str(local))
@@ -865,6 +890,9 @@ class Store:
 
     def delete(self, sub: str, name: str) -> None:
         k = self.t.kind
+        if self.cloud is not None:
+            self._cloud_call(self.cloud.delete, sub, name)
+            return
         if k == "s3":
             try:
                 self._s3().delete_object(Bucket=self.t.share, Key=self._s3_key(sub, name))
@@ -928,7 +956,10 @@ class Store:
                 pass
         if self.proto == "webdav":
             free = self._dav_free()
-        if self.t.kind == "s3":
+        if self.cloud is not None:
+            free = self._cloud_call(self.cloud.free)
+            where = self.describe("", "")
+        elif self.t.kind == "s3":
             where = self.describe("", "")
         else:
             where = where.rsplit(name, 1)[0]
@@ -988,7 +1019,20 @@ async def store_for(db: AsyncSession, target: BackupTarget) -> Store:
     cred = None
     if target.secret_id:
         cred = await vault.get(db, target.secret_id)
-    return Store(target, cred)
+    store = Store(target, cred)
+    if store.cloud is not None and target.kind in backupcloud.REFRESH_KINDS:
+        # Anmeldung gleich hier erneuern: Microsoft gibt dabei einen neuen Refresh-Token aus,
+        # der gespeichert werden muss (der alte laeuft sonst irgendwann ab).
+        await asyncio.to_thread(store._cloud_call, store.cloud.token)
+        if store.cloud.rotated:
+            try:
+                await vault.put(db, secret_id=target.secret_id, kind="backup_target", name=f"Backup-Ort {target.name}",
+                                username=None, password=json.dumps(store.cloud.rotated), uri=backupcloud.URIS[target.kind], notes=backupcloud.NOTES)
+                await db.commit()
+                store.cloud.rotated = None
+            except vault.VaultError as exc:                         # der alte Token gilt weiter
+                logger.warning("Neuen Refresh-Token fuer Ort %s nicht gespeichert: %s", target.id, exc)
+    return store
 
 
 def public_target(t: BackupTarget, secret: Optional[StoredSecret] = None) -> dict:

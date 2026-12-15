@@ -15,6 +15,10 @@ Eingriffen steht weiter unter [Sicherung](README.md) und ist dort mit dabei.
 | **SMB-Freigabe** | NAS (Synology, QNAP, TrueNAS) oder Windows-Server. SMB2/3. Für ein verbundenes NAS lässt sich die Adresse übernehmen |
 | **STRATO HiDrive** | Cloud-Speicher in Deutschland, per WebDAV (jeder Tarif) oder SFTP (Protokoll-Paket). Überträgt in Teilen über mehrere Verbindungen, auf Wunsch nur nachts – siehe [STRATO HiDrive](hidrive.md) |
 | **Cloud-Speicher (S3)** | AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, STRATO HiDrive S3, MinIO |
+| **SharePoint, OneDrive for Business** | Microsoft 365: Assistent legt eine eigene Entra-App mit Logo an; Website, Bibliothek und Ordner wählen oder anlegen; am Ende Schreibrecht nur auf diesen Ort – siehe [Cloud-Orte](cloud.md) |
+| **OneDrive (privat)** | privates Microsoft-Konto; die App dafür legt der Assistent in Entra an – siehe [Cloud-Orte](cloud.md) |
+| **Google Drive** | Google-Konto (eigener OAuth-Client) oder geteilte Ablage in Google Workspace (Dienstkonto) – siehe [Cloud-Orte](cloud.md) |
+| **Dropbox** | eigener App-Key, auch Team-Bereich – siehe [Cloud-Orte](cloud.md) |
 | **WebDAV** | Nextcloud, ownCloud, Synology WebDAV und andere |
 | **SFTP** | jeder Linux-Server, viele NAS, Hetzner Storage Box |
 | **FTPS / FTP** | wenn nichts anderes geht (FTP unverschlüsselt) |
@@ -156,6 +160,7 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | GET/POST/PUT/DELETE | `/api/backups/targets[/{id}]` | Orte (`password` leer = unverändert) |
 | POST | `/api/backups/targets/{id}/test` | schreiben, lesen, löschen |
 | POST | `/api/backups/hidrive/setup` | HiDrive-Assistent: `username`, `password` (leer + `target_id` = hinterlegtes), `name`, `path`, `options` – probiert WebDAV und SFTP, legt den Ordner an, testet und speichert den Ort nur, wenn ein Weg geht; Antwort mit `steps`, `protocol` bzw. `todo` |
+| POST/GET | `/api/backups/cloud/…` | Assistent für SharePoint, OneDrive, Google Drive, Dropbox – siehe [Cloud-Orte](cloud.md#api) |
 | | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
 | POST | `/api/backups/jobs` mit `target_ids: [1, 2, 3]` | ein Auftrag je Ort (Name „… → Ort“), Antwort ist dann eine Liste |

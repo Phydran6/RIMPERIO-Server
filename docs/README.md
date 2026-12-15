@@ -33,6 +33,7 @@ sortiert, nicht nach Bauteilen.
 | sichern und zurückspielen | [Sicherung](backup/README.md) |
 | Rechner, Raspberry Pis, NAS und Proxmox-VMs nach Zeitplan verschlüsselt sichern (NAS per SMB, SFTP, HiDrive, S3, WebDAV) | [Backup-Bereich](backup/jobs.md) |
 | in STRATO HiDrive sichern – nur nachts, fortsetzbar über mehrere Nächte | [STRATO HiDrive](backup/hidrive.md) |
+| in SharePoint, OneDrive (Business und privat), Google Drive oder Dropbox sichern – Ort im Assistenten wählen oder anlegen | [Cloud-Orte](backup/cloud.md) |
 | große Sicherungen in Teilen und nur in einem Zeitfenster übertragen | [Backup-Bereich → Übertragung in Teilen](backup/jobs.md#übertragung-in-teilen-und-zeitfenster) |
 | eine Sicherung ohne RIMPERIO entschlüsseln | [Backup-Bereich → Ohne RIMPERIO entschlüsseln](backup/jobs.md#ohne-rimperio-entschlüsseln) |
 | ein Synology-NAS anbinden, überwachen und aktualisieren | [NAS und Spezialsysteme](rmm/nas.md) |

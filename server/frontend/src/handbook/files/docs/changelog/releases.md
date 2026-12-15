@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.34.0 (2026-12-15) – SharePoint, OneDrive, Google Drive und Dropbox als Backup-Ort
+
+- **SharePoint und OneDrive for Business:** Assistent wie bei der Microsoft-365-Anmeldung – als Entra-Administrator
+  anmelden, RIMPERIO legt sich eine eigene App „RIMPERIO Backup“ **mit Logo** an. Danach Website, Bibliothek und
+  Ordner (bzw. Benutzer und Ordner im OneDrive) **wählen oder gleich im Assistenten anlegen** – auch eine neue
+  Website (Microsoft-365-Gruppe mit Teamwebsite) oder Bibliothek. Am Ende darf die App nur an genau diesem Ort
+  schreiben (`Sites.Selected`), die vorläufigen Rechte zum Auswählen werden wieder entzogen.
+- **OneDrive (privat):** Die App für private Microsoft-Konten legt der Assistent ebenfalls in Entra an (oder nimmt
+  eine vorhandene App-ID); danach meldet sich das private Konto per Code an. Ordner wählen oder anlegen.
+- **Google Drive:** Google-Konto mit eigenem OAuth-Client (Gerätecode, nur Recht `drive.file`) oder Google Workspace
+  mit Dienstkonto – geteilte Ablage wählen oder anlegen, Ordner wählen oder anlegen.
+- **Dropbox:** eigener App-Key, Freigabe per Code (PKCE), auch der Team-Bereich. Ordner wählen oder anlegen.
+- Große Sicherungen gehen in Stücken über die Upload-Schnittstelle des Anbieters; verschlüsselt ist alles schon
+  vorher durch RIMPERIO. Neue Handbuchseite [Cloud-Orte](../backup/cloud.md).
+
 ## v0.33.0 (2026-12-15) – Ein Gerät auf beliebig viele Orte sichern
 
 - **Mehrere Orte je Gerät:** Beim Anlegen eines Backup-Auftrags unter *Wohin* beliebig viele Orte anhaken –
