@@ -2,6 +2,30 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.35.0 — Cloud-Orte: SharePoint, OneDrive, Google Drive, Dropbox
+
+### Added
+- Neue Ort-Arten `sharepoint`, `onedrive_biz`, `onedrive`, `gdrive`, `dropbox` (`app/backupcloud.py`): Ablegen, Holen, Löschen, freier Platz über Microsoft Graph (Upload-Sitzung in 10-MB-Stücken), Google Drive API v3 (fortsetzbarer Upload, Ordner nach ID) und Dropbox API v2 (Upload-Sitzung); Token-Erneuerung mit Wiederholung bei 401/429/5xx. `Store` reicht diese Arten an `backupcloud` weiter; `store_for` erneuert Refresh-Tokens vorab und speichert einen gedrehten Token im Tresor.
+- Assistent `app/backupcloud_setup.py` mit `/api/backups/cloud/…` (`routes/backupcloud.py`): `start`, Status (Gerätecode Microsoft/Google), `code` (Dropbox PKCE), `browse` (Websites, Bibliotheken, Benutzer, OneDrive eines Benutzers, Ordner, geteilte Ablagen), `create` (Teamwebsite als Microsoft-365-Gruppe, Bibliothek, Ordner, geteilte Ablage), `finish`, Abbrechen.
+- SharePoint/OneDrive for Business: App-Registrierung mit Logo (`set_app_logo`), Dienstprinzipal, Geheimnis, vorläufig `Sites.FullControl.All`/`User.Read.All`/`Group.ReadWrite.All` zum Auswählen; beim Abschluss `Sites.Selected` + Website-Recht `write` (Rückfall `Files.ReadWrite.All`), vorläufige Rechte entfernen, `requiredResourceAccess` anpassen, frühere App des Orts löschen. Halb angelegte Apps werden bei Fehler, Abbruch und Ablauf entfernt.
+- OneDrive privat: öffentliche App (`AzureADandPersonalMicrosoftAccount`, `Files.ReadWrite offline_access`) per Admin-Anmeldung, dann Gerätecode am `/consumers`-Endpunkt.
+- Tests: `tests/test_backup_cloud.py` (nachgestellte Anbieter, Assistent-Regeln, SharePoint-Ablauf).
+
+### Changed
+- `TargetIn.kind` kennt die Cloud-Arten; anlegen nur per Assistent, `PUT` ändert bei ihnen nur Name und *aktiv*.
+
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- Backup-Aufträge `pve` mit `target_id`: nach `vzdump` startet `_pve_send` über die Knoten-Shell (`pveterm.run_on_node`) einen losgelösten `curl`-Upload (`pve_upload_command`) an `/api/backup-upload/{run}` mit Einmal-Schlüssel; der Lauf wartet (`waiting`) wie bei Rechner-Sicherungen.
+- `receive_upload`: Name und Inhalt aus dem Lauf (`upload_name`/`upload_ext`, vzdump-Dateiname), Größenprüfung gegen Proxmox.
+- `check_waiting`: für Proxmox-Läufe höchstens alle 5 min den Upload-Stand auf dem Knoten lesen (`_pve_upload_failed`, `curl_hint`).
+- `_pve_cleanup` in `_finish`: Kopie in Proxmox löschen, sobald die Sicherung am Ort ist (außer `source.keep_on_pve`).
+- `pve.file_storages`, `pve.find_backup_item`; Fähigkeit `pve-offsite-backup`; Tests `tests/test_pve_offsite.py`.
+
+### Changed
+- `pve`-Aufträge mit Ort: Verschlüsselung und Aufbewahrung wie bei anderen Arten (`_keeps`), `prune` greift.
+
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 
 ### Added

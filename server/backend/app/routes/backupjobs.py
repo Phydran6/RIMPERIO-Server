@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - API Backup-Bereich (Orte inkl. STRATO HiDrive/WebDAV, Auftraege, Laeufe, Upload)
+# Beschreibung: RIMPERIO - API Backup-Bereich (Orte inkl. STRATO HiDrive/WebDAV und Cloud-Orten,
+#               Auftraege, Laeufe, Upload); Cloud-Assistent in routes/backupcloud.py
 # ==============================================================================
 """
 `/api/backups/…` - der Backup-Bereich. Lesen: angemeldete Benutzer; Orte,
@@ -38,7 +39,9 @@ upload_router = APIRouter(prefix="/api/backup-upload", tags=["Backup"])
 
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3|hidrive|webdav)$")
+    kind: str = Field(pattern="^(local|smb|sftp|ftp|ftps|s3|hidrive|webdav|sharepoint|onedrive_biz|onedrive|gdrive|dropbox)$",
+                      description="Cloud-Orte (sharepoint, onedrive_biz, onedrive, gdrive, dropbox) legt nur der "
+                                  "Assistent an (/api/backups/cloud/…); hier lassen sich nur Name und aktiv ändern.")
     host: str = ""
     port: Optional[int] = Field(default=None, ge=1, le=65535)
     share: str = ""
@@ -123,6 +126,13 @@ async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
 
 
 def _check_target(data: TargetIn, current: Optional[BackupTarget] = None) -> None:
+    if data.kind in bj.backupcloud.CLOUD_KINDS:
+        if current is None or current.kind != data.kind:
+            raise HTTPException(status_code=422, detail="SharePoint, OneDrive, Google Drive und Dropbox bitte mit dem "
+                                "Assistenten einrichten (Backup → Orte → Ort anlegen → Art wählen).")
+        return
+    if current is not None and current.kind in bj.backupcloud.CLOUD_KINDS:
+        raise HTTPException(status_code=422, detail="Die Art eines Cloud-Orts lässt sich nicht ändern – neuen Ort anlegen.")
     if data.kind == "local" and not (current is not None and current.kind == "local"):
         raise HTTPException(status_code=422, detail="RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort "
                             "außerhalb des Servers wählen: SMB-Freigabe (NAS), SFTP, FTPS, Cloud-Speicher (S3) "
@@ -179,6 +189,12 @@ TARGET_OPTIONS = {
 
 
 async def _save_target(db: AsyncSession, t: BackupTarget, data: TargetIn) -> BackupTarget:
+    if data.kind in bj.backupcloud.CLOUD_KINDS:
+        # Ort und Zugang gehoeren dem Assistenten - hier nur Name und aktiv.
+        t.name, t.enabled = data.name.strip(), data.enabled
+        await db.commit()
+        await db.refresh(t)
+        return t
     t.name, t.kind, t.host, t.port = data.name.strip(), data.kind, data.host.strip(), data.port
     t.share, t.path, t.nas_id, t.enabled = data.share.strip(), data.path.strip(), data.nas_id, data.enabled
     opts = data.options or {}
@@ -326,11 +342,15 @@ async def hidrive_setup(data: HiDriveSetupIn, db: AsyncSession = Depends(get_db)
 # =============================================================================
 # Auftraege
 # =============================================================================
+def _keeps(data: JobIn) -> bool:
+    """Legt RIMPERIO die Dateien selbst am Ort ab (Verschluesselung, Aufbewahrung)?"""
+    return data.kind != "nas_task" and (data.kind != "pve" or bool(data.target_id))
+
+
 async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     src = data.source
+    # Proxmox: ohne Ort bleibt die Sicherung auf dem Proxmox-Speicher, mit Ort geht sie weiter (HiDrive, S3 …).
     if data.kind not in ("nas_task", "pve") and not data.target_id:
-        raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
-    if data.kind in ("rimperio", "files", "nas_config", "fritz_config") and not data.target_id:
         raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
     target = await db.get(BackupTarget, data.target_id) if data.target_id else None
     if data.target_id and target is None:
@@ -365,7 +385,7 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
-    if data.kind not in ("nas_task", "pve") and not data.keep_last and not data.keep_days:
+    if _keeps(data) and not data.keep_last and not data.keep_days:
         raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.")
     st = data.schedule or {}
     if st.get("type", "daily") not in ("daily", "weekly", "hourly", "manual"):
@@ -390,7 +410,7 @@ async def jobs(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
 
 async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn) -> None:
     job.name, job.kind, job.source, job.target_id = data.name.strip(), data.kind, dict(data.source), data.target_id
-    job.encrypt = data.encrypt and data.kind not in ("nas_task", "pve")
+    job.encrypt = data.encrypt and _keeps(data)
     job.schedule = {"tz": "Europe/Berlin", **(data.schedule or {})}
     job.keep_last, job.keep_days, job.max_age_hours = data.keep_last, data.keep_days, data.max_age_hours
     job.enabled, job.note = data.enabled, data.note

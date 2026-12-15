@@ -11,6 +11,35 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.35.0 (2026-12-15) – SharePoint, OneDrive, Google Drive und Dropbox als Backup-Ort
+
+- **SharePoint und OneDrive for Business:** Assistent wie bei der Microsoft-365-Anmeldung – als Entra-Administrator
+  anmelden, RIMPERIO legt sich eine eigene App „RIMPERIO Backup“ **mit Logo** an. Danach Website, Bibliothek und
+  Ordner (bzw. Benutzer und Ordner im OneDrive) **wählen oder gleich im Assistenten anlegen** – auch eine neue
+  Website (Microsoft-365-Gruppe mit Teamwebsite) oder Bibliothek. Am Ende darf die App nur an genau diesem Ort
+  schreiben (`Sites.Selected`), die vorläufigen Rechte zum Auswählen werden wieder entzogen.
+- **OneDrive (privat):** Die App für private Microsoft-Konten legt der Assistent ebenfalls in Entra an (oder nimmt
+  eine vorhandene App-ID); danach meldet sich das private Konto per Code an. Ordner wählen oder anlegen.
+- **Google Drive:** Google-Konto mit eigenem OAuth-Client (Gerätecode, nur Recht `drive.file`) oder Google Workspace
+  mit Dienstkonto – geteilte Ablage wählen oder anlegen, Ordner wählen oder anlegen.
+- **Dropbox:** eigener App-Key, Freigabe per Code (PKCE), auch der Team-Bereich. Ordner wählen oder anlegen.
+- Große Sicherungen gehen in Stücken über die Upload-Schnittstelle des Anbieters; verschlüsselt ist alles schon
+  vorher durch RIMPERIO. Neue Handbuchseite [Cloud-Orte](../backup/cloud.md).
+
+## v0.34.0 (2026-12-15) – Proxmox-VMs in die Cloud sichern (z. B. STRATO HiDrive)
+
+- **Proxmox-VM/-Container an einen Ort:** Backup-Aufträge der Art *Proxmox-VM/-Container* haben jetzt ein
+  *Wohin* – STRATO HiDrive, S3, NAS, SFTP …, auch mehrere Orte. Proxmox legt die Sicherung mit `vzdump` ab,
+  der Knoten schickt sie per HTTPS mit Einmal-Schlüssel an RIMPERIO, RIMPERIO prüft die Größe, verschlüsselt
+  und legt sie am Ort ab (HiDrive in Teilen, im Nachtfenster). Proxmox bekommt nie Zugang zum Ort.
+- Danach wird die Kopie in Proxmox gelöscht (abschaltbar: *Kopie zusätzlich in Proxmox behalten*); scheitert
+  der Lauf, bleibt sie dort. Verschlüsselung, Aufbewahrung, Verlauf, Herunterladen und *Kopieren* wie bei den
+  anderen Aufträgen. Ohne Ort bleibt alles wie bisher.
+- Voraussetzungen: Shell-Rechte auf dem Knoten (root@pam), ein Datei-Speicher (nicht PBS), der Knoten erreicht
+  RIMPERIO. Fehler beim Upload nennen den Grund (Adresse, Zertifikat …). Handbuch:
+  [Proxmox-VMs in die Cloud sichern](../backup/jobs.md#proxmox-vms-in-die-cloud-sichern).
+- Für die App: Fähigkeit `pve-offsite-backup`.
+
 ## v0.33.0 (2026-12-15) – Ein Gerät auf beliebig viele Orte sichern
 
 - **Mehrere Orte je Gerät:** Beim Anlegen eines Backup-Auftrags unter *Wohin* beliebig viele Orte anhaken –
