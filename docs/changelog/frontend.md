@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.34.0 — Cloud-Orte per Assistent
+## 0.35.0 — Cloud-Orte per Assistent
 
 ### Added
 - **Backup → Orte:** Arten *SharePoint*, *OneDrive for Business*, *OneDrive (privat)*, *Google Drive*, *Dropbox* mit Assistent (`components/CloudTargetWizard.vue`): Gerätecode bzw. Dropbox-Code, Fortschritt Schritt für Schritt, Auswahl und Anlegen von Website, Bibliothek, Benutzer, geteilter Ablage und Ordner (Pfadleiste), Anleitungen für Google-Client und Dropbox-App. Ortskarte zeigt *Recht der App* und Ablauf des Geheimnisses; *Neu einrichten (Assistent)* beim Bearbeiten.
+
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- **Backup → Aufträge:** Proxmox-VM/-Container mit *Wohin* (ein oder mehrere Orte, keiner = nur Proxmox-Speicher), Verschlüsselung und Aufbewahrung, *Kopie zusätzlich in Proxmox behalten*, *Zertifikat von RIMPERIO nicht prüfen*; *Kopieren* auch für Proxmox-Aufträge.
 
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 

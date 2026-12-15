@@ -5,7 +5,8 @@
 # Beschreibung: RIMPERIO - Backup-Bereich: Orte, Auftraege, Laeufe; verschluesselt
 #               (AES-256-GCM, Strom-Format RIMPBAK1), Zeitplan, Aufbewahrung;
 #               Orte: SMB, SFTP, FTP(S), S3, WebDAV, STRATO HiDrive, SharePoint,
-#               OneDrive (Business und privat), Google Drive und Dropbox
+#               OneDrive (Business und privat), Google Drive und Dropbox; Proxmox-VMs
+#               per vzdump und Upload vom Knoten auch an einen Ort
 # ==============================================================================
 """
 Das Backup-System von RIMPERIO.
@@ -26,7 +27,8 @@ Drei Begriffe:
   nas_config  Konfiguration eines Synology-NAS (.dss)
   nas_task    Hyper-Backup-Aufgabe auf dem NAS anstossen und ueberwachen
   fritz_config Konfiguration einer FRITZ!Box (.export, ueber die Sonde)
-  pve         Proxmox-VM/-Container per vzdump auf einen Proxmox-Speicher
+  pve         Proxmox-VM/-Container per vzdump auf einen Proxmox-Speicher,
+              auf Wunsch weiter an einen Ort (HiDrive, S3, NAS …)
   ==========  ===============================================================
 
 * **Lauf** (``BackupRun``) - ein Ergebnis mit Ort, Groesse, Pruefsumme, Protokoll.
@@ -64,6 +66,7 @@ import logging
 import os
 import posixpath
 import secrets
+import shlex
 import shutil
 import struct
 import tempfile
@@ -1281,6 +1284,8 @@ async def _finish(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     job.last_status = run.status
     if run.status == "done":
         job.last_ok_at = run.finished_at
+    if pve_offsite(job):
+        await _pve_cleanup(db, job, run)
     await db.commit()
     if run.status == "done":
         try:
@@ -1805,6 +1810,81 @@ async def _run_nas_task(db: AsyncSession, job: BackupJob, run: BackupRun) -> Non
 
 
 # --- Proxmox ----------------------------------------------------------------
+# Ohne Ort bleibt die vzdump-Datei auf dem Proxmox-Speicher (wie bisher). Mit Ort
+# (z. B. STRATO HiDrive, S3, NAS) geht es weiter: Der Knoten schickt die fertige
+# Datei per HTTPS mit Einmal-Schluessel an RIMPERIO (curl ueber die Knoten-Shell,
+# losgeloest, damit eine lange Uebertragung keine offene Konsole braucht).
+# RIMPERIO prueft die Groesse, verschluesselt beim Empfang und legt sie am Ort ab
+# - wie bei Rechner-Sicherungen. Die Zugangsdaten des Orts sieht Proxmox nie.
+# Ist die Sicherung am Ort, wird die Kopie in Proxmox geloescht (ausser
+# "keep_on_pve"); scheitert der Lauf, bleibt sie dort.
+PVE_UPLOAD_CHECK = timedelta(minutes=5)
+_pve_checked: Dict[int, datetime] = {}
+
+
+def pve_offsite(job: BackupJob) -> bool:
+    """Proxmox-Auftrag, der an einen Ort uebertraegt (statt nur auf dem Proxmox-Speicher zu bleiben)."""
+    return job.kind == "pve" and bool(job.target_id)
+
+
+def _upload_files(run_id: int) -> str:
+    return f"/tmp/rimperio-upload-{int(run_id)}"
+
+
+def pve_upload_command(run_id: int, path: str, url: str, token: str, insecure: bool) -> str:
+    """Startet den Upload auf dem Knoten im Hintergrund (eigene Sitzung) und kehrt sofort zurueck."""
+    base = _upload_files(run_id)
+    curl = " ".join(["curl", "-fsS", "--connect-timeout", "30", *(["-k"] if insecure else []),
+                     "-T", shlex.quote(path), "-H", shlex.quote(f"X-Upload-Token: {token}"),
+                     "-H", shlex.quote("Content-Type: application/octet-stream"),
+                     shlex.quote(f"{url.rstrip('/')}/api/backup-upload/{int(run_id)}")])
+    inner = (f"{curl} >{base}.log 2>&1; rc=$?; echo $rc >{base}.rc; "
+             f"[ $rc -eq 0 ] && rm -f {base}.log {base}.rc")
+    return (f"rm -f {base}.log {base}.rc; command -v curl >/dev/null || {{ echo 'curl fehlt auf dem Knoten'; exit 4; }}; "
+            f"setsid nohup sh -c {shlex.quote(inner)} </dev/null >/dev/null 2>&1 & echo gestartet")
+
+
+def curl_hint(rc: str) -> str:
+    return {"6": "Name des RIMPERIO-Servers auf dem Knoten nicht auflösbar.",
+            "7": "Der Knoten erreicht RIMPERIO nicht (Firewall, Adresse unter Einstellungen → HTTPS prüfen).",
+            "28": "Zeitüberschreitung zwischen Knoten und RIMPERIO.",
+            "22": "RIMPERIO hat den Upload abgelehnt (Schlüssel verbraucht oder Fehler beim Ablegen – siehe Lauf).",
+            "35": "TLS-Verbindung zu RIMPERIO gescheitert.",
+            "60": "Der Knoten vertraut dem Zertifikat von RIMPERIO nicht – im Auftrag „Zertifikat von RIMPERIO "
+                  "nicht prüfen“ einschalten oder ein gültiges Zertifikat einrichten.",
+            }.get(rc, "")
+
+
+async def _pve_server(host: PveHost) -> Tuple[str, bool]:
+    """(Adresse, Zertifikat-nicht-pruefen) unter der der Proxmox-Knoten RIMPERIO erreicht."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+
+    from . import discovery, public_url
+    url = public_url.site_url()
+    if url:
+        return url, False
+    name = urlsplit(host.url if "://" in (host.url or "") else f"https://{host.url}").hostname or ""
+    try:
+        ip = str(ipaddress.IPv4Address(name))
+    except ValueError:
+        try:
+            ip = await asyncio.to_thread(socket.gethostbyname, name)
+        except OSError:
+            ip = ""
+    local = None
+    if ip:
+        try:
+            local = (await discovery.host_networks()).local_address_for(ip)
+        except Exception:                                           # defensiv
+            local = None
+    if not local:
+        raise BackupError("RIMPERIO weiß nicht, unter welcher Adresse Proxmox es erreicht – bitte unter "
+                          "Einstellungen → HTTPS die öffentliche Adresse eintragen.")
+    return f"https://{local}", True                                 # IP: selbstsigniertes Zertifikat
+
+
 async def _run_pve(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     from . import pve
     src = job.source or {}
@@ -1813,9 +1893,26 @@ async def _run_pve(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
         raise BackupError("Der Proxmox-Host gibt es nicht mehr.")
     link = PveLink(node=src.get("node"), vmid=int(src.get("vmid")), guest_type=src.get("guest_type") or "qemu",
                    host_id=host.id, agent_id=0)
+    offsite = pve_offsite(job)
+    if offsite:
+        await _target(db, job)                                       # Ort pruefen, bevor vzdump Minuten laeuft
     storage = src.get("storage") or host.default_storage or ""
     started = datetime.utcnow()
     try:
+        if offsite:
+            usable = await pve.file_storages(host, link.node)
+            names = [i["storage"] for i in usable]
+            if storage and storage not in names:
+                raise BackupError(f"Der Speicher „{storage}“ legt auf {link.node} keine Sicherungs-Dateien ab "
+                                  "(Proxmox Backup Server oder abgeschaltet) – für die Übertragung an einen Ort "
+                                  "einen Datei-Speicher wählen, z. B. „local“, oder das Feld leer lassen."
+                                  + (f" Möglich: {', '.join(names)}." if names else ""))
+            if not storage:
+                if not names:
+                    raise BackupError(f"Auf {link.node} gibt es keinen Speicher für Sicherungs-Dateien "
+                                      "(Inhalt „VZDump backup file“).")
+                storage = "local" if "local" in names else names[0]
+                _log(run, f"Zwischenablage in Proxmox: Speicher „{storage}“")
         upid = await pve.vzdump(host, link, storage, f"RIMPERIO {job.name}")
         _log(run, f"vzdump gestartet ({upid})")
         node = pve.node_of_upid(upid, link.node)
@@ -1828,13 +1925,107 @@ async def _run_pve(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
             await asyncio.sleep(30)
         else:
             raise BackupError("vzdump ist nach der Wartezeit nicht fertig.")
-        volid = await pve.find_backup(host, {"node": link.node, "vmid": link.vmid}, storage, started) if storage else None
+        item = await pve.find_backup_item(host, {"node": node, "vmid": link.vmid}, storage, started) if storage else None
+        volid = item["volid"] if item else None
         run.location = f"{host.name}: {volid or storage or 'Standard-Speicher'}"
         run.file_name = volid or ""
-        run.detail = {"host_id": host.id, "node": link.node, "vmid": link.vmid, "storage": storage, "volid": volid}
+        run.detail = {"host_id": host.id, "node": node, "vmid": link.vmid, "storage": storage, "volid": volid}
         _log(run, f"Fertig: {run.location}")
+        if offsite:
+            if not item:
+                raise BackupError(f"Die neue Sicherung ist auf „{storage}“ nicht zu finden.")
+            await _pve_send(db, job, run, host, node, storage, item)
     except pve.PveError as exc:
         raise BackupError(str(exc)) from exc
+
+
+async def _pve_send(db: AsyncSession, job: BackupJob, run: BackupRun, host: PveHost, node: str, storage: str,
+                    item: dict) -> None:
+    """Upload vom Knoten zu RIMPERIO anstossen; der Lauf wartet dann auf die Daten (wie bei Rechnern)."""
+    from . import pveterm
+    src = job.source or {}
+    volid = item["volid"]
+    res = await pveterm.run_on_node(host, node, f"pvesm path {shlex.quote(volid)}", timeout=60)
+    path = (res.get("output") or "").strip().splitlines()[-1:] or [""]
+    path = path[0].strip()
+    if not res.get("ok") or not path.startswith("/"):
+        raise BackupError(f"Pfad der Sicherung auf {node} nicht ermittelt: {(res.get('output') or '')[-300:]}")
+    url, insecure = await _pve_server(host)
+    insecure = insecure or bool(src.get("insecure"))
+    token = secrets.token_urlsafe(32)
+    base = posixpath.basename(path)
+    ext = base.split(".", 1)[1] if "." in base else "vzdump"
+    run.file_name = ""
+    run.upload_token_hash = hashlib.sha256(token.encode()).hexdigest()
+    run.status = "waiting"
+    run.detail = {**(run.detail or {}),
+                  "pve": {"host_id": host.id, "node": node, "storage": storage, "volid": volid, "path": path,
+                          "size": int(float(item.get("size") or 0)), "keep": bool(src.get("keep_on_pve"))},
+                  "upload_name": base, "upload_ext": ext}
+    _log(run, f"Übertrage {base} ({_fmt_size(float(item.get('size') or 0))}) von {node} zu RIMPERIO "
+              f"({url}{', Zertifikat ungeprüft' if insecure else ''}) …")
+    await db.commit()                         # Schluessel muss stehen, bevor der Knoten sendet
+    try:
+        res = await pveterm.run_on_node(host, node, pve_upload_command(run.id, path, url, token, insecure), timeout=60)
+    except Exception as exc:
+        run.upload_token_hash = ""
+        raise BackupError(f"Upload auf {node} nicht gestartet: {exc}") from exc
+    if not res.get("ok"):
+        run.upload_token_hash = ""
+        raise BackupError(f"Upload auf {node} nicht gestartet: {(res.get('output') or '')[-300:]}")
+    # Ab hier gehoert der Lauf receive_upload / check_waiting - nichts mehr daran aendern.
+
+
+async def _pve_upload_failed(db: AsyncSession, run: BackupRun) -> Optional[str]:
+    """Wartender Proxmox-Lauf: ist curl auf dem Knoten gescheitert? Hoechstens alle 5 min nachsehen."""
+    from . import pveterm
+    pv = (run.detail or {}).get("pve") or {}
+    if not pv:
+        return None
+    now = datetime.utcnow()
+    last = _pve_checked.get(run.id)
+    if last and now - last < PVE_UPLOAD_CHECK:
+        return None
+    _pve_checked[run.id] = now
+    host = await db.get(PveHost, pv.get("host_id"))
+    if host is None:
+        return "Den Proxmox-Host gibt es nicht mehr."
+    base = _upload_files(run.id)
+    try:
+        res = await pveterm.run_on_node(host, pv.get("node"), f"cat {base}.rc 2>/dev/null; echo ---; "
+                                        f"tail -c 600 {base}.log 2>/dev/null", timeout=60)
+    except Exception as exc:                                        # Knoten gerade nicht erreichbar: weiter warten
+        logger.info("Upload-Stand von Lauf %s nicht lesbar: %s", run.id, exc)
+        return None
+    rc, _, log = (res.get("output") or "").partition("---")
+    rc = rc.strip().splitlines()[-1].strip() if rc.strip() else ""
+    if not rc or rc == "0":
+        return None
+    hint = curl_hint(rc)
+    return f"Übertragung vom Proxmox-Knoten gescheitert (curl {rc}){': ' + hint if hint else ''} {log.strip()[-400:]}".strip()
+
+
+async def _pve_cleanup(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
+    """Nach dem Lauf: Kopie in Proxmox loeschen (am Ort angekommen) oder behalten (gescheitert)."""
+    from . import pve
+    pv = (run.detail or {}).get("pve") or {}
+    _pve_checked.pop(run.id, None)
+    if not pv.get("volid"):
+        return
+    if run.status != "done":
+        _log(run, f"Die Sicherung bleibt in Proxmox: {pv['volid']}")
+        return
+    if pv.get("keep"):
+        _log(run, f"Kopie bleibt zusätzlich in Proxmox: {pv['volid']}")
+        return
+    host = await db.get(PveHost, pv.get("host_id"))
+    try:
+        if host is None:
+            raise BackupError("Host fehlt")
+        await pve.delete_volume(host, pv["node"], pv["storage"], pv["volid"])
+        _log(run, f"Zwischenablage in Proxmox gelöscht: {pv['volid']}")
+    except Exception as exc:                                        # defensiv - die Sicherung ist am Ort
+        _log(run, f"Zwischenablage in Proxmox nicht gelöscht ({pv['volid']}): {exc}")
 
 
 # --- Ordner auf einem Rechner ------------------------------------------------
@@ -1923,7 +2114,11 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
     job = await db.get(BackupJob, run.job_id)
     target = await _target(db, job)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
-    name = _file_name(job, "tar.gz", job.encrypt)
+    det = run.detail or {}
+    ext = det.get("upload_ext") or "tar.gz"
+    name = (det["upload_name"] + (".rimpbak" if job.encrypt else "")) if det.get("upload_name") \
+        else _file_name(job, ext, job.encrypt)
+    expected = int((det.get("pve") or {}).get("size") or 0)
     tmp = WORK_DIR / f"{run.id}-{name}"
     run.upload_token_hash = ""          # Einmal-Schluessel: verbraucht
     run.status = "running"
@@ -1932,8 +2127,8 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
     try:
         pw = await passphrase_for(db, job) if job.encrypt else ""
         with open(tmp, "wb") as out:
-            enc = Encryptor(out, pw, {"content": "tar.gz", "name": name, "job": job.name,
-                                      "created": _iso(datetime.utcnow()), "ext": "tar.gz"}) if job.encrypt else None
+            enc = Encryptor(out, pw, {"content": ext, "name": name, "job": job.name,
+                                      "created": _iso(datetime.utcnow()), "ext": ext}) if job.encrypt else None
             plain = 0
             async for chunk in chunks:
                 if enc:
@@ -1945,9 +2140,11 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
                 enc.close()
         if plain < 20:
             raise BackupError("Vom Rechner kamen keine Daten an.")
+        if expected and plain != expected:
+            raise BackupError(f"Unvollständig übertragen: {plain} von {expected} Bytes.")
         # Der Rechner wartet auf die Antwort - eine lange Uebertragung (HiDrive)
         # uebernimmt darum der Takt im Hintergrund (now=False).
-        await _deliver(db, job, run, target, tmp, name, plain, "tar.gz", now=False)
+        await _deliver(db, job, run, target, tmp, name, plain, ext, now=False)
         if run.status == "running":
             run.status = "done"
     except Exception as exc:
@@ -1974,7 +2171,14 @@ async def check_waiting(db: AsyncSession) -> None:
         elif cmd and cmd.status == "done" and cmd.finished_at and datetime.utcnow() - cmd.finished_at > timedelta(minutes=5):
             reason = "Befehl beendet, aber keine Daten angekommen: " + (cmd.stderr or cmd.stdout or "")[-600:]
         elif datetime.utcnow() - (run.started_at or datetime.utcnow()) > UPLOAD_WAIT:
-            reason = "Rechner hat sich nicht gemeldet (offline?)."
+            reason = ("Vom Proxmox-Knoten kam nichts an." if (run.detail or {}).get("pve")
+                      else "Rechner hat sich nicht gemeldet (offline?).")
+        elif not cmd and (run.detail or {}).get("pve"):
+            reason = await _pve_upload_failed(db, run)
+            if reason:
+                await db.refresh(run)                # inzwischen angekommen? Dann nicht anfassen
+                if run.status != "waiting":
+                    continue
         if reason:
             run.status, run.error, run.upload_token_hash = "error", reason, ""
             _log(run, reason)
@@ -2001,7 +2205,7 @@ async def delete_run_file(db: AsyncSession, run: BackupRun) -> None:
 
 
 async def prune(db: AsyncSession, job: BackupJob) -> int:
-    if job.kind in ("nas_task", "pve"):
+    if job.kind == "nas_task" or (job.kind == "pve" and not job.target_id):
         return 0                                    # Aufbewahrung regelt das Zielsystem
     runs = (await db.execute(select(BackupRun).where(BackupRun.job_id == job.id, BackupRun.status == "done")
                              .order_by(desc(BackupRun.started_at)))).scalars().all()

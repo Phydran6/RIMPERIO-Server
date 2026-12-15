@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.34.0 — Cloud-Orte: SharePoint, OneDrive, Google Drive, Dropbox
+## 0.35.0 — Cloud-Orte: SharePoint, OneDrive, Google Drive, Dropbox
 
 ### Added
 - Neue Ort-Arten `sharepoint`, `onedrive_biz`, `onedrive`, `gdrive`, `dropbox` (`app/backupcloud.py`): Ablegen, Holen, Löschen, freier Platz über Microsoft Graph (Upload-Sitzung in 10-MB-Stücken), Google Drive API v3 (fortsetzbarer Upload, Ordner nach ID) und Dropbox API v2 (Upload-Sitzung); Token-Erneuerung mit Wiederholung bei 401/429/5xx. `Store` reicht diese Arten an `backupcloud` weiter; `store_for` erneuert Refresh-Tokens vorab und speichert einen gedrehten Token im Tresor.
@@ -13,6 +13,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - `TargetIn.kind` kennt die Cloud-Arten; anlegen nur per Assistent, `PUT` ändert bei ihnen nur Name und *aktiv*.
+
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- Backup-Aufträge `pve` mit `target_id`: nach `vzdump` startet `_pve_send` über die Knoten-Shell (`pveterm.run_on_node`) einen losgelösten `curl`-Upload (`pve_upload_command`) an `/api/backup-upload/{run}` mit Einmal-Schlüssel; der Lauf wartet (`waiting`) wie bei Rechner-Sicherungen.
+- `receive_upload`: Name und Inhalt aus dem Lauf (`upload_name`/`upload_ext`, vzdump-Dateiname), Größenprüfung gegen Proxmox.
+- `check_waiting`: für Proxmox-Läufe höchstens alle 5 min den Upload-Stand auf dem Knoten lesen (`_pve_upload_failed`, `curl_hint`).
+- `_pve_cleanup` in `_finish`: Kopie in Proxmox löschen, sobald die Sicherung am Ort ist (außer `source.keep_on_pve`).
+- `pve.file_storages`, `pve.find_backup_item`; Fähigkeit `pve-offsite-backup`; Tests `tests/test_pve_offsite.py`.
+
+### Changed
+- `pve`-Aufträge mit Ort: Verschlüsselung und Aufbewahrung wie bei anderen Arten (`_keeps`), `prune` greift.
 
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 

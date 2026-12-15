@@ -4,7 +4,8 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Auftraege: WAS gesichert wird, WANN und WOHIN.
                    RIMPERIO selbst, Ordner auf Rechnern (auch Raspberry Pi),
-                   NAS-Konfiguration, Hyper Backup, Proxmox-VMs, FRITZ!Box-Konfiguration.
+                   NAS-Konfiguration, Hyper Backup, Proxmox-VMs (auch weiter an einen Ort,
+                   z. B. STRATO HiDrive), FRITZ!Box-Konfiguration.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -52,9 +53,10 @@
                   <span v-if="j.encrypt" class="badge badge-success" title="AES-256-GCM">verschlüsselt</span>
                   <span v-if="j.overdue" class="badge badge-warning">überfällig</span></div></td>
               <td class="bj-src">{{ j.source_label }}</td>
-              <td>{{ j.target ? j.target.name : (j.kind === 'nas_task' ? 'Ziel der Hyper-Backup-Aufgabe' : j.kind === 'pve' ? 'Proxmox-Speicher' : '–') }}</td>
+              <td>{{ j.target ? j.target.name : (j.kind === 'nas_task' ? 'Ziel der Hyper-Backup-Aufgabe' : j.kind === 'pve' ? 'Proxmox-Speicher' : '–') }}
+                <div v-if="j.kind === 'pve' && j.target" class="rmm-muted">über Proxmox{{ j.source?.keep_on_pve ? ', Kopie bleibt dort' : '' }}</div></td>
               <td>{{ fmtSchedule(j.schedule) }}<div class="rmm-muted">nächster: {{ j.next_run_at ? fmtTime(j.next_run_at) : '–' }}</div>
-                <div v-if="!['nas_task', 'pve'].includes(j.kind)" class="rmm-muted">behalten: {{ j.keep_last ? j.keep_last : '' }}{{ j.keep_days ? `${j.keep_last ? ', mind. ' : ''}${j.keep_days} Tage` : '' }}</div></td>
+                <div v-if="!ownStorage(j)" class="rmm-muted">behalten: {{ j.keep_last ? j.keep_last : '' }}{{ j.keep_days ? `${j.keep_last ? ', mind. ' : ''}${j.keep_days} Tage` : '' }}</div></td>
               <td>
                 <template v-if="j.last_run">
                   <span class="badge" :class="RUN[j.last_run.status]?.[0]">{{ RUN[j.last_run.status]?.[1] || j.last_run.status }}</span>
@@ -70,7 +72,7 @@
                   <button class="btn btn-primary btn-sm" :disabled="busy || j.running" @click="run(j)">{{ j.running ? 'läuft …' : 'Jetzt sichern' }}</button>
                   <router-link class="btn btn-ghost btn-sm" :to="{ path: '/backups/runs', query: { job: j.id } }">Verlauf</router-link>
                   <button class="btn btn-ghost btn-sm" @click="openForm(j)">Bearbeiten</button>
-                  <button v-if="!['nas_task', 'pve'].includes(j.kind)" class="btn btn-ghost btn-sm" title="Gleiche Quelle und gleicher Zeitplan, anderer Ort" @click="copyJob(j)">Kopieren</button>
+                  <button v-if="j.kind !== 'nas_task'" class="btn btn-ghost btn-sm" title="Gleiche Quelle und gleicher Zeitplan, anderer Ort" @click="copyJob(j)">Kopieren</button>
                   <button class="btn btn-ghost btn-sm" @click="remove(j)">Entfernen</button>
                 </template>
               </td>
@@ -149,12 +151,22 @@
                 <option value="">— wählen —</option>
                 <option v-for="g in guests" :key="g.key" :value="g.key">{{ g.vmid }} · {{ g.name }} ({{ g.type === 'lxc' ? 'CT' : 'VM' }}, {{ g.node }})</option>
               </select></label>
-            <label class="is-wide">Speicher in Proxmox (leer = Standard des Hosts)<input v-model="form.source.storage" class="input" placeholder="local / pbs" /></label>
+            <label class="is-wide">Speicher in Proxmox (leer = Standard des Hosts{{ ownStorage(form) ? '' : ' bzw. „local“' }})<input v-model="form.source.storage" class="input" :placeholder="ownStorage(form) ? 'local / pbs' : 'local'" /></label>
+            <p class="is-wide rmm-muted">Ohne Ort bleibt die Sicherung auf dem Proxmox-Speicher. Mit Ort (z. B. STRATO HiDrive, S3, NAS)
+              legt Proxmox sie zuerst dort ab, schickt sie dann per HTTPS an RIMPERIO, und RIMPERIO bringt sie – verschlüsselt –
+              an den Ort. Dafür braucht der Zugang zu Proxmox Shell-Rechte (root@pam) und der Speicher muss Dateien ablegen
+              (z. B. „local“, NFS, CIFS – nicht Proxmox Backup Server).</p>
+            <template v-if="!ownStorage(form)">
+              <label class="pol-check is-wide"><input v-model="form.source.keep_on_pve" type="checkbox" /> Kopie zusätzlich in Proxmox behalten
+                <span class="rmm-muted">(sonst dort gelöscht, sobald sie am Ort ist)</span></label>
+              <label class="pol-check is-wide"><input v-model="form.source.insecure" type="checkbox" /> Zertifikat von RIMPERIO nicht prüfen
+                <span class="rmm-muted">(nur bei selbstsigniertem Zertifikat nötig)</span></label>
+            </template>
           </template>
 
           <!-- Ziel: beim Anlegen beliebig viele Orte (je Ort ein Auftrag) -->
-          <fieldset v-if="!form.id && !['nas_task', 'pve'].includes(form.kind) && usableTargets.length" class="is-wide bj-targets">
-            <legend>Wohin – ein oder mehrere Orte</legend>
+          <fieldset v-if="!form.id && form.kind !== 'nas_task' && usableTargets.length" class="is-wide bj-targets">
+            <legend>Wohin – ein oder mehrere Orte{{ form.kind === 'pve' ? ' (keiner = nur Proxmox-Speicher)' : '' }}</legend>
             <label v-for="t in usableTargets" :key="t.id" class="pol-check"><input v-model="form.target_ids" type="checkbox" :value="t.id" />
               {{ t.name }} <span class="rmm-muted">– {{ t.kind_label }}</span>
               <span v-if="usedFor(t.id)" class="badge badge-neutral" title="Für diese Quelle gibt es schon einen Auftrag auf diesem Ort">schon vorhanden</span></label>
@@ -162,15 +174,15 @@
               eigenen Verlauf und seine eigene Aufbewahrung; ist ein Ort einmal nicht erreichbar, laufen die anderen trotzdem.
               Geräte wie die FRITZ!Box oder das NAS werden dabei zur selben Uhrzeit nur einmal abgefragt.</p>
           </fieldset>
-          <label v-else-if="!['nas_task', 'pve'].includes(form.kind)" class="is-wide">Wohin
+          <label v-else-if="form.kind !== 'nas_task'" class="is-wide">Wohin
             <select v-model.number="form.target_id" class="select">
-              <option :value="null">— Ort wählen —</option>
+              <option :value="null">{{ form.kind === 'pve' ? '— nur Proxmox-Speicher —' : '— Ort wählen —' }}</option>
               <option v-for="t in usableTargets" :key="t.id" :value="t.id">{{ t.name }} – {{ t.kind_label }}</option>
             </select>
-            <span v-if="!usableTargets.length" class="rmm-note is-error">Kein Ort vorhanden. Bitte zuerst unter
+            <span v-if="!usableTargets.length" class="rmm-note" :class="form.kind === 'pve' ? '' : 'is-error'">Kein Ort vorhanden. Bitte zuerst unter
               <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</span>
             <span v-if="form.id" class="rmm-muted">Weitere Orte für dieselbe Quelle: in der Liste „Kopieren“.</span></label>
-          <template v-if="!['nas_task', 'pve'].includes(form.kind)">
+          <template v-if="!ownStorage(form)">
             <label class="pol-check"><input v-model="form.encrypt" type="checkbox" :disabled="needsEncrypt && form.encrypt" /> verschlüsseln (empfohlen)</label>
             <span v-if="needsEncrypt" class="rmm-note is-wide">Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.</span>
             <label v-if="form.encrypt" class="pol-check"><input v-model="form.own_key" type="checkbox" /> eigener Schlüssel für diesen Auftrag</label>
@@ -187,8 +199,8 @@
           <div v-if="form.schedule.type === 'weekly'" class="is-wide bj-days">
             <label v-for="(dn, i) in DAYS" :key="i" class="pol-check"><input v-model="form.schedule.days" type="checkbox" :value="i" /> {{ dn }}</label>
           </div>
-          <label v-if="!['nas_task', 'pve'].includes(form.kind)">Behalten (letzte n, 0 = nur nach Tagen)<input v-model.number="form.keep_last" type="number" min="0" class="input" /></label>
-          <label v-if="!['nas_task', 'pve'].includes(form.kind)">… aber mindestens (Tage)<input v-model.number="form.keep_days" type="number" min="0" class="input" /></label>
+          <label v-if="!ownStorage(form)">Behalten (letzte n, 0 = nur nach Tagen)<input v-model.number="form.keep_last" type="number" min="0" class="input" /></label>
+          <label v-if="!ownStorage(form)">… aber mindestens (Tage)<input v-model.number="form.keep_days" type="number" min="0" class="input" /></label>
           <label>Melden, wenn älter als (Stunden, 0 = aus Zeitplan)<input v-model.number="form.max_age_hours" type="number" min="0" class="input" /></label>
           <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
           <label class="is-wide">Notiz<input v-model="form.note" class="input" /></label>
@@ -249,6 +261,13 @@ const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], 
   waiting: ['badge-primary', 'wartet auf Rechner'], paused: ['badge-warning', 'pausiert – nächstes Fenster'], deleted: ['badge-neutral', 'entfernt'] }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 
+// NAS-Aufgabe und Proxmox ohne Ort sichern auf ihr eigenes Ziel – ohne Verschlüsselung und Aufbewahrung hier.
+function ownStorage(f) {
+  if (!f) return false
+  if (f.kind === 'nas_task') return true
+  if (f.kind !== 'pve') return false
+  return !(f.id ? f.target_id : (f.target_ids || []).length)
+}
 const selectedAgent = computed(() => agents.value.find(a => a.agent_uid === form.value?.source?.agent_uid))
 const guests = computed(() => {
   const h = pveHosts.value.find(x => x.id === form.value?.source?.host_id)
@@ -312,7 +331,7 @@ function taskName() {
 }
 
 function blank(kind = 'rimperio') {
-  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null },
+  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null, keep_on_pve: false, insecure: false },
     target_id: usableTargets.value[0]?.id ?? null, target_ids: [], encrypt: true, own_key: false,
     schedule: { type: 'daily', time: '02:30', days: [6], every_hours: 6, tz: 'Europe/Berlin' },
     keep_last: 14, keep_days: 0, max_age_hours: 0, enabled: true, note: '' }
@@ -347,6 +366,7 @@ function sameSource(j, f) {
   if (f.kind === 'fritz_config') return a.fritz_id === b.fritz_id
   if (f.kind === 'nas_config') return a.nas_id === b.nas_id
   if (f.kind === 'files') return a.agent_uid === b.agent_uid && (a.paths || []).join('|') === (b.paths || []).join('|')
+  if (f.kind === 'pve') return a.host_id === b.host_id && Number(a.vmid) === Number(b.vmid)
   return f.kind === 'rimperio'
 }
 function usedFor(targetId) {
@@ -367,7 +387,7 @@ async function save() {
   const f = form.value
   const body = { ...f, name: (f.name || '').trim() || suggestName.value, source: { ...f.source } }
   delete body.id; delete body.target; delete body.last_run; delete body.running
-  if (!f.id && !['nas_task', 'pve'].includes(f.kind)) {
+  if (!f.id && f.kind !== 'nas_task') {
     body.target_ids = (f.target_ids || []).filter(id => usableTargets.value.some(t => t.id === id))
     body.target_id = body.target_ids[0] ?? null
   } else delete body.target_ids
@@ -379,14 +399,15 @@ async function save() {
   body.schedule = { ...f.schedule }
   if (body.schedule.type !== 'weekly') delete body.schedule.days
   if (needsEncrypt.value) body.encrypt = true
-  if (['nas_task', 'pve'].includes(f.kind)) { body.target_id = null; body.encrypt = false }
+  const own = f.kind === 'nas_task' || (f.kind === 'pve' && !body.target_id)
+  if (own) { body.target_id = null; body.encrypt = false }
   else if (!body.target_id || !usableTargets.value.some(t => t.id === body.target_id)) {
     formError.value = usableTargets.value.length
       ? 'Bitte einen Ort wählen, wohin gesichert wird.'
       : 'Es gibt noch keinen Ort außerhalb des Servers – bitte zuerst unter Backup → Orte einen anlegen.'
     return
   }
-  if (!['nas_task', 'pve'].includes(f.kind)) {
+  if (!own) {
     body.keep_last = Math.max(0, Number(body.keep_last) || 0)
     body.keep_days = Math.max(0, Number(body.keep_days) || 0)
     if (!body.keep_last && !body.keep_days) { formError.value = 'Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.'; return }
