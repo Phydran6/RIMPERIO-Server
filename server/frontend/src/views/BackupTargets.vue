@@ -4,7 +4,9 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Orte: WOHIN gesichert wird. SMB-Freigabe
                    (z. B. auf dem Synology), STRATO HiDrive (WebDAV/SFTP), WebDAV,
-                   SFTP, FTP(S), Cloud-Speicher (S3). Uebertragung in Teilen mit
+                   SFTP, FTP(S), Cloud-Speicher (S3), SharePoint, OneDrive (Business
+                   und privat), Google Drive, Dropbox (per Assistent, Ort waehlen oder
+                   anlegen). Uebertragung in Teilen mit
                    mehreren Verbindungen und Nachtfenster (fortsetzbar). RIMPERIO
                    selbst speichert keine Sicherungen (Ordner am Server nur Altbestand).
                    Zugangsdaten liegen in Vaultwarden bzw. lokal verschluesselt.
@@ -15,8 +17,10 @@
       <div>
         <h1 class="page-title">Backup – Orte</h1>
         <p class="page-subtitle">Wohin gesichert wird – immer außerhalb des RIMPERIO-Servers: eine Freigabe auf dem NAS, STRATO
-          HiDrive, ein SFTP-/WebDAV-Server oder Cloud-Speicher (S3). Jeder Ort wird beim Testen beschrieben, gelesen und wieder
-          aufgeräumt. <router-link to="/help/docs/backup/hidrive" class="link">Anleitung im Handbuch</router-link></p>
+          HiDrive, ein SFTP-/WebDAV-Server, Cloud-Speicher (S3), SharePoint, OneDrive, Google Drive oder Dropbox. Jeder Ort wird beim
+          Testen beschrieben, gelesen und wieder aufgeräumt. Anleitungen im Handbuch:
+          <router-link to="/help/docs/backup/hidrive" class="link">HiDrive</router-link> ·
+          <router-link to="/help/docs/backup/cloud" class="link">SharePoint, OneDrive, Google Drive, Dropbox</router-link></p>
       </div>
       <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" @click="openForm()"><AppIcon name="plus" :size="16" /> Ort anlegen</button>
     </div>
@@ -31,11 +35,14 @@
         </header>
         <div class="rmm-code bt-where">{{ t.where || '–' }}</div>
         <dl class="bt-facts">
-          <div><dt>{{ t.kind === 's3' ? 'Access Key' : (t.kind === 'hidrive' ? 'HiDrive-Benutzer' : 'Zugang') }}</dt><dd>{{ t.kind === 'local' ? '–' : (t.username || '–') }}
+          <div><dt>{{ t.kind === 's3' ? 'Access Key' : (t.kind === 'hidrive' ? 'HiDrive-Benutzer' : (CLOUD.includes(t.kind) ? 'Konto / App' : 'Zugang')) }}</dt><dd>{{ t.kind === 'local' ? '–' : (t.username || '–') }}
             <span v-if="t.secret_backend" class="rmm-muted">({{ t.secret_backend === 'vaultwarden' ? 'Vaultwarden' : 'lokal' }})</span></dd></div>
           <div><dt>Aufträge</dt><dd>{{ t.jobs }}</dd></div>
           <div><dt>Zuletzt ok</dt><dd>{{ fmtAgo(t.last_ok_at) }}</dd></div>
           <div v-if="t.free_bytes"><dt>Frei</dt><dd>{{ fmtBytes(t.free_bytes) }}</dd></div>
+          <div v-if="t.options && t.options.permission" class="bt-wide"><dt>Recht der App</dt><dd>{{ t.options.permission === 'selected'
+            ? 'nur dieser Ort (Sites.Selected)' : 'alle Bibliotheken des Mandanten (Files.ReadWrite.All)' }}
+            <template v-if="t.options.secret_expires"> · Geheimnis gültig bis {{ t.options.secret_expires.slice(0, 10) }}</template></dd></div>
           <div v-if="t.transfer" class="bt-wide"><dt>Übertragung</dt><dd>in Teilen à {{ fmtBytes(t.transfer.part_bytes) }},
             {{ t.transfer.streams }} Verbindung{{ t.transfer.streams === 1 ? '' : 'en' }}
             <template v-if="t.transfer.window"> · nur {{ t.transfer.window.start }}–{{ t.transfer.window.end }} Uhr</template></dd></div>
@@ -57,17 +64,33 @@
         <div class="card-header"><h2 class="card-title">{{ form.id ? form.name : 'Ort anlegen' }}</h2>
           <button class="btn-icon" aria-label="Schließen" @click="form = null"><AppIcon name="close" :size="18" /></button></div>
         <div class="card-body rmm-form">
-          <label>Name<input v-model="form.name" class="input" placeholder="z. B. DS920 Backup-Freigabe" /></label>
+          <label v-if="!CLOUD.includes(form.kind) || form.id">Name<input v-model="form.name" class="input" placeholder="z. B. DS920 Backup-Freigabe" /></label>
           <label>Art
-            <select v-model="form.kind" class="select">
+            <select v-model="form.kind" class="select" :disabled="!!form.id && CLOUD.includes(form.kind)">
               <option value="smb">SMB-Freigabe (NAS, Windows)</option>
               <option value="hidrive">STRATO HiDrive (Benutzer + Passwort)</option>
               <option value="s3">Cloud-Speicher (S3: AWS, Hetzner, Wasabi, B2, IONOS, R2, MinIO …)</option>
               <option value="webdav">WebDAV (Nextcloud, Synology WebDAV, …)</option>
               <option value="sftp">SFTP</option><option value="ftps">FTPS</option><option value="ftp">FTP (unverschlüsselt)</option>
+              <optgroup label="Cloud – mit Assistent">
+                <option value="sharepoint">SharePoint (Microsoft 365)</option>
+                <option value="onedrive_biz">OneDrive for Business (Microsoft 365)</option>
+                <option value="onedrive">OneDrive (privates Microsoft-Konto)</option>
+                <option value="gdrive">Google Drive</option>
+                <option value="dropbox">Dropbox</option>
+              </optgroup>
               <option v-if="form.id && form.kind === 'local'" value="local" disabled>Ordner am RIMPERIO-Server (nicht mehr erlaubt)</option>
             </select></label>
-          <template v-if="form.kind === 's3'">
+          <template v-if="CLOUD.includes(form.kind)">
+            <template v-if="form.id && !rewizard">
+              <p class="is-wide rmm-muted">Ort: {{ form.where }}. Ort, Konto und Rechte legt der Assistent fest; hier lassen sich nur Name
+                und „aktiv“ ändern.</p>
+              <div class="is-wide rmm-actions"><button class="btn btn-secondary btn-sm" @click="rewizard = true">Neu einrichten (Assistent)</button></div>
+            </template>
+            <CloudTargetWizard v-else :key="form.kind + (form.id || '')" :kind="form.kind" :target="form.id ? form : null"
+              :name="form.name" :enabled="form.enabled" @done="cloudDone" />
+          </template>
+          <template v-else-if="form.kind === 's3'">
             <label>Anbieter
               <select v-model="form.options.provider" class="select" @change="applyPreset">
                 <option v-for="(p, key) in presets" :key="key" :value="key">{{ p.label }}</option>
@@ -135,7 +158,7 @@
             <label>Benutzer<input v-model="form.username" class="input" autocomplete="off" /></label>
             <label>Passwort<input v-model="form.password" type="password" class="input" autocomplete="off" :placeholder="form.secret_id ? 'hinterlegt – leer = unverändert' : ''" /></label>
           </template>
-          <label v-if="form.kind !== 'hidrive'" class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : 'Unterordner' }}
+          <label v-if="form.kind !== 'hidrive' && !CLOUD.includes(form.kind)" class="is-wide">{{ form.kind === 's3' ? 'Präfix im Bucket' : 'Unterordner' }}
             <input v-model="form.path" class="input" placeholder="rimperio" /></label>
           <fieldset v-if="PARTED.includes(form.kind) && form.kind !== 'hidrive'" class="is-wide bt-transfer">
             <legend>Übertragung</legend>
@@ -154,7 +177,9 @@
           </fieldset>
           <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
           <p class="is-wide rmm-muted">Zugangsdaten landen {{ vaultActive ? 'in Vaultwarden' : 'lokal verschlüsselt' }}. Am Ort entsteht je Auftrag ein Unterordner.
-            <template v-if="form.kind === 'hidrive'">Sicherungen landen in /users/benutzer/{{ form.path || 'rimperio' }}.</template>
+            <template v-if="CLOUD.includes(form.kind)">Hochgeladen wird in Stücken über die Schnittstelle des Anbieters; verschlüsselt ist
+              jede Datei schon vorher durch RIMPERIO.</template>
+            <template v-else-if="form.kind === 'hidrive'">Sicherungen landen in /users/benutzer/{{ form.path || 'rimperio' }}.</template>
             <template v-else-if="form.kind === 'webdav'">WebDAV: Der Benutzer braucht Lese-, Schreib- und Löschrechte im Ordner.</template>
             <template v-else-if="form.kind === 's3'">S3: Der Schlüssel braucht im Bucket Lesen, Schreiben und Löschen (s3:GetObject, s3:PutObject,
               s3:DeleteObject). Für Schutz vor Ransomware im Bucket Versionierung bzw. Object Lock einschalten.</template>
@@ -162,7 +187,7 @@
           <p v-if="busy" class="is-wide rmm-note is-info">{{ form.kind === 'hidrive' ? 'Probiere WebDAV und SFTP, lege den Ordner an und teste … (bis zu 2 Minuten)'
             : 'Speichere und teste den Ort … (höchstens 90 Sekunden)' }}</p>
           <p v-if="formError" ref="errBox" class="is-wide rmm-note is-error" role="alert">{{ formError }}</p>
-          <div class="is-wide rmm-actions">
+          <div v-if="!CLOUD.includes(form.kind) || (form.id && !rewizard)" class="is-wide rmm-actions">
             <button v-if="form.kind === 'hidrive'" class="btn btn-primary btn-sm" :disabled="busy" @click="setupHiDrive">{{ busy ? 'Richte ein …' : 'Automatisch einrichten' }}</button>
             <button v-else class="btn btn-primary btn-sm" :disabled="busy" @click="save">{{ busy ? 'Teste …' : 'Speichern und testen' }}</button>
             <button class="btn btn-ghost btn-sm" @click="form = null">Abbrechen</button>
@@ -177,6 +202,7 @@
 import { nextTick, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import CloudTargetWizard from '../components/CloudTargetWizard.vue'
 import { fmtAgo } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -191,6 +217,9 @@ const busy = ref(false)
 const DEFAULT_PORT = { smb: 445, sftp: 22, ftp: 21, ftps: 21 }
 // Orte mit Uebertragung in Teilen (parallel, fortsetzbar, Zeitfenster)
 const PARTED = ['hidrive', 'webdav', 'sftp']
+// Cloud-Orte: nur per Assistent (components/CloudTargetWizard.vue)
+const CLOUD = ['sharepoint', 'onedrive_biz', 'onedrive', 'gdrive', 'dropbox']
+const rewizard = ref(false)
 const DEFAULT_OPTIONS = { provider: 'aws', region: 'eu-central-1', path_style: false, storage_class: '', insecure: false,
   protocol: 'webdav', ipv4: true, window: false, window_start: '22:00', window_end: '06:00', small_now: true, streams: null, part_mb: null }
 const presets = ref({ aws: { label: 'Amazon S3', endpoint: '', region: 'eu-central-1', path_style: false } })
@@ -216,6 +245,7 @@ async function showError(msg) {
 }
 function validate(f) {
   if (!(f.name || '').trim()) return 'Bitte einen Namen angeben.'
+  if (CLOUD.includes(f.kind)) return ''
   if (f.kind === 's3') {
     if (!(f.share || '').trim()) return 'Bitte den Bucket angeben.'
     if (!f.secret_id && (!(f.username || '').trim() || !f.password)) return 'Bitte Access Key und Secret Key angeben.'
@@ -249,6 +279,7 @@ async function load() {
   } catch (e) { error.value = e.message }
 }
 async function openForm(t) {
+  rewizard.value = false
   formError.value = ''
   setupSteps.value = []
   setupTodo.value = ''
@@ -266,6 +297,12 @@ watch(() => form.value && form.value.kind, (kind, before) => {
   if (!f.name) f.name = 'STRATO HiDrive'
   if (!f.path) f.path = 'rimperio'
 })
+async function cloudDone(result) {
+  const t = result && result.target
+  notice.value = t ? `„${t.name}“ eingerichtet: ${t.where}` + (result.test_ok ? ' – Schreiben, Lesen, Löschen ok.' : ' – Test steht noch aus.') : ''
+  form.value = null
+  await load()
+}
 function toHiDrive() {
   form.value.kind = 'hidrive'
   form.value.host = ''
@@ -305,6 +342,7 @@ function fromNas() {
 }
 function targetOptions(f) {
   const o = f.options
+  if (CLOUD.includes(f.kind)) return {}
   if (f.kind === 's3') return { provider: o.provider, region: o.region, path_style: o.path_style, storage_class: o.storage_class, insecure: o.insecure }
   if (!PARTED.includes(f.kind)) return {}
   const out = { window: !!o.window, small_now: o.small_now !== false }

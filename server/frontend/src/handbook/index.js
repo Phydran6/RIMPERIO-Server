@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.14.12.00.00
+// Version:     2026.12.15.23.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Inhalt des Handbuchs (Hilfe -> Handbuch).
 //
@@ -46,7 +46,7 @@ const GROUPS = [
 
 // Reihenfolge innerhalb eines Bereichs: README (Ueberblick) zuerst, dann nach Titel
 const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'rmm', 'agent',
-  'backup', 'backup/jobs', 'backup/hidrive', 'integrations', 'api', 'license', 'licensing', 'changelog', 'changelog/releases']
+  'backup', 'backup/jobs', 'backup/hidrive', 'backup/cloud', 'integrations', 'api', 'license', 'licensing', 'changelog', 'changelog/releases']
 
 function titleOf(text, slug) {
   const m = String(text).match(/^#\s+(.+)$/m)
