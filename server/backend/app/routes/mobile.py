@@ -87,7 +87,7 @@ CAPABILITIES = [
     "rmm-hardware",      # Specs und Hardware-Zustand je Rechner: /api/rmm/agents/{uid}/hardware,
                          # Asset-Liste /api/rmm/specs
     "rmm-vulns",         # Schwachstellen: /api/rmm/agents/{uid}/vulns, Uebersicht /api/rmm/vulns
-    "hypervisors",       # ab 0.34.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
+    "hypervisors",       # ab 0.35.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
                          # /api/hypervisors/{key}, .../history?obj=&hours=, .../refresh (Admin)
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
@@ -109,6 +109,8 @@ CAPABILITIES = [
     "snapshot-bulk-delete",  # ab 0.32.0: Sicherungen der Patch-Läufe: GET /api/app/patching/snapshots,
                          # mehrere löschen POST /api/app/patching/snapshots/delete {run_ids, force};
                          # Snapshots eines Gasts: POST /api/pve/manage/…/{vmid}/snapshots/delete {names}
+    "pve-offsite-backup",  # ab 0.34.0: Backup-Auftrag Art "pve" mit Ort (target_id/target_ids): vzdump, dann
+                         # weiter an HiDrive, S3, NAS …; source.keep_on_pve, source.insecure, encrypt, keep_last
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]

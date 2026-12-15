@@ -15,7 +15,7 @@
           Alle Hypervisoren mit Knoten, Gästen, Speicher, Replikation und Sicherungen.
           <strong>Proxmox VE</strong> fragt der Server alle {{ minutes }} Minuten selbst ab – über die Anbindung unter
           <router-link to="/devices/proxmox">Geräte → Proxmox</router-link>, ohne Agent auf den Knoten.
-          <strong>Hyper-V</strong> meldet der RIMPERIO-Agent auf dem Hyper-V-Host alle 5 Minuten (Agent ab 0.34.0).
+          <strong>Hyper-V</strong> meldet der RIMPERIO-Agent auf dem Hyper-V-Host alle 5 Minuten (Agent ab 0.35.0).
         </p>
       </div>
       <div class="rmm-actions">

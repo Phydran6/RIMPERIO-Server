@@ -400,7 +400,7 @@ def install() -> None:
     # Provider-Check (seit 0.23.0): gehoert dem Mandanten seines Modems.
     _strict.append(m.LineCheck)
     _via_parent.append((m.LineSample, "check_id", m.LineCheck))
-    # Hypervisor-Ueberwachung (seit 0.34.0): Stand gehoert dem Mandanten seines
+    # Hypervisor-Ueberwachung (seit 0.35.0): Stand gehoert dem Mandanten seines
     # Proxmox-Hosts bzw. Rechners, der Verlauf haengt am Stand.
     _strict.append(m.HvState)
     _via_parent.append((m.HvSample, "state_id", m.HvState))

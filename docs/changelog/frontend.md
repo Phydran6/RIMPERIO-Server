@@ -2,13 +2,17 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.34.0 — Hypervisor-Überwachung
+## 0.35.0 — Hypervisor-Überwachung
 
 ### Added
 - **Überwachung → Hypervisoren** (`Hypervisors.vue`): Kacheln (Hypervisoren, Knoten online, Gäste, Probleme), Karte je Hypervisor mit Plattform, Cluster, CPU/RAM, Stand; Schwellen für Betreiber-Admins.
 - **Detailseite** (`HypervisorDetail.vue`): offene Probleme, Reiter Knoten, Gäste (Suche, Filter, aufklappbar mit Prüfpunkten/Snapshots, Platten, Netz, Verlauf), Speicher (mit ZFS-Pools, physischen Platten, Switches), Replikation & Sicherung (HA, vzdump, ohne Sicherung), Ereignisse/Tasks; *Jetzt abfragen* für Proxmox.
 - `HvChart.vue`: Verlauf je Knoten, Gast, Speicher (CPU, RAM, Belegung, Netz, Platten-IO; 6 h – 14 Tage); `utils/hypervisor.js`.
 - Alarme: Kategorie „Hypervisor“, Link auf den Hypervisor bei Alarmen ohne Rechner.
+## 0.34.0 — Proxmox-VMs an einen Ort sichern
+
+### Added
+- **Backup → Aufträge:** Proxmox-VM/-Container mit *Wohin* (ein oder mehrere Orte, keiner = nur Proxmox-Speicher), Verschlüsselung und Aufbewahrung, *Kopie zusätzlich in Proxmox behalten*, *Zertifikat von RIMPERIO nicht prüfen*; *Kopieren* auch für Proxmox-Aufträge.
 
 ## 0.33.0 — Ein Gerät auf mehrere Orte
 

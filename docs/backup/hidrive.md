@@ -17,6 +17,7 @@ HiDrive-Speicher von STRATO (Rechenzentren in Deutschland).
 | **Übertragung** | in Teilen (256 MB), 4 Verbindungen gleichzeitig, nur IPv4, Wiederholung je Teil |
 | **Zeitfenster** | auf Wunsch nur nachts; was nicht fertig wird, geht im nächsten Fenster weiter |
 | **Verschlüsselung** | wie jeder Ort: AES-256-GCM durch RIMPERIO, bevor etwas das Haus verlässt |
+| **Proxmox-VMs** | Auftrag Art *Proxmox-VM/-Container*, unter *Wohin* HiDrive anhaken – siehe [Proxmox-VMs in die Cloud sichern](jobs.md#proxmox-vms-in-die-cloud-sichern) |
 
 ## Das Problem: die Schreibgeschwindigkeit
 

@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.34.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
+## v0.35.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
 
 - **Überwachung → Hypervisoren:** alle Proxmox-VE- und Hyper-V-Hosts auf einen Blick – Knoten, Gäste,
   Auslastung, offene Probleme. Die Detailseite zeigt Knoten (CPU, RAM, Swap, Last, IO-Wartezeit, Zertifikat),
@@ -20,12 +20,26 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Replikation, Sicherungen (vzdump), Hyper-V-Switches und die Fehler der Hyper-V-Protokolle.
 - **Proxmox ohne Agent:** Der Server fragt jeden verbundenen Proxmox-Host alle 5 Minuten über die API ab.
 - **Hyper-V über den Agent:** Der Windows-Agent erkennt die Hyper-V-Rolle und meldet alle 5 Minuten
-  Host, Failover-Cluster, VMs, Volumes und CSV. Agent auf 0.34.0 aktualisieren.
+  Host, Failover-Cluster, VMs, Volumes und CSV. Agent auf 0.35.0 aktualisieren.
 - **Alarme** (Ereignis „Hypervisor: Problem“): Knoten offline, kein Quorum, Gast läuft nicht mehr oder
   reagiert nicht, Speicher voll/offline, Replikation, fehlgeschlagene Sicherung, SMART, ZFS, HA,
   Zertifikat, alte Snapshots – Schwellen unter *Hypervisoren → Schwellen*.
 - **Verlauf:** CPU, RAM, Belegung und (Proxmox) Netz- und Plattendurchsatz je Knoten, Gast und Speicher, 14 Tage.
 - **App:** Fähigkeit `hypervisors` mit `/api/hypervisors` – [Handbuch](../rmm/hypervisor.md).
+
+## v0.34.0 (2026-12-15) – Proxmox-VMs in die Cloud sichern (z. B. STRATO HiDrive)
+
+- **Proxmox-VM/-Container an einen Ort:** Backup-Aufträge der Art *Proxmox-VM/-Container* haben jetzt ein
+  *Wohin* – STRATO HiDrive, S3, NAS, SFTP …, auch mehrere Orte. Proxmox legt die Sicherung mit `vzdump` ab,
+  der Knoten schickt sie per HTTPS mit Einmal-Schlüssel an RIMPERIO, RIMPERIO prüft die Größe, verschlüsselt
+  und legt sie am Ort ab (HiDrive in Teilen, im Nachtfenster). Proxmox bekommt nie Zugang zum Ort.
+- Danach wird die Kopie in Proxmox gelöscht (abschaltbar: *Kopie zusätzlich in Proxmox behalten*); scheitert
+  der Lauf, bleibt sie dort. Verschlüsselung, Aufbewahrung, Verlauf, Herunterladen und *Kopieren* wie bei den
+  anderen Aufträgen. Ohne Ort bleibt alles wie bisher.
+- Voraussetzungen: Shell-Rechte auf dem Knoten (root@pam), ein Datei-Speicher (nicht PBS), der Knoten erreicht
+  RIMPERIO. Fehler beim Upload nennen den Grund (Adresse, Zertifikat …). Handbuch:
+  [Proxmox-VMs in die Cloud sichern](../backup/jobs.md#proxmox-vms-in-die-cloud-sichern).
+- Für die App: Fähigkeit `pve-offsite-backup`.
 
 ## v0.33.0 (2026-12-15) – Ein Gerät auf beliebig viele Orte sichern
 
