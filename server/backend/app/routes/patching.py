@@ -48,6 +48,11 @@ class IdsIn(BaseModel):
     ids: List[int] = Field(default_factory=list, max_length=2000)
 
 
+class SnapshotDeleteIn(BaseModel):
+    run_ids: List[int] = Field(min_length=1, max_length=500)
+    force: bool = False
+
+
 class InstallIn(BaseModel):
     item_ids: List[int] = Field(default_factory=list, max_length=2000)
     snapshot: Optional[bool] = None
@@ -420,6 +425,22 @@ async def run_snapshot_delete(run_id: int, force: bool = False, db: AsyncSession
     except (ValueError, pve.PveError) as exc:
         raise _bad(exc) from exc
     return pm.public_run(run)
+
+
+@router.post("/snapshots/delete")
+async def snapshots_delete(data: SnapshotDeleteIn, db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_admin)) -> dict:
+    """Mehrere Sicherungen auf einmal löschen. Vorgemerkt wird sofort, gelöscht
+    im Takt - je VM eine nach der anderen; ohne `force` nach der Prüfung aller
+    Systeme des Rechners."""
+    results = await pm.delete_snapshots(db, data.run_ids, user.username, data.force)
+    ok = [r["run_id"] for r in results if r["ok"]]
+    if ok:
+        journal.fire(category="rmm", event="patch.snapshots.delete", actor=user.username,
+                     detail={"run_ids": ok, "force": data.force},
+                     message=f"{len(ok)} Sicherung(en) zum Löschen vorgemerkt"
+                             + (" (ohne Prüfung)." if data.force else "."))
+    return {"items": results, "queued": len(ok)}
 
 
 @router.post("/runs/{run_id}/snapshot/keep")

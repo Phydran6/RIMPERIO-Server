@@ -214,7 +214,8 @@
                   <span v-else-if="r.snapshot?.name || r.snapshot?.volid" class="badge badge-success" :title="r.snapshot.name || r.snapshot.volid">{{ r.snapshot.mode === 'backup' ? 'vzdump' : 'Snapshot' }}</span>
                   <span v-else-if="r.snapshot?.failed" class="badge badge-danger" :title="r.snapshot.failed">fehlgeschlagen</span>
                   <span v-else class="rmm-muted">–</span>
-                  <div v-if="r.snapshot?.delete_after && !r.snapshot?.deleted_at && !r.snapshot?.keep" class="rmm-muted">löscht {{ fmtTime(r.snapshot.delete_after) }}</div>
+                  <div v-if="r.snapshot?.delete_upid && !r.snapshot?.deleted_at" class="rmm-muted">wird gerade gelöscht …</div>
+                  <div v-else-if="r.snapshot?.delete_after && !r.snapshot?.deleted_at && !r.snapshot?.keep" class="rmm-muted">löscht {{ fmtTime(r.snapshot.delete_after) }}</div>
                   <div v-if="r.snapshot?.keep" class="rmm-muted">wird behalten<span v-if="r.snapshot?.final_check?.at && !r.snapshot.final_check.ok"> – nicht alle Systeme laufen</span></div>
                 </td>
                 <td>{{ fmtTime(r.started_at) }}</td><td>{{ fmtTime(r.finished_at) }}</td>
@@ -587,7 +588,7 @@ async function openRun(id, switchTab = true) {
   try { run.value = await auth.api(`/api/patching/runs/${id}`) } catch (e) { error.value = e.message }
 }
 const hasSnapshot = r => !!(r.snapshot?.name || r.snapshot?.volid) && !r.snapshot?.deleted_at
-const canRollback = r => hasSnapshot(r) && r.snapshot.mode === 'snapshot' && ['failed', 'succeeded', 'verifying'].includes(r.status)
+const canRollback = r => hasSnapshot(r) && !r.snapshot.delete_upid && r.snapshot.mode === 'snapshot' && ['failed', 'succeeded', 'verifying'].includes(r.status)
 async function runAction(r, what) {
   const texts = { rollback: `VM ${r.snapshot?.vmid} auf den Snapshot ${r.snapshot?.name} zurückrollen? Alles seit dem Snapshot geht verloren.`,
     delete: 'Sicherung löschen? Vorher werden alle Systeme des Rechners geprüft – gelöscht wird nur, wenn alle laufen.',
@@ -598,8 +599,10 @@ async function runAction(r, what) {
     const path = { rollback: 'rollback', delete: 'snapshot/delete', force: 'snapshot/delete?force=true',
       keep: 'snapshot/keep?keep=true', unkeep: 'snapshot/keep?keep=false', cancel: 'cancel' }[what]
     const res = await auth.api(`/api/patching/runs/${r.id}/${path}`, { method: 'POST' })
-    flash(what === 'delete' && !res.snapshot?.deleted_at
-      ? 'Die Systeme werden geprüft – laufen alle, wird die Sicherung danach gelöscht.' : 'Erledigt.')
+    flash(what === 'force' ? 'Die Sicherung wird gleich gelöscht.'
+      : what === 'delete' && !res.snapshot?.deleted_at
+        ? (res.snapshot?.skip_check ? 'Die Sicherung wird gleich gelöscht.'
+          : 'Die Systeme werden geprüft – laufen alle, wird die Sicherung danach gelöscht.') : 'Erledigt.')
     await loadRuns(); await openRun(r.id, false)
   })
 }

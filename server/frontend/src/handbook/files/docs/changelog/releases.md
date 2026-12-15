@@ -11,6 +11,29 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.32.0 (2026-12-15) – Automatische Snapshots werden zuverlässig gelöscht, mehrere auf einmal löschen
+
+- **Fix: Snapshots blieben in Proxmox liegen.** RIMPERIO vermerkte eine Sicherung als gelöscht, sobald Proxmox
+  den Auftrag angenommen hatte – scheiterte der Lösch-Task (VM gesperrt, z. B. durch eine laufende Sicherung,
+  oder die VM war auf einen anderen Knoten migriert), blieb der Snapshot liegen und wurde nie wieder versucht.
+  Jetzt gilt er erst als gelöscht, wenn der Task durch ist und der Snapshot in Proxmox fehlt; sonst stündlich ein
+  neuer Versuch, nach drei Fehlversuchen eine Meldung. Gelöscht wird auf dem Knoten, auf dem die VM jetzt liegt.
+- **Fix: Läufe ohne Erfolg behielten ihre Sicherung für immer.** Nur erfolgreiche Läufe bekamen eine Löschfrist;
+  fehlgeschlagene und zurückgerollte jetzt auch (mit derselben Prüfung aller Systeme vorher).
+- **Nachräumen:** Früher als gelöscht vermerkte Snapshots werden in Proxmox nachgeprüft und – falls noch da –
+  erneut gelöscht. Je VM eine Löschung nach der anderen, damit sich die Aufträge nicht gegenseitig sperren.
+- **Mehrere Sicherungen auf einmal löschen:** *Proxmox VE → Snapshots* mit Auswahlkästchen, *Ausgewählte löschen*
+  (mit Prüfung) oder *ohne Prüfung*. Für die App: `GET /api/app/patching/snapshots`,
+  `POST /api/app/patching/snapshots/delete`; Snapshots eines Gasts: `POST /api/pve/manage/…/snapshots/delete`
+  (nacheinander im Hintergrund). Fähigkeit `snapshot-bulk-delete`.
+
+## v0.31.1 (2026-12-15) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump fastapi from 0.167.0 to 0.168.0 in /server/backend in the python group across 1 directory (#94)
+- Sicherheit: Bump postcss from 8.5.34 to 8.5.35 in /server/frontend in the frontend group (#93)
+
 ## v0.31.0 (2026-12-15) – HiDrive-Assistent: nur Benutzer und Passwort
 
 - **STRATO HiDrive einrichten ohne Handarbeit:** Benutzer und Passwort eingeben, *Automatisch einrichten* drücken.

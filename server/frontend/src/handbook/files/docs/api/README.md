@@ -253,6 +253,7 @@ dann unter `GET /api/pve/manage/{id}/task?upid=…`.
 | `POST …/{vmid}/power` | `start`, `shutdown`, `reboot`, `suspend`, `resume`, `stop` (`STOP`), `reset` (nur VM, `RESET`) |
 | `PUT …/{vmid}/config` · `POST …/resize` | `{"changes": {…}}` – Name/Hostname, Kerne, Sockel, RAM, Ballooning/Swap, Autostart, Startreihenfolge, Schutz, Gastagent, Tags, Notiz · `{"disk": "scsi0", "size": "+10G"}` |
 | `POST …/snapshots` · `POST …/snapshots/{name}/rollback` (`ROLLBACK`) · `DELETE …/snapshots/{name}` | Snapshots |
+| `POST …/snapshots/delete` `{"names": [...]}` · `GET /api/pve/manage/{id}/snapshot-jobs/{job}` | mehrere Snapshots eines Gasts löschen – nacheinander im Hintergrund (Proxmox sperrt den Gast je Löschung); Antwort `{"job": {id, status, items, done, failed, total}}` |
 | `POST …/backup` | vzdump: `storage`, `mode`, `compress`, `notes`, `protected` |
 | `POST …/migrate` · `POST …/clone` · `POST …/destroy` | Migration · Klon (nächste freie ID) · Löschen (`confirm` = VM-ID) |
 | `POST /api/pve/manage/{id}/restore` | Sicherung als neuer Gast oder mit `overwrite` über den vorhandenen (`RESTORE`) |

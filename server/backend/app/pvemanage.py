@@ -23,7 +23,10 @@ Snapshot-Namen, Laufwerke), prüft dieses Modul selbst - ein Name wie
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
+import uuid
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
@@ -363,6 +366,95 @@ async def snapshot_delete(host: PveHost, node: str, guest_type: str, vmid: int, 
     base = guest_path(node, guest_type, vmid)
     async with pve.PveClient(host, timeout=30.0) as client:
         return str(await client.delete(f"{base}/snapshot/{quote(check_snapshot(name))}") or "")
+
+
+# Mehrere Snapshots eines Gasts loeschen. Proxmox sperrt den Gast waehrend eines
+# Loeschens; ein zweiter Auftrag zur selben Zeit scheitert mit "VM is locked".
+# Darum nacheinander im Hintergrund: einer, warten bis der Task fertig ist, der
+# naechste. Der Stand liegt im Speicher (nach einem Neustart vergessen).
+SNAPSHOT_JOBS: Dict[str, dict] = {}
+BULK_MAX = 100
+BULK_TASK_TIMEOUT = 1800                    # Sekunden je Snapshot
+_log = logging.getLogger("rimperio.pvemanage")
+
+
+def _job_view(job: dict) -> dict:
+    items = job["items"]
+    return {**job, "done": sum(1 for i in items if i["status"] == "deleted"),
+            "failed": sum(1 for i in items if i["status"] == "failed"), "total": len(items)}
+
+
+def snapshot_job(job_id: str) -> Optional[dict]:
+    job = SNAPSHOT_JOBS.get(job_id)
+    return _job_view(job) if job else None
+
+
+def start_snapshot_bulk_delete(host: PveHost, node: str, guest_type: str, vmid: int,
+                               names: List[str], user: str) -> dict:
+    guest_path(node, guest_type, vmid)                  # prueft Knoten, Typ, VM-ID
+    clean = list(dict.fromkeys(check_snapshot(n) for n in names))
+    if not clean:
+        raise PveError("Keine Snapshots ausgewählt.")
+    if len(clean) > BULK_MAX:
+        raise PveError(f"Höchstens {BULK_MAX} Snapshots auf einmal.")
+    for j in SNAPSHOT_JOBS.values():
+        if j["host_id"] == host.id and j["vmid"] == int(vmid) and j["status"] == "running":
+            raise PveError("Für diesen Gast läuft bereits ein Löschauftrag.")
+    if len(SNAPSHOT_JOBS) > 200:                        # alte, fertige Auftraege vergessen
+        for k in sorted((k for k, j in SNAPSHOT_JOBS.items() if j["status"] != "running"),
+                        key=lambda k: SNAPSHOT_JOBS[k]["started_at"])[:100]:
+            SNAPSHOT_JOBS.pop(k, None)
+    job = {"id": uuid.uuid4().hex[:12], "host_id": host.id, "host": host.name, "node": node,
+           "guest_type": guest_type, "vmid": int(vmid), "user": user, "status": "running",
+           "started_at": datetime.utcnow().isoformat(timespec="seconds") + "Z", "finished_at": None,
+           "items": [{"name": n, "status": "pending", "upid": None, "error": None} for n in clean]}
+    SNAPSHOT_JOBS[job["id"]] = job
+    asyncio.create_task(_run_bulk_delete(host, job))
+    return _job_view(job)
+
+
+async def _wait_task(host: PveHost, node: str, upid: str) -> dict:
+    waited = 0.0
+    while True:
+        st = await pve.task_status(host, pve.node_of_upid(upid, node), upid)
+        if st["done"] or waited >= BULK_TASK_TIMEOUT:
+            return st if st["done"] else {"done": True, "ok": False, "exitstatus": "Zeitüberschreitung"}
+        await asyncio.sleep(2)
+        waited += 2
+
+
+async def _run_bulk_delete(host: PveHost, job: dict) -> None:
+    from . import journal, patchmgmt
+    from .database import async_session
+    node, gtype, vmid = job["node"], job["guest_type"], job["vmid"]
+    for item in job["items"]:
+        item["status"] = "running"
+        try:
+            item["upid"] = await snapshot_delete(host, node, gtype, vmid, item["name"])
+            st = await _wait_task(host, node, item["upid"]) if item["upid"] else {"ok": True}
+            if st["ok"]:
+                item["status"] = "deleted"
+            else:
+                item["status"], item["error"] = "failed", st.get("exitstatus") or "fehlgeschlagen"
+        except Exception as exc:                        # PveError, Netz - weiter mit dem naechsten
+            item["status"], item["error"] = "failed", str(exc)[:300]
+        if item["status"] == "deleted":
+            try:
+                async with async_session() as db:
+                    await patchmgmt.mark_deleted_by_name(db, host.id, vmid, item["name"], job["user"])
+                    await db.commit()
+            except Exception as exc:                    # defensiv
+                _log.warning("Patch-Lauf zum Snapshot %s nicht nachgezogen: %s", item["name"], exc)
+    job["status"] = "done"
+    job["finished_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+    view = _job_view(job)
+    await journal.write(category="rmm", event="pve.snapshot.bulk_deleted", actor=job["user"],
+                        target=f"{job['host']}/{node}/{vmid}", ok=view["failed"] == 0,
+                        level="info" if view["failed"] == 0 else "warning",
+                        detail={"names": [i["name"] for i in job["items"]],
+                                "failed": {i["name"]: i["error"] for i in job["items"] if i["status"] == "failed"}},
+                        message=f"{view['done']} von {view['total']} Snapshot(s) von Proxmox-Gast {vmid} "
+                                f"({job['host']}/{node}) gelöscht.")
 
 
 async def snapshot_rollback(host: PveHost, node: str, guest_type: str, vmid: int, name: str,

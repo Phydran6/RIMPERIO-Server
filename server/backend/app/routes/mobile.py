@@ -104,6 +104,9 @@ CAPABILITIES = [
                          # TOTP) oder vorhandenen Vaultwarden-Eintrag zuordnen; /api/vault/items zum Suchen
     "pve-manage",        # ab 0.26.0: /api/pve/manage - Proxmox komplett: Übersicht, Gäste starten/stoppen,
                          # Snapshots, Sicherungen, Wiederherstellen, Hardware, Migrieren, Klonen, Löschen, Tasks
+    "snapshot-bulk-delete",  # ab 0.32.0: Sicherungen der Patch-Läufe: GET /api/app/patching/snapshots,
+                         # mehrere löschen POST /api/app/patching/snapshots/delete {run_ids, force};
+                         # Snapshots eines Gasts: POST /api/pve/manage/…/{vmid}/snapshots/delete {names}
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]
@@ -629,7 +632,9 @@ async def app_patch_runs(limit: int = Query(30, ge=1, le=200),
                     "snapshot": snap.get("name") or snap.get("volid"),
                     "snapshot_delete_after": snap.get("delete_after"),
                     "can_rollback": bool(snap.get("name")) and snap.get("mode") == "snapshot"
-                    and not snap.get("deleted_at") and r.status in ("failed", "succeeded")})
+                    and not snap.get("deleted_at") and not snap.get("delete_upid")
+                    and r.status in ("failed", "succeeded"),
+                    "snapshot_state": _snapshot_state(snap) if (snap.get("name") or snap.get("volid")) else None})
     return {"items": out}
 
 
@@ -642,6 +647,58 @@ async def app_patch_rollback(run_id: int, db: AsyncSession = Depends(get_db),
     except (ValueError, pve.PveError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"id": run.id, "status": run.status}
+
+
+class AppSnapshotDeleteIn(BaseModel):
+    run_ids: List[int] = Field(min_length=1, max_length=500)
+    force: bool = False
+
+
+def _snapshot_state(snap: dict) -> str:
+    if snap.get("deleted_at"):
+        return "deleted"
+    if snap.get("delete_upid"):
+        return "deleting"
+    if snap.get("final_check") and not (snap.get("final_check") or {}).get("at"):
+        return "checking"
+    if snap.get("keep"):
+        return "kept"
+    return "open"
+
+
+@router.get("/patching/snapshots")
+async def app_patch_snapshots(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    """Offene Sicherungen der Patch-Läufe (Snapshot oder vzdump), neueste zuerst."""
+    from ..models import PatchRun
+    rows = (await db.execute(select(PatchRun, Agent).join(Agent, Agent.id == PatchRun.agent_id)
+                             .order_by(desc(PatchRun.id)).limit(500))).all()
+    out = []
+    for r, a in rows:
+        snap = r.snapshot or {}
+        if not (snap.get("name") or snap.get("volid")) or snap.get("deleted_at"):
+            continue
+        out.append({"run_id": r.id, "host": a.hostname, "run_status": r.status,
+                    "name": snap.get("name") or snap.get("volid"), "mode": snap.get("mode"),
+                    "vmid": snap.get("vmid"), "node": snap.get("node"),
+                    "created_at": snap.get("created_at"), "delete_after": snap.get("delete_after"),
+                    "keep": bool(snap.get("keep")), "state": _snapshot_state(snap),
+                    "error": snap.get("delete_error")})
+    return {"items": out}
+
+
+@router.post("/patching/snapshots/delete")
+async def app_patch_snapshots_delete(data: AppSnapshotDeleteIn, db: AsyncSession = Depends(get_db),
+                                     admin=Depends(get_current_admin)):
+    """Mehrere Sicherungen auf einmal löschen (vormerken; je VM eine nach der anderen)."""
+    from .. import patchmgmt as pm
+    results = await pm.delete_snapshots(db, data.run_ids, f"{admin.username} (App)", data.force)
+    ok = [r["run_id"] for r in results if r["ok"]]
+    if ok:
+        from .. import journal
+        journal.fire(category="rmm", event="patch.snapshots.delete", actor=admin.username,
+                     detail={"run_ids": ok, "force": data.force, "via": "app"},
+                     message=f"{len(ok)} Sicherung(en) aus der App zum Löschen vorgemerkt.")
+    return {"items": results, "queued": len(ok)}
 
 
 @router.get("/snmp")

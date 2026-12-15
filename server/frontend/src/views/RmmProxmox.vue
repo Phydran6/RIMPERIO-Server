@@ -3,7 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Geraete -> Proxmox VE -> Hosts & Gaeste: Hosts verbinden,
-                   VMs und Container den Rechnern zuordnen, Snapshots einsehen.
+                   VMs und Container den Rechnern zuordnen, Snapshots einsehen und
+                   mehrere auf einmal löschen.
 
      Proxmox steht unter "Geraete": ein Proxmox-Host ist ein Geraet, das man
      anbindet, patcht und per Konsole bedient (Knoten patchen -> PveUpdates.vue).
@@ -145,22 +146,32 @@
       <div class="card-header"><h2 class="card-title">Sicherungen vor Patch-Läufen</h2>
         <router-link to="/rmm/policies" class="btn btn-ghost btn-sm">Einstellen in den Richtlinien</router-link>
       </div>
+      <div v-if="auth.isAdmin && selected.length" class="rmm-actions" style="padding:0 1rem .75rem">
+        <span>{{ selected.length }} ausgewählt</span>
+        <button class="btn btn-danger btn-sm" :disabled="busy" @click="deleteSelected(false)">Ausgewählte löschen</button>
+        <button class="btn btn-ghost btn-sm" :disabled="busy" @click="deleteSelected(true)">ohne Prüfung löschen</button>
+        <button class="btn btn-ghost btn-sm" :disabled="busy" @click="selected = []">Auswahl aufheben</button>
+      </div>
       <div class="rmm-table-wrap">
         <table class="table">
-          <thead><tr><th>Rechner</th><th>Sicherung</th><th>Lauf</th><th>angelegt</th><th>wird gelöscht</th><th></th></tr></thead>
+          <thead><tr>
+            <th v-if="auth.isAdmin" style="width:2rem"><input type="checkbox" :checked="allSelected" :disabled="!selectable.length"
+              title="alle auswählen" @change="toggleAll($event.target.checked)"></th>
+            <th>Rechner</th><th>Sicherung</th><th>Lauf</th><th>angelegt</th><th>wird gelöscht</th><th></th></tr></thead>
           <tbody>
-            <tr v-if="!snapshots.length"><td colspan="6" class="rmm-muted">Keine offenen Sicherungen.</td></tr>
+            <tr v-if="!snapshots.length"><td :colspan="auth.isAdmin ? 7 : 6" class="rmm-muted">Keine offenen Sicherungen.</td></tr>
             <tr v-for="s in snapshots" :key="s.run_id">
+              <td v-if="auth.isAdmin"><input v-model="selected" type="checkbox" :value="s.run_id" :disabled="!canSelect(s)"></td>
               <td>{{ s.hostname }}</td>
               <td class="rmm-code">{{ s.name || s.volid }}<div class="rmm-muted">VM {{ s.vmid }} auf {{ s.node }} · {{ s.mode === 'backup' ? 'vzdump' : 'Snapshot' }}</div></td>
               <td><router-link :to="`/rmm/patches?tab=runs&run=${s.run_id}`">#{{ s.run_id }}</router-link> <span class="badge" :class="RUN_STATUS[s.status]?.[0]">{{ RUN_STATUS[s.status]?.[1] }}</span></td>
               <td>{{ fmtTime(s.created_at) }}</td>
-              <td>{{ s.keep ? 'behalten' : (s.delete_after ? fmtTime(s.delete_after) : 'nach erfolgreicher Prüfung') }}<div v-if="s.delete_error" class="rmm-muted" style="color:var(--color-danger)">{{ s.delete_error }}</div></td>
+              <td>{{ snapState(s) }}<div v-if="s.delete_error" class="rmm-muted" style="color:var(--color-danger)">{{ s.delete_error }}</div></td>
               <td class="rmm-actions" style="justify-content:flex-end">
                 <template v-if="auth.isAdmin">
-                  <button v-if="s.mode === 'snapshot'" class="btn btn-danger btn-sm" :disabled="busy" @click="runAction(s, 'rollback')">Zurückrollen</button>
+                  <button v-if="s.mode === 'snapshot'" class="btn btn-danger btn-sm" :disabled="busy || !!s.delete_upid" @click="runAction(s, 'rollback')">Zurückrollen</button>
                   <button class="btn btn-secondary btn-sm" :disabled="busy" @click="runAction(s, s.keep ? 'unkeep' : 'keep')">{{ s.keep ? 'Löschen nach Frist' : 'Behalten' }}</button>
-                  <button class="btn btn-ghost btn-sm" :disabled="busy" @click="runAction(s, 'delete')">Jetzt löschen</button>
+                  <button class="btn btn-ghost btn-sm" :disabled="busy || !canSelect(s)" @click="runAction(s, 'delete')">Jetzt löschen</button>
                 </template>
               </td>
             </tr>
@@ -284,7 +295,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
@@ -559,13 +570,53 @@ async function assign(g, agentUid) {
 }
 async function runAction(s, what) {
   if (what === 'rollback' && !confirm(`VM ${s.vmid} auf ${s.name} zurückrollen? Alles seit dem Snapshot geht verloren.`)) return
-  if (what === 'delete' && !confirm('Sicherung jetzt löschen?')) return
+  if (what === 'delete' && !confirm('Sicherung jetzt löschen? Vorher werden alle Systeme des Rechners geprüft.')) return
   await guard(async () => {
     const path = { rollback: 'rollback', delete: 'snapshot/delete', keep: 'snapshot/keep?keep=true', unkeep: 'snapshot/keep?keep=false' }[what]
     await auth.api(`/api/patching/runs/${s.run_id}/${path}`, { method: 'POST' })
-    notice.value = 'Erledigt.'; await load()
+    notice.value = what === 'delete' ? 'Wird gelöscht – der Stand erscheint gleich in der Liste.' : 'Erledigt.'
+    await load()
   })
 }
+
+// ---------------------------------------------------------------- mehrere löschen
+// Der Server merkt die Auswahl vor und löscht im Takt, je VM eine nach der
+// anderen (Proxmox sperrt die VM während des Löschens).
+const selected = ref([])
+const canSelect = s => !s.delete_upid
+const selectable = computed(() => snapshots.value.filter(canSelect))
+const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every(s => selected.value.includes(s.run_id)))
+function toggleAll(on) { selected.value = on ? selectable.value.map(s => s.run_id) : [] }
+function snapState(s) {
+  if (s.delete_upid) return 'wird gerade gelöscht …'
+  if (s.final_check?.command_id && !s.final_check?.at) return 'Systeme werden geprüft …'
+  if (s.keep) return 'behalten'
+  return s.delete_after ? fmtTime(s.delete_after) : 'nach erfolgreicher Prüfung'
+}
+async function deleteSelected(force) {
+  const n = selected.value.length
+  const text = force
+    ? `${n} Sicherung(en) OHNE Prüfung löschen? Danach gibt es keinen Rückweg mehr.`
+    : `${n} Sicherung(en) löschen? Vorher werden jeweils alle Systeme des Rechners geprüft – gelöscht wird nur, wenn alle laufen.`
+  if (!confirm(text)) return
+  await guard(async () => {
+    const res = await auth.api('/api/patching/snapshots/delete', { method: 'POST', body: { run_ids: selected.value, force } })
+    const failed = res.items.filter(i => !i.ok)
+    notice.value = `${res.queued} Sicherung(en) zum Löschen vorgemerkt – je VM wird eine nach der anderen gelöscht.`
+      + (failed.length ? ` Nicht möglich: ${failed.map(i => `#${i.run_id} (${i.error})`).join(', ')}` : '')
+    selected.value = []
+    await load()
+  })
+}
+// Solange etwas gelöscht wird, die Liste von selbst nachladen.
+let snapTimer = null
+watch(snapshots, list => {
+  clearTimeout(snapTimer)
+  selected.value = selected.value.filter(id => list.some(s => s.run_id === id && canSelect(s)))
+  if (list.some(s => s.delete_upid || (s.delete_after && !s.keep && new Date(s.delete_after) <= new Date()))) {
+    snapTimer = setTimeout(() => { if (tab.value === 'snapshots') load() }, 15000)
+  }
+})
 
 function onKey(e) {
   if (e.key !== 'Escape') return
@@ -573,7 +624,7 @@ function onKey(e) {
   else if (form.value) form.value = null
 }
 onMounted(() => { window.addEventListener('keydown', onKey); load() })
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(snapTimer) })
 </script>
 
 <style scoped>
