@@ -264,6 +264,13 @@ def render_postfix_env(config: dict) -> str:
     Das ist die ganze Postfix-Konfiguration, die der Betreiber je zu sehen
     bekommt: alles Weitere macht das Image daraus.
     """
+    def one_line(value) -> str:
+        # Eine Zeile je Wert: ein Zeilenumbruch in einem Feld (etwa im
+        # Hostnamen) haette sonst weitere Einstellungen untergeschoben - bis
+        # hin zu MYNETWORKS=0.0.0.0/0, also einem offenen Relay.
+        return "".join(ch for ch in str(value if value is not None else "") if ch not in "\r\n\x00")
+
+    config = {k: (one_line(v) if isinstance(v, str) else v) for k, v in (config or {}).items()}
     hostname = config.get("myhostname") or "rimperio.local"
     domain = (config.get("from_address") or "@local").split("@", 1)[-1]
 
@@ -284,7 +291,7 @@ def render_postfix_env(config: dict) -> str:
     # Smarthost: die meisten Anschluesse duerfen nicht selbst zustellen (Port 25
     # gesperrt, kein PTR-Eintrag). Dann uebergibt Postfix an den Provider.
     if config.get("relay_host"):
-        lines.append(f"RELAYHOST={config['relay_host']}:{config.get('relay_port', 587)}")
+        lines.append(f"RELAYHOST={config['relay_host']}:{one_line(config.get('relay_port', 587))}")
         if config.get("relay_user"):
             lines.append(f"RELAYHOST_USERNAME={config['relay_user']}")
             lines.append(f"RELAYHOST_PASSWORD={config.get('relay_password', '')}")

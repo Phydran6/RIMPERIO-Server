@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.36.1 — Sicherheitsdurchsicht
+
+### Security
+- `sso`: `ENTRA_MULTI_TENANT` (`common`, `organizations`, `consumers`) in `save_config` und `begin` abgelehnt; `verify_id_token` verlangt bei Ausstellern mit `{tenantid}` (Entra) `tid` == eingetragene Verzeichnis-ID.
+- `tenancy.TENANT_DENY`: `/api/rmm/vulns/config`, `/api/backups/hidrive/setup`, `/api/backups/cloud/…`.
+- `routes/webhooks`: `token` in `GET /api/webhooks` und `/{id}` nur für Admins (`_visible`).
+- `routes/settings`: `GENERAL_KEYS` für Nicht-Admins (`_readable`); geschützt zusätzlich `vault_*`, `billing_*`, `license_*`, `self_update*`, `agent_update*`, `tenancy`.
+- `POST /api/auth/app-token/exchange`: Prüfen und Verbrauchen in einem `UPDATE … RETURNING`.
+- `mail.render_postfix_env`: CR/LF/NUL aus allen Werten; `stacks.write_env_values`: Werte mit Zeilenumbruch → `ValueError`.
+- `dsmpackage.source_spk`: höchstens `SOURCE_CACHE_MAX` (4) Server-Adressen im Zwischenspeicher.
+- `ingest.rejected` ohne Hostname im Drossel-Schlüssel; `enroll.denied` (RMM) gedrosselt (`_enroll_denied_due`, 10 min je Absender und Grund).
+- Tests: `tests/test_security_review.py`.
+
 ## 0.36.0 — Hypervisor-Überwachung (Proxmox VE, Hyper-V)
 
 ### Added

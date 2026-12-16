@@ -330,6 +330,11 @@ async def build_spk(server: str, secret: str, site: str = "Standard", insecure: 
 # schreibt die Konfiguration nur beim ersten Mal), eine Neuinstallation aus der
 # Quelle fragt die Einladung im Assistenten ab.
 SOURCE_CACHE_SECONDS = 3600
+# Hoechstens so viele Server-Adressen im Speicher. Die Paketquelle ist ohne
+# Anmeldung erreichbar, und die Adresse kommt (ohne SITE_URL) aus dem Host-Kopf
+# der Anfrage: ohne Obergrenze haette jeder mit wechselnden Host-Koepfen ein
+# Paket von mehreren MB nach dem anderen in den Speicher legen lassen.
+SOURCE_CACHE_MAX = 4
 _source_cache: Dict[str, tuple] = {}
 
 
@@ -339,6 +344,9 @@ async def source_spk(server: str) -> Dict[str, object]:
     if hit and time.time() - hit[0] < SOURCE_CACHE_SECONDS and hit[1]["version"] == _spk_version():
         return hit[1]
     spk = await build_spk(server, "", "Standard", False)
+    _source_cache.pop(server, None)
+    while len(_source_cache) >= SOURCE_CACHE_MAX:
+        _source_cache.pop(min(_source_cache, key=lambda k: _source_cache[k][0]), None)
     _source_cache[server] = (time.time(), spk)
     return spk
 

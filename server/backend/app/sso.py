@@ -75,6 +75,16 @@ logger = logging.getLogger("rimperio.sso")
 
 SETTING_KEY = "sso_config"
 
+# Sammeladressen von Entra ID: hinter "common", "organizations" und "consumers"
+# steht nicht EIN Verzeichnis, sondern jedes. Ein ID-Token jedes beliebigen
+# Microsoft-Mandanten (oder privaten Microsoft-Kontos) haette sonst gepasst -
+# und mit "Konten automatisch anlegen" waere daraus ein RIMPERIO-Konto geworden.
+ENTRA_MULTI_TENANT = frozenset({"common", "organizations", "consumers"})
+
+
+def _entra_tenant(config: dict) -> str:
+    return (config.get("tenant_id") or "").strip().lower()
+
 # Wie lange ein begonnener Anmeldevorgang gueltig bleibt. Kurz: laenger braucht
 # niemand, und jede Minute mehr ist eine Minute, in der ein abgefangener
 # Merkzettel noch etwas wert waere.
@@ -166,6 +176,11 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
             raise ValueError("Ohne Client-Geheimnis geht es nicht.")
         if config["provider"] == "entra" and not config["tenant_id"]:
             raise ValueError("Für Microsoft 365 fehlt die Verzeichnis-ID (Mandant).")
+    if config["provider"] == "entra" and _entra_tenant(config) in ENTRA_MULTI_TENANT:
+        raise ValueError(
+            f"'{config['tenant_id']}' ist kein Verzeichnis, sondern lässt Konten aus jedem "
+            "Microsoft-Mandanten zu. Bitte die Verzeichnis-ID (Mandanten-ID) des eigenen "
+            "Microsoft 365 eintragen.")
         if config["provider"] == "generic" and not config["discovery_url"]:
             raise ValueError("Für einen anderen Anbieter fehlt die Adresse des "
                              "Discovery-Dokuments.")
@@ -339,6 +354,9 @@ async def begin(config: dict, request_base: str, next_url: str = "",
                 app_challenge: str = "") -> dict:
     if not config.get("enabled"):
         raise ValueError("Single Sign-on ist nicht eingeschaltet.")
+    if config.get("provider") == "entra" and _entra_tenant(config) in ENTRA_MULTI_TENANT:
+        raise ValueError("Single Sign-on ist auf alle Microsoft-Mandanten eingestellt - das ist gesperrt. "
+                         "Bitte die eigene Verzeichnis-ID eintragen.")
 
     meta = await metadata(config)
     redirect = effective_redirect(config, request_base)
@@ -482,6 +500,17 @@ async def verify_id_token(config: dict, id_token: str, nonce: str) -> dict:
             tid = str(claims.get("tid") or "")
             if not tid or claims.get("iss") != issuer.replace("{tenantid}", tid):
                 raise RuntimeError("Das ID-Token stammt von einem fremden Aussteller.")
+            # Bei Entra gilt nur der eigene Mandant. Eine Sammeladresse
+            # (common/organizations) haette Konten aus jedem Mandanten
+            # hereingelassen; eine Mandanten-ID muss zum Token passen.
+            if config.get("provider") == "entra":
+                configured = _entra_tenant(config)
+                if configured in ENTRA_MULTI_TENANT or not configured:
+                    raise RuntimeError(
+                        "Single Sign-on ist auf alle Microsoft-Mandanten eingestellt - das ist gesperrt. "
+                        "Bitte unter Einstellungen → Single Sign-on die eigene Verzeichnis-ID eintragen.")
+                if tid.lower() != configured:
+                    raise RuntimeError("Das ID-Token stammt aus einem fremden Microsoft-Mandanten.")
         else:
             raise RuntimeError(f"Das ID-Token wurde abgelehnt: {exc}") from exc
 

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.12.00.00
+# Version:     2026.12.16.00.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -231,6 +231,14 @@ TENANT_DENY = [
     r"/api/nas/(discovered|probe|connect)",  # Netzwerksuche / Verbindung vom Server aus
     r"/api/nas/\d+/snmp",
     r"/api/backups/runs/\d+/(download|to-restore)",
+    # Orte legt der Betreiber an (siehe _READ_ONLY_PATHS) - auch nicht ueber die
+    # Assistenten fuer HiDrive und die Cloud-Orte (SharePoint, Google Drive ...).
+    r"/api/backups/hidrive/setup",
+    r"/api/backups/cloud(/.*)?",
+    # Schwachstellen-Abgleich: gilt fuer die ganze Instanz. Die Quelle (osv_url)
+    # bekommt die Software-Liste ALLER Rechner - ein Mandant duerfte sie sonst
+    # auf einen eigenen Server umbiegen und die Bestaende der anderen mitlesen.
+    r"/api/rmm/vulns/config",
 ]
 # Nur lesen: Verbindungen, die der Server selbst aufbaut (Proxmox), legt der
 # Betreiber an und ordnet sie dem Mandanten zu. Der Mandant nutzt sie.

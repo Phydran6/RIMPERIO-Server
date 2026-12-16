@@ -451,7 +451,10 @@ der Weg, den Microsoft selbst empfiehlt.
 
 Einzurichten ist es in fünf Minuten; die Seite zeigt die Rückadresse zum
 Kopieren und führt Schritt für Schritt durchs Entra-Portal. Gebraucht werden
-Verzeichnis-ID (Mandant), Anwendungs-ID und ein Client-Geheimnis.
+Verzeichnis-ID (Mandant), Anwendungs-ID und ein Client-Geheimnis. Als
+Verzeichnis-ID gilt nur die des eigenen Mandanten (GUID oder
+`firma.onmicrosoft.com`) — `common`, `organizations` und `consumers` nimmt
+RIMPERIO nicht an: dahinter steht jedes Microsoft-Konto der Welt.
 
 Wer Administrator wird, entscheidet nicht der Zufall: entweder über die
 Objekt-ID einer Entra-Gruppe oder über eine App-Rolle (`RIMPERIO.Admin`). Steht

@@ -11,6 +11,29 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
+
+- **Single Sign-on nur für den eigenen Microsoft-Mandanten:** Stand als Verzeichnis-ID `common` oder
+  `organizations`, nahm RIMPERIO ID-Tokens *jedes* Microsoft-Mandanten an – mit „Konten automatisch anlegen“
+  kam so jedes fremde Firmenkonto als Benutzer hinein. Jetzt werden Sammeladressen abgelehnt (beim Speichern und
+  bei der Anmeldung), und der Mandant im Token muss zum eingetragenen passen. Wer `common` eingetragen hatte:
+  unter *Benutzer & Zugang → Single Sign-on* die eigene Verzeichnis-ID eintragen.
+- **Mandanten:** Mandanten-Admins konnten die instanzweite Einstellung des Schwachstellen-Abgleichs ändern –
+  auch die Quelle, an die der Server die Software-Listen *aller* Rechner schickt. Das und die Assistenten für
+  HiDrive und die Cloud-Orte (Orte legt der Betreiber an) sind für Mandanten jetzt zu.
+- **Webhook-Schlüssel nur für Administratoren:** Die Liste der Webhooks zeigt Benutzern ohne Adminrechte den
+  Schlüssel nicht mehr – mit ihm kommt man ohne Anmeldung an die Logs, auch nach dem Sperren des Kontos.
+- **Einstellungen:** `GET /api/settings` liefert Konten ohne Adminrechte nur noch die allgemeinen Werte; interne
+  Zustände (Tresor-Konto, Abrechnungs- und Lizenzschlüssel, Mandanten, Updates) sind über den allgemeinen Weg
+  weder lesbar noch schreibbar.
+- **App-Anmeldung per QR-Code:** Ein Code lässt sich auch bei gleichzeitigen Aufrufen nur einmal einlösen.
+- **Keine untergeschobenen Zeilen:** Werte für die Postfix-Einstellungen und die `.env` dürfen keine
+  Zeilenumbrüche enthalten (ein Hostname mit Zeilenumbruch hätte z. B. ein offenes Mail-Relay einstellen können).
+- **Weniger Angriffsfläche ohne Anmeldung:** Die Synology-Paketquelle hält höchstens vier Pakete im Speicher
+  (vorher eins je beliebigem `Host`-Kopf); abgewiesene Log-Lieferungen und RMM-Anmeldungen schreiben höchstens
+  einen Tagebucheintrag je Absender und Grund alle 10 Minuten.
+- **App (0.19.1):** Sitzung und Zugangsdaten gehen nicht mehr in die Android-Sicherung oder per Geräteumzug mit.
+
 ## v0.36.0 (2026-12-15) – Hypervisor-Überwachung: Proxmox VE und Hyper-V
 
 - **Überwachung → Hypervisoren:** alle Proxmox-VE- und Hyper-V-Hosts auf einen Blick – Knoten, Gäste,

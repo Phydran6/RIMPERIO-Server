@@ -1,8 +1,9 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.13.20.58.33
-# Beschreibung: RIMPERIO v2026.03.31.17.26.46 - Settings API Endpoints
+# Version:     2026.12.15.23.30.00
+# Beschreibung: RIMPERIO - Settings API Endpoints (allgemeine Einstellungen;
+#              Nicht-Admins sehen nur die allgemeinen Werte)
 # ==============================================================================
 
 import asyncio
@@ -82,9 +83,31 @@ PROTECTED_KEYS = frozenset({
 _SECRET_HINTS = ("password", "passwd", "secret", "token", "api_key", "apikey", "private_key")
 
 
+# Interne Zustaende mit eigener Verwaltung: Tresor (Vaultwarden-Konto),
+# Abrechnungs- und Lizenzschluessel, Mandanten-Schalter, Update-Zustaende.
+# Ueber den allgemeinen Weg weder lesbar noch schreibbar - ein Schreiben hier
+# ginge an jeder Pruefung vorbei (z. B. Vaultwarden ueber http).
+_PROTECTED_PREFIXES = ("caddy_", "sso_", "ldap_", "mail_", "ai_", "vault_", "billing_", "license_",
+                       "self_update", "agent_update", "tenancy")
+
+# Was Konten ohne Adminrechte ueber /api/settings sehen: nur die allgemeinen
+# Werte der Seite *Einstellungen* (und die Offline-Frist fuer die Geraeteliste).
+# Alles andere - Zustaende, Plaene, Adressen anderer Dienste - geht sie nichts an.
+GENERAL_KEYS = frozenset({
+    "app_name", "timezone", "agent_offline_timeout", "max_logs_per_request",
+    "enable_auto_discovery", "log_retention_days", "log_retention_days_info",
+})
+
+
 def _is_protected(key: str) -> bool:
     key = (key or "").lower()
-    return key in PROTECTED_KEYS or key.startswith(("caddy_", "sso_", "ldap_", "mail_", "ai_"))
+    return key in PROTECTED_KEYS or key.startswith(_PROTECTED_PREFIXES)
+
+
+def _readable(key: str, user) -> bool:
+    if _is_protected(key):
+        return False
+    return getattr(user, "role", None) == "admin" or key in GENERAL_KEYS
 
 
 def _redact(value):
@@ -102,10 +125,10 @@ def _redact(value):
 
 
 @router.get("", response_model=SettingsResponse)
-async def get_settings(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def get_settings(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     result = await db.execute(select(Setting))
     return SettingsResponse(settings={s.key: _redact(s.value) for s in result.scalars().all()
-                                      if not _is_protected(s.key)})
+                                      if _readable(s.key, user)})
 
 @router.get("/database", response_model=DatabaseSettingsResponse)
 async def get_database_settings(_=Depends(get_current_admin)):
@@ -118,8 +141,8 @@ async def get_database_settings(_=Depends(get_current_admin)):
     )
 
 @router.get("/{key}")
-async def get_setting(key: str, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
-    if _is_protected(key):
+async def get_setting(key: str, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    if not _readable(key, user):
         raise HTTPException(status_code=404, detail=f"Setting '{key}' nicht gefunden")
     result = await db.execute(select(Setting).where(Setting.key == key))
     setting = result.scalar_one_or_none()
