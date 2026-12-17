@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.37.0 — Schwachstellen automatisch beheben
+## 0.38.0 — Schwachstellen automatisch beheben
 
 ### Added
 - `app/vulnfix.py`: Katalog `AUTO` (PowerShell-Behebungen für Windows, Neustart im Wartungsfenster für Windows und Linux) und `MANUAL` (mit Begründung), `plan()`, Ablauf je Rechner `process_agent()` (Auftrag → frische Inventur `software_inventory` → Nachprüfung; Fehlversuch → erneut nach 2 h, höchstens 3 in 7 Tagen; offline 45 min nach Behebung → `fix.offline`), `cve_plan()` (Stand des Updates aus `patch_items`, Eskalation nach `kev_grace_hours`/`cve_grace_hours` oder bei fehlgeschlagenem Update), Patch-Suche höchstens alle 6 h, `fix_now()`, Takt `loop()` (2 min).
@@ -15,6 +15,17 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `vulns.alert_findings(…, fix, platform, settings)`: mit eingeschalteter Behebung nur Alarme, die einen Menschen brauchen; neuer Alarm `vuln:fix:offline` (kritisch). `apply_all_alerts()` setzt alle `vuln:*` neu und beendet Alarme zu noch bestehenden, jetzt automatisch behandelten Befunden ohne Entwarnung.
 - `vulns.summarize`: `fixing`, `fixed`, `fix_failed`, `manual`, `escalated`, `offline_after_fix`, `needs_you`.
 - `vulns.public`/`fleet_row`: `fix` je Prüfung und je Lücke; `config.at` (Zeit der Bewertung).
+
+## 0.37.0 — Proxmox-Login im Tresor
+
+### Changed
+- `pve_hosts.secret_id` (Referenz auf `stored_secrets`); `pve_hosts.secret` nur noch Altbestand, leer nach dem Umzug.
+- `pve.login_for(host)`: Zugang bei jeder Verbindung live über `vault.get` (eigene Sitzung); Art aus dem Benutzer (`!` = API-Token, sonst Ticket-Anmeldung); `PveClient` nutzt es, `PveClient.auth_headers()` für die Konsole (`pveterm`).
+- `pve.store_login` / `forget_login` / `move_logins_to_vault` (beim Start und nach `POST /api/vault/unlock`); `routes/patching`: Anlegen, Verbinden (neuer Token), Ändern und Entfernen schreiben bzw. räumen den Tresor-Eintrag; schlägt der Tresor fehl → 422, kein halber Host.
+- `routes/vault`: System `pve` in `/api/vault/systems/{kind}/{id}` (+ `/suggest`, Adresse aus der URL, Wörter „proxmox“, „pve“); vor dem Speichern `pve.test` mit dem neuen Zugang; `vault.usage` kennt „Proxmox x“.
+- `public_host`: `secret_id`, `secret_in_vault`.
+- Fähigkeit `system-access-pve` (`/api/app/bootstrap`).
+- Tests: `tests/test_pve_vault.py`.
 
 ## 0.36.1 — Sicherheitsdurchsicht
 

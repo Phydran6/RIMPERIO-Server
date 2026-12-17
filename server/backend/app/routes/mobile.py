@@ -87,7 +87,7 @@ CAPABILITIES = [
     "rmm-hardware",      # Specs und Hardware-Zustand je Rechner: /api/rmm/agents/{uid}/hardware,
                          # Asset-Liste /api/rmm/specs
     "rmm-vulns",         # Schwachstellen: /api/rmm/agents/{uid}/vulns, Uebersicht /api/rmm/vulns
-    "rmm-vulns-autofix", # ab 0.37.0: automatische Behebung - je Pruefung/Luecke ``fix`` (Stand, Hinweis),
+    "rmm-vulns-autofix", # ab 0.38.0: automatische Behebung - je Pruefung/Luecke ``fix`` (Stand, Hinweis),
                          # Zusammenfassung fixing/fixed/needs_you; POST /api/rmm/agents/{uid}/vulns/fix {"key"}
     "hypervisors",       # ab 0.36.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
                          # /api/hypervisors/{key}, .../history?obj=&hours=, .../refresh (Admin)
@@ -113,6 +113,8 @@ CAPABILITIES = [
                          # Snapshots eines Gasts: POST /api/pve/manage/…/{vmid}/snapshots/delete {names}
     "pve-offsite-backup",  # ab 0.34.0: Backup-Auftrag Art "pve" mit Ort (target_id/target_ids): vzdump, dann
                          # weiter an HiDrive, S3, NAS …; source.keep_on_pve, source.insecure, encrypt, keep_last
+    "system-access-pve", # ab 0.37.0: /api/vault/systems/pve/{id} (+ /suggest) - Proxmox-Login liegt im Tresor
+                         # (Vaultwarden live), aendern oder Eintrag zuordnen; Benutzer mit "!" = API-Token
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]

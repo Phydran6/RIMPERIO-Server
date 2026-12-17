@@ -1291,6 +1291,9 @@ async def _start_background_tasks_now():
             await _vault_module.reencrypt_all(db)
         # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
         _spawn(_vault_module.locked_notice())
+        # Proxmox-Logins (Altbestand in pve_hosts.secret) in den Tresor; gesperrt: nach dem Entsperren.
+        from . import pve as _pve_module
+        _spawn(_pve_module.move_logins_to_vault())
     except Exception as exc:                                        # defensiv
         logging.getLogger("rimperio.startup").error("Lokale Geheimnisse nicht umgeschlüsselt: %s", exc)
     _spawn(nas.loop())

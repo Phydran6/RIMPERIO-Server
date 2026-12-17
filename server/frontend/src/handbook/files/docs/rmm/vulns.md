@@ -28,7 +28,7 @@ kritisch. Windows-Lücken zeigen sich als fehlende Sicherheitsupdates.
 - **Linux:** SSH-Anmeldung als root mit Passwort gesperrt, SSH nur mit Schlüssel, Firewall-Dienst aktiv, kein
   Neustart ausstehend, nur root hat UID 0.
 
-## Automatische Behebung (ab 0.37.0, Standard: an)
+## Automatische Behebung (ab 0.38.0, Standard: an)
 
 Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst – und meldet sich nur, wenn es dich braucht.
 
@@ -81,7 +81,7 @@ Konfigurationsmangel 10, übriger 3, fehlendes Sicherheitsupdate 1 (höchstens 2
 
 ## Alarme (Ereignis *Schwachstellen und Sicherheitsmängel*, quittierbar)
 
-Mit automatischer Behebung siehe [oben](#automatische-behebung-ab-0370-standard-an). Ist sie abgeschaltet, gilt:
+Mit automatischer Behebung siehe [oben](#automatische-behebung-ab-0380-standard-an). Ist sie abgeschaltet, gilt:
 
 | Art | Schwere | Wann |
 |---|---|---|

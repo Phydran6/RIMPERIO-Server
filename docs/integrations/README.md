@@ -32,6 +32,7 @@ jemand mit geratenen Tokens anrichten kann.
 Alle Zugänge, die RIMPERIO braucht, liegen an **einer** Stelle – in deinem Vaultwarden:
 
 * NAS-Anmeldungen (Benutzer, Passwort, TOTP-Geheimnis, Geräte-Token der Synology),
+* Proxmox-Logins (API-Token oder Benutzer + Passwort; „RIMPERIO · Proxmox <Host>“),
 * das Passwort der verschlüsselten Sicherungen („RIMPERIO · Backup-Schlüssel“),
 * Zugänge zu Backup-Orten (SMB, SFTP, FTP).
 

@@ -2,7 +2,8 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Geraete -> Proxmox VE -> Hosts & Gaeste: Hosts verbinden,
+     Beschreibung: RIMPERIO - Geraete -> Proxmox VE -> Hosts & Gaeste: Hosts verbinden
+                   (Login im Tresor, Zugang aendern/Vaultwarden-Eintrag zuordnen),
                    VMs und Container den Rechnern zuordnen, Snapshots einsehen und
                    mehrere auf einmal löschen.
 
@@ -84,6 +85,8 @@
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="test(h)">Testen</button>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="refresh(h)">VMs lesen</button>
             <button class="btn btn-ghost btn-sm" @click="form = { ...h, secret: '', password: '', mode: h.auth_type }">Bearbeiten</button>
+            <button class="btn btn-ghost btn-sm" :title="h.secret_in_vault ? 'Login liegt im Tresor (Vaultwarden)' : 'Login noch beim Host'"
+                    @click="accessHost = h">Zugang{{ h.secret_in_vault ? ' 🔒' : '' }}</button>
             <button class="btn btn-danger btn-sm" @click="removeHost(h)">Entfernen</button>
           </footer>
         </article>
@@ -282,12 +285,25 @@
             VM.Snapshot, VM.Snapshot.Rollback, VM.Audit, VM.PowerMgmt; für vzdump zusätzlich VM.Backup und
             Datastore.AllocateSpace am Speicher.
           </p>
-          <p v-else class="is-wide rmm-muted">Das Passwort bleibt gespeichert; Zwei-Faktor darf nicht aktiv sein.</p>
+          <p v-else class="is-wide rmm-muted">Das Passwort liegt im Tresor; Zwei-Faktor darf nicht aktiv sein.</p>
+          <p class="is-wide rmm-muted text-sm">Token bzw. Passwort speichert RIMPERIO im Tresor (Vaultwarden, sonst lokal verschlüsselt)
+            und liest es bei jeder Verbindung live. Einen vorhandenen Vaultwarden-Eintrag ordnest du über „Zugang“ am Host zu.</p>
           <p v-if="formError" class="is-wide rmm-note is-error">{{ formError }}</p>
           <div class="is-wide rmm-actions">
             <button class="btn btn-primary btn-sm" :disabled="busy || !form.url" @click="saveHost">{{ busy ? 'Verbinde…' : (form.mode === 'login' ? 'Verbinden' : 'Speichern') }}</button>
             <button class="btn btn-ghost btn-sm" @click="form = null">Abbrechen</button>
           </div>
+        </div>
+      </div>
+    </div>
+    <div v-if="accessHost" class="modal-backdrop" @click.self="accessHost = null">
+      <div class="modal max-w-3xl">
+        <div class="card-header">
+          <h2 class="card-title">Zugang · {{ accessHost.name }}</h2>
+          <button class="btn-icon" aria-label="Schließen" @click="accessHost = null"><AppIcon name="close" :size="18" /></button>
+        </div>
+        <div class="card-body overflow-y-auto">
+          <SystemAccess kind="pve" :id="accessHost.id" @changed="load" />
         </div>
       </div>
     </div>
@@ -299,6 +315,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtTime, RUN_STATUS } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -308,6 +325,7 @@ const agents = ref([])
 const links = ref({})
 const snapshots = ref([])
 const form = ref(null)
+const accessHost = ref(null)   // Zugang im Tresor ändern / Vaultwarden-Eintrag zuordnen
 const formError = ref('')
 const error = ref('')
 const notice = ref('')
@@ -529,7 +547,7 @@ async function saveHost() {
       }
       return
     } else {
-      const { id, guests: _g, guests_at, last_ok_at, last_error, secret_set, mode, password, install_agent, ...body } = f
+      const { id, guests: _g, guests_at, last_ok_at, last_error, secret_set, secret_id, secret_in_vault, mode, password, install_agent, ...body } = f
       body.auth_type = mode
       body.name = (body.name || '').trim() || body.url
       const saved = await auth.api(id ? `/api/patching/pve/hosts/${id}` : '/api/patching/pve/hosts', { method: id ? 'PUT' : 'POST', body })
