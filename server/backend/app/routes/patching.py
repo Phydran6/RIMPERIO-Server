@@ -19,10 +19,10 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import delete, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import advisories, journal, notify, patchmgmt as pm, pve, systemlist
+from .. import advisories, journal, notify, patchmgmt as pm, pve, systemlist, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import (Advisory, Agent, Notification, PatchItem, PatchPolicy, PatchRun,
@@ -580,18 +580,33 @@ def _check_pve(data: PveHostIn, existing: Optional[PveHost] = None) -> None:
         raise HTTPException(status_code=422, detail="Token-ID bitte als benutzer@realm!tokenname.")
     if data.auth_type == "password" and "@" not in data.username:
         raise HTTPException(status_code=422, detail="Benutzer bitte mit Realm, z. B. root@pam.")
-    if not data.secret and not (existing and existing.secret):
+    if not data.secret and not (existing and (existing.secret or existing.secret_id)):
         raise HTTPException(status_code=422, detail="Geheimnis bzw. Passwort fehlt.")
+
+
+async def _save_login(db: AsyncSession, h: PveHost, user: str, secret: Optional[str]) -> None:
+    """Zugang in den Tresor (Vaultwarden live, sonst lokal verschluesselt) - nie in pve_hosts."""
+    try:
+        await pve.store_login(db, h, user, secret)
+    except vault.VaultError as exc:
+        raise HTTPException(status_code=422, detail=f"Zugang nicht im Tresor gespeichert: {exc}") from exc
 
 
 @router.post("/pve/hosts", status_code=201)
 async def pve_create(data: PveHostIn, db: AsyncSession = Depends(get_db),
                      user: User = Depends(get_current_admin)) -> dict:
     _check_pve(data)
-    h = PveHost(**data.model_dump())
+    h = PveHost(**{k: v for k, v in data.model_dump().items() if k != "secret"})
     db.add(h)
     await db.commit()
     await db.refresh(h)
+    host_id = h.id
+    try:
+        await _save_login(db, h, data.token_id if data.auth_type == "token" else data.username, data.secret)
+    except HTTPException:
+        await db.execute(delete(PveHost).where(PveHost.id == host_id))   # ohne Zugang kein halber Host
+        await db.commit()
+        raise
     journal.fire(category="rmm", event="pve.created", actor=user.username,
                  message=f"Proxmox-Host „{h.name}“ ({h.url}) angelegt.")
     try:
@@ -622,13 +637,22 @@ async def pve_connect(data: PveConnectIn, db: AsyncSession = Depends(get_db),
     h = existing or PveHost()
     h.name = data.name.strip() or (existing.name if existing else "") or (info["nodes"] or ["proxmox"])[0]
     h.url, h.auth_type = info["url"], "token"
-    h.token_id, h.secret, h.username = info["token_id"], info["secret"], ""
+    h.token_id, h.username = info["token_id"], ""
     h.verify_tls, h.enabled, h.default_storage = data.verify_tls, data.enabled, data.default_storage
     h.last_ok_at, h.last_error = datetime.utcnow(), None
     if existing is None:
         db.add(h)
     await db.commit()
     await db.refresh(h)
+    # Der neue Token kommt in den Tresor (Vaultwarden), in pve_hosts steht nur die Referenz.
+    host_id, created = h.id, existing is None
+    try:
+        await _save_login(db, h, info["token_id"], info["secret"])
+    except HTTPException:
+        if created:
+            await db.execute(delete(PveHost).where(PveHost.id == host_id))
+            await db.commit()
+        raise
     journal.fire(category="rmm", event="pve.connected", actor=user.username,
                  message=f"Proxmox-Host „{h.name}“ ({h.url}) per Anmeldung verbunden, API-Token {h.token_id} angelegt.")
     guests, matched = [], 0
@@ -649,11 +673,15 @@ async def pve_update(host_id: int, data: PveHostIn, db: AsyncSession = Depends(g
     if h is None:
         raise HTTPException(status_code=404, detail="Unbekannter Proxmox-Host.")
     _check_pve(data, h)
+    login_user = data.token_id if data.auth_type == "token" else data.username
+    old_user = h.token_id if h.auth_type == "token" else h.username
     for key, value in data.model_dump().items():
-        if key == "secret" and not value:
+        if key in ("secret", "token_id", "username", "auth_type"):
             continue
         setattr(h, key, value)
     await db.commit()
+    if data.secret or login_user != old_user or not h.secret_id:
+        await _save_login(db, h, login_user, data.secret or (h.secret or None))
     journal.fire(category="rmm", event="pve.updated", actor=user.username,
                  message=f"Proxmox-Host „{h.name}“ geändert.")
     return pve.public_host(h)
@@ -665,6 +693,10 @@ async def pve_delete(host_id: int, db: AsyncSession = Depends(get_db),
     h = await db.get(PveHost, host_id)
     if h is None:
         raise HTTPException(status_code=404, detail="Unbekannter Proxmox-Host.")
+    try:
+        await pve.forget_login(db, h)           # eigenen Tresor-Eintrag aufraeumen
+    except vault.VaultError:
+        pass
     await db.delete(h)
     await db.commit()
     journal.fire(category="rmm", event="pve.deleted", actor=user.username,
