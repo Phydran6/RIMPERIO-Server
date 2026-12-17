@@ -16,6 +16,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `vulns.summarize`: `fixing`, `fixed`, `fix_failed`, `manual`, `escalated`, `offline_after_fix`, `needs_you`.
 - `vulns.public`/`fleet_row`: `fix` je Prüfung und je Lücke; `config.at` (Zeit der Bewertung).
 
+## 0.37.1 — Keine Geräteübernahme über den Namen
+
+### Security
+- `tokens.may_adopt`: Ein vorhandenes Gerät gleichen Namens übernimmt eine Anmeldung nur mit Generalschlüssel, mit einem an dieses Gerät gebundenen Schlüssel oder – gleicher Mandant – von einer bekannten Absenderadresse (`ip_address`, `public_ip`, `last_used_ip` gültiger Geräteschlüssel); sonst 409.
+- `POST /api/agents/enroll`: prüft `may_adopt` (statt den Schlüssel des Geräts zurückzuziehen); legt ein neues Gerät gleich an und bindet den Geräteschlüssel daran (Merker `awaiting_first_delivery`, die erste Lieferung setzt die IP).
+- `POST /api/rmm/agent/enroll`: `may_adopt` auch für Geräte ohne RMM-Agent; speichert die Absenderadresse als `public_ip`.
+- Beide Anmeldungen: Einladung des Betreibers sucht nur unter Geräten ohne Mandant (`tenancy.UNASSIGNED`).
+- `POST /api/agent-tokens`: `agent_id` nur für ein sichtbares Gerät desselben Mandanten wie der Schlüssel.
+- Tests: `tests/test_enroll_takeover.py`.
+
 ## 0.37.0 — Proxmox-Login im Tresor
 
 ### Changed

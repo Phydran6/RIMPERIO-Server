@@ -319,6 +319,11 @@ async def enroll(data: EnrollIn, request: Request, db: AsyncSession = Depends(ge
         # Einladung eines Mandanten: das Geraet gehoert ihm, und nur unter
         # seinen Geraeten wird nach dem Hostnamen gesucht.
         tenancy.set_scope(int(key.tenant_id), force=True)
+    elif (key.kind or "agent").lower() != "global":
+        # Einladung des Betreibers: nur Geraete des Betreibers. Ohne diese
+        # Grenze fand die Suche nach dem Hostnamen auch die Geraete der
+        # Mandanten - und der neue Agent liefe danach in deren Mandant.
+        tenancy.set_scope(tenancy.UNASSIGNED, force=True)
 
     hostname = data.hostname.strip()[:255]
     agent = (await db.execute(
@@ -352,6 +357,20 @@ async def enroll(data: EnrollIn, request: Request, db: AsyncSession = Depends(ge
         rmm.record("enroll.reenrolled",
                    f"RMM-Agent auf {hostname} neu angemeldet – der bisherige Agent-Token ist ungültig.",
                    actor=key.name or "Schlüssel", target=hostname, source_ip=ip)
+    elif agent is not None:
+        # Ein Geraet ohne RMM-Agent (nur Logs, Log-Agent oder frueher entfernt)
+        # uebernimmt eine Einladung nur, wenn die Anmeldung von dort kommt -
+        # sonst bekaeme ein beliebiger Rechner mit Einladung die Karte des
+        # Geraets samt dessen Verlauf, und Befehle gingen an ihn.
+        allowed, why = await tokens.may_adopt(db, key, agent, ip)
+        if not allowed:
+            key_name = key.name
+            await db.rollback()
+            if _enroll_denied_due(ip, "adopt:" + hostname.lower()):
+                rmm.record("enroll.denied",
+                           f"RMM-Anmeldung für {hostname} abgelehnt: {why} (Schlüssel '{key_name}').",
+                           actor=hostname, target=hostname, source_ip=ip)
+            raise HTTPException(status_code=409, detail=why)
     if agent is None:
         agent = Agent(hostname=hostname, device_type=data.platform or "unknown",
                       first_seen=_now(), last_seen=_now(), extra_data={})
@@ -365,6 +384,11 @@ async def enroll(data: EnrollIn, request: Request, db: AsyncSession = Depends(ge
     agent.agent_version = data.version
     if data.local_ip:
         agent.ip_address = data.local_ip[:45]
+    # Echte Absender-Adresse (nicht faelschbar, anders als local_ip): an ihr
+    # erkennt eine spaetere Anmeldung desselben Rechners das Geraet wieder
+    # (tokens.may_adopt) - der Check-in haelt sie danach aktuell.
+    if ip and ip != "unknown":
+        agent.public_ip = ip[:64]
     if agent.device_type in (None, "", "unknown") and data.platform:
         agent.device_type = data.platform
     agent.enrolled_at = agent.enrolled_at or _now()

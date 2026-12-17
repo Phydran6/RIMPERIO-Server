@@ -500,6 +500,17 @@ einen **eigenen**, der nur für diesen Rechner gilt. Geht ein Gerät verloren,
 entwertet man genau diesen einen — die anderen laufen weiter. Beim
 Deinstallieren wird er auf dem Server zurückgezogen.
 
+**Gibt es schon ein Gerät mit demselben Namen**, übernimmt eine Einladung es
+nur, wenn die Anmeldung von einer Adresse kommt, von der das Gerät bisher
+schon gesprochen hat. Das ist der Normalfall bei einer Neuinstallation oder
+wenn der Fernwartungs-Agent zum Log-Agent dazukommt. Der Hostname allein ist
+kein Beweis: Sonst könnte jeder mit einer Einladung „dc01“ nennen und bekäme
+die Karte des echten Rechners samt dessen Befehlen. Kommt die Anmeldung von
+woanders, lehnt RIMPERIO sie mit dem Hinweis „Ein Gerät mit diesem Namen gibt
+es bereits“ ab. Dann eine Einladung **für genau dieses Gerät** anlegen (Feld
+„Für ein vorhandenes Gerät“) oder den Generalschlüssel nehmen. Eine Einladung
+des Betreibers meldet nur Geräte des Betreibers an, nie die eines Mandanten.
+
 **Ein Schlüssel wird genau einmal angezeigt**, direkt nach dem Erzeugen.
 Danach steht in der Datenbank nur noch seine Prüfsumme; auslesen kann ihn
 niemand mehr — auch kein Administrator, auch nicht über einen Datenbankabzug.

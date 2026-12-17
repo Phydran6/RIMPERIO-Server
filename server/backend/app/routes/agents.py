@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.01.15.00.00
+# Version:     2026.12.17.10.00.00
 # Beschreibung: RIMPERIO v2026.04.11.13.38.42 - Agents API Endpoints
 # ==============================================================================
 
@@ -493,6 +493,16 @@ async def create_agent_token(data: TokenCreateRequest, request: Request,
     haben - der meldet nur Geräte dieses Mandanten an.
     """
     target = await token_target(db, data.tenant_id)
+    if data.agent_id is not None:
+        # Nur ein Geraet, das dieser Admin sieht und das zum Mandanten des
+        # Schluessels gehoert - sonst liesse sich ein Schluessel an das Geraet
+        # eines anderen Mandanten binden.
+        bound = (await db.execute(select(Agent).where(Agent.id == data.agent_id))).scalars().first()
+        if bound is None:
+            raise HTTPException(status_code=404, detail="Gerät nicht gefunden.")
+        if (bound.tenant_id or None) != (target or None):
+            raise HTTPException(status_code=400,
+                                detail="Das Gerät gehört zu einem anderen Mandanten als der Schlüssel.")
     if data.kind == "global":
         existing = (await db.execute(
             select(AgentToken).where(AgentToken.kind == "global",
@@ -693,12 +703,40 @@ async def enroll_agent(data: EnrollRequest, request: Request,
     hostname = data.hostname.strip()
     if presenter.tenant_id is not None:
         tenancy.set_scope(int(presenter.tenant_id), force=True)
+    elif (presenter.kind or "agent").lower() != "global":
+        # Einladung des Betreibers: nur unter den Geraeten des Betreibers
+        # suchen, nie unter denen eines Mandanten.
+        tenancy.set_scope(tenancy.UNASSIGNED, force=True)
 
-    # Gibt es das Geraet schon? Dann bindet der neue Schluessel daran.
+    # Gibt es das Geraet schon? Dann bindet der neue Schluessel daran - aber
+    # nur, wenn die Anmeldung es auch belegen kann (siehe tokens.may_adopt).
+    # Sonst koennte jeder mit einer Einladung "dc01" nennen: der Schluessel
+    # des echten Rechners waere zurueckgezogen, und neue Logzeilen fuer ihn
+    # kaemen vom Angreifer.
     agent = (await db.execute(
         select(Agent).where(Agent.hostname == hostname)
         .order_by(Agent.last_seen.desc().nullslast())
     )).scalars().first()
+    if agent is not None:
+        allowed, why = await tokens.may_adopt(db, presenter, agent, source_ip)
+        if not allowed:
+            presenter_name = presenter.name
+            await db.rollback()
+            await journal.record(
+                db, category="token", event="enroll.rejected", level="warning",
+                message=f"Anmeldung von {hostname} abgelehnt: {why}",
+                actor=f"enroll:{presenter_name}", source_ip=source_ip, target=hostname, ok=False)
+            raise HTTPException(status_code=409, detail=why)
+    else:
+        # Neues Geraet gleich hier anlegen und den Schluessel daran binden.
+        # Ein ungebundener Schluessel band sich frueher bei der ersten
+        # Lieferung an das Geraet, das sie nannte - auch an ein fremdes
+        # (Hostname und IP stehen in der Lieferung).
+        agent = Agent(hostname=hostname[:255], ip_address=(source_ip or None),
+                      device_type=data.device_type or "unknown",
+                      extra_data={"auth": "token", "awaiting_first_delivery": True})
+        db.add(agent)
+        await db.flush()
 
     # Alten Schluessel dieses Geraets zurueckziehen.
     replaced = 0
