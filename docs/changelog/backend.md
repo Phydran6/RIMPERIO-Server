@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.0 — Compose-Einstellungen der Zusatzdienste
+
+### Added
+- `app/container_config.py`: Abschnitt `services.<dienst>` in `docker-compose.override.yml` (Installationsordner, gitignored) lesen, prüfen (`docker compose config --quiet` mit Prüfdatei unter `data/`), speichern (voriger Stand nach `data/compose-overrides/`, höchstens 20) und anwenden (`up -d --no-deps`, danach Zustand/Health; sonst alter Stand zurück und erneut `up`). YAML mit `!override`/`!reset` bleibt erhalten; `container_name`, `profiles` und `de.rimperio.*`-Labels gesperrt; nur `EDITABLE` (fremde Dienste). `COMPOSE_FILE` in der `.env` bekommt die Datei angehängt bzw. wieder gestrichen.
+- API: `GET`/`PUT /api/containers/{component}/config`, `POST …/config/check`; für die App `GET`/`PUT /api/app/server/containers/{component}/config`, `POST …/config/check`; `can_configure` je Eintrag, App-Fähigkeit `container-config`.
+- Systemtagebuch: `container.config.saved`, `container.config.applied`, `container.config.failed`.
+- Tests: `tests/test_container_config.py`.
+
+### Changed
+- `containers.start_job`: gemeinsamer Hintergrundauftrag für Update (`kind="update"`) und Einstellungen (`kind="config"`), höchstens einer je Container.
+- `requirements.txt`: `PyYAML` ausdrücklich (kam bisher nur über `uvicorn[standard]`).
+
 ## 0.36.1 — Sicherheitsdurchsicht
 
 ### Security

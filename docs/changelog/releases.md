@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.37.0 (2026-12-17) – Einstellungen der Zusatzdienste bearbeiten
+
+- **Zusatzdienste anpassen, auch aus der App:** Für PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix und
+  guacd lässt sich die Compose-Einstellung jetzt bearbeiten: Umgebung, Ports, Volumes, Speichergrenzen, ein
+  anderer Image-Tag. Angezeigt werden die wirksame Einstellung (Passwörter verdeckt) und die eigene Anpassung.
+- **Update-fest:** Die Anpassungen stehen in `docker-compose.override.yml` im Installationsordner, nicht in den
+  Dateien des Quellcodes. Server-Updates lassen die Datei liegen; steht `COMPOSE_FILE` in der `.env`, wird sie
+  dort angehängt.
+- **Erst prüfen, dann anwenden:** `docker compose config` prüft jede Änderung, bevor sie geschrieben wird. Beim
+  Anwenden wird genau dieser eine Container neu erzeugt (im Hintergrund, wie ein Update). Läuft er danach nicht
+  oder meldet er sich als ungesund, kommt der alte Stand automatisch zurück. Vorige Stände liegen unter
+  `data/compose-overrides/`, jede Änderung steht im Systemtagebuch.
+- Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
+  (Backend, Oberfläche, Syslog) sind ausgenommen.
+- **App (0.22.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+
 ## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
 
 - **Single Sign-on nur für den eigenen Microsoft-Mandanten:** Stand als Verzeichnis-ID `common` oder
