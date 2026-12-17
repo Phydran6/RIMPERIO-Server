@@ -87,6 +87,8 @@ CAPABILITIES = [
     "rmm-hardware",      # Specs und Hardware-Zustand je Rechner: /api/rmm/agents/{uid}/hardware,
                          # Asset-Liste /api/rmm/specs
     "rmm-vulns",         # Schwachstellen: /api/rmm/agents/{uid}/vulns, Uebersicht /api/rmm/vulns
+    "rmm-vulns-autofix", # ab 0.37.0: automatische Behebung - je Pruefung/Luecke ``fix`` (Stand, Hinweis),
+                         # Zusammenfassung fixing/fixed/needs_you; POST /api/rmm/agents/{uid}/vulns/fix {"key"}
     "hypervisors",       # ab 0.36.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
                          # /api/hypervisors/{key}, .../history?obj=&hours=, .../refresh (Admin)
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet

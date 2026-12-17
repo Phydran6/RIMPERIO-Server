@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.0 — Schwachstellen automatisch beheben
+
+### Added
+- `app/vulnfix.py`: Katalog `AUTO` (PowerShell-Behebungen für Windows, Neustart im Wartungsfenster für Windows und Linux) und `MANUAL` (mit Begründung), `plan()`, Ablauf je Rechner `process_agent()` (Auftrag → frische Inventur `software_inventory` → Nachprüfung; Fehlversuch → erneut nach 2 h, höchstens 3 in 7 Tagen; offline 45 min nach Behebung → `fix.offline`), `cve_plan()` (Stand des Updates aus `patch_items`, Eskalation nach `kev_grace_hours`/`cve_grace_hours` oder bei fehlgeschlagenem Update), Patch-Suche höchstens alle 6 h, `fix_now()`, Takt `loop()` (2 min).
+- `POST /api/rmm/agents/{uid}/vulns/fix` (Admin); `GET /api/rmm/vulns` mit `fix_status` und `autofix_catalog`.
+- `vuln_config`: `autofix`, `autofix_skip`, `kev_grace_hours`, `cve_grace_hours`.
+- App-Fähigkeit `rmm-vulns-autofix`.
+- Tests: `tests/test_vulnfix.py`.
+
+### Changed
+- `vulns.alert_findings(…, fix, platform, settings)`: mit eingeschalteter Behebung nur Alarme, die einen Menschen brauchen; neuer Alarm `vuln:fix:offline` (kritisch). `apply_all_alerts()` setzt alle `vuln:*` neu und beendet Alarme zu noch bestehenden, jetzt automatisch behandelten Befunden ohne Entwarnung.
+- `vulns.summarize`: `fixing`, `fixed`, `fix_failed`, `manual`, `escalated`, `offline_after_fix`, `needs_you`.
+- `vulns.public`/`fleet_row`: `fix` je Prüfung und je Lücke; `config.at` (Zeit der Bewertung).
+
 ## 0.36.1 — Sicherheitsdurchsicht
 
 ### Security

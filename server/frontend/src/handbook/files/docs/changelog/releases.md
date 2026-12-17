@@ -11,6 +11,24 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.37.0 (2026-12-17) – Schwachstellen automatisch beheben
+
+- **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –
+  Windows: SMBv1, RDP ohne NLA, UAC, Gastkonto, Defender/Echtzeitschutz, veraltete Signaturen, Firewall,
+  abgeschalteter Windows-Update-Dienst; ausstehende Neustarts (Windows und Linux) im Wartungsfenster der
+  Patch-Richtlinie; Lücken in Linux-Paketen über das Patchmanagement (Patch-Suche wird angestoßen, der Stand des
+  Updates steht an jeder Lücke). Nach jeder Behebung prüft eine frische Inventur nach.
+- **Nur noch melden, was dich braucht:** schwere Mängel ohne automatische Lösung (BitLocker, Secure Boot,
+  automatische Anmeldung, SSH, Linux-Firewall, UID 0, Support-Ende), Behebungen, die nach 3 Versuchen nicht
+  geklappt haben, und Rechner, die nach einem Neustart oder einer Behebung nicht zurückkommen (neuer Alarm
+  `vuln:fix:offline`, kritisch). Aktiv ausgenutzte Lücken melden sich, wenn das Update fehlschlägt oder sie nach
+  12 h noch offen sind, kritische nach 48 h. Ältere Alarme zu Befunden, die jetzt automatisch behoben werden, enden
+  still.
+- **Oberfläche:** Schwachstellen mit Kacheln *wird automatisch behoben*, *automatisch behoben*, *braucht dich*,
+  Reiter *Automatische Behebung* (ganz oder je Prüfung abschalten, Fristen); am Rechner je Prüfung der Stand und
+  *Jetzt beheben* – [Handbuch](../rmm/vulns.md#automatische-behebung-ab-0370-standard-an).
+- **App:** Fähigkeit `rmm-vulns-autofix`. Kein Agent-Update nötig.
+
 ## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
 
 - **Single Sign-on nur für den eigenen Microsoft-Mandanten:** Stand als Verzeichnis-ID `common` oder

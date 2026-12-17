@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens
+from .. import agentwake, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -1242,7 +1242,8 @@ async def vulns_overview(db: AsyncSession = Depends(get_db),
     agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
                                .order_by(Agent.hostname))).scalars().all()
     return {"hosts": [vulns.fleet_row(a) for a in agents], "cves": vulns.by_cve(agents)[:1000],
-            "status": vulns.status(), "config": await vulns.load_config(db),
+            "status": vulns.status(), "fix_status": vulnfix.status(), "config": await vulns.load_config(db),
+            "autofix_catalog": vulnfix.catalog(),
             "severity_labels": vulns.SEVERITY_LABEL}
 
 
@@ -1260,6 +1261,28 @@ class VulnConfigIn(BaseModel):
     enabled: Optional[bool] = None
     interval_hours: Optional[int] = Field(None, ge=1, le=168)
     osv_url: Optional[str] = None
+    autofix: Optional[bool] = None                       # automatisch beheben (Standard: an)
+    autofix_skip: Optional[List[str]] = Field(None, max_length=50)   # Prüfungen ohne automatische Behebung
+    kev_grace_hours: Optional[int] = Field(None, ge=1, le=720)
+    cve_grace_hours: Optional[int] = Field(None, ge=1, le=720)
+
+
+class VulnFixIn(BaseModel):
+    key: str = Field(..., min_length=1, max_length=40, pattern=r"^[a-z0-9_]+$")
+
+
+@router.post("/agents/{uid}/vulns/fix")
+async def agent_vuln_fix(uid: str, data: VulnFixIn, db: AsyncSession = Depends(get_db),
+                         user: User = Depends(get_current_admin)) -> dict:
+    """Einen Mangel jetzt automatisch beheben (auch nach Fehlversuchen oder wenn
+    die automatische Behebung dafür aus ist; ein Neustart startet sofort)."""
+    agent = await _agent(db, uid)
+    try:
+        st = await vulnfix.fix_now(db, agent, data.key, user.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    await db.commit()
+    return {"status": "started", "fix": st}
 
 
 @router.put("/vulns/config")

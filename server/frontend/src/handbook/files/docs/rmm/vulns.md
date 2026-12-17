@@ -28,12 +28,60 @@ kritisch. Windows-Lücken zeigen sich als fehlende Sicherheitsupdates.
 - **Linux:** SSH-Anmeldung als root mit Passwort gesperrt, SSH nur mit Schlüssel, Firewall-Dienst aktiv, kein
   Neustart ausstehend, nur root hat UID 0.
 
+## Automatische Behebung (ab 0.37.0, Standard: an)
+
+Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst – und meldet sich nur, wenn es dich braucht.
+
+| Befund | Was passiert |
+|---|---|
+| **Windows-Konfiguration:** SMBv1 an, RDP ohne NLA, UAC aus, Gastkonto aktiv, Virenschutz/Defender aus, Echtzeitschutz aus, Signaturen veraltet, Firewall aus, Windows-Update-Dienst abgeschaltet | Auftrag an den Agent (PowerShell als SYSTEM), danach sofort eine frische Inventur zur Nachprüfung |
+| **Neustart ausstehend** (Windows und Linux) | Neustart im **Wartungsfenster** der Patch-Richtlinie (Standard 02:00–05:00), mit 2 Minuten Vorwarnung, nie während eines Patch-Laufs. Ist in der Richtlinie „Neustart: nie“ gesetzt, bleibt es dir überlassen |
+| **Lücken in Paketen** (Linux) | über das [Patchmanagement](patching.md): RIMPERIO stößt eine Patch-Suche an, Sicherheitsupdates laufen dort als Grundpatch (Linux „sofort“). Je Lücke steht dabei, wie weit das Update ist (gefunden, wartet auf Freigabe, installiert, fehlgeschlagen) |
+| **Fehlende Windows-Sicherheitsupdates** | wie bisher über das Patchmanagement |
+
+**Braucht dich** (wird nie automatisch geändert, weil es aussperren kann oder eine Entscheidung ist): BitLocker
+(Wiederherstellungsschlüssel), Secure Boot (Firmware), automatische Anmeldung (Kiosk?), Linux: SSH-Einstellungen,
+Firewall-Regeln, weitere Konten mit UID 0, Betriebssystem ohne Support.
+
+**Ablauf und Nachprüfung.** Ist der Rechner offline oder läuft gerade ein Patch-Lauf, wartet die Behebung. Nach dem
+Auftrag fordert RIMPERIO eine frische Inventur an; erst wenn die Prüfung dort stimmt, gilt der Mangel als behoben
+(*automatisch behoben*, 7 Tage sichtbar). Meldet der Rechner den Mangel weiterhin (z. B. weil eine Gruppenrichtlinie
+ihn zurückstellt) oder schlägt der Auftrag fehl, folgt nach 2 Stunden ein neuer Versuch – höchstens **3 Versuche in
+7 Tagen**. Kommt ein behobener Mangel zurück, wird erneut behoben (zählt mit).
+
+**Gemeldet wird nur noch:**
+
+| Fall | Alarm |
+|---|---|
+| automatische Behebung nach 3 Versuchen fehlgeschlagen (jede Schwere) | `vuln:cfg:<prüfung>` Warnung „Automatische Behebung fehlgeschlagen …“ |
+| schwerer Mangel ohne automatische Behebung | `vuln:cfg:<prüfung>` Warnung „… braucht dich: <Grund>“ |
+| Rechner kommt nach Neustart bzw. Behebung nicht zurück (45 min) | `vuln:fix:offline` **kritisch** |
+| aktiv ausgenutzte Lücke: Update fehlgeschlagen oder nach **12 h** noch offen | `vuln:kev` kritisch |
+| kritische Lücke (CVSS ≥ 9): Update fehlgeschlagen oder nach **48 h** noch offen | `vuln:critical` Warnung |
+| Betriebssystem ohne Support | `vuln:eol` Warnung |
+
+Ein im Patch-Center abgelehntes oder ausgenommenes Update wird nicht erneut gemeldet. Läuft für einen Befund eine
+automatische Behebung, wird ein älterer Alarm dazu still beendet (ohne „Behoben“-Meldung); die Entwarnung kommt, wenn
+der Mangel wirklich weg ist.
+
+**Einstellungen** (*Schwachstellen → Automatische Behebung*, nur Betreiber): ganz abschalten (dann wird wieder jeder
+Befund sofort gemeldet), je Prüfung abschalten (z. B. SMBv1, wenn ein alter Scanner es braucht, oder die Firewall),
+Fristen für aktiv ausgenutzte und kritische Lücken. Am Rechner (Reiter *Sicherheit*) steht je Prüfung der Stand;
+**Jetzt beheben** versucht es sofort erneut – auch nach Fehlversuchen oder wenn die Behebung für diese Prüfung aus ist
+(*Jetzt neu starten* startet sofort neu). Jede Behebung steht im Systemtagebuch (`vulns.autofix`).
+
+API: `PUT /api/rmm/vulns/config` mit `autofix`, `autofix_skip` (Liste von Prüfungen), `kev_grace_hours`,
+`cve_grace_hours`; `POST /api/rmm/agents/{uid}/vulns/fix` mit `{"key": "smb1"}`. `GET /api/rmm/agents/{uid}/vulns`
+liefert je Prüfung und je Lücke `fix` (Stand, Hinweis), dazu `fix` mit `offline`.
+
 ## Kennzahl
 
 0–100, 100 = keine bekannten Mängel. Abzüge: aktiv ausgenutzte Lücke 25, kritische 8, hohe 3, mittlere 1, schwerer
 Konfigurationsmangel 10, übriger 3, fehlendes Sicherheitsupdate 1 (höchstens 20), Betriebssystem ohne Support 30.
 
 ## Alarme (Ereignis *Schwachstellen und Sicherheitsmängel*, quittierbar)
+
+Mit automatischer Behebung siehe [oben](#automatische-behebung-ab-0370-standard-an). Ist sie abgeschaltet, gilt:
 
 | Art | Schwere | Wann |
 |---|---|---|
