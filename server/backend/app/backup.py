@@ -149,10 +149,11 @@ SCOPES: Dict[str, dict] = {
     "nas_backup": {
         "label": "NAS, Backup & Zugangsdaten",
         "label_en": "NAS, backup & credentials",
-        "hint": "NAS-Anbindungen, Backup-Orte und -Aufträge samt Verlauf, Zugangsdaten (lokal "
+        "hint": "NAS- und VMware-Anbindungen, Backup-Orte und -Aufträge samt Verlauf, Zugangsdaten (lokal "
                 "verschlüsselt bzw. Verweise auf Vaultwarden). Der Schlüssel dazu (secret_key / "
                 "RIMPERIO_SECRET_KEY) ist NICHT enthalten – separat sichern!",
-        "tables": ["stored_secrets", "nas_devices", "nas_jobs", "backup_targets", "backup_jobs", "backup_runs"],
+        "tables": ["stored_secrets", "nas_devices", "nas_jobs", "backup_targets", "backup_jobs", "backup_runs",
+                   "vmware_hosts"],
         # Bewusst KEIN secret.key: Schluessel und Chiffrat in derselben Datei
         # hiesse, wer die Sicherung hat, hat die Klartexte. Alte Sicherungen
         # mit files/nas_backup/secret.key lassen sich weiter zurueckspielen.

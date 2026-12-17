@@ -89,6 +89,8 @@ CAPABILITIES = [
     "rmm-vulns",         # Schwachstellen: /api/rmm/agents/{uid}/vulns, Uebersicht /api/rmm/vulns
     "hypervisors",       # ab 0.36.0: Hypervisor-Ueberwachung (Proxmox VE, Hyper-V): /api/hypervisors,
                          # /api/hypervisors/{key}, .../history?obj=&hours=, .../refresh (Admin)
+    "hypervisors-vmware",  # ab 0.37.0: VMware vCenter/ESXi in /api/hypervisors (platform "vmware": Sensoren,
+                           # vCenter-Alarme, Lizenzen, Cluster mit HA/DRS, Appliance-Zustand, Ereignisse)
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
     "ai-connect",        # ab 0.17.0: KI aus der App einrichten (Admin) - GET/PUT /api/ai/config,

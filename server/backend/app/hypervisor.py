@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Hypervisor-Überwachung (Proxmox VE, Hyper-V): ein
+# Beschreibung: RIMPERIO - Hypervisor-Überwachung (Proxmox VE, VMware, Hyper-V): ein
 #               gemeinsames Datenmodell, Auswertung, Alarme, Verlauf, Takt
 # ==============================================================================
 """
@@ -13,6 +13,9 @@ Alle Hypervisoren kommen in dieselbe Form („Bericht“), egal woher:
 * **Proxmox VE** fragt der Server selbst über die API ab (app/hvpve.py) –
   mit dem API-Token, das beim Anbinden ohnehin gespeichert wurde. Kein Agent
   auf den Knoten nötig. Takt: alle 5 Minuten (einstellbar).
+* **VMware vCenter/ESXi** fragt der Server über die vSphere-API ab
+  (app/hvvmw.py) - mit einem Lesekonto, direkt oder über einen Agent am
+  Standort. Takt wie bei Proxmox.
 * **Hyper-V** meldet der RIMPERIO-Agent auf dem Hyper-V-Host alle 5 Minuten
   mit dem Check-in (agent/internal/core/hyperv.go).
 
@@ -20,8 +23,9 @@ Ein Bericht enthält Knoten (CPU, RAM, Laufzeit, Version, Zertifikat), alle
 Gäste (Zustand, CPU, RAM, Platten, Netz, Laufzeit, Takt-Signal, Replikation,
 Prüfpunkte/Snapshots, HA), Speicher (Belegung, Zustand), bei Proxmox dazu
 physische Platten (SMART, Verschleiß), ZFS-Pools, Replikationsjobs,
-HA-Dienste und Sicherungen, bei Hyper-V Switches und die Fehler der
-Hyper-V-Ereignisprotokolle.
+HA-Dienste und Sicherungen, bei VMware Sensoren, vCenter-Alarme, Lizenzen,
+Cluster (HA, DRS), Appliance-Zustand und Ereignisse, bei Hyper-V Switches und
+die Fehler der Hyper-V-Ereignisprotokolle.
 
 Daraus werden **Alarme** (quittierbar, über Mail, Telegram, n8n und die App;
 Ereignis ``rmm_hypervisor``):
@@ -29,23 +33,27 @@ Ereignis ``rmm_hypervisor``):
 * kritisch – Knoten offline, Cluster ohne Quorum, Hyper-V-Dienst steht, VM
   ohne Zugriff auf ihren Speicher, Speicher offline oder fast voll, Platte
   laut SMART defekt, ZFS-Pool eingeschränkt, HA-Fehler, Replikation kritisch,
-  Zertifikat abgelaufen, Proxmox mehrfach nicht erreichbar,
+  Zertifikat abgelaufen, Proxmox/VMware mehrfach nicht erreichbar,
+  Hardware-Sensor rot, vCenter-Alarm rot, Lizenz abgelaufen,
 * Warnung – Gast läuft nicht mehr (lief beim letzten Mal), Gast angehalten,
   Gast reagiert nicht (Takt-Signal verloren), Speicher über der Warnschwelle,
   Knoten-RAM knapp, SSD verschlissen, Replikation mit Fehlern, alter
-  Prüfpunkt/Snapshot, Sicherung (vzdump) fehlgeschlagen, Zertifikat läuft ab.
+  Prüfpunkt/Snapshot, Sicherung (vzdump) fehlgeschlagen, Zertifikat läuft ab,
+  Sensor gelb, vCenter-Alarm gelb, VM-Platten müssen konsolidiert werden,
+  Lizenz läuft ab, vCenter-Appliance meldet ein Problem.
 
 Alarme eines Hyper-V-Hosts hängen am Rechner (``hv:<schlüssel>``), die eines
-Proxmox-Hosts haben keinen Rechner (``hv:pve<id>:<schlüssel>``, Betreff =
-Name des Hosts).
+Proxmox- bzw. VMware-Hosts haben keinen Rechner (``hv:pve<id>:<schlüssel>``,
+``hv:vmw<id>:<schlüssel>``, Betreff = Name des Hosts).
 
-**Verlauf** (``hv_samples``): CPU, RAM, Platte und – bei Proxmox – Netz- und
-Plattenraten je Knoten, Gast und Speicher, 14 Tage.
+**Verlauf** (``hv_samples``): CPU, RAM, Platte und – bei Proxmox und VMware –
+Netz- und Plattenraten je Knoten, Gast und Speicher, 14 Tage.
 """
 
 from __future__ import annotations
 
 import asyncio
+import re
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -55,13 +63,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import alerts, rmm
 from .database import Base, async_session, engine
-from .models import Agent, HvSample, HvState, PveHost, RmmAlert, Setting
+from .models import Agent, HvSample, HvState, PveHost, RmmAlert, Setting, VmwHost
 
 logger = logging.getLogger("rimperio.hypervisor")
 
 SETTINGS_KEY = "hypervisor_monitor"
 DEFAULTS: Dict[str, Any] = {
-    "interval": 300,          # Proxmox: Sekunden zwischen zwei Abfragen
+    "interval": 300,          # Proxmox/VMware: Sekunden zwischen zwei Abfragen
     "storage_warn": 85,       # Speicher: Warnung ab … % belegt
     "storage_crit": 95,       # … kritisch ab
     "mem_warn": 95,           # Knoten-RAM: Warnung ab … %
@@ -69,10 +77,13 @@ DEFAULTS: Dict[str, Any] = {
     "guest_down": True,       # Gast lief und läuft nicht mehr: melden
     "cert_days": 14,          # Zertifikat läuft in weniger als … Tagen ab
     "wearout_warn": 10,       # SSD: Warnung ab … % Restlebensdauer
-    "unreachable_after": 3,   # Proxmox: nach … Fehlversuchen in Folge melden
+    "unreachable_after": 3,   # Proxmox/VMware: nach … Fehlversuchen in Folge melden
+    "license_days": 30,       # VMware: Lizenz läuft in weniger als … Tagen ab
+    "vcenter_alarms": True,   # VMware: ausgelöste vCenter-Alarme übernehmen
 }
 _LIMITS = {"interval": (60, 3600), "storage_warn": (50, 99), "storage_crit": (51, 100), "mem_warn": (50, 100),
-           "checkpoint_days": (0, 365), "cert_days": (0, 90), "wearout_warn": (0, 50), "unreachable_after": (1, 20)}
+           "checkpoint_days": (0, 365), "cert_days": (0, 90), "wearout_warn": (0, 50), "unreachable_after": (1, 20),
+           "license_days": (0, 180)}
 
 SAMPLE_RETENTION_DAYS = 14
 STALE_AFTER = timedelta(minutes=20)
@@ -80,9 +91,21 @@ MAX_GUESTS = 2000
 MAX_REPORT_BYTES = 4 * 1024 * 1024
 TICK_SECONDS = 60
 
-PLATFORM_LABEL = {"proxmox": "Proxmox VE", "hyperv": "Hyper-V"}
+# vCenter-Standardalarme, die RIMPERIO ohnehin selbst prüft (Datastore-Füllstand,
+# Host nicht erreichbar, Konsolidierung): sie erscheinen in der Alarmliste, lösen
+# aber keinen zweiten Alarm aus.
+DUPLICATE_ALARMS = {"alarm.DatastoreDiskUsageAlarm", "alarm.HostConnectionStateAlarm",
+                    "alarm.HostConnectivityAlarm", "alarm.VmConsolidationNeededAlarm"}
+
+PLATFORM_LABEL = {"proxmox": "Proxmox VE", "hyperv": "Hyper-V", "vmware": "VMware vSphere"}
+KIND_LABEL = {"vcenter": "VMware vCenter", "esxi": "VMware ESXi"}
 GUEST_STATES = ("running", "stopped", "paused", "saved", "starting", "stopping", "critical", "unknown")
 _BAD_HEALTH_OK = ("PASSED", "OK", "", "UNKNOWN")
+APPLIANCE_LABEL = {"system": "Gesamtzustand", "storage": "Speicherplatz", "mem": "Arbeitsspeicher",
+                   "swap": "Auslagerung", "load": "Last", "database-storage": "Datenbank-Speicher",
+                   "applmgmt": "Dienste", "software-packages": "Updates"}
+UNREACHABLE_SCOPE = ["node", "guest", "storage", "disk", "pool", "repl", "backup", "cert", "quorum", "sensor",
+                     "alarm", "license", "vcsa"]
 
 
 # =============================================================================
@@ -151,7 +174,7 @@ def _parse_time(value: Any) -> Optional[datetime]:
     # PowerShell liefert 7 Nachkommastellen - Python versteht höchstens 6.
     if "." in text:
         head, _, tail = text.partition(".")
-        digits = "".join(ch for ch in tail if ch.isdigit())
+        digits = re.match(r"\d*", tail).group(0)
         rest = tail[len(digits):]
         text = f"{head}.{digits[:6]}{rest}" if digits else head + rest
     try:
@@ -280,9 +303,28 @@ def evaluate(report: dict, known: Optional[dict], st: dict, *, reporter: Optiona
             elif days < st["cert_days"]:
                 add(f"cert:{node}", "warning", f"Knoten {node}: Zertifikat läuft in {max(1, int(days))} Tag(en) ab "
                                                f"({expires:%d.%m.%Y}).", node=node)
+        for sensor in _list(n, "sensors"):
+            sev = "critical" if sensor.get("state") == "red" else "warning" if sensor.get("state") == "yellow" else ""
+            if not sev:
+                continue
+            what = sensor.get("name") or "?"
+            kind = f" ({sensor.get('type')})" if sensor.get("type") else ""
+            add(f"sensor:{node}:{what}"[:110], sev, f"Knoten {node}: Hardware {what}{kind} meldet "
+                                                   f"{'Fehler' if sev == 'critical' else 'Warnung'}"
+                                                   + (f" – {sensor.get('label')}" if sensor.get("label") else "") + ".",
+                node=node)
     unread = set(report.get("unread") or []) | offline_nodes
     for node in unread:
-        uncovered += [f"disk:{node}:", f"pool:{node}:", f"cert:{node}", f"repl:{node}:", f"node:{node}:mem"]
+        uncovered += [f"disk:{node}:", f"pool:{node}:", f"cert:{node}", f"repl:{node}:", f"node:{node}:mem",
+                      f"sensor:{node}:"]
+    expires = _parse_time(report.get("cert_expires"))
+    if expires is not None and st["cert_days"] > 0:
+        days = (expires - now).total_seconds() / 86400
+        if days < 0:
+            add("cert:server", "critical", f"Zertifikat der Weboberfläche ist abgelaufen ({expires:%d.%m.%Y}).")
+        elif days < st["cert_days"]:
+            add("cert:server", "warning", f"Zertifikat der Weboberfläche läuft in {max(1, int(days))} Tag(en) ab "
+                                          f"({expires:%d.%m.%Y}).")
 
     # --- Gäste -----------------------------------------------------------------
     present, running = set(), set()
@@ -322,6 +364,10 @@ def evaluate(report: dict, known: Optional[dict], st: dict, *, reporter: Optiona
             add(f"guest:{gid}:repl", sev, f"{label}: Replikation {'kritisch' if sev == 'critical' else 'mit Warnung'} "
                                           f"({repl.get('state') or '?'}"
                                           + (f", zuletzt {last:%d.%m. %H:%M} UTC" if last else "") + ").", **detail)
+        if g.get("consolidate"):
+            add(f"guest:{gid}:consolidate", "warning", f"{label}: Platten müssen konsolidiert werden – "
+                                                       f"Snapshot-Dateien wachsen weiter (Snapshots → Konsolidieren).",
+                **detail)
         ha = g.get("ha")
         if isinstance(ha, str) and ha in ("error", "fence", "recovery"):
             add(f"guest:{gid}:ha", "critical", f"{label}: HA-Zustand „{ha}“ – der Cluster bekommt den Gast "
@@ -401,14 +447,52 @@ def evaluate(report: dict, known: Optional[dict], st: dict, *, reporter: Optiona
                 + (f" ({when:%d.%m. %H:%M} UTC)" if when else "") + f": {str(b.get('status') or '?')[:200]}",
                 node=node, upid=b.get("upid"))
 
+    # --- VMware: vCenter-Alarme, Lizenzen, Appliance --------------------------
+    if st.get("vcenter_alarms", True):
+        for a in _list(report, "alarms"):
+            if a.get("acknowledged") or a.get("status") not in ("red", "yellow"):
+                continue
+            if a.get("system") in DUPLICATE_ALARMS:
+                continue   # prüft RIMPERIO selbst (mit eigenen Schwellen) - nicht doppelt melden
+            sev = "critical" if a["status"] == "red" else "warning"
+            where = a.get("entity_name") or a.get("entity") or "?"
+            add(f"alarm:{a.get('entity')}:{a.get('alarm')}", sev, f"vCenter-Alarm „{a.get('name') or '?'}“ an {where}.",
+                entity=a.get("entity"), alarm=a.get("alarm"))
+    for lic in _list(report, "licenses"):
+        expires = _parse_time(lic.get("expires"))
+        if expires is None or st.get("license_days", 30) <= 0:
+            continue
+        days = (expires - now).total_seconds() / 86400
+        what = lic.get("name") or lic.get("edition") or "Lizenz"
+        key = f"license:{lic.get('key') or what}"
+        if days < 0:
+            add(key, "critical", f"Lizenz „{what}“ ist abgelaufen ({expires:%d.%m.%Y}) – Hosts und VMs lassen sich "
+                                 f"nicht mehr starten bzw. verbinden.")
+        elif days < st.get("license_days", 30):
+            add(key, "warning", f"Lizenz „{what}“ läuft in {max(1, int(days))} Tag(en) ab ({expires:%d.%m.%Y}).")
+    health = (report.get("appliance") or {}).get("health") if isinstance(report.get("appliance"), dict) else None
+    for part, color in (health or {}).items():
+        if color in ("orange", "red"):
+            add(f"vcsa:{part}", "critical", f"vCenter-Appliance: {APPLIANCE_LABEL.get(part, part)} meldet „{color}“.")
+        elif color == "yellow":
+            add(f"vcsa:{part}", "warning", f"vCenter-Appliance: {APPLIANCE_LABEL.get(part, part)} meldet „{color}“.")
+
     return findings, {"running": sorted(running), "down": down}, uncovered
 
 
 # =============================================================================
 # Alarme
 # =============================================================================
+def vmw_id(state: HvState) -> Optional[int]:
+    src = state.source or ""
+    return int(src[4:]) if src.startswith("vmw:") and src[4:].isdigit() else None
+
+
 def alert_prefix(state: HvState) -> str:
-    return "hv:" if state.agent_id else f"hv:pve{state.pve_host_id}:"
+    if state.agent_id:
+        return "hv:"
+    vid = vmw_id(state)
+    return f"hv:vmw{vid}:" if vid is not None else f"hv:pve{state.pve_host_id}:"
 
 
 def _link(state: HvState) -> str:
@@ -460,7 +544,8 @@ async def active_alerts(db: AsyncSession, state: HvState) -> List[RmmAlert]:
     prefix = alert_prefix(state)
     q = select(RmmAlert).where(RmmAlert.active.is_(True), RmmAlert.kind.like(prefix + "%"))
     if state.agent_id:
-        q = q.where(RmmAlert.agent_id == state.agent_id, ~RmmAlert.kind.like("hv:pve%"))
+        q = q.where(RmmAlert.agent_id == state.agent_id, ~RmmAlert.kind.like("hv:pve%"),
+                    ~RmmAlert.kind.like("hv:vmw%"))
     else:
         q = q.where(RmmAlert.agent_id.is_(None))
     return list((await db.execute(q.order_by(RmmAlert.id))).scalars().all())
@@ -518,11 +603,20 @@ async def state_for_alert(db: AsyncSession, alert: RmmAlert) -> Optional[HvState
     """Der Hypervisor zu einem Alarm (für „von Hand schließen“)."""
     if not alert.kind.startswith("hv:"):
         return None
-    if alert.agent_id and not alert.kind.startswith("hv:pve"):
+    if alert.agent_id and not alert.kind.startswith(("hv:pve", "hv:vmw")):
         return (await db.execute(select(HvState).where(HvState.source == f"agent:{alert.agent_id}"))).scalar_one_or_none()
-    head = alert.kind.split(":", 2)[1] if alert.kind.count(":") >= 2 else ""
-    if head.startswith("pve") and head[3:].isdigit():
-        return (await db.execute(select(HvState).where(HvState.source == f"pve:{int(head[3:])}"))).scalar_one_or_none()
+    source = _subject_source(alert.kind)
+    if source:
+        return (await db.execute(select(HvState).where(HvState.source == source))).scalar_one_or_none()
+    return None
+
+
+def _subject_source(kind: str) -> Optional[str]:
+    """``hv:pve3:…`` → ``pve:3``, ``hv:vmw2:…`` → ``vmw:2`` (Alarme ohne Rechner)."""
+    head = kind.split(":", 2)[1] if kind.count(":") >= 2 else ""
+    for tag in ("pve", "vmw"):
+        if head.startswith(tag) and head[3:].isdigit():
+            return f"{tag}:{int(head[3:])}"
     return None
 
 
@@ -631,7 +725,7 @@ async def poll_pve(db: AsyncSession, host: PveHost, st: Optional[dict] = None) -
         if state.fails >= st["unreachable_after"]:
             await apply_findings(db, state, {"unreachable": (
                 "critical", f"{host.name}: Proxmox seit {state.fails} Abfragen nicht erreichbar – {state.last_error}"[:512],
-                {})}, uncovered=["node", "guest", "storage", "disk", "pool", "repl", "backup", "cert", "quorum"])
+                {})}, uncovered=UNREACHABLE_SCOPE)
         await db.commit()
         return state
     await store(db, state, report, st)
@@ -639,12 +733,63 @@ async def poll_pve(db: AsyncSession, host: PveHost, st: Optional[dict] = None) -
     return state
 
 
+async def poll_vmw(db: AsyncSession, host: VmwHost, st: Optional[dict] = None) -> HvState:
+    """Ein vCenter bzw. einen ESXi-Host jetzt abfragen und auswerten."""
+    from . import hvvmw, vault
+    st = st or await get_settings(db)
+    state = await _state(db, f"vmw:{host.id}", platform="vmware", tenant_id=host.tenant_id, name=host.name)
+    state.tenant_id = host.tenant_id
+    try:
+        cred = await vault.get(db, host.secret_id)
+        report = await hvvmw.collect(host, cred.get("username") or "", cred.get("password") or "",
+                                     state.report if isinstance(state.report, dict) else None)
+        report["cert_expires"] = await _server_cert(host)
+    except Exception as exc:                                        # VmwError, Vault, Netz, Unerwartetes
+        state.fails = int(state.fails or 0) + 1
+        state.last_error = str(exc)[:1000] or exc.__class__.__name__
+        state.updated_at = datetime.utcnow()
+        row = await db.get(VmwHost, host.id)
+        if row is not None:
+            row.last_error = state.last_error
+        if state.fails >= st["unreachable_after"]:
+            await apply_findings(db, state, {"unreachable": (
+                "critical", f"{host.name}: VMware seit {state.fails} Abfragen nicht erreichbar – {state.last_error}"[:512],
+                {})}, uncovered=UNREACHABLE_SCOPE)
+        await db.commit()
+        return state
+    await store(db, state, report, st)
+    row = await db.get(VmwHost, host.id)
+    if row is not None:
+        row.kind, row.version = report.get("kind") or "", (report.get("version") or "")[:128]
+        row.last_ok_at, row.last_error = datetime.utcnow(), None
+    await db.commit()
+    return state
+
+
+async def _server_cert(host: VmwHost) -> Optional[str]:
+    """Ablauf des Zertifikats der Weboberfläche (vCenter bzw. ESXi)."""
+    from urllib.parse import urlsplit
+    from . import hvvmw, nas
+    try:
+        parts = urlsplit(hvvmw.base_url(host.url))
+        if parts.scheme != "https":
+            return None
+        cert = await nas.certificate(parts.hostname or "", parts.port or 443, host.via_agent_id)
+    except Exception:                                               # defensiv: nur eine Zusatzangabe
+        return None
+    return (cert or {}).get("not_after")
+
+
 async def ensure_schema() -> None:
-    """Tabellen anlegen. Wirft nie."""
+    """Tabellen anlegen. Wirft nie.
+
+    ``stored_secrets`` (Zugänge) mit: auf einer frischen Installation legt sie
+    sonst erst app/nas.py nach uns an - und ``vmware_hosts`` zeigt darauf."""
+    from .models import VAULT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(
-                c, tables=[HvState.__table__, HvSample.__table__]))
+                c, tables=[*VAULT_TABLES, VmwHost.__table__, HvState.__table__, HvSample.__table__]))
             await conn.exec_driver_sql(
                 "CREATE INDEX IF NOT EXISTS ix_hv_samples_state_obj_ts ON hv_samples (state_id, obj, ts)")
             await conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_hv_samples_ts ON hv_samples (ts)")
@@ -659,26 +804,32 @@ async def ensure_schema() -> None:
 _last_cleanup: Optional[datetime] = None
 
 
-async def _poll_one(host_id: int, st: dict) -> None:
+async def _poll_one(source: str, st: Optional[dict]) -> None:
+    tag, _, raw_id = source.partition(":")
     async with async_session() as db:
-        host = await db.get(PveHost, host_id)
+        model = VmwHost if tag == "vmw" else PveHost
+        host = await db.get(model, int(raw_id))
         if host is None or not host.enabled:
             return
         db.expunge(host)
-        await poll_pve(db, host, st)
+        if tag == "vmw":
+            await poll_vmw(db, host, st)
+        else:
+            await poll_pve(db, host, st)
 
 
 async def tick() -> None:
-    """Fällige Proxmox-Hosts abfragen, Ausgeschaltetes aufräumen, Verlauf kürzen."""
+    """Fällige Proxmox- und VMware-Hosts abfragen, Ausgeschaltetes aufräumen, Verlauf kürzen."""
     global _last_cleanup
     async with async_session() as db:
         st = await get_settings(db)
-        hosts = (await db.execute(select(PveHost))).scalars().all()
+        hosts = [(f"pve:{h.id}", h) for h in (await db.execute(select(PveHost))).scalars().all()]
+        hosts += [(f"vmw:{h.id}", h) for h in (await db.execute(select(VmwHost))).scalars().all()]
         states = {s.source: s for s in (await db.execute(select(HvState))).scalars().all()}
         now = datetime.utcnow()
         due = []
-        for h in hosts:
-            state = states.get(f"pve:{h.id}")
+        for source, h in hosts:
+            state = states.get(source)
             if not h.enabled:
                 if state is not None:
                     await close_all(db, state)
@@ -686,26 +837,31 @@ async def tick() -> None:
                 continue
             last = state.updated_at if state is not None else None
             if last is None or (now - last).total_seconds() >= st["interval"] - 5:
-                due.append(h.id)
-        # Alarme von Proxmox-Hosts, die es nicht mehr gibt, still schließen
-        ids = {h.id for h in hosts if h.enabled}
+                due.append(source)
+        # Stände und Alarme von Hosts, die es nicht mehr gibt, still schließen
+        live = {source for source, h in hosts if h.enabled}
+        for source, state in states.items():
+            if source.startswith("vmw:") and source not in live:
+                await close_all(db, state)
+                await db.delete(state)
         orphans = (await db.execute(select(RmmAlert).where(
-            RmmAlert.agent_id.is_(None), RmmAlert.active.is_(True), RmmAlert.kind.like("hv:pve%")))).scalars().all()
+            RmmAlert.agent_id.is_(None), RmmAlert.active.is_(True),
+            RmmAlert.kind.like("hv:%")))).scalars().all()
         for a in orphans:
-            head = a.kind.split(":", 2)[1]
-            if head[3:].isdigit() and int(head[3:]) not in ids:
+            source = _subject_source(a.kind)
+            if source and source not in live:
                 a.active, a.resolved_at = False, now
                 if a.acknowledged_at is None:
                     a.acknowledged_at, a.acknowledged_by = now, "system"
         await db.commit()
     gate = asyncio.Semaphore(4)
 
-    async def run(host_id: int) -> None:
+    async def run(source: str) -> None:
         async with gate:
             try:
-                await _poll_one(host_id, st)
+                await _poll_one(source, st)
             except Exception as exc:                                # defensiv: andere Hosts weiter
-                logger.warning("Proxmox-Überwachung %s: %s", host_id, exc)
+                logger.warning("Hypervisor-Überwachung %s: %s", source, exc)
 
     await asyncio.gather(*(run(h) for h in due))
     if _last_cleanup is None or datetime.utcnow() - _last_cleanup >= timedelta(hours=1):
@@ -740,7 +896,8 @@ def summary(state: HvState, problems: int = 0, link: Optional[dict] = None) -> d
     stale = state.collected_at is None or datetime.utcnow() - state.collected_at > STALE_AFTER
     return {
         "key": state.source, "platform": state.platform,
-        "platform_label": PLATFORM_LABEL.get(state.platform, state.platform),
+        "platform_label": KIND_LABEL.get(report.get("kind") or "") or PLATFORM_LABEL.get(state.platform, state.platform),
+        "kind": report.get("kind") or None,
         "name": state.name or report.get("name") or "", "cluster": report.get("cluster") or None,
         "quorate": report.get("quorate"), "version": report.get("version") or "",
         "collected_at": rmm.iso(state.collected_at), "stale": stale,
@@ -762,14 +919,14 @@ def alert_public(a: RmmAlert) -> dict:
 
 
 async def problem_counts(db: AsyncSession) -> Dict[str, int]:
-    """Aktive Hypervisor-Alarme je Quelle (``agent:<id>`` / ``pve:<id>``)."""
+    """Aktive Hypervisor-Alarme je Quelle (``agent:<id>`` / ``pve:<id>`` / ``vmw:<id>``)."""
     rows = (await db.execute(select(RmmAlert.agent_id, RmmAlert.kind).where(
         RmmAlert.active.is_(True), RmmAlert.kind.like("hv:%")))).all()
     out: Dict[str, int] = {}
     for agent_id, kind in rows:
-        head = kind.split(":", 2)[1] if kind.count(":") >= 2 else ""
-        if head.startswith("pve") and head[3:].isdigit() and not agent_id:
-            key = f"pve:{int(head[3:])}"
+        source = _subject_source(kind) if not agent_id else None
+        if source:
+            key = source
         elif agent_id:
             key = f"agent:{agent_id}"
         else:

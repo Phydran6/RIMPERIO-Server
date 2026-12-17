@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.12.00.00
+# Version:     2026.12.17.20.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -569,16 +569,18 @@ class PveHost(Base):
 
 class HvState(Base):
     """Letzter Stand eines Hypervisors (app/hypervisor.py): Proxmox-Host
-    (vom Server abgefragt) oder Hyper-V-Host (Bericht des Agents).
+    (vom Server abgefragt), VMware vCenter/ESXi (vom Server abgefragt) oder
+    Hyper-V-Host (Bericht des Agents).
 
-    `source` ist eindeutig: ``pve:<host_id>`` bzw. ``agent:<agent_id>``.
+    `source` ist eindeutig: ``pve:<host_id>``, ``vmw:<vmware_host_id>`` bzw.
+    ``agent:<agent_id>``.
     `known` merkt sich, was beim letzten Mal lief (für „läuft nicht mehr“),
     und Zähler für Tasks und Fehlversuche."""
     __tablename__ = "hv_states"
     id = Column(Integer, primary_key=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
     source = Column(String(48), unique=True, nullable=False)
-    platform = Column(String(16), nullable=False)          # proxmox | hyperv
+    platform = Column(String(16), nullable=False)          # proxmox | hyperv | vmware
     name = Column(String(255), default="")
     pve_host_id = Column(Integer, ForeignKey("pve_hosts.id", ondelete="CASCADE"), nullable=True, index=True)
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), nullable=True, index=True)
@@ -608,6 +610,30 @@ class HvSample(Base):
     netout = Column(Float, nullable=True)
     diskread = Column(Float, nullable=True)
     diskwrite = Column(Float, nullable=True)
+
+
+class VmwHost(Base):
+    """Ein VMware vCenter oder ESXi-Host für die Hypervisor-Überwachung
+    (app/hvvmw.py). Der Server fragt die vSphere-API (SOAP) ab - direkt oder,
+    an einem anderen Standort, über einen Agent dort (app/relay.py).
+
+    Die Anmeldung (Benutzer, Passwort) liegt als Zugang in ``stored_secrets``
+    (lokal verschlüsselt oder in Vaultwarden). `kind` und `version` stellt
+    die erste Abfrage fest."""
+    __tablename__ = "vmware_hosts"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    name = Column(String(128), nullable=False)
+    url = Column(String(255), nullable=False)               # https://vcenter.example
+    verify_tls = Column(Boolean, default=False)
+    secret_id = Column(Integer, ForeignKey("stored_secrets.id", ondelete="SET NULL"), nullable=True)
+    via_agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    enabled = Column(Boolean, default=True)
+    kind = Column(String(16), default="")                   # vcenter | esxi
+    version = Column(String(128), default="")
+    last_ok_at = Column(DateTime, nullable=True)
+    last_error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class PveLink(Base):
