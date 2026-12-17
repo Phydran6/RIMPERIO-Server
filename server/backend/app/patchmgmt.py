@@ -446,6 +446,8 @@ async def ensure_schema() -> None:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=PATCH_TABLES))
             for col in ("tier VARCHAR(16) DEFAULT ''", "urgency VARCHAR(16) DEFAULT ''"):
                 await conn.exec_driver_sql(f"ALTER TABLE patch_items ADD COLUMN IF NOT EXISTS {col}")
+            # 0.37.0: Proxmox-Login im Tresor statt in pve_hosts.secret
+            await conn.exec_driver_sql("ALTER TABLE pve_hosts ADD COLUMN IF NOT EXISTS secret_id INTEGER")
         async with async_session() as db:
             have = (await db.execute(select(PatchPolicy).where(PatchPolicy.builtin.is_(True)))).scalars().first()
             if have is None:

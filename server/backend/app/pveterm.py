@@ -123,13 +123,8 @@ async def open_terminal(host: PveHost, kind: str, node: str, vmid: Optional[int]
             raise
         if not info or not info.get("port"):
             raise pve.PveError("Proxmox hat keine Konsole bereitgestellt.")
-        headers = {}
-        if host.auth_type == "token":
-            headers["Authorization"] = f"PVEAPIToken={host.token_id}={host.secret}"
-        else:
-            cookie = client._client.cookies.get("PVEAuthCookie") if client._client else None
-            if cookie:
-                headers["Cookie"] = f"PVEAuthCookie={quote(cookie, safe='')}"
+        # Dieselbe Anmeldung wie eben (live aus dem Tresor gelesen), keine eigene Kopie.
+        headers = client.auth_headers()
         ws_url = (base.replace("https://", "wss://").replace("http://", "ws://") + "/api2/json"
                   + f"{path}/vncwebsocket?port={info['port']}&vncticket={quote(info['ticket'], safe='')}")
         ctx = None
@@ -143,7 +138,7 @@ async def open_terminal(host: PveHost, kind: str, node: str, vmid: Optional[int]
                                max_size=None, ping_interval=None)
         except Exception as exc:
             raise pve.PveError(f"Konsole nicht erreichbar: {exc}") from exc
-        user = info.get("user") or host.username or (host.token_id or "").split("!")[0]
+        user = info.get("user") or (client.auth_user or "").split("!")[0]
         try:
             await ws.send(f"{user}:{info['ticket']}\n")
             first = await asyncio.wait_for(ws.recv(), 15)

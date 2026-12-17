@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.36.2 (2026-12-17) – Keine Geräteübernahme über den Namen
+## v0.37.1 (2026-12-17) – Keine Geräteübernahme über den Namen
 
 - **Anmeldung übernimmt kein fremdes Gerät mehr:** Wer eine Einladung hatte, konnte bei der Anmeldung (Log-Agent
   und Fernwartungs-Agent) den Namen eines vorhandenen Geräts nennen – etwa „dc01“ – und bekam dessen Karte: Beim
@@ -25,6 +25,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Log-Agent:** Das Gerät entsteht schon bei der Anmeldung, und der Geräteschlüssel ist sofort daran gebunden
   (vorher band er sich bei der ersten Lieferung an das Gerät, das diese nannte). Die Installer brechen bei
   „Gerät gibt es schon“ mit einer klaren Meldung ab, statt mit einer unbrauchbaren Einladung weiterzulaufen.
+
+## v0.37.0 (2026-12-17) – Proxmox-Login im Tresor (Vaultwarden)
+
+- **Proxmox-Login im Tresor:** Token bzw. Passwort eines Proxmox-Hosts liegen jetzt wie die Zugänge von NAS,
+  FRITZ!Box und Backup-Orten im Tresor – in Vaultwarden, sonst lokal verschlüsselt – und werden bei jeder
+  Verbindung (API, Konsole, Sicherungen, Patch-Snapshots, Hypervisor-Überwachung) live gelesen. Ein in
+  Vaultwarden geänderter Token gilt sofort. In der Datenbank steht nur noch die Referenz.
+- **Altbestand zieht um:** Bereits gespeicherte Proxmox-Logins wandern beim Start automatisch in den Tresor;
+  ist er gesperrt, gleich nach dem Entsperren. Klappt es nicht, bleibt der Host unverändert und kommt beim
+  nächsten Mal dran.
+- **Zugang am Host:** *Geräte → Proxmox VE → Hosts → Zugang* zeigt, wo der Login liegt, ändert ihn oder ordnet
+  einen vorhandenen Vaultwarden-Eintrag zu (mit Vorschlag nach Adresse und Name). Vorher prüft RIMPERIO die
+  Anmeldung an Proxmox – ein falscher Token ändert nichts. Benutzer mit „!“ ist ein API-Token, sonst meldet
+  sich RIMPERIO mit Benutzer und Passwort an.
+- **App:** Fähigkeit `system-access-pve` – die App ändert den Proxmox-Zugang wie bei FRITZ!Box und NAS.
 
 ## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
 

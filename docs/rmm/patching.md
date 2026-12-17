@@ -157,6 +157,13 @@ zugeordnet; die Treffer stehen an der Freigabe.
    Benutzer `root@pam` und Passwort → **Verbinden**. RIMPERIO meldet sich einmal an, legt sich
    in Proxmox selbst den API-Token `root@pam!rimperio` an und speichert nur diesen — das
    Passwort nicht. Erneutes Verbinden ersetzt den Token.
+   Der Token (bzw. bei „Benutzer + Passwort“ das Passwort) liegt im **Tresor** – in Vaultwarden,
+   sonst lokal verschlüsselt – und wird bei jeder Verbindung live gelesen; in der Host-Tabelle
+   steht nur die Referenz. Über **Zugang** am Host lässt er sich ändern oder ein vorhandener
+   Vaultwarden-Eintrag zuordnen (Benutzer mit `!` = API-Token, Passwortfeld = Token-Geheimnis;
+   sonst `benutzer@realm` + Passwort). RIMPERIO prüft die Anmeldung vorher an Proxmox.
+   Ältere Installationen: beim Start (bzw. nach dem Entsperren des Tresors) wandern bereits
+   gespeicherte Proxmox-Logins automatisch in den Tresor.
    Mit Zwei-Faktor geht das nicht; dann *API-Token von Hand*: anlegen unter
    *Rechenzentrum → Berechtigungen → API-Token*; Rechte am Pfad `/vms`:
    `VM.Snapshot`, `VM.Snapshot.Rollback`, `VM.Audit`, `VM.PowerMgmt`. Für vzdump zusätzlich
