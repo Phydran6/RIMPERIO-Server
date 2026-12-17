@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.10.21.30.00
+# Version:     2026.12.17.12.00.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
 #               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
 #               Vaultwarden-Eintraege lassen sich einem System zuordnen; TOTP
@@ -1259,7 +1259,7 @@ async def link(db: AsyncSession, *, cipher_id: str, kind: str, name: str) -> Sto
 
 async def usage(db: AsyncSession) -> Dict[int, list]:
     """Welche Systeme welchen Zugang benutzen: {secret_id: ["NAS x", "FRITZ!Box y", …]}."""
-    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice
+    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice, PveHost
     used: Dict[int, list] = {}
     for n in (await db.execute(select(NasDevice))).scalars():
         if n.secret_id:
@@ -1269,6 +1269,9 @@ async def usage(db: AsyncSession) -> Dict[int, list]:
             used.setdefault(f.secret_id, []).append(f"FRITZ!Box {f.name}")
         if f.export_secret_id:
             used.setdefault(f.export_secret_id, []).append(f"Sicherung FRITZ!Box {f.name}")
+    for p in (await db.execute(select(PveHost))).scalars():
+        if p.secret_id:
+            used.setdefault(p.secret_id, []).append(f"Proxmox {p.name}")
     for t in (await db.execute(select(BackupTarget))).scalars():
         if t.secret_id:
             used.setdefault(t.secret_id, []).append(f"Ort {t.name}")

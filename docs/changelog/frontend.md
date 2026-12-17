@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.0 — Proxmox-Login im Tresor
+
+### Added
+- **Proxmox-Hosts** (`RmmProxmox.vue`): Knopf *Zugang* (🔒 = Login im Tresor) öffnet `SystemAccess` mit `kind="pve"`; Hinweis im Formular, dass Token/Passwort im Tresor liegen.
+- `SystemAccess.vue`: Proxmox – Token-ID/Benutzer, Geheimnis, ohne TOTP, „vorher an Proxmox prüfen“.
+
 ## 0.36.1 — Sicherheitsdurchsicht
 
 ### Changed
