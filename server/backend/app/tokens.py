@@ -269,6 +269,56 @@ def bind_to_agent(token: AgentToken, agent_id: int) -> bool:
     return True
 
 
+async def may_adopt(db: AsyncSession, token: AgentToken, device,
+                    source_ip: Optional[str]) -> Tuple[bool, str]:
+    """Darf eine Anmeldung mit diesem Schluessel ein vorhandenes Geraet
+    gleichen Namens uebernehmen?
+
+    Der Hostname ist nur eine Behauptung des Rechners. Wer eine Einladung hat,
+    koennte sonst "dc01" nennen und bekaeme die Geraetekarte des echten
+    Domaenencontrollers: dessen Logschluessel wuerde zurueckgezogen, neue
+    Logzeilen und Ergebnisse kaemen von ihm, Befehle und Skripte aus der
+    Oberflaeche gingen an seinen Rechner.
+
+    Uebernehmen duerfen deshalb nur
+
+    * der Generalschluessel (er ist ohnehin der Vertrauensanker des Betreibers
+      bzw. Mandanten),
+    * ein Schluessel, der an genau dieses Geraet gebunden ist,
+    * eine Anmeldung desselben Mandanten von einer Adresse, von der das Geraet
+      bisher schon gesprochen hat (gemeldete IP, oeffentliche IP des
+      RMM-Agents, letzte Absender-IP eines gueltigen Geraeteschluessels) - das
+      ist der Normalfall "Neuinstallation" und "Fernwartungs-Agent kommt zum
+      Log-Agent dazu".
+
+    Alles andere lehnt der Aufrufer mit 409 ab.
+    """
+    kind = (token.kind or "agent").lower()
+    if kind == "global":
+        return True, ""
+    if token.agent_id is not None and token.agent_id == device.id:
+        return True, ""
+    if (token.tenant_id or None) != (getattr(device, "tenant_id", None) or None):
+        return False, "Das Gerät gehört zu einem anderen Mandanten."
+    ip = (source_ip or "").strip()
+    if ip and ip != "unknown":
+        known = {v for v in (getattr(device, "ip_address", None),
+                             getattr(device, "public_ip", None)) if v}
+        rows = (await db.execute(
+            select(AgentToken.last_used_ip).where(
+                AgentToken.agent_id == device.id,
+                AgentToken.kind == "agent",
+                AgentToken.revoked_at.is_(None),
+                AgentToken.last_used_ip.is_not(None)))).scalars().all()
+        known.update(rows)
+        if ip in known:
+            return True, ""
+    return False, ("Ein Gerät mit diesem Namen gibt es bereits, und die Anmeldung kommt "
+                   "von einer anderen Adresse. Für eine Neuinstallation unter Geräte → "
+                   "Zugangsschlüssel eine Einladung für genau dieses Gerät anlegen (oder den "
+                   "Generalschlüssel verwenden).")
+
+
 # =============================================================================
 # Anlegen
 # =============================================================================

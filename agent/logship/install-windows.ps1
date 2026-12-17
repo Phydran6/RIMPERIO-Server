@@ -731,6 +731,9 @@ function Install-Agent {
                 if ($StatusCode -eq 401 -or $StatusCode -eq 403) {
                     Write-LogError "Der Server hat den Schluessel abgelehnt. Stimmt er noch, oder ist die Einladung abgelaufen?"
                     exit 1
+                } elseif ($StatusCode -eq 409) {
+                    Write-LogError "Ein Geraet namens $($env:COMPUTERNAME) gibt es schon, und die Anmeldung kommt von einer anderen Adresse. In RIMPERIO unter Geraete -> Zugangsschluessel eine Einladung fuer genau dieses Geraet anlegen (oder den Generalschluessel nehmen)."
+                    exit 1
                 } elseif ($StatusCode -eq 404) {
                     Write-LogWarn "Der Server kennt die Anmeldung noch nicht (aeltere Fassung). Nehme den mitgegebenen Schluessel."
                 } else {

@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.36.2 (2026-12-17) – Keine Geräteübernahme über den Namen
+
+- **Anmeldung übernimmt kein fremdes Gerät mehr:** Wer eine Einladung hatte, konnte bei der Anmeldung (Log-Agent
+  und Fernwartungs-Agent) den Namen eines vorhandenen Geräts nennen – etwa „dc01“ – und bekam dessen Karte: Beim
+  Log-Agent wurde der Schlüssel des echten Rechners zurückgezogen und neue Logzeilen kamen vom Angreifer; beim
+  Fernwartungs-Agent gingen Befehle und Skripte an dessen Rechner, wenn das Gerät bisher nur Logs schickte. Jetzt
+  übernimmt eine Einladung ein vorhandenes Gerät nur, wenn die Anmeldung von einer Adresse kommt, von der das Gerät
+  schon gesprochen hat (Neuinstallation, zweiter Agent auf demselben Rechner). Sonst: Hinweis und Abbruch. Für
+  eine Neuinstallation von woanders gibt es unter *Geräte → Zugangsschlüssel* Einladungen **für genau ein
+  Gerät**; der Generalschlüssel darf weiterhin alles.
+- **Einladungen des Betreibers** melden nur Geräte des Betreibers an, nie die eines Mandanten.
+- **Log-Agent:** Das Gerät entsteht schon bei der Anmeldung, und der Geräteschlüssel ist sofort daran gebunden
+  (vorher band er sich bei der ersten Lieferung an das Gerät, das diese nannte). Die Installer brechen bei
+  „Gerät gibt es schon“ mit einer klaren Meldung ab, statt mit einer unbrauchbaren Einladung weiterzulaufen.
+
 ## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
 
 - **Single Sign-on nur für den eigenen Microsoft-Mandanten:** Stand als Verzeichnis-ID `common` oder
