@@ -2,6 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.1 — Keine Geräteübernahme über den Namen
+
+### Changed
+- **`logship/install-linux.sh`, `install-windows.ps1`:** Antwortet die Anmeldung mit 409 (Gerät gleichen Namens, Anmeldung von anderer Adresse), bricht der Installer mit Hinweis ab, statt mit der Einladung weiterzulaufen (die keine Logs liefern darf).
+
 ## 0.36.0 — Hyper-V überwachen
 
 ### Added

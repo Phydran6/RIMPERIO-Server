@@ -116,6 +116,29 @@
           </p>
         </div>
 
+        <!-- Einladung fuer genau ein vorhandenes Geraet: damit darf sie dessen
+             Karte uebernehmen, auch wenn die Neuinstallation von einer anderen
+             Adresse kommt. Ohne Auswahl uebernimmt eine Einladung ein Geraet
+             gleichen Namens nur von dessen bisheriger Adresse. -->
+        <div v-if="form.kind === 'enroll'">
+          <label class="label">Für ein vorhandenes Gerät (optional)</label>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input v-model="deviceSearch" class="input" placeholder="Hostname oder IP suchen"
+                   @keyup.enter="findDevices">
+            <select v-model="form.agent_id" class="select">
+              <option :value="null">Kein bestimmtes Gerät</option>
+              <option v-for="d in devices" :key="d.id" :value="d.id">
+                {{ d.hostname }}{{ d.ip_address ? ' (' + d.ip_address + ')' : '' }}
+              </option>
+            </select>
+          </div>
+          <p class="hint">
+            Nur nötig, wenn ein vorhandenes Gerät von einer anderen Adresse aus neu installiert
+            wird. Ohne Auswahl übernimmt eine Einladung ein Gerät gleichen Namens nur, wenn die
+            Anmeldung von dessen bisheriger Adresse kommt.
+          </p>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div v-if="form.kind === 'enroll'">
             <label class="label">Gilt für (Stunden)</label>
@@ -250,9 +273,26 @@ const form = reactive({
   allowed_cidrs: '',
   expires_in_hours: 24,
   max_uses: 1,
+  agent_id: null,
   // Vorgabe: der Mandant, auf den gerade umgeschaltet ist
   tenant_id: null,
 })
+
+const deviceSearch = ref('')
+const devices = ref([])
+
+async function findDevices() {
+  const term = deviceSearch.value.trim()
+  try {
+    const query = new URLSearchParams({ page_size: '50' })
+    if (term) query.set('search', term)
+    const data = await auth.api('/api/agents?' + query.toString())
+    devices.value = data.items || []
+    if (form.agent_id && !devices.value.some(d => d.id === form.agent_id)) form.agent_id = null
+  } catch (e) {
+    say(e.message, true)
+  }
+}
 
 const legacyCount = computed(() => items.value.filter(item => item.legacy_plaintext).length)
 
@@ -318,9 +358,11 @@ async function create() {
     if (form.kind === 'enroll') {
       body.expires_in_hours = form.expires_in_hours
       body.max_uses = form.max_uses
+      if (form.agent_id) body.agent_id = form.agent_id
     }
     revealed.value = await auth.api('/api/agent-tokens', { method: 'POST', body })
     form.name = ''
+    form.agent_id = null
     await load()
   } catch (e) {
     say(e.message, true)
@@ -380,6 +422,7 @@ async function copy(value) {
 
 onMounted(async () => {
   load()
+  findDevices()
   await tenantStore.load()
   const scoped = Number(tenantStore.scope)
   if (scoped > 0) form.tenant_id = scoped

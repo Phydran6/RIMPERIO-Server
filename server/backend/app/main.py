@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.12.00.00
+# Version:     2026.12.17.20.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -893,6 +893,13 @@ async def ingest_logs(
         bound = await db.get(Agent, agent_token.agent_id)
         if bound is not None and (bound.hostname or "").lower() == (data.hostname or "").lower():
             agent = bound
+            extra = dict(agent.extra_data or {})
+            if extra.pop("awaiting_first_delivery", None):
+                # Bei der Anmeldung angelegt (app/routes/agents.py): dort war
+                # nur die Absender-IP bekannt. Die erste Lieferung nennt die
+                # eigene - die gilt ab jetzt.
+                agent.ip_address = device_ip
+                agent.extra_data = extra
 
     if agent is None:
         result = await db.execute(

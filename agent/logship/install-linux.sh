@@ -2,7 +2,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.20.22.00.00
+# Version:     2026.12.17.10.00.00
 # Changelog:   docs/changelog/agents.md
 # Beschreibung: RIMPERIO Linux Agent - Installer (teilautomatisch)
 #
@@ -1324,6 +1324,9 @@ PYENROLL
             ;;
         "HTTP 401"|"HTTP 403")
             fail "Der Server hat den Schlüssel abgelehnt. Stimmt er noch, oder ist die Einladung abgelaufen?"
+            ;;
+        "HTTP 409")
+            fail "Ein Gerät mit dem Namen $host gibt es schon, und die Anmeldung kommt von einer anderen Adresse. In RIMPERIO unter Geräte → Zugangsschlüssel eine Einladung für genau dieses Gerät anlegen (oder den Generalschlüssel nehmen)."
             ;;
         UNREACHABLE*)
             log_warn "Server nicht erreichbar - es wird der mitgegebene Schlüssel eingetragen."
