@@ -2,10 +2,10 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.17.12.00.00
+# Version:     2026.12.17.20.00.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
-#               Zugang eines Systems (FRITZ!Box, NAS, Proxmox) jederzeit aendern oder
+#               Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) jederzeit aendern oder
 #               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen
 # ==============================================================================
 """
@@ -21,7 +21,8 @@ Zugang eines Systems
 zuordnen** (``cipher_id``; RIMPERIO liest ihn dann bei jedem Gebrauch, samt
 TOTP) oder Benutzer, Passwort, TOTP-Schluessel direkt setzen. Bei einer
 FRITZ!Box prueft RIMPERIO die Anmeldung vorher an der Box, bei Proxmox am
-Host (Benutzer mit "!" = API-Token, sonst benutzer@realm + Passwort).
+Host (Benutzer mit "!" = API-Token, sonst benutzer@realm + Passwort), bei
+VMware am vCenter/ESXi (``vmware``, ab 0.40.0).
 
 ``GET /api/vault/systems/{art}/{id}/suggest`` schlaegt den passenden
 Vaultwarden-Eintrag vor (Adresse, Name, bei der FRITZ!Box mit TOTP) - die
@@ -43,7 +44,7 @@ from .. import journal, secretbox, vault
 from ..auth import clear_mfa_failures, get_current_admin, is_user_mfa_locked, register_mfa_failure
 from ..limiter import limiter
 from ..database import get_db
-from ..models import FritzDevice, NasDevice, PveHost, StoredSecret, User
+from ..models import FritzDevice, NasDevice, PveHost, StoredSecret, User, VmwHost
 
 router = APIRouter(prefix="/api/vault", tags=["Zugangsdaten"])
 
@@ -341,7 +342,11 @@ async def check_entry(secret_id: int, db: AsyncSession = Depends(get_db), _: Use
 # =============================================================================
 # Zugang eines Systems: anzeigen, aendern, Vaultwarden-Eintrag zuordnen
 # =============================================================================
-SYSTEMS = {"fritzbox": (FritzDevice, "FRITZ!Box"), "nas": (NasDevice, "NAS"), "pve": (PveHost, "Proxmox")}
+SYSTEMS = {"fritzbox": (FritzDevice, "FRITZ!Box"), "nas": (NasDevice, "NAS"), "pve": (PveHost, "Proxmox"),
+           "vmware": (VmwHost, "VMware")}
+
+
+TESTED_AT = {"pve": "Proxmox", "vmware": "VMware"}
 
 
 def _host_of(obj) -> str:
@@ -367,7 +372,7 @@ class SystemCredIn(BaseModel):
     password: Optional[str] = Field(default=None, max_length=1024, description="None oder leer = unverändert")
     totp: Optional[str] = Field(default=None, max_length=1024,
                                 description="TOTP-Schlüssel (Base32/otpauth://). None = unverändert, leer = entfernen")
-    test: bool = Field(default=True, description="FRITZ!Box/Proxmox: Anmeldung vorher am System prüfen")
+    test: bool = Field(default=True, description="FRITZ!Box/Proxmox/VMware: Anmeldung vorher am System prüfen")
 
 
 async def _system(db: AsyncSession, kind: str, system_id: int):
@@ -472,6 +477,15 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
                 raise HTTPException(status_code=422, detail=f"Anmeldung an Proxmox mit diesem Zugang "
                                                             f"fehlgeschlagen – nichts geändert. {exc}") from exc
             tested = True
+        if kind == "vmware" and data.test:
+            from .. import hvvmw
+            try:
+                await hvvmw.probe(obj.url, verify=obj.verify_tls, via_agent=obj.via_agent_id,
+                                  username=(eff.get("username") or "").strip(), password=eff["password"])
+            except (hvvmw.VmwError, OSError) as exc:
+                raise HTTPException(status_code=422, detail=f"Anmeldung an VMware mit diesem Zugang "
+                                                            f"fehlgeschlagen – nichts geändert. {exc}") from exc
+            tested = True
         # 3. Speichern
         if data.cipher_id:
             row = await vault.link(db, cipher_id=data.cipher_id, kind=kind, name=label)
@@ -503,8 +517,8 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
                                                            ("Passwort", bool(data.password)),
                                                            ("TOTP", data.totp is not None)) if on) + ")")
     journal.fire(category="security", event=f"{kind}.credentials", actor=user.username,
-                 message=f"{label}: {what}" + ((" – Anmeldung an Proxmox geprüft." if kind == "pve" else
-                                               " – Anmeldung an der Box geprüft.") if tested else "."))
+                 message=f"{label}: {what}" + ((f" – Anmeldung an {TESTED_AT.get(kind, 'der Box')} geprüft.")
+                                               if tested else "."))
     out = await _describe(db, row.id)
     out["tested"] = tested
     return out
@@ -537,7 +551,8 @@ async def system_suggest(kind: str, system_id: int, db: AsyncSession = Depends(g
             current = vault.ref(row)
         except vault.VaultError:
             current = ""
-    words = {"fritzbox": ("fritz",), "pve": ("proxmox", "pve")}.get(kind, ("nas", "synology", "dsm", "truenas"))
+    words = {"fritzbox": ("fritz",), "pve": ("proxmox", "pve"),
+             "vmware": ("vmware", "vcenter", "vsphere", "esxi")}.get(kind, ("nas", "synology", "dsm", "truenas"))
     ranked = vault.rank(found, [_host_of(obj)], [obj.name], words, want_totp=(kind == "fritzbox"))[:10]
     for i in ranked:
         i["current"] = i["id"] == current

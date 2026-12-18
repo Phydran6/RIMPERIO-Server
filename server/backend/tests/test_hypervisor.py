@@ -49,6 +49,7 @@ class SettingsTest(unittest.TestCase):
     def test_parse_time(self):
         self.assertEqual(hv._parse_time("2026-12-15T10:00:00.1234567Z"), datetime(2026, 12, 15, 10, 0, 0, 123456))
         self.assertEqual(hv._parse_time("2026-12-15T12:00:00+02:00"), datetime(2026, 12, 15, 10, 0, 0))
+        self.assertEqual(hv._parse_time("2026-12-15T12:00:00.1234567+01:00"), datetime(2026, 12, 15, 11, 0, 0, 123456))
         self.assertEqual(hv._parse_time(0), datetime(1970, 1, 1))
         self.assertIsNone(hv._parse_time("Mist"))
 

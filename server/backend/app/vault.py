@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.17.12.00.00
+# Version:     2026.12.17.20.00.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
 #               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
 #               Vaultwarden-Eintraege lassen sich einem System zuordnen; TOTP
@@ -1259,8 +1259,11 @@ async def link(db: AsyncSession, *, cipher_id: str, kind: str, name: str) -> Sto
 
 async def usage(db: AsyncSession) -> Dict[int, list]:
     """Welche Systeme welchen Zugang benutzen: {secret_id: ["NAS x", "FRITZ!Box y", …]}."""
-    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice, PveHost
+    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice, PveHost, VmwHost
     used: Dict[int, list] = {}
+    for v in (await db.execute(select(VmwHost))).scalars():
+        if v.secret_id:
+            used.setdefault(v.secret_id, []).append(f"VMware {v.name}")
     for n in (await db.execute(select(NasDevice))).scalars():
         if n.secret_id:
             used.setdefault(n.secret_id, []).append(f"NAS {n.name}")
