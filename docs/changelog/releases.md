@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.37.0 (2026-12-17) – Einstellungen der Zusatzdienste bearbeiten
+## v0.38.0 (2026-12-18) – Einstellungen der Zusatzdienste bearbeiten
 
 - **Zusatzdienste anpassen, auch aus der App:** Für PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix und
   guacd lässt sich die Compose-Einstellung jetzt bearbeiten: Umgebung, Ports, Volumes, Speichergrenzen, ein
@@ -26,6 +26,41 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
   (Backend, Oberfläche, Syslog) sind ausgenommen.
 - **App (0.22.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+## v0.37.2 (2026-12-18) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#106)
+
+## v0.37.1 (2026-12-17) – Keine Geräteübernahme über den Namen
+
+- **Anmeldung übernimmt kein fremdes Gerät mehr:** Wer eine Einladung hatte, konnte bei der Anmeldung (Log-Agent
+  und Fernwartungs-Agent) den Namen eines vorhandenen Geräts nennen – etwa „dc01“ – und bekam dessen Karte: Beim
+  Log-Agent wurde der Schlüssel des echten Rechners zurückgezogen und neue Logzeilen kamen vom Angreifer; beim
+  Fernwartungs-Agent gingen Befehle und Skripte an dessen Rechner, wenn das Gerät bisher nur Logs schickte. Jetzt
+  übernimmt eine Einladung ein vorhandenes Gerät nur, wenn die Anmeldung von einer Adresse kommt, von der das Gerät
+  schon gesprochen hat (Neuinstallation, zweiter Agent auf demselben Rechner). Sonst: Hinweis und Abbruch. Für
+  eine Neuinstallation von woanders gibt es unter *Geräte → Zugangsschlüssel* Einladungen **für genau ein
+  Gerät**; der Generalschlüssel darf weiterhin alles.
+- **Einladungen des Betreibers** melden nur Geräte des Betreibers an, nie die eines Mandanten.
+- **Log-Agent:** Das Gerät entsteht schon bei der Anmeldung, und der Geräteschlüssel ist sofort daran gebunden
+  (vorher band er sich bei der ersten Lieferung an das Gerät, das diese nannte). Die Installer brechen bei
+  „Gerät gibt es schon“ mit einer klaren Meldung ab, statt mit einer unbrauchbaren Einladung weiterzulaufen.
+
+## v0.37.0 (2026-12-17) – Proxmox-Login im Tresor (Vaultwarden)
+
+- **Proxmox-Login im Tresor:** Token bzw. Passwort eines Proxmox-Hosts liegen jetzt wie die Zugänge von NAS,
+  FRITZ!Box und Backup-Orten im Tresor – in Vaultwarden, sonst lokal verschlüsselt – und werden bei jeder
+  Verbindung (API, Konsole, Sicherungen, Patch-Snapshots, Hypervisor-Überwachung) live gelesen. Ein in
+  Vaultwarden geänderter Token gilt sofort. In der Datenbank steht nur noch die Referenz.
+- **Altbestand zieht um:** Bereits gespeicherte Proxmox-Logins wandern beim Start automatisch in den Tresor;
+  ist er gesperrt, gleich nach dem Entsperren. Klappt es nicht, bleibt der Host unverändert und kommt beim
+  nächsten Mal dran.
+- **Zugang am Host:** *Geräte → Proxmox VE → Hosts → Zugang* zeigt, wo der Login liegt, ändert ihn oder ordnet
+  einen vorhandenen Vaultwarden-Eintrag zu (mit Vorschlag nach Adresse und Name). Vorher prüft RIMPERIO die
+  Anmeldung an Proxmox – ein falscher Token ändert nichts. Benutzer mit „!“ ist ein API-Token, sonst meldet
+  sich RIMPERIO mit Benutzer und Passwort an.
+- **App:** Fähigkeit `system-access-pve` – die App ändert den Proxmox-Zugang wie bei FRITZ!Box und NAS.
 
 ## v0.36.1 (2026-12-16) – Sicherheitsdurchsicht
 

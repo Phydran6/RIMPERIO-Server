@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.16.00.00.00
+# Version:     2026.12.17.20.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -893,6 +893,13 @@ async def ingest_logs(
         bound = await db.get(Agent, agent_token.agent_id)
         if bound is not None and (bound.hostname or "").lower() == (data.hostname or "").lower():
             agent = bound
+            extra = dict(agent.extra_data or {})
+            if extra.pop("awaiting_first_delivery", None):
+                # Bei der Anmeldung angelegt (app/routes/agents.py): dort war
+                # nur die Absender-IP bekannt. Die erste Lieferung nennt die
+                # eigene - die gilt ab jetzt.
+                agent.ip_address = device_ip
+                agent.extra_data = extra
 
     if agent is None:
         result = await db.execute(
@@ -1289,6 +1296,9 @@ async def _start_background_tasks_now():
             await _vault_module.reencrypt_all(db)
         # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
         _spawn(_vault_module.locked_notice())
+        # Proxmox-Logins (Altbestand in pve_hosts.secret) in den Tresor; gesperrt: nach dem Entsperren.
+        from . import pve as _pve_module
+        _spawn(_pve_module.move_logins_to_vault())
     except Exception as exc:                                        # defensiv
         logging.getLogger("rimperio.startup").error("Lokale Geheimnisse nicht umgeschlüsselt: %s", exc)
     _spawn(nas.loop())

@@ -2,10 +2,10 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.10.21.30.00
+# Version:     2026.12.17.12.00.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
-#               Zugang eines Systems (FRITZ!Box, NAS) jederzeit aendern oder
+#               Zugang eines Systems (FRITZ!Box, NAS, Proxmox) jederzeit aendern oder
 #               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen
 # ==============================================================================
 """
@@ -20,7 +20,8 @@ Zugang eines Systems
 ``PUT`` aendert ihn - entweder einen **vorhandenen Vaultwarden-Eintrag
 zuordnen** (``cipher_id``; RIMPERIO liest ihn dann bei jedem Gebrauch, samt
 TOTP) oder Benutzer, Passwort, TOTP-Schluessel direkt setzen. Bei einer
-FRITZ!Box prueft RIMPERIO die Anmeldung vorher an der Box.
+FRITZ!Box prueft RIMPERIO die Anmeldung vorher an der Box, bei Proxmox am
+Host (Benutzer mit "!" = API-Token, sonst benutzer@realm + Passwort).
 
 ``GET /api/vault/systems/{art}/{id}/suggest`` schlaegt den passenden
 Vaultwarden-Eintrag vor (Adresse, Name, bei der FRITZ!Box mit TOTP) - die
@@ -42,7 +43,7 @@ from .. import journal, secretbox, vault
 from ..auth import clear_mfa_failures, get_current_admin, is_user_mfa_locked, register_mfa_failure
 from ..limiter import limiter
 from ..database import get_db
-from ..models import FritzDevice, NasDevice, StoredSecret, User
+from ..models import FritzDevice, NasDevice, PveHost, StoredSecret, User
 
 router = APIRouter(prefix="/api/vault", tags=["Zugangsdaten"])
 
@@ -185,6 +186,13 @@ async def unlock(request: Request, data: UnlockIn, db: AsyncSession = Depends(ge
     await vault._save_cfg_tokens(db, trial)
     journal.fire(category="security", event="vault.unlocked", actor=user.username,
                  message="Vaultwarden entsperrt (Master-Passwort nur im Arbeitsspeicher).")
+    # Was waehrend der Sperre liegen blieb: Proxmox-Logins (Altbestand) jetzt in den Tresor.
+    try:
+        from .. import pve
+        await pve.move_logins_to_vault()
+    except Exception as exc:                                        # defensiv: Entsperren gilt trotzdem
+        journal.fire(category="security", event="pve.vault_move_failed", actor=user.username, level="warning",
+                     message=f"Proxmox-Logins nicht in den Tresor verschoben: {exc}")
     return {**vault.public_config(await vault.load_config(db)), "info": info}
 
 
@@ -333,7 +341,24 @@ async def check_entry(secret_id: int, db: AsyncSession = Depends(get_db), _: Use
 # =============================================================================
 # Zugang eines Systems: anzeigen, aendern, Vaultwarden-Eintrag zuordnen
 # =============================================================================
-SYSTEMS = {"fritzbox": (FritzDevice, "FRITZ!Box"), "nas": (NasDevice, "NAS")}
+SYSTEMS = {"fritzbox": (FritzDevice, "FRITZ!Box"), "nas": (NasDevice, "NAS"), "pve": (PveHost, "Proxmox")}
+
+
+def _host_of(obj) -> str:
+    """Adresse fuer den Vorschlag: NAS/FRITZ!Box haben host, Proxmox eine URL."""
+    if getattr(obj, "host", None):
+        return obj.host
+    from urllib.parse import urlsplit
+    url = getattr(obj, "url", "") or ""
+    return (urlsplit(url if "://" in url else "https://" + url).hostname or "") if url else ""
+
+
+def _legacy_login(kind: str, obj) -> dict:
+    """Proxmox-Altbestand (vor dem Umzug in den Tresor): Zugang aus pve_hosts."""
+    if kind != "pve" or not getattr(obj, "secret", ""):
+        return {}
+    return {"username": (obj.token_id if obj.auth_type == "token" else obj.username) or "",
+            "password": obj.secret}
 
 
 class SystemCredIn(BaseModel):
@@ -342,7 +367,7 @@ class SystemCredIn(BaseModel):
     password: Optional[str] = Field(default=None, max_length=1024, description="None oder leer = unverändert")
     totp: Optional[str] = Field(default=None, max_length=1024,
                                 description="TOTP-Schlüssel (Base32/otpauth://). None = unverändert, leer = entfernen")
-    test: bool = Field(default=True, description="FRITZ!Box: Anmeldung vorher an der Box prüfen")
+    test: bool = Field(default=True, description="FRITZ!Box/Proxmox: Anmeldung vorher am System prüfen")
 
 
 async def _system(db: AsyncSession, kind: str, system_id: int):
@@ -351,7 +376,8 @@ async def _system(db: AsyncSession, kind: str, system_id: int):
     model, label = SYSTEMS[kind]
     obj = await db.get(model, system_id)
     if obj is None:
-        raise HTTPException(status_code=404, detail=f"Unbekannte {label}." if kind == "fritzbox" else f"Unbekanntes {label}.")
+        raise HTTPException(status_code=404, detail={"fritzbox": "Unbekannte FRITZ!Box.", "nas": "Unbekanntes NAS."}
+                            .get(kind, f"Unbekannter {label}-Host."))
     return obj, f"{label} {obj.name}"
 
 
@@ -384,7 +410,12 @@ async def system_get(kind: str, system_id: int, db: AsyncSession = Depends(get_d
                      _: User = Depends(get_current_admin)) -> dict:
     """Welcher Zugang ist hinterlegt? (ohne Passwort und TOTP-Schluessel)"""
     obj, _label = await _system(db, kind, system_id)
-    return await _describe(db, obj.secret_id)
+    out = await _describe(db, obj.secret_id)
+    if not obj.secret_id and _legacy_login(kind, obj):
+        out["message"] = ("Zugang liegt noch beim Host – RIMPERIO verschiebt ihn in den Tresor, "
+                          "sobald der Tresor entsperrt ist (oder hier neu setzen).")
+        out["legacy"] = True
+    return out
 
 
 @router.put("/systems/{kind}/{system_id}")
@@ -405,7 +436,7 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
         else:
             if data.username is None and not data.password and data.totp is None:
                 raise HTTPException(status_code=422, detail="Nichts zu ändern.")
-            cur = {}
+            cur = _legacy_login(kind, obj)
             if old is not None:
                 try:
                     cur = await vault.get(db, old.id)
@@ -428,16 +459,35 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
                 raise HTTPException(status_code=422, detail=f"Anmeldung an der Box mit diesem Zugang "
                                                             f"fehlgeschlagen – nichts geändert. {exc}") from exc
             tested = True
+        if kind == "pve" and data.test:
+            from .. import pve
+            user_eff = (eff.get("username") or "").strip()
+            auth = pve._auth_of(user_eff, obj.auth_type)
+            probe = PveHost(name=obj.name, url=obj.url, auth_type=auth, verify_tls=obj.verify_tls,
+                            token_id=user_eff if auth == "token" else "",
+                            username=user_eff if auth != "token" else "", secret=eff["password"])
+            try:
+                await pve.test(probe)
+            except pve.PveError as exc:
+                raise HTTPException(status_code=422, detail=f"Anmeldung an Proxmox mit diesem Zugang "
+                                                            f"fehlgeschlagen – nichts geändert. {exc}") from exc
+            tested = True
         # 3. Speichern
         if data.cipher_id:
             row = await vault.link(db, cipher_id=data.cipher_id, kind=kind, name=label)
         else:
             row = await vault.put(db, secret_id=old_id, kind=kind, name=label, username=eff["username"],
                                   password=data.password or None, totp=data.totp if data.totp is None else eff["totp"],
-                                  uri=old.uri if old is not None else "")
+                                  uri=old.uri if old is not None else getattr(obj, "url", "") or "")
     except vault.VaultError as exc:
         raise _vault_error(exc) from exc
     obj.secret_id = row.id
+    if kind == "pve":
+        # Kein Klartext mehr beim Host; Art und Benutzer folgen dem Eintrag.
+        from .. import pve
+        user_eff = (eff.get("username") or "").strip()
+        obj.secret, obj.auth_type = "", pve._auth_of(user_eff, obj.auth_type)
+        obj.token_id, obj.username = (user_eff, "") if obj.auth_type == "token" else ("", user_eff)
     if hasattr(obj, "last_error"):
         obj.last_error = None
     await db.commit()
@@ -453,7 +503,8 @@ async def system_put(kind: str, system_id: int, data: SystemCredIn, db: AsyncSes
                                                            ("Passwort", bool(data.password)),
                                                            ("TOTP", data.totp is not None)) if on) + ")")
     journal.fire(category="security", event=f"{kind}.credentials", actor=user.username,
-                 message=f"{label}: {what}" + (" – Anmeldung an der Box geprüft." if tested else "."))
+                 message=f"{label}: {what}" + ((" – Anmeldung an Proxmox geprüft." if kind == "pve" else
+                                               " – Anmeldung an der Box geprüft.") if tested else "."))
     out = await _describe(db, row.id)
     out["tested"] = tested
     return out
@@ -486,8 +537,8 @@ async def system_suggest(kind: str, system_id: int, db: AsyncSession = Depends(g
             current = vault.ref(row)
         except vault.VaultError:
             current = ""
-    words = ("fritz",) if kind == "fritzbox" else ("nas", "synology", "dsm", "truenas")
-    ranked = vault.rank(found, [obj.host], [obj.name], words, want_totp=(kind == "fritzbox"))[:10]
+    words = {"fritzbox": ("fritz",), "pve": ("proxmox", "pve")}.get(kind, ("nas", "synology", "dsm", "truenas"))
+    ranked = vault.rank(found, [_host_of(obj)], [obj.name], words, want_totp=(kind == "fritzbox"))[:10]
     for i in ranked:
         i["current"] = i["id"] == current
     best = None

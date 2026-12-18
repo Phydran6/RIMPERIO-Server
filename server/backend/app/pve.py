@@ -3,7 +3,8 @@
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Proxmox VE: Verbindung (API-Client), Snapshot bzw.
-#               Sicherung vor dem Patchen, Snapshots pruefen (vorhanden, aktueller Knoten)
+#               Sicherung vor dem Patchen, Snapshots pruefen (vorhanden, aktueller Knoten);
+#               Login im Tresor (Vaultwarden), bei jeder Verbindung live gelesen
 # ==============================================================================
 """
 Proxmox VE als Sicherheitsnetz fuers Patchen.
@@ -35,7 +36,7 @@ import asyncio
 import logging
 import re
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -106,7 +107,8 @@ def _net_error(base: str, exc: Exception) -> PveError:
 
 def public_host(h: PveHost) -> dict:
     return {"id": h.id, "name": h.name, "url": h.url, "auth_type": h.auth_type,
-            "token_id": h.token_id, "username": h.username, "secret_set": bool(h.secret),
+            "token_id": h.token_id, "username": h.username, "secret_set": bool(h.secret or h.secret_id),
+            "secret_id": h.secret_id, "secret_in_vault": bool(h.secret_id) and not h.secret,
             "verify_tls": h.verify_tls, "enabled": h.enabled, "default_storage": h.default_storage,
             "last_ok_at": _iso(h.last_ok_at), "last_error": h.last_error,
             "guests": h.guests or [], "guests_at": _iso(h.guests_at)}
@@ -131,6 +133,101 @@ def snapshot_name(prefix: str = "rimperio") -> str:
     return name[:40]
 
 
+# =============================================================================
+# Zugang: im Tresor (Vaultwarden live bzw. lokal verschluesselt)
+# =============================================================================
+def _auth_of(user: str, fallback: str) -> str:
+    """Token-ID (benutzer@realm!name) = API-Token, sonst Benutzer + Passwort."""
+    return "token" if "!" in (user or "") else ("password" if user else fallback or "token")
+
+
+async def login_for(host: PveHost) -> Tuple[str, str, str]:
+    """(Art, Token-ID bzw. Benutzer, Geheimnis) fuer eine Verbindung.
+
+    Liegt der Zugang im Tresor, wird er bei jeder Verbindung live gelesen - eine
+    Aenderung in Vaultwarden (neuer Token, neues Passwort) gilt sofort. Der
+    Benutzer im Eintrag entscheidet: mit "!" ein API-Token, sonst Passwort-Anmeldung.
+    Nur ohne Tresor-Zugang (Altbestand vor dem Umzug, Probe-Hosts) gilt host.secret.
+    """
+    fallback_user = host.token_id if host.auth_type == "token" else host.username
+    if not getattr(host, "secret_id", None):
+        return host.auth_type or "token", fallback_user or "", host.secret or ""
+    from . import vault
+    from .database import async_session
+    async with async_session() as db:
+        try:
+            data = await vault.get(db, host.secret_id)
+        except vault.VaultError as exc:
+            raise PveError(f"Zugang zu Proxmox nicht lesbar (Tresor): {exc}") from exc
+    user = (data.get("username") or "").strip() or fallback_user or ""
+    return _auth_of(user, host.auth_type), user, data.get("password") or ""
+
+
+async def store_login(db: AsyncSession, host: PveHost, user: str, secret: Optional[str]) -> None:
+    """Zugang in den Tresor schreiben (Vaultwarden, sonst lokal verschluesselt).
+
+    ``secret=None`` = Geheimnis unveraendert (nur Benutzer/Token-ID aendern).
+    host.secret wird geleert - in pve_hosts steht danach nur noch die Referenz.
+    """
+    from . import vault
+    try:
+        row = await vault.put(db, secret_id=host.secret_id, kind="pve", name=f"Proxmox {host.name}",
+                              username=user, password=secret, uri=host.url or "")
+    except vault.VaultError:
+        await db.rollback()                 # kein halber Eintrag; der Host bleibt wie er war
+        raise
+    host.secret_id, host.secret = row.id, ""
+    host.auth_type = _auth_of(user, host.auth_type)
+    if host.auth_type == "token":
+        host.token_id, host.username = user, ""
+    else:
+        host.username, host.token_id = user, ""
+    await db.commit()
+
+
+async def move_logins_to_vault() -> dict:
+    """Altbestand: Proxmox-Logins aus pve_hosts.secret in den Tresor (beim Start, nach dem Entsperren).
+
+    Klappt es fuer einen Host nicht (Vaultwarden gesperrt oder nicht erreichbar),
+    bleibt er wie er ist und kommt beim naechsten Mal dran - nichts geht verloren.
+    """
+    from . import vault
+    from .database import async_session
+    moved, failed = 0, []
+    async with async_session() as db:
+        if await vault.paused(db):
+            return {"moved": 0, "failed": [], "paused": True}
+        ids = list((await db.execute(select(PveHost.id).where(PveHost.secret != ""))).scalars())
+    for host_id in ids:
+        async with async_session() as db:             # je Host eine Sitzung: ein Fehler stoert die anderen nicht
+            h = await db.get(PveHost, host_id)
+            if h is None or not h.secret:
+                continue
+            name = h.name
+            user = h.token_id if h.auth_type == "token" else h.username
+            try:
+                await store_login(db, h, user or "", h.secret)
+                moved += 1
+            except vault.VaultError as exc:
+                failed.append({"host": name, "error": str(exc)})
+                logger.warning("Proxmox-Login von %s nicht in den Tresor verschoben: %s", name, exc)
+    if moved:
+        logger.info("%s Proxmox-Login(s) in den Tresor verschoben", moved)
+    return {"moved": moved, "failed": failed}
+
+
+async def forget_login(db: AsyncSession, host: PveHost) -> None:
+    """Beim Entfernen des Hosts: eigenen Tresor-Eintrag aufraeumen (zugeordnete bleiben)."""
+    from . import vault
+    sid = host.secret_id
+    if not sid:
+        return
+    host.secret_id = None
+    await db.flush()
+    if not (await vault.usage(db)).get(sid):
+        await vault.remove(db, sid)
+
+
 class PveClient:
     """Eine Verbindung zu einem Proxmox-Host. Mit `async with` benutzen."""
 
@@ -146,22 +243,32 @@ class PveClient:
         self.timeout = timeout
         self._client: Optional[httpx.AsyncClient] = None
         self._csrf = ""
+        self.auth_kind, self.auth_user, self._secret = "", "", ""
+
+    def auth_headers(self) -> Dict[str, str]:
+        """Anmeldung fuer weitere Verbindungen (WebSocket der Konsole)."""
+        if self.auth_kind == "token":
+            return {"Authorization": f"PVEAPIToken={self.auth_user}={self._secret}"}
+        cookie = self._client.cookies.get("PVEAuthCookie") if self._client else None
+        return {"Cookie": f"PVEAuthCookie={quote(cookie, safe='')}"} if cookie else {}
 
     async def __aenter__(self) -> "PveClient":
         headers = {"Accept": "application/json"}
-        if self.host.auth_type == "token":
-            if not self.host.token_id or not self.host.secret:
+        # Zugang bei jeder Verbindung frisch: aus dem Tresor (Vaultwarden live), nie aus einer Kopie.
+        self.auth_kind, self.auth_user, self._secret = await login_for(self.host)
+        if self.auth_kind == "token":
+            if not self.auth_user or not self._secret:
                 raise PveError("Für den API-Token fehlen Token-ID oder Geheimnis.")
-            headers["Authorization"] = f"PVEAPIToken={self.host.token_id}={self.host.secret}"
+            headers["Authorization"] = f"PVEAPIToken={self.auth_user}={self._secret}"
         self._client = httpx.AsyncClient(base_url=self.base, headers=headers,
                                          verify=bool(self.host.verify_tls), timeout=self.timeout,
                                          transport=PveClient.transport)
-        if self.host.auth_type == "password":
-            if not self.host.username or not self.host.secret:
+        if self.auth_kind == "password":
+            if not self.auth_user or not self._secret:
                 await self._client.aclose()
                 raise PveError("Für die Anmeldung fehlen Benutzer oder Passwort.")
             try:
-                await self.login(self.host.username, self.host.secret)
+                await self.login(self.auth_user, self._secret)
             except BaseException:
                 await self._client.aclose()
                 raise
