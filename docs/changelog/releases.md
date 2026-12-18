@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.37.2 (2026-12-18) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#106)
+
 ## v0.37.1 (2026-12-17) – Keine Geräteübernahme über den Namen
 
 - **Anmeldung übernimmt kein fremdes Gerät mehr:** Wer eine Einladung hatte, konnte bei der Anmeldung (Log-Agent
