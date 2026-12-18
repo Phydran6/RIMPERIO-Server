@@ -158,17 +158,31 @@
           <td :class="v.last_error ? 'is-bad' : ''">{{ v.last_error ? v.last_error : (v.last_ok_at ? fmtAgo(v.last_ok_at) : '–') }}</td>
           <td class="hv-row-actions">
             <button class="btn btn-secondary btn-sm" @click="openVmw(v)">Ändern</button>
+            <button class="btn btn-secondary btn-sm" title="Zugang ändern oder Vaultwarden-Eintrag zuordnen" @click="accessVmw = v">Zugang</button>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="removeVmw(v)">Entfernen</button>
           </td>
         </tr></tbody>
       </table></div>
     </section>
+
+    <div v-if="accessVmw" class="modal-backdrop" @click.self="accessVmw = null">
+      <div class="modal max-w-3xl">
+        <div class="card-header">
+          <h2 class="card-title">Zugang · {{ accessVmw.name }}</h2>
+          <button class="btn-icon" aria-label="Schließen" @click="accessVmw = null"><AppIcon name="close" :size="18" /></button>
+        </div>
+        <div class="card-body overflow-y-auto">
+          <SystemAccess kind="vmware" :id="accessVmw.id" @changed="loadVmw" />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
+import SystemAccess from '../components/SystemAccess.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
 import { PLATFORM_BADGE, barClass, fmtBytes, pct } from '../utils/hypervisor'
@@ -185,6 +199,7 @@ const defaults = ref({})
 const busy = ref(false)
 const vmwHosts = ref([])
 const vmwForm = ref(null)
+const accessVmw = ref(null)
 const vmwTest = ref(null)
 const relayAgents = ref([])
 let timer = null

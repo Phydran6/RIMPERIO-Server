@@ -1259,7 +1259,7 @@ async def link(db: AsyncSession, *, cipher_id: str, kind: str, name: str) -> Sto
 
 async def usage(db: AsyncSession) -> Dict[int, list]:
     """Welche Systeme welchen Zugang benutzen: {secret_id: ["NAS x", "FRITZ!Box y", …]}."""
-    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice, VmwHost
+    from .models import BackupJob, BackupTarget, FritzDevice, NasDevice, PveHost, VmwHost
     used: Dict[int, list] = {}
     for v in (await db.execute(select(VmwHost))).scalars():
         if v.secret_id:
@@ -1272,6 +1272,9 @@ async def usage(db: AsyncSession) -> Dict[int, list]:
             used.setdefault(f.secret_id, []).append(f"FRITZ!Box {f.name}")
         if f.export_secret_id:
             used.setdefault(f.export_secret_id, []).append(f"Sicherung FRITZ!Box {f.name}")
+    for p in (await db.execute(select(PveHost))).scalars():
+        if p.secret_id:
+            used.setdefault(p.secret_id, []).append(f"Proxmox {p.name}")
     for t in (await db.execute(select(BackupTarget))).scalars():
         if t.secret_id:
             used.setdefault(t.secret_id, []).append(f"Ort {t.name}")

@@ -556,7 +556,12 @@ class PveHost(Base):
     auth_type = Column(String(16), default="token")     # token | password
     token_id = Column(String(255), default="")          # user@realm!tokenname
     username = Column(String(128), default="")          # root@pam
-    secret = Column(Text, default="")                   # Token-Geheimnis bzw. Passwort (nie ausgeliefert)
+    secret = Column(Text, default="")                   # nur Altbestand: wandert beim Start in den Tresor
+    # Zugang im Tresor (stored_secrets.id): Benutzer = Token-ID bzw. benutzer@realm,
+    # Passwort = Token-Geheimnis bzw. Passwort. Liegt er in Vaultwarden, liest RIMPERIO
+    # ihn bei jeder Verbindung live (app/pve.py: login_for). Ohne Fremdschluessel, weil
+    # pve_hosts vor stored_secrets angelegt wird.
+    secret_id = Column(Integer, nullable=True)
     verify_tls = Column(Boolean, default=False)
     enabled = Column(Boolean, default=True)
     default_storage = Column(String(128), default="")   # für vzdump-Sicherungen

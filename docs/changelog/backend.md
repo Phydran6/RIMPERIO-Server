@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.0 — Proxmox-Login im Tresor
+
+### Changed
+- `pve_hosts.secret_id` (Referenz auf `stored_secrets`); `pve_hosts.secret` nur noch Altbestand, leer nach dem Umzug.
+- `pve.login_for(host)`: Zugang bei jeder Verbindung live über `vault.get` (eigene Sitzung); Art aus dem Benutzer (`!` = API-Token, sonst Ticket-Anmeldung); `PveClient` nutzt es, `PveClient.auth_headers()` für die Konsole (`pveterm`).
+- `pve.store_login` / `forget_login` / `move_logins_to_vault` (beim Start und nach `POST /api/vault/unlock`); `routes/patching`: Anlegen, Verbinden (neuer Token), Ändern und Entfernen schreiben bzw. räumen den Tresor-Eintrag; schlägt der Tresor fehl → 422, kein halber Host.
+- `routes/vault`: System `pve` in `/api/vault/systems/{kind}/{id}` (+ `/suggest`, Adresse aus der URL, Wörter „proxmox“, „pve“); vor dem Speichern `pve.test` mit dem neuen Zugang; `vault.usage` kennt „Proxmox x“.
+- `public_host`: `secret_id`, `secret_in_vault`.
+- Fähigkeit `system-access-pve` (`/api/app/bootstrap`).
+- Tests: `tests/test_pve_vault.py`.
+
 ## 0.36.1 — Sicherheitsdurchsicht
 
 ### Security
