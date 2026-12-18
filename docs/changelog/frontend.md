@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.41.0 — Einstellungen der Zusatzdienste
+
+### Added
+- `Containers.vue`: Knopf *Einstellungen* bei fremden Diensten (`can_configure`). Dialog mit Reitern *Anpassung* (YAML, Tab rückt ein) und *Wirksam*; *Prüfen*, *Nur speichern*, *Speichern und anwenden*, *Anpassungen entfernen*; Rückfrage bei ungespeicherten Änderungen. Anwenden startet einen Auftrag (`kind: config`), der wie ein Update mit Fortschritt erscheint („Einstellung wird angewendet…“ / „übernommen“ / „nicht übernommen“).
+
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added
