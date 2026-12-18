@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.38.0 — VMware vCenter/ESXi
+
+### Added
+- `hvvmw.py`: eigener schlanker vSphere-Client (SOAP über httpx, kein pyVmomi) – direkt oder über `relay.transport` (Agent am Standort); PropertyCollector mit ContainerView (Hosts, VMs, Datastores, Cluster), `triggeredAlarmState`, `LicenseManager.licenses`, `QueryEvents` (Fehler/Warnungen, 24 h), `QueryPerf` (Echtzeit: Netz/Platte), Appliance-Zustand über REST (`/api` bzw. `/rest`); fehlende optionale Eigenschaften (`InvalidProperty`) → Abfrage ohne sie, Hinweis unter „Nicht lesbar“.
+- Tabelle `vmware_hosts` (`VmwHost`: url, verify_tls, secret_id, via_agent_id, enabled, kind, version, last_ok_at, last_error); `hypervisor.ensure_schema` legt sie samt Tresor-Tabellen an.
+- `hypervisor.poll_vmw`: Quelle `vmw:<id>`, Alarm-Präfix `hv:vmw<id>:`; Fehlversuche → „nicht erreichbar“; `tick` fragt Proxmox und VMware ab und räumt verwaiste Stände auf.
+- `evaluate`: Sensoren (`sensor:<host>:<name>`), Host-Zertifikat, VMware-Server-Zertifikat (`cert:server`), Konsolidierung, vCenter-Alarme (ohne quittierte und ohne `DUPLICATE_ALARMS`), Lizenzen (`license_days`), Appliance (`vcsa:<teil>`); Einstellungen `license_days`, `vcenter_alarms`.
+- Routen `GET/POST /api/hypervisors/vmware`, `POST …/vmware/test`, `PUT/DELETE …/vmware/{id}`; `refresh` auch für `vmw:<id>`; nur Betreiber-Admin (`tenancy.TENANT_DENY`), `vmware_hosts` mandantenfähig.
+- `routes/vault`: System `vmware` in `/api/vault/systems/{kind}/{id}` (+ `/suggest`), Anmeldung vorher am vCenter geprüft; `vault.usage` kennt „VMware x“; Backup-Umfang `nas_backup` mit `vmware_hosts`.
+- Fähigkeit `hypervisors-vmware` (`/api/app/bootstrap`).
+- Tests: `tests/test_hvvmw.py`.
+
+### Fixed
+- `hypervisor._parse_time`: Bruchteile von Sekunden mit Zeitzonen-Versatz (`…1234567+01:00`) wurden samt Versatz als Ziffern gelesen.
+
 ## 0.37.1 — Keine Geräteübernahme über den Namen
 
 ### Security

@@ -5,7 +5,7 @@ Rechner mit RIMPERIO-Agent aus der Ferne überwachen und steuern. In der Oberfl�
 
 ← [Dokumentation](../README.md) · [Agent](../../agent/README.md) · [Installer & Signatur](../../agent/installer/README.md)
 · [Patchmanagement](patching.md) · [SNMP](snmp.md) · [NAS & Raspberry Pi](nas.md) · [FRITZ!Box](fritzbox.md)
-· [Provider-Check](provider-check.md) · [Hypervisoren (Proxmox, Hyper-V)](hypervisor.md) · [RAID & Quittieren](raid.md) · [Hardware](hardware.md) · [Schwachstellen](vulns.md)
+· [Provider-Check](provider-check.md) · [Hypervisoren (Proxmox, VMware, Hyper-V)](hypervisor.md) · [RAID & Quittieren](raid.md) · [Hardware](hardware.md) · [Schwachstellen](vulns.md)
 · [Agent per Active Directory (GPO)](active-directory.md)
 
 ## Ein Gerät, eine Zeile

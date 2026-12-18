@@ -397,3 +397,46 @@ class AlertKeyTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VaultSystemTest(unittest.IsolatedAsyncioTestCase):
+    """Zugang einer VMware-Anbindung über /api/vault/systems/vmware/{id}."""
+
+    def setUp(self):
+        from app.models import VmwHost
+        from app.routes import vault as vault_routes
+        self.routes = vault_routes
+        self.host = VmwHost(id=3, name="vc", url="https://vc.lan", verify_tls=False, via_agent_id=None,
+                            secret_id=None, enabled=True)
+        self.db = mock.MagicMock()
+        self.db.get = mock.AsyncMock(side_effect=lambda model, pk: self.host if model is VmwHost else None)
+        self.db.commit = mock.AsyncMock()
+        self.user = types.SimpleNamespace(username="admin")
+
+    def test_vmware_is_a_system(self):
+        self.assertIn("vmware", self.routes.SYSTEMS)
+
+    async def test_bad_login_changes_nothing(self):
+        data = self.routes.SystemCredIn(username="mon@vsphere.local", password="falsch")
+        put = mock.AsyncMock()
+        with mock.patch.object(hvvmw, "probe", mock.AsyncMock(side_effect=hvvmw.VmwFault({"_type": "InvalidLogin"}))), \
+                mock.patch.object(self.routes.vault, "put", put):
+            with self.assertRaises(self.routes.HTTPException) as ctx:
+                await self.routes.system_put("vmware", 3, data, self.db, self.user)
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertIn("VMware", ctx.exception.detail)
+        put.assert_not_awaited()
+        self.assertIsNone(self.host.secret_id)
+
+    async def test_good_login_stores_reference(self):
+        data = self.routes.SystemCredIn(username="mon@vsphere.local", password="richtig")
+        probe = mock.AsyncMock(return_value={"login": True})
+        row = types.SimpleNamespace(id=9, name="VMware vc")
+        with mock.patch.object(hvvmw, "probe", probe), \
+                mock.patch.object(self.routes.vault, "put", mock.AsyncMock(return_value=row)), \
+                mock.patch.object(self.routes, "_describe", mock.AsyncMock(return_value={})), \
+                mock.patch.object(self.routes.journal, "fire"):
+            out = await self.routes.system_put("vmware", 3, data, self.db, self.user)
+        self.assertTrue(out["tested"])
+        self.assertEqual(self.host.secret_id, 9)
+        self.assertEqual(probe.await_args.kwargs["password"], "richtig")

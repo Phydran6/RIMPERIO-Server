@@ -11,6 +11,24 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.38.0 (2026-12-18) – VMware vCenter und ESXi in der Hypervisor-Überwachung
+
+- **VMware vCenter und ESXi überwachen:** Unter *Überwachung → Hypervisoren → VMware verbinden* einen vCenter
+  (bringt alle Hosts, Cluster, VMs und Datastores darunter mit) oder einen einzelnen ESXi-Host anbinden – mit
+  einem Konto mit der Rolle *Nur Lesen*, direkt vom Server oder über einen RIMPERIO-Agent am Standort. Kein
+  Agent auf den ESXi-Hosts, keine Zusatzsoftware: RIMPERIO spricht die vSphere-API selbst.
+- **Was erfasst wird:** Hosts mit Zustand (auch Wartungsmodus), CPU, RAM, Hardware-Sensoren (Lüfter, Netzteile,
+  Temperatur, Speicher), Konfigurationshinweisen und Zertifikat; jede VM mit CPU, RAM, Netz- und
+  Plattendurchsatz, VMware Tools, IP, Snapshots, Konsolidierung; Datastores mit Belegung und Überbuchung;
+  Cluster mit HA/DRS; ausgelöste vCenter-Alarme, Lizenzen mit Ablauf, Zustand der vCenter-Appliance und die
+  Fehler und Warnungen der letzten 24 Stunden – mit 14 Tagen Verlauf.
+- **Alarme:** Host oder VMware nicht erreichbar, Sensor rot/gelb, VM aus/ohne Takt/nicht zugreifbar/muss
+  konsolidiert werden, Datastore voll, Snapshot zu alt, vCenter-Alarm, Lizenz läuft ab, Appliance meldet
+  Probleme. Neue Schwellen: Lizenz-Vorwarnung (30 Tage) und „vCenter-Alarme übernehmen“.
+- **Zugang im Tresor:** Benutzer und Passwort liegen in Vaultwarden (sonst lokal verschlüsselt) und werden live
+  gelesen; über *Zugang* lässt sich ein vorhandener Vaultwarden-Eintrag zuordnen.
+- **Behoben:** Zeitangaben mit Zeitzonen-Versatz (z. B. aus Hyper-V) wurden falsch gelesen.
+
 ## v0.37.2 (2026-12-18) – Abhängigkeiten aktualisiert
 
 Automatisch von Dependabot, CI und Smoke grün:
