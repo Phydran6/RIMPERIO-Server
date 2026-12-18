@@ -25,7 +25,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   `data/compose-overrides/`, jede Änderung steht im Systemtagebuch.
 - Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
   (Backend, Oberfläche, Syslog) sind ausgenommen.
-- **App (0.22.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+- **App (0.23.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
 ## v0.37.2 (2026-12-18) – Abhängigkeiten aktualisiert
 
 Automatisch von Dependabot, CI und Smoke grün:
