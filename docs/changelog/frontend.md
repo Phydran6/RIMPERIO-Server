@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.38.0 — Schwachstellen automatisch beheben
+
+### Added
+- **Schwachstellen** (`RmmVulns.vue`): Kacheln *wird automatisch behoben*, *automatisch behoben (7 Tage)*, *braucht dich*; Spalte *Automatisch* je Rechner; Reiter *Automatische Behebung* (an/aus, je Prüfung, Fristen für aktiv ausgenutzte und kritische Lücken).
+- **Sicherheit am Rechner** (`SecurityPanel.vue`): Stand der Behebung je Prüfung (läuft, wird nachgeprüft, behoben, fehlgeschlagen, braucht dich) mit *Jetzt beheben* bzw. *Jetzt neu starten*; je Lücke der Stand des Updates; Hinweis, wenn der Rechner nach einer Behebung nicht zurückkam.
+
 ## 0.37.1 — Einladung für ein Gerät
 
 ### Added

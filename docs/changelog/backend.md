@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.38.0 — Compose-Einstellungen der Zusatzdienste
+## 0.39.0 — Compose-Einstellungen der Zusatzdienste
 
 ### Added
 - `app/container_config.py`: Abschnitt `services.<dienst>` in `docker-compose.override.yml` (Installationsordner, gitignored) lesen, prüfen (`docker compose config --quiet` mit Prüfdatei unter `data/`), speichern (voriger Stand nach `data/compose-overrides/`, höchstens 20) und anwenden (`up -d --no-deps`, danach Zustand/Health; sonst alter Stand zurück und erneut `up`). YAML mit `!override`/`!reset` bleibt erhalten; `container_name`, `profiles` und `de.rimperio.*`-Labels gesperrt; nur `EDITABLE` (fremde Dienste). `COMPOSE_FILE` in der `.env` bekommt die Datei angehängt bzw. wieder gestrichen.
@@ -13,6 +13,20 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - `containers.start_job`: gemeinsamer Hintergrundauftrag für Update (`kind="update"`) und Einstellungen (`kind="config"`), höchstens einer je Container.
 - `requirements.txt`: `PyYAML` ausdrücklich (kam bisher nur über `uvicorn[standard]`).
+## 0.38.0 — Schwachstellen automatisch beheben
+
+### Added
+- `app/vulnfix.py`: Katalog `AUTO` (PowerShell-Behebungen für Windows, Neustart im Wartungsfenster für Windows und Linux) und `MANUAL` (mit Begründung), `plan()`, Ablauf je Rechner `process_agent()` (Auftrag → frische Inventur `software_inventory` → Nachprüfung; Fehlversuch → erneut nach 2 h, höchstens 3 in 7 Tagen; offline 45 min nach Behebung → `fix.offline`), `cve_plan()` (Stand des Updates aus `patch_items`, Eskalation nach `kev_grace_hours`/`cve_grace_hours` oder bei fehlgeschlagenem Update), Patch-Suche höchstens alle 6 h, `fix_now()`, Takt `loop()` (2 min).
+- `POST /api/rmm/agents/{uid}/vulns/fix` (Admin); `GET /api/rmm/vulns` mit `fix_status` und `autofix_catalog`.
+- `vuln_config`: `autofix`, `autofix_skip`, `kev_grace_hours`, `cve_grace_hours`.
+- App-Fähigkeit `rmm-vulns-autofix`.
+- Tests: `tests/test_vulnfix.py`.
+
+### Changed
+- `vulns.alert_findings(…, fix, platform, settings)`: mit eingeschalteter Behebung nur Alarme, die einen Menschen brauchen; neuer Alarm `vuln:fix:offline` (kritisch). `apply_all_alerts()` setzt alle `vuln:*` neu und beendet Alarme zu noch bestehenden, jetzt automatisch behandelten Befunden ohne Entwarnung.
+- `vulns.summarize`: `fixing`, `fixed`, `fix_failed`, `manual`, `escalated`, `offline_after_fix`, `needs_you`.
+- `vulns.public`/`fleet_row`: `fix` je Prüfung und je Lücke; `config.at` (Zeit der Bewertung).
+
 ## 0.37.1 — Keine Geräteübernahme über den Namen
 
 ### Security

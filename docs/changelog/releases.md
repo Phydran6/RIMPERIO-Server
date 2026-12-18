@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.38.0 (2026-12-18) – Einstellungen der Zusatzdienste bearbeiten
+## v0.39.0 (2026-12-18) – Einstellungen der Zusatzdienste bearbeiten
 
 - **Zusatzdienste anpassen, auch aus der App:** Für PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix und
   guacd lässt sich die Compose-Einstellung jetzt bearbeiten: Umgebung, Ports, Volumes, Speichergrenzen, ein
@@ -26,6 +26,24 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
   (Backend, Oberfläche, Syslog) sind ausgenommen.
 - **App (0.23.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+## v0.38.0 (2026-12-18) – Schwachstellen automatisch beheben
+
+- **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –
+  Windows: SMBv1, RDP ohne NLA, UAC, Gastkonto, Defender/Echtzeitschutz, veraltete Signaturen, Firewall,
+  abgeschalteter Windows-Update-Dienst; ausstehende Neustarts (Windows und Linux) im Wartungsfenster der
+  Patch-Richtlinie; Lücken in Linux-Paketen über das Patchmanagement (Patch-Suche wird angestoßen, der Stand des
+  Updates steht an jeder Lücke). Nach jeder Behebung prüft eine frische Inventur nach.
+- **Nur noch melden, was dich braucht:** schwere Mängel ohne automatische Lösung (BitLocker, Secure Boot,
+  automatische Anmeldung, SSH, Linux-Firewall, UID 0, Support-Ende), Behebungen, die nach 3 Versuchen nicht
+  geklappt haben, und Rechner, die nach einem Neustart oder einer Behebung nicht zurückkommen (neuer Alarm
+  `vuln:fix:offline`, kritisch). Aktiv ausgenutzte Lücken melden sich, wenn das Update fehlschlägt oder sie nach
+  12 h noch offen sind, kritische nach 48 h. Ältere Alarme zu Befunden, die jetzt automatisch behoben werden, enden
+  still.
+- **Oberfläche:** Schwachstellen mit Kacheln *wird automatisch behoben*, *automatisch behoben*, *braucht dich*,
+  Reiter *Automatische Behebung* (ganz oder je Prüfung abschalten, Fristen); am Rechner je Prüfung der Stand und
+  *Jetzt beheben* – [Handbuch](../rmm/vulns.md#automatische-behebung-ab-0380-standard-an).
+- **App:** Fähigkeit `rmm-vulns-autofix`. Kein Agent-Update nötig.
+
 ## v0.37.2 (2026-12-18) – Abhängigkeiten aktualisiert
 
 Automatisch von Dependabot, CI und Smoke grün:
