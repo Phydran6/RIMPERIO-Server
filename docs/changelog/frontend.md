@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.40.1 — FRITZ!Box-Oberfläche auf eigenem Port
+
+### Changed
+- **FRITZ!Box-Detail** (`FritzBoxDetail.vue`): *Oberfläche öffnen* öffnet die Box-Seiten unter der eigenen Adresse, ohne Verweis zurück auf das RIMPERIO-Fenster (`opener = null`, Ersatzlink mit `noopener noreferrer`).
+
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

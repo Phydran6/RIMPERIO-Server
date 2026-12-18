@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.40.1 (2026-12-18) – FRITZ!Box-Oberfläche auf eigenem Port
+
+- **Eigene Adresse für die Box-Seiten:** Die Oberfläche der FRITZ!Box öffnet RIMPERIO jetzt unter einem eigenen
+  Port (Standard `8444`, `FRITZWEB_PORT`). Skripte der Box laufen damit im Browser getrennt von RIMPERIO und
+  kommen nicht an dessen Anmeldung. Unter dem Port gibt es nur die Box-Seiten, unter der RIMPERIO-Adresse keine
+  Box-Seiten mehr.
+- **Port freigeben:** Installer, Appliance und Cluster (HAProxy auf der VIP) öffnen den Port selbst. Hinter einem
+  externen Proxy den Port weiterleiten oder `FRITZWEB_URL` setzen; `FRITZWEB_PORT=0` schaltet die Box-Oberfläche ab.
+
 ## v0.40.0 (2026-12-18) – VMware vCenter und ESXi in der Hypervisor-Überwachung
 
 - **VMware vCenter und ESXi überwachen:** Unter *Überwachung → Hypervisoren → VMware verbinden* einen vCenter
