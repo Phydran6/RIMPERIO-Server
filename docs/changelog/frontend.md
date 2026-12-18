@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.37.1 — Einladung für ein Gerät
+
+### Added
+- **Zugangsschlüssel** (`AgentTokens.vue`): Bei Einladungen optional „Für ein vorhandenes Gerät“ (Suche nach Hostname/IP) – nötig, wenn ein Gerät von einer anderen Adresse aus neu installiert wird.
+
 ## 0.37.0 — Proxmox-Login im Tresor
 
 ### Added
