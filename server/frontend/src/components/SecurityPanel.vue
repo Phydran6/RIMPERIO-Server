@@ -3,7 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Sicherheit eines Rechners: Kennzahl, CVEs der Pakete
-                   mit Update, fehlende Sicherheitsupdates, Prüfungen, Support-Ende
+                   mit Update, fehlende Sicherheitsupdates, Prüfungen, Support-Ende,
+                   Stand der automatischen Behebung (je Prüfung und Lücke)
      ============================================================================== -->
 <template>
   <div>
@@ -23,11 +24,20 @@
           <span class="badge badge-neutral">{{ s.low || 0 }} niedrig</span>
           <span class="badge" :class="s.config ? 'badge-warning' : 'badge-success'">{{ s.config || 0 }} Konfigurationsmängel</span>
           <span v-if="s.updates" class="badge badge-warning">{{ s.updates }} Sicherheitsupdates offen</span>
+          <span v-if="s.fixing" class="badge badge-primary">{{ s.fixing }} wird automatisch behoben</span>
+          <span v-if="s.fixed" class="badge badge-success">{{ s.fixed }} automatisch behoben</span>
+          <span v-if="s.needs_you" class="badge badge-danger">{{ s.needs_you }} braucht dich</span>
         </div>
         <button v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :disabled="scanning" @click="scan">
           <AppIcon name="refresh" :size="16" /> {{ scanning ? 'Abgleich läuft …' : 'Jetzt prüfen' }}
         </button>
       </div>
+
+      <p v-if="fix && fix.offline" class="rmm-note is-error">
+        Nach {{ fix.offline.reboot ? 'dem automatischen Neustart' : `der automatischen Behebung „${fix.offline.title}“` }}
+        nicht mehr erreichbar (zuletzt gesehen {{ fmtAgo(fix.offline.last_seen) }}).
+      </p>
+      <p v-if="fixError" class="rmm-note is-error">{{ fixError }}</p>
 
       <p v-if="eol" class="rmm-note" :class="eol.ended ? 'is-error' : 'is-info'">
         <b>{{ eol.name }}</b>:
@@ -43,7 +53,17 @@
           <tr v-for="c in sortedChecks" :key="c.key">
             <td class="sp-icon"><span class="badge" :class="c.ok ? 'badge-success' : (c.severity === 'high' ? 'badge-danger' : 'badge-warning')">
               {{ c.ok ? 'ok' : SEV_LABEL[c.severity] || c.severity }}</span></td>
-            <td><b>{{ c.title }}</b><div v-if="c.detail" class="rmm-muted sp-small">{{ c.detail }}</div></td>
+            <td><b>{{ c.title }}</b><div v-if="c.detail" class="rmm-muted sp-small">{{ c.detail }}</div>
+              <div v-if="c.fix && (!c.ok || c.fix.status === 'done')" class="sp-small sp-fix" :class="`is-${c.fix.status}`">
+                <span class="badge" :class="FIX_BADGE[c.fix.status] || 'badge-neutral'">{{ FIX_LABEL[c.fix.status] || c.fix.status }}</span>
+                {{ c.fix.note }}<template v-if="c.fix.error && c.fix.status !== 'done'"> – {{ c.fix.error }}</template>
+                <template v-if="c.fix.fixed_at && c.fix.status === 'done'"> ({{ fmtAgo(c.fix.fixed_at) }})</template>
+              </div></td>
+            <td class="sp-act">
+              <button v-if="auth.isAdmin && !c.ok && canFix(c)" class="btn btn-secondary btn-sm" :disabled="fixing === c.key"
+                      :title="c.key === 'reboot' ? 'Startet den Rechner sofort neu' : ''" @click="fixNow(c)">
+                {{ c.key === 'reboot' ? 'Jetzt neu starten' : 'Jetzt beheben' }}</button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -71,7 +91,7 @@
         </p>
         <input v-if="cve.items.length > 10" v-model="q" class="input sp-filter" type="search" placeholder="Paket oder CVE filtern" />
         <table v-if="cve.items.length" class="table">
-          <thead><tr><th>Schwere</th><th>Lücke</th><th>Paket</th><th>Installiert</th><th>Behoben in</th></tr></thead>
+          <thead><tr><th>Schwere</th><th>Lücke</th><th>Paket</th><th>Installiert</th><th>Behoben in</th><th>Automatisch</th></tr></thead>
           <tbody>
             <tr v-for="i in shownItems" :key="i.package + i.id">
               <td><span class="badge" :class="SEV_BADGE[i.severity]">{{ SEV_LABEL[i.severity] }}</span>
@@ -82,6 +102,7 @@
               <td>{{ i.package }}<div v-if="i.binaries?.length && i.binaries.join() !== i.package" class="rmm-muted sp-small">{{ i.binaries.join(', ') }}</div></td>
               <td class="sp-mono">{{ i.installed }}</td>
               <td class="sp-mono">{{ i.fixed }}</td>
+              <td class="sp-small"><span v-if="i.fix" :class="i.fix.escalated ? 'sp-kev' : 'rmm-muted'">{{ i.fix.note }}</span></td>
             </tr>
           </tbody>
         </table>
@@ -105,12 +126,20 @@ const auth = useAuthStore()
 const q = ref('')
 const limit = ref(100)
 const scanning = ref(false)
+const fixing = ref('')
+const fixError = ref('')
+
+const FIX_LABEL = { pending: 'automatisch', running: 'läuft', verify: 'wird nachgeprüft', retry: 'neuer Versuch',
+  done: 'behoben', failed: 'fehlgeschlagen', manual: 'braucht dich', off: 'automatisch aus' }
+const FIX_BADGE = { pending: 'badge-primary', running: 'badge-primary', verify: 'badge-primary', retry: 'badge-warning',
+  done: 'badge-success', failed: 'badge-danger', manual: 'badge-warning', off: 'badge-neutral' }
 
 const SEV_LABEL = { critical: 'kritisch', high: 'hoch', medium: 'mittel', low: 'niedrig', unknown: 'unbekannt' }
 const SEV_BADGE = { critical: 'badge-danger', high: 'badge-warning', medium: 'badge-primary', low: 'badge-neutral', unknown: 'badge-neutral' }
 const SEV_RANK = { high: 3, medium: 2, low: 1 }
 
 const s = computed(() => props.data?.summary || {})
+const fix = computed(() => props.data?.fix || null)
 const cve = computed(() => props.data?.cve || null)
 const eol = computed(() => props.data?.config?.eol || null)
 const updates = computed(() => props.data?.config?.updates || [])
@@ -128,6 +157,18 @@ function scoreClass (v) { return v == null ? '' : v >= 80 ? 'is-ok' : v >= 50 ? 
 function fmtDate (v) { const d = new Date(v); return isNaN(d) ? v : d.toLocaleDateString('de-DE') }
 function cveLink (id) {
   return id.startsWith('CVE-') ? `https://nvd.nist.gov/vuln/detail/${id}` : `https://osv.dev/vulnerability/${id}`
+}
+function canFix (c) {
+  const f = c.fix || {}
+  return f.mode === 'auto' || f.status === 'off' ? !['running', 'verify'].includes(f.status) : false
+}
+async function fixNow (c) {
+  if (c.key === 'reboot' && !confirm('Rechner jetzt neu starten?')) return
+  fixing.value = c.key; fixError.value = ''
+  try {
+    await auth.api(`/api/rmm/agents/${encodeURIComponent(props.uid)}/vulns/fix`, { method: 'POST', body: { key: c.key } })
+    emit('changed')
+  } catch (e) { fixError.value = e.message } finally { fixing.value = '' }
 }
 async function scan () {
   scanning.value = true
@@ -155,4 +196,7 @@ async function scan () {
 .sp-kev { color: var(--color-danger); font-size: .8rem; font-weight: 600; }
 .sp-list { margin: 0 0 .5rem 1.2rem; }
 .sp-filter { max-width: 20rem; margin-bottom: .5rem; }
+.sp-fix { margin-top: .25rem; }
+.sp-fix .badge { margin-right: .35rem; }
+.sp-act { width: 1%; white-space: nowrap; text-align: right; }
 </style>

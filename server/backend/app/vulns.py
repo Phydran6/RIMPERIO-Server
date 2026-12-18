@@ -3,7 +3,9 @@
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Schwachstellen: CVEs der installierten Pakete (OSV),
-#               fehlende Sicherheitsupdates, Konfigurationsmängel, Support-Ende
+#               fehlende Sicherheitsupdates, Konfigurationsmängel, Support-Ende;
+#               Alarme nur, wenn die automatische Behebung (app/vulnfix.py)
+#               nicht reicht
 # ==============================================================================
 """
 Schwachstellen je Rechner.
@@ -22,12 +24,20 @@ Vier Quellen ergeben zusammen die Sicherheitslage eines Rechners:
   UAC aus, Virenschutz aus, Firewall aus, SSH mit root-Passwort …).
 * **Support-Ende** des Betriebssystems.
 
-Alarme (Ereignis ``rmm_security``, quittierbar):
+Was sich automatisch beheben lässt, behebt app/vulnfix.py (Standard: an).
+Alarme (Ereignis ``rmm_security``, quittierbar) gibt es dann nur noch, wenn
+ein Mensch gebraucht wird:
 
-* ``vuln:kev``      kritisch - aktiv ausgenutzte Lücke, Update verfügbar,
-* ``vuln:critical`` Warnung  - Lücken mit CVSS ≥ 9, Update verfügbar,
-* ``vuln:eol``      Warnung  - Betriebssystem ohne Sicherheitsupdates,
-* ``vuln:cfg:<x>``  Warnung  - schwerer Konfigurationsmangel.
+* ``vuln:kev``       kritisch - aktiv ausgenutzte Lücke, Update fehlgeschlagen
+                     oder nach der Frist (12 h) noch offen,
+* ``vuln:critical``  Warnung  - Lücken mit CVSS ≥ 9, ebenso (Frist 48 h),
+* ``vuln:eol``       Warnung  - Betriebssystem ohne Sicherheitsupdates,
+* ``vuln:cfg:<x>``   Warnung  - schwerer Mangel ohne automatische Behebung
+                     oder automatische Behebung fehlgeschlagen,
+* ``vuln:fix:offline`` kritisch - Rechner nach einer Behebung nicht zurück.
+
+Ist die automatische Behebung aus, gilt das frühere Verhalten (jeder Befund
+sofort).
 
 Der OSV-Abgleich läuft im Hintergrund (``loop``) alle ``interval_hours`` je
 Rechner bzw. sobald sich die Paketliste ändert; Ergebnisse von OSV werden
@@ -55,7 +65,9 @@ from .models import Advisory, Agent, OsvCache, PatchReport, RmmAlert, Setting, U
 logger = logging.getLogger("rimperio.vulns")
 
 SETTING_KEY = "vuln_config"
-DEFAULT_CONFIG = {"enabled": True, "osv_url": "https://api.osv.dev", "interval_hours": 12}
+DEFAULT_CONFIG = {"enabled": True, "osv_url": "https://api.osv.dev", "interval_hours": 12,
+                  # Automatische Behebung (app/vulnfix.py)
+                  "autofix": True, "autofix_skip": [], "kev_grace_hours": 12, "cve_grace_hours": 48}
 LOOP_SECONDS = 900
 QUERY_TTL = timedelta(hours=20)
 DETAIL_TTL = timedelta(days=7)
@@ -357,7 +369,7 @@ def security_updates(report: Optional[PatchReport]) -> List[dict]:
 # ------------------------------------------------------------------------------
 # Zusammenfassung und Alarme
 # ------------------------------------------------------------------------------
-def summarize(cve: Optional[dict], config: Optional[dict]) -> dict:
+def summarize(cve: Optional[dict], config: Optional[dict], fix: Optional[dict] = None) -> dict:
     items = (cve or {}).get("items") or []
     s = {k: sum(1 for i in items if i.get("severity") == k) for k in SEVERITY_ORDER}
     s["kev"] = sum(1 for i in items if i.get("kev"))
@@ -381,36 +393,89 @@ def summarize(cve: Optional[dict], config: Optional[dict]) -> dict:
     risk = (s["kev"] * 25 + s["critical"] * 8 + s["high"] * 3 + s["medium"] + s["config_high"] * 10
             + (s["config"] - s["config_high"]) * 3 + min(s["updates"], 20) + (30 if s["eol"] else 0))
     s["score"] = max(0, 100 - min(100, risk))
+    # Automatische Behebung: was läuft, was einen Menschen braucht
+    states = [st for st in ((fix or {}).get("checks") or {}).values() if isinstance(st, dict)]
+    s["fixing"] = sum(1 for st in states if st.get("status") in ("pending", "running", "verify", "retry"))
+    s["fixed"] = sum(1 for st in states if st.get("status") == "done")
+    s["fix_failed"] = sum(1 for st in states if st.get("status") == "failed")
+    s["manual"] = sum(1 for st in states if st.get("status") in ("manual", "off"))
+    s["escalated"] = len((fix or {}).get("escalated") or [])
+    s["offline_after_fix"] = bool((fix or {}).get("offline"))
+    s["needs_you"] = (s["fix_failed"] + s["escalated"] + int(s["offline_after_fix"]) + int(s["eol"])
+                      + sum(1 for st in states if st.get("status") in ("manual", "off")
+                            and st.get("severity") == "high"))
     return s
 
 
-def alert_findings(cve: Optional[dict], config: Optional[dict]) -> Dict[str, tuple]:
+def alert_findings(cve: Optional[dict], config: Optional[dict], fix: Optional[dict] = None,
+                   platform: Optional[str] = None, settings: Optional[dict] = None) -> Dict[str, tuple]:
+    """Alarme eines Rechners. Mit ``fix`` (Zustand der automatischen Behebung)
+    und eingeschalteter Behebung nur, was einen Menschen braucht."""
+    from . import vulnfix
     out: Dict[str, tuple] = {}
+    auto = fix is not None and (settings or {}).get("autofix", True)
     items = (cve or {}).get("items") or []
+    if auto:
+        esc = set(fix.get("escalated") or [])
+        notes = fix.get("cves") or {}
+        items = [dict(i, fix_note=(notes.get(vulnfix.cve_key(i)) or {}).get("note"))
+                 for i in items if vulnfix.cve_key(i) in esc]
     kev = [i for i in items if i.get("kev")]
     if kev:
         names = ", ".join(sorted({f"{i['id']} ({i['package']})" for i in kev})[:5])
-        out["vuln:kev"] = ("critical", f"{len(kev)} aktiv ausgenutzte Lücke(n), Update verfügbar: {names}",
+        out["vuln:kev"] = ("critical", f"{len(kev)} aktiv ausgenutzte Lücke(n), Update verfügbar: {names}"
+                           + (f" – {kev[0]['fix_note']}" if auto and kev[0].get("fix_note") else ""),
                            {"ids": [i["id"] for i in kev][:50]})
     crit = [i for i in items if i.get("severity") == "critical" and not i.get("kev")]
     if crit:
         pk = ", ".join(sorted({i["package"] for i in crit})[:8])
-        out["vuln:critical"] = ("warning", f"{len(crit)} kritische Lücke(n) (CVSS ≥ 9) mit Update: {pk}",
+        out["vuln:critical"] = ("warning", f"{len(crit)} kritische Lücke(n) (CVSS ≥ 9) mit Update: {pk}"
+                                + (f" – {crit[0]['fix_note']}" if auto and crit[0].get("fix_note") else ""),
                                 {"ids": [i["id"] for i in crit][:50]})
     cfg = config or {}
     eol = cfg.get("eol") or {}
     if eol.get("ended"):
         out["vuln:eol"] = ("warning", f"{eol.get('name')}: keine Sicherheitsupdates mehr seit {eol.get('until')}",
                            {"eol": eol})
+    states = (fix or {}).get("checks") or {}
     for c in cfg.get("checks") or []:
-        if c.get("severity") == "high":
-            out[f"vuln:cfg:{str(c.get('key'))[:60]}"] = (
-                "warning", f"Sicherheitsmangel: {c.get('title')} – nicht erfüllt"
-                           + (f" ({c['detail']})" if c.get("detail") else ""), {"check": c})
+        kind = f"vuln:cfg:{str(c.get('key'))[:60]}"
+        text = f"Sicherheitsmangel: {c.get('title')} – nicht erfüllt" + (f" ({c['detail']})" if c.get("detail") else "")
+        if not auto:
+            if c.get("severity") == "high":
+                out[kind] = ("warning", text, {"check": c})
+            continue
+        mode, reason, _ = vulnfix.plan(platform or "", str(c.get("key")), settings)
+        st = states.get(str(c.get("key"))) or {}
+        if mode == "auto":
+            if st.get("status") == "failed":
+                out[kind] = ("warning", f"Automatische Behebung fehlgeschlagen: {c.get('title')}"
+                             + (f" – {st['error']}" if st.get("error") else ""), {"check": c, "fix": st})
+        elif c.get("severity") == "high":
+            out[kind] = ("warning", f"{text} – braucht dich: {reason}", {"check": c, "fix": st or None})
+    off = (fix or {}).get("offline") if auto else None
+    if off:
+        what = "dem automatischen Neustart" if off.get("reboot") else f"der automatischen Behebung „{off.get('title')}“"
+        out["vuln:fix:offline"] = ("critical", f"Nach {what} nicht mehr erreichbar (seit {off.get('since')})",
+                                   {"offline": off})
     return out
 
 
-async def _apply_alerts(db: AsyncSession, agent: Agent, findings: Dict[str, tuple], prefixes: Tuple[str, ...]) -> None:
+async def apply_all_alerts(db: AsyncSession, agent: Agent, cur: dict, cfg: Optional[dict] = None) -> None:
+    """Alle Schwachstellen-Alarme eines Rechners neu setzen."""
+    cfg = cfg if cfg is not None else await load_config(db)
+    from . import vulnfix
+    findings = alert_findings(cur.get("cve"), cur.get("config"), cur.get("fix") or {},
+                              vulnfix.platform_of(agent), cfg)
+    # Was noch besteht, aber (jetzt) automatisch behoben wird: Alarm still beenden,
+    # ohne „Behoben“-Meldung
+    present = set(alert_findings(cur.get("cve"), cur.get("config")))
+    present |= {f"vuln:cfg:{str(c.get('key'))[:60]}" for c in (cur.get("config") or {}).get("checks") or []}
+    await _apply_alerts(db, agent, findings, ("vuln:",), present)
+
+
+async def _apply_alerts(db: AsyncSession, agent: Agent, findings: Dict[str, tuple], prefixes: Tuple[str, ...],
+                        present: Optional[set] = None) -> None:
     for kind, (sev, text, extra) in findings.items():
         if kind.startswith(prefixes):
             await rmm.raise_alert(db, agent, kind, sev, text, detail=extra)
@@ -418,13 +483,13 @@ async def _apply_alerts(db: AsyncSession, agent: Agent, findings: Dict[str, tupl
         RmmAlert.agent_id == agent.id, RmmAlert.active.is_(True), RmmAlert.kind.like("vuln:%")))).scalars().all()
     for a in active:
         if a.kind.startswith(prefixes) and a.kind not in findings:
-            await rmm.resolve_alert(db, agent, a.kind)
+            await rmm.resolve_alert(db, agent, a.kind, quiet=a.kind in (present or set()))
 
 
 def _store(agent: Agent, **parts) -> dict:
     cur = dict(agent.vulns) if isinstance(agent.vulns, dict) else {}
     cur.update(parts)
-    cur["summary"] = summarize(cur.get("cve"), cur.get("config"))
+    cur["summary"] = summarize(cur.get("cve"), cur.get("config"), cur.get("fix"))
     agent.vulns = cur
     agent.vulns_at = datetime.utcnow()
     return cur
@@ -437,9 +502,10 @@ async def ingest_inventory(db: AsyncSession, agent: Agent) -> None:
     config = {"checks": failing_checks(specs), "passed": sum(1 for c in (specs.get("security") or {}).get("checks") or []
                                                             if isinstance(c, dict) and c.get("ok")),
               "eol": os_support(inv), "updates": security_updates(report),
-              "has_checks": bool((specs.get("security") or {}).get("checks"))}
+              "has_checks": bool((specs.get("security") or {}).get("checks")),
+              "at": rmm.iso(datetime.utcnow())}
     cur = _store(agent, config=config)
-    await _apply_alerts(db, agent, alert_findings(cur.get("cve"), config), ("vuln:eol", "vuln:cfg:"))
+    await apply_all_alerts(db, agent, cur)
 
 
 # ------------------------------------------------------------------------------
@@ -461,6 +527,14 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
         cfg["interval_hours"] = max(1, min(168, int(incoming["interval_hours"])))
     if isinstance(incoming.get("osv_url"), str) and incoming["osv_url"].startswith("https://"):
         cfg["osv_url"] = incoming["osv_url"].rstrip("/")
+    if "autofix" in incoming:
+        cfg["autofix"] = bool(incoming["autofix"])
+    if "autofix_skip" in incoming:
+        from . import vulnfix
+        cfg["autofix_skip"] = vulnfix.valid_skip(incoming["autofix_skip"])
+    for k in ("kev_grace_hours", "cve_grace_hours"):
+        if k in incoming:
+            cfg[k] = max(1, min(720, int(incoming[k])))
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row is None:
         db.add(Setting(key=SETTING_KEY, value=cfg, description="Schwachstellen-Abgleich (OSV)"))
@@ -550,7 +624,7 @@ async def scan_agent(db: AsyncSession, agent: Agent, client: httpx.AsyncClient, 
     if eco is None:
         cur = _store(agent, cve={"supported": False, "reason": kind, "items": [], "unfixed": 0,
                                  "scanned_at": rmm.iso(datetime.utcnow()), "sig": sig})
-        await _apply_alerts(db, agent, alert_findings(cur["cve"], cur.get("config")), ("vuln:kev", "vuln:critical"))
+        await apply_all_alerts(db, agent, cur, cfg)
         return cur["cve"]
     queries = queries_for(software, kind)
     keys = list(queries)
@@ -582,7 +656,7 @@ async def scan_agent(db: AsyncSession, agent: Agent, client: httpx.AsyncClient, 
            "scanned_at": rmm.iso(datetime.utcnow()), "sig": sig,
            "incomplete": len(details) < len(ids)}
     cur = _store(agent, cve=cve)
-    await _apply_alerts(db, agent, alert_findings(cve, cur.get("config")), ("vuln:kev", "vuln:critical"))
+    await apply_all_alerts(db, agent, cur, cfg)
     return cve
 
 
@@ -674,10 +748,25 @@ async def ensure_schema() -> None:
 # Für die Oberfläche
 # ------------------------------------------------------------------------------
 def public(agent: Agent) -> dict:
+    from . import vulnfix
     cur = agent.vulns if isinstance(agent.vulns, dict) else {}
     _, specs = _specs(agent)
-    return {"cve": cur.get("cve"), "config": cur.get("config"),
-            "checks": ((specs.get("security") or {}).get("checks") or []),
+    fix = cur.get("fix") or {}
+    states = fix.get("checks") or {}
+    checks = []
+    for c in ((specs.get("security") or {}).get("checks") or []):
+        if not isinstance(c, dict):
+            continue
+        st = states.get(str(c.get("key")))
+        if st is None and c.get("ok") is False:
+            mode, note, _ = vulnfix.plan(vulnfix.platform_of(agent), str(c.get("key")))
+            st = {"mode": mode, "status": "pending" if mode == "auto" else mode, "note": note}
+        checks.append({**c, "fix": st} if st else c)
+    cve = cur.get("cve")
+    if isinstance(cve, dict) and fix.get("cves"):
+        notes = fix["cves"]
+        cve = {**cve, "items": [{**i, "fix": notes.get(vulnfix.cve_key(i))} for i in cve.get("items") or []]}
+    return {"cve": cve, "config": cur.get("config"), "checks": checks, "fix": fix or None,
             "summary": cur.get("summary") or summarize(None, None),
             "updated_at": rmm.iso(agent.vulns_at), "severity_labels": SEVERITY_LABEL}
 
@@ -691,7 +780,9 @@ def fleet_row(agent: Agent) -> dict:
             "summary": cur.get("summary") or summarize(None, None),
             "supported": cve.get("supported"), "reason": cve.get("reason"),
             "scanned_at": cve.get("scanned_at"), "eol": cfg.get("eol"),
-            "checks": cfg.get("checks") or [], "updates": len(cfg.get("updates") or [])}
+            "checks": [{**c, "fix": ((cur.get("fix") or {}).get("checks") or {}).get(str(c.get("key")))}
+                       for c in cfg.get("checks") or []],
+            "updates": len(cfg.get("updates") or []), "offline_after_fix": (cur.get("fix") or {}).get("offline")}
 
 
 def by_cve(agents: Iterable[Agent]) -> List[dict]:

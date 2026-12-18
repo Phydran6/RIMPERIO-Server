@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.20.00.00
+# Version:     2026.12.17.19.23.11
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -72,7 +72,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
-from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns
+from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns, vulnfix
 
 # =============================================================================
 # Security-Headers Middleware
@@ -1276,6 +1276,8 @@ async def _start_background_tasks_now():
     # Schwachstellen: CVE-Abgleich der Pakete mit OSV (app/vulns.py).
     await vulns.ensure_schema()
     _spawn(vulns.loop())
+    # … und automatisch beheben, was ohne Menschen geht (app/vulnfix.py).
+    _spawn(vulnfix.loop())
     _spawn(snmpmon.loop())
     # Proxmox-Knoten im Wartungsfenster patchen (app/pvepatch.py).
     _spawn(pvepatch.loop())
