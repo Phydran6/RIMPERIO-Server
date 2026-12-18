@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.38.0 (2026-12-17) – Schwachstellen automatisch beheben
+## v0.38.0 (2026-12-18) – Schwachstellen automatisch beheben
 
 - **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –
   Windows: SMBv1, RDP ohne NLA, UAC, Gastkonto, Defender/Echtzeitschutz, veraltete Signaturen, Firewall,
