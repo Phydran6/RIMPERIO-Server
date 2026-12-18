@@ -2,12 +2,17 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.38.0 — VMware vCenter/ESXi
+## 0.39.0 — VMware vCenter/ESXi
 
 ### Added
 - **Hypervisoren** (`Hypervisors.vue`): *VMware verbinden* (Name, Adresse, Benutzer, Passwort, Weg direkt oder über Agent, Zertifikat prüfen, *Verbindung prüfen*), Liste der VMware-Anbindungen mit *Ändern*, *Zugang* (`SystemAccess` mit `kind="vmware"`) und *Entfernen*; Schwellen Lizenz-Vorwarnung und vCenter-Alarme.
 - **Detailseite** (`HypervisorDetail.vue`): Reiter Hosts/VMs/Datastores bei VMware; Host-Sensoren, Konfigurationshinweise, Hardware, Wartungsmodus; Cluster-Tabelle mit HA/DRS; VMs mit VMware Tools, IP, Betriebssystem, aktivem RAM, Konsolidierung; Datastores mit Überbuchung; neuer Reiter *Alarme & Lizenzen* (vCenter-Alarme, Lizenzen, Appliance-Zustand); Link zum vSphere Client.
 - `SystemAccess.vue`: VMware (ohne TOTP, „vorher an VMware prüfen“).
+## 0.38.0 — Schwachstellen automatisch beheben
+
+### Added
+- **Schwachstellen** (`RmmVulns.vue`): Kacheln *wird automatisch behoben*, *automatisch behoben (7 Tage)*, *braucht dich*; Spalte *Automatisch* je Rechner; Reiter *Automatische Behebung* (an/aus, je Prüfung, Fristen für aktiv ausgenutzte und kritische Lücken).
+- **Sicherheit am Rechner** (`SecurityPanel.vue`): Stand der Behebung je Prüfung (läuft, wird nachgeprüft, behoben, fehlgeschlagen, braucht dich) mit *Jetzt beheben* bzw. *Jetzt neu starten*; je Lücke der Stand des Updates; Hinweis, wenn der Rechner nach einer Behebung nicht zurückkam.
 
 ## 0.37.1 — Einladung für ein Gerät
 

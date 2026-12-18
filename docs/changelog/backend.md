@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.38.0 — VMware vCenter/ESXi
+## 0.39.0 — VMware vCenter/ESXi
 
 ### Added
 - `hvvmw.py`: eigener schlanker vSphere-Client (SOAP über httpx, kein pyVmomi) – direkt oder über `relay.transport` (Agent am Standort); PropertyCollector mit ContainerView (Hosts, VMs, Datastores, Cluster), `triggeredAlarmState`, `LicenseManager.licenses`, `QueryEvents` (Fehler/Warnungen, 24 h), `QueryPerf` (Echtzeit: Netz/Platte), Appliance-Zustand über REST (`/api` bzw. `/rest`); fehlende optionale Eigenschaften (`InvalidProperty`) → Abfrage ohne sie, Hinweis unter „Nicht lesbar“.
@@ -16,6 +16,19 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - `hypervisor._parse_time`: Bruchteile von Sekunden mit Zeitzonen-Versatz (`…1234567+01:00`) wurden samt Versatz als Ziffern gelesen.
+## 0.38.0 — Schwachstellen automatisch beheben
+
+### Added
+- `app/vulnfix.py`: Katalog `AUTO` (PowerShell-Behebungen für Windows, Neustart im Wartungsfenster für Windows und Linux) und `MANUAL` (mit Begründung), `plan()`, Ablauf je Rechner `process_agent()` (Auftrag → frische Inventur `software_inventory` → Nachprüfung; Fehlversuch → erneut nach 2 h, höchstens 3 in 7 Tagen; offline 45 min nach Behebung → `fix.offline`), `cve_plan()` (Stand des Updates aus `patch_items`, Eskalation nach `kev_grace_hours`/`cve_grace_hours` oder bei fehlgeschlagenem Update), Patch-Suche höchstens alle 6 h, `fix_now()`, Takt `loop()` (2 min).
+- `POST /api/rmm/agents/{uid}/vulns/fix` (Admin); `GET /api/rmm/vulns` mit `fix_status` und `autofix_catalog`.
+- `vuln_config`: `autofix`, `autofix_skip`, `kev_grace_hours`, `cve_grace_hours`.
+- App-Fähigkeit `rmm-vulns-autofix`.
+- Tests: `tests/test_vulnfix.py`.
+
+### Changed
+- `vulns.alert_findings(…, fix, platform, settings)`: mit eingeschalteter Behebung nur Alarme, die einen Menschen brauchen; neuer Alarm `vuln:fix:offline` (kritisch). `apply_all_alerts()` setzt alle `vuln:*` neu und beendet Alarme zu noch bestehenden, jetzt automatisch behandelten Befunden ohne Entwarnung.
+- `vulns.summarize`: `fixing`, `fixed`, `fix_failed`, `manual`, `escalated`, `offline_after_fix`, `needs_you`.
+- `vulns.public`/`fleet_row`: `fix` je Prüfung und je Lücke; `config.at` (Zeit der Bewertung).
 
 ## 0.37.1 — Keine Geräteübernahme über den Namen
 
