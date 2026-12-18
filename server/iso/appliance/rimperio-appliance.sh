@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.20.18.23
+# Version:      2026.12.18.12.00.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -314,6 +314,7 @@ apply_firewall() {
     ufw allow 22/tcp >/dev/null
     ufw allow 80/tcp >/dev/null
     ufw allow 443/tcp >/dev/null
+    ufw allow 8444/tcp >/dev/null   # Oberflaeche der FRITZ!Box (eigener Port)
     ufw allow 514/udp >/dev/null
     ufw allow 514/tcp >/dev/null
     # VRRP zwischen den Knoten (Netzmodus vip); im Netzmodus dns ungenutzt.

@@ -207,12 +207,13 @@ curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/instal
 | Compose-Projekt | `rimperio` | `rimperio-kunde1` |
 | HTTP / HTTPS | 80 / 443 | erster freier ab 8080 / 8443 |
 | Syslog | 514 | erster freier ab 1514 |
+| FRITZ!Box-Oberfläche | 8444 | erster freier ab 8444 |
 | PostgreSQL (nur lokal) | 5432 | erster freier ab 5433 |
 
 Ports lassen sich vorgeben: `--http-port`, `--https-port`, `--syslog-port`, `--db-port`.
 Im manuellen Modus fragt der Installer nach (Enter = Vorschlag). Alles landet in der
 `.env` der Instanz (`RIMPERIO_NAME`, `COMPOSE_PROJECT_NAME`, `RIMPERIO_INSTALL_DIR`,
-`HTTP_PORT`, `HTTPS_PORT`, `SYSLOG_PORT`, `DB_HOST_PORT`).
+`HTTP_PORT`, `HTTPS_PORT`, `SYSLOG_PORT`, `FRITZWEB_PORT`, `DB_HOST_PORT`).
 
 Aktualisieren und entfernen mit demselben Namen:
 

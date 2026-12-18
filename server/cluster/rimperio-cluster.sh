@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.18.12.00.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -2614,8 +2614,10 @@ EOF
 write_haproxy() {
     mkdir -p /etc/haproxy
     [ -f "$HAPROXY_CONF" ] && ! grep -q 'rimperio-cluster' "$HAPROXY_CONF" && cp -p "$HAPROXY_CONF" "$HAPROXY_CONF.rimperio-bak"
-    local mode balance peer_flag http_port https_port check_port local_ip peer_ip
+    local mode balance peer_flag http_port https_port check_port local_ip peer_ip fritzweb_port fritzweb
     mode="$(cget MODE)"; http_port="$(cget HTTP_PORT 80)"; https_port="$(cget HTTPS_PORT 443)"
+    # Oberflaeche der FRITZ!Box auf eigenem Port (eigene Herkunft im Browser)
+    fritzweb_port="$(env_get FRITZWEB_PORT 8444)"; fritzweb=""
     check_port="$(cget CHECK_PORT 8099)"; local_ip="$(cget LAN_IP)"; peer_ip="$(cget PEER_LAN_IP)"
     if [ "$mode" = "active-active" ]; then
         balance="balance source
@@ -2624,6 +2626,22 @@ write_haproxy() {
     else
         balance="balance first"
         peer_flag=" backup"
+    fi
+    if [[ "$fritzweb_port" =~ ^[0-9]+$ ]] && [ "$fritzweb_port" -gt 0 ]; then
+        fritzweb="
+frontend rimperio_fritzweb
+    bind $(cget VIP):$fritzweb_port
+    default_backend rimperio_fritzweb
+
+backend rimperio_fritzweb
+    $balance
+    option httpchk
+    http-check send meth GET uri /api/health ver HTTP/1.1 hdr Host rimperio-cluster
+    http-check expect status 200
+    default-server inter 2s fall 3 rise 2 on-marked-down shutdown-sessions send-proxy-v2 check port $check_port
+    server $(cget NODE_NAME) $local_ip:$fritzweb_port
+    server $(cget PEER_NAME) $peer_ip:$fritzweb_port$peer_flag
+"
     fi
     cat <<EOF | write_atomic "$HAPROXY_CONF" 644
 # RIMPERIO-Cluster - von rimperio-cluster geschrieben. Aendern: rimperio-cluster setup
@@ -2685,6 +2703,7 @@ backend rimperio_http_any
     default-server inter 2s fall 3 rise 2 on-marked-down shutdown-sessions send-proxy-v2 check port $check_port
     server $(cget NODE_NAME) $local_ip:$http_port
     server $(cget PEER_NAME) $peer_ip:$http_port$peer_flag
+$fritzweb
 EOF
     haproxy -c -f "$HAPROXY_CONF" >/dev/null 2>"$STATE_DIR/haproxy.err" \
         || die "HAProxy-Konfiguration ungueltig: $(tail -n3 "$STATE_DIR/haproxy.err")"

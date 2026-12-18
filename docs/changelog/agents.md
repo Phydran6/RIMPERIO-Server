@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.40.1 — Port der FRITZ!Box-Oberfläche
+
+### Changed
+- **`install.sh`:** neuer Wert `FRITZWEB_PORT` in der `.env` (erster freier ab 8444, auch bei Updates nachgetragen); bei aktiver ufw-Freigabe für HTTPS wird der Port mit freigegeben.
+- **`rimperio-cluster.sh`:** HAProxy nimmt `FRITZWEB_PORT` auf der VIP an und reicht ihn mit PROXY-Protokoll an die Knoten (`deploy/cluster.yml` veröffentlicht ihn auf `PUBLISH_IP`).
+- **Appliance:** ufw gibt 8444/tcp frei.
+
 ## 0.37.1 — Keine Geräteübernahme über den Namen
 
 ### Changed
