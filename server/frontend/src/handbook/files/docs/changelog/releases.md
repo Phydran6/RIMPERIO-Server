@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.39.0 (2026-12-18) – Einstellungen der Zusatzdienste bearbeiten
+
+- **Zusatzdienste anpassen, auch aus der App:** Für PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix und
+  guacd lässt sich die Compose-Einstellung jetzt bearbeiten: Umgebung, Ports, Volumes, Speichergrenzen, ein
+  anderer Image-Tag. Angezeigt werden die wirksame Einstellung (Passwörter verdeckt) und die eigene Anpassung.
+- **Update-fest:** Die Anpassungen stehen in `docker-compose.override.yml` im Installationsordner, nicht in den
+  Dateien des Quellcodes. Server-Updates lassen die Datei liegen; steht `COMPOSE_FILE` in der `.env`, wird sie
+  dort angehängt.
+- **Erst prüfen, dann anwenden:** `docker compose config` prüft jede Änderung, bevor sie geschrieben wird. Beim
+  Anwenden wird genau dieser eine Container neu erzeugt (im Hintergrund, wie ein Update). Läuft er danach nicht
+  oder meldet er sich als ungesund, kommt der alte Stand automatisch zurück. Vorige Stände liegen unter
+  `data/compose-overrides/`, jede Änderung steht im Systemtagebuch.
+- Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
+  (Backend, Oberfläche, Syslog) sind ausgenommen.
+- **App (0.23.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
 ## v0.38.0 (2026-12-18) – Schwachstellen automatisch beheben
 
 - **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –

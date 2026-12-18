@@ -59,6 +59,8 @@ CAPABILITIES = [
     "patch-install",     # sofort installieren
     "patch-installable", # freigegebene/automatische Updates je Rechner/Container installieren
     "docker-updates",    # Container-Updates wie Watchtower
+    "container-config",  # ab 0.39.0: Compose-Anpassung der Zusatzdienste: GET/PUT
+                         # /api/app/server/containers/{component}/config, POST .../config/check
     "snmp-status",       # SNMP-Geraete und Probleme
     "cursor-paging",     # before_id / since_id statt Seitenzahlen
     "parsed-logs",       # Zusammenfassung und Abzeichen pro Zeile
@@ -1031,8 +1033,13 @@ class AppContainerUpdateIn(BaseModel):
     backup: bool = True
 
 
+class AppContainerConfigIn(BaseModel):
+    content: str = Field("", max_length=64 * 1024, description="Abschnitt fuer docker-compose.override.yml")
+    apply: bool = True
+
+
 def _app_container(item: dict) -> dict:
-    from .. import containers
+    from .. import container_config, containers
     upd = item.get("update") or {}
     ver = item.get("version") or {}
     return {
@@ -1053,6 +1060,7 @@ def _app_container(item: dict) -> dict:
         "published_at": ver.get("published_at") or "",
         "notes": ver.get("notes") or "",
         "job": containers.job(item["component"]),
+        "can_configure": item["component"] in container_config.EDITABLE,
     }
 
 
@@ -1095,6 +1103,29 @@ async def app_container_update(component: str, data: AppContainerUpdateIn, reque
     return await begin_update(
         component, BackupDecision(create=bool(data.backup), note=f"Vor Update von {component} aus der App"),
         actor=admin.username, source_ip=client_ip(request), via=" (App)")
+
+
+@router.get("/server/containers/{component}/config")
+async def app_container_config(component: str, _=Depends(get_current_admin)):
+    """Compose-Anpassung (docker-compose.override.yml) und wirksame Einstellung eines Dienstes."""
+    from .containers import read_config
+    return await read_config(component)
+
+
+@router.post("/server/containers/{component}/config/check")
+async def app_container_config_check(component: str, data: AppContainerConfigIn, _=Depends(get_current_admin)):
+    from .containers import check_config
+    return await check_config(component, data.content)
+
+
+@router.put("/server/containers/{component}/config")
+async def app_container_config_save(component: str, data: AppContainerConfigIn, request: Request,
+                                    admin=Depends(get_current_admin)):
+    """Speichern und auf Wunsch anwenden - als Auftrag wie das Update (siehe /jobs)."""
+    from ..limiter import client_ip
+    from .containers import save_config
+    return await save_config(component, data.content, data.apply, actor=admin.username,
+                             source_ip=client_ip(request), via=" (App)")
 
 
 @router.get("/server/containers/jobs")
