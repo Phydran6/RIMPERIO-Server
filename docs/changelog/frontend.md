@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.39.0 — VMware vCenter/ESXi
+## 0.40.0 — VMware vCenter/ESXi
 
 ### Added
 - **Hypervisoren** (`Hypervisors.vue`): *VMware verbinden* (Name, Adresse, Benutzer, Passwort, Weg direkt oder über Agent, Zertifikat prüfen, *Verbindung prüfen*), Liste der VMware-Anbindungen mit *Ändern*, *Zugang* (`SystemAccess` mit `kind="vmware"`) und *Entfernen*; Schwellen Lizenz-Vorwarnung und vCenter-Alarme.

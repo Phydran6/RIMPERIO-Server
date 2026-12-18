@@ -22,7 +22,7 @@ zuordnen** (``cipher_id``; RIMPERIO liest ihn dann bei jedem Gebrauch, samt
 TOTP) oder Benutzer, Passwort, TOTP-Schluessel direkt setzen. Bei einer
 FRITZ!Box prueft RIMPERIO die Anmeldung vorher an der Box, bei Proxmox am
 Host (Benutzer mit "!" = API-Token, sonst benutzer@realm + Passwort), bei
-VMware am vCenter/ESXi (``vmware``, ab 0.39.0).
+VMware am vCenter/ESXi (``vmware``, ab 0.40.0).
 
 ``GET /api/vault/systems/{art}/{id}/suggest`` schlaegt den passenden
 Vaultwarden-Eintrag vor (Adresse, Name, bei der FRITZ!Box mit TOTP) - die

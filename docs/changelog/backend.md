@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.39.0 — VMware vCenter/ESXi
+## 0.40.0 — VMware vCenter/ESXi
 
 ### Added
 - `hvvmw.py`: eigener schlanker vSphere-Client (SOAP über httpx, kein pyVmomi) – direkt oder über `relay.transport` (Agent am Standort); PropertyCollector mit ContainerView (Hosts, VMs, Datastores, Cluster), `triggeredAlarmState`, `LicenseManager.licenses`, `QueryEvents` (Fehler/Warnungen, 24 h), `QueryPerf` (Echtzeit: Netz/Platte), Appliance-Zustand über REST (`/api` bzw. `/rest`); fehlende optionale Eigenschaften (`InvalidProperty`) → Abfrage ohne sie, Hinweis unter „Nicht lesbar“.
@@ -16,6 +16,17 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - `hypervisor._parse_time`: Bruchteile von Sekunden mit Zeitzonen-Versatz (`…1234567+01:00`) wurden samt Versatz als Ziffern gelesen.
+## 0.39.0 — Compose-Einstellungen der Zusatzdienste
+
+### Added
+- `app/container_config.py`: Abschnitt `services.<dienst>` in `docker-compose.override.yml` (Installationsordner, gitignored) lesen, prüfen (`docker compose config --quiet` mit Prüfdatei unter `data/`), speichern (voriger Stand nach `data/compose-overrides/`, höchstens 20) und anwenden (`up -d --no-deps`, danach Zustand/Health; sonst alter Stand zurück und erneut `up`). YAML mit `!override`/`!reset` bleibt erhalten; `container_name`, `profiles` und `de.rimperio.*`-Labels gesperrt; nur `EDITABLE` (fremde Dienste). `COMPOSE_FILE` in der `.env` bekommt die Datei angehängt bzw. wieder gestrichen.
+- API: `GET`/`PUT /api/containers/{component}/config`, `POST …/config/check`; für die App `GET`/`PUT /api/app/server/containers/{component}/config`, `POST …/config/check`; `can_configure` je Eintrag, App-Fähigkeit `container-config`.
+- Systemtagebuch: `container.config.saved`, `container.config.applied`, `container.config.failed`.
+- Tests: `tests/test_container_config.py`.
+
+### Changed
+- `containers.start_job`: gemeinsamer Hintergrundauftrag für Update (`kind="update"`) und Einstellungen (`kind="config"`), höchstens einer je Container.
+- `requirements.txt`: `PyYAML` ausdrücklich (kam bisher nur über `uvicorn[standard]`).
 ## 0.38.0 — Schwachstellen automatisch beheben
 
 ### Added

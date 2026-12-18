@@ -30,6 +30,9 @@ webauthn==2.8.0
 tzdata==2025.3
 # Proxmox-Konsolen (app/pveterm.py): WebSocket-Client zu termproxy/vncwebsocket
 websockets>=17.4,<18
+# Compose-Anpassungen der Zusatzdienste lesen und schreiben (app/container_config.py);
+# kommt ohnehin mit uvicorn[standard], hier ausdruecklich, weil es direkt benutzt wird
+PyYAML>=6.0.1,<7
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort

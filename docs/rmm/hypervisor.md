@@ -3,7 +3,7 @@
 Alle Hypervisoren an einer Stelle: Knoten, jede VM und jeder Container, Speicher,
 Replikation, Sicherungen und Hochverfügbarkeit – mit Alarmen und Verlauf. In der
 Oberfläche unter **Überwachung → Hypervisoren**, in der App ab Server 0.36.0 über die
-Fähigkeit `hypervisors` (VMware ab Server 0.39.0: `hypervisors-vmware`).
+Fähigkeit `hypervisors` (VMware ab Server 0.40.0: `hypervisors-vmware`).
 
 ← [Fernwartung](README.md) · [Proxmox & Patchen](patching.md#proxmox-sicherung-vorher-aufräumen-danach) · [RAID & Quittieren](raid.md)
 

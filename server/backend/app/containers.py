@@ -768,20 +768,40 @@ def start_update(component: str, *, actor: str,
     `prepare` laeuft zuerst (die Sicherung); wirft es, wird nichts angefasst.
     `on_finish` bekommt den fertigen Auftrag (Tagebuch, Meldung).
     """
+    return start_job(
+        component, kind="update", actor=actor,
+        step="pull",
+        message=("Neues Image wird geholt – bei großen Images (Open WebUI) "
+                 "kann das einige Minuten dauern …"),
+        work=lambda: pull_and_recreate(component),
+        prepare=prepare, on_finish=on_finish)
+
+
+def start_job(component: str, *, kind: str, actor: str, step: str, message: str,
+              work: Callable[[], Awaitable[dict]],
+              prepare: Optional[Callable[[], Awaitable[dict]]] = None,
+              on_finish: Optional[Callable[[dict], Awaitable[Any]]] = None) -> dict:
+    """Ein Auftrag je Container im Hintergrund: Update (`kind="update"`) oder
+    geaenderte Einstellungen anwenden (`kind="config"`, app/container_config.py).
+
+    Je Container laeuft hoechstens einer - ein Update mitten in eine
+    Konfigurationsaenderung hinein (oder umgekehrt) gaebe einen Stand, den
+    hinterher niemand mehr erklaeren kann.
+    """
     if component not in SERVICE_BY_COMPONENT:
         raise ValueError(f"Unbekannter Container '{component}'.")
     current = _jobs.get(component)
     if current and current["status"] == "running":
-        raise ValueError(f"Für '{component}' läuft schon ein Update (seit "
+        what = "Update" if current.get("kind", "update") == "update" else "Änderung"
+        raise ValueError(f"Für '{component}' läuft schon ein {what} (seit "
                          f"{time.strftime('%H:%M', time.localtime(current['started_at']))}).")
 
     state = {
         "component": component,
+        "kind": kind,
         "status": "running",
-        "step": "backup" if prepare else "pull",
-        "message": ("Sicherung wird angelegt …" if prepare
-                    else "Neues Image wird geholt – bei großen Images (Open WebUI) "
-                         "kann das einige Minuten dauern …"),
+        "step": "backup" if prepare else step,
+        "message": "Sicherung wird angelegt …" if prepare else message,
         "started_at": time.time(),
         "finished_at": None,
         "actor": actor,
@@ -794,10 +814,9 @@ def start_update(component: str, *, actor: str,
         try:
             if prepare:
                 state["pre_backup"] = await prepare()
-                state["step"] = "pull"
-                state["message"] = ("Neues Image wird geholt – bei großen Images (Open WebUI) "
-                                    "kann das einige Minuten dauern …")
-            result = await pull_and_recreate(component)
+                state["step"] = step
+                state["message"] = message
+            result = await work()
             state.update(status="done", step="done", message=result["message"],
                          output=result.get("output", ""))
         except Exception as exc:                                    # Auftrag darf nie haengen bleiben
@@ -810,7 +829,8 @@ def start_update(component: str, *, actor: str,
                 try:
                     await on_finish(dict(state))
                 except Exception as exc:                            # defensiv
-                    logger.warning("Nacharbeit zum Update von %s fehlgeschlagen: %s", component, exc)
+                    logger.warning("Nacharbeit zum Auftrag (%s) für %s fehlgeschlagen: %s",
+                                   kind, component, exc)
 
     task = asyncio.get_running_loop().create_task(run())
     _tasks.add(task)

@@ -14,6 +14,9 @@ Zwei Dinge sind bewusst getrennt:
 
 * **Pruefen** (``/check``) fragt nur die Registry und veraendert nichts. Das
   darf und soll oft passieren.
+* **Einstellungen** (``/{component}/config``) lesen und aendern die
+  Compose-Anpassung eines fremden Dienstes (app/container_config.py). Anwenden
+  laeuft wie ein Update als Auftrag und nimmt sich bei Fehlschlag selbst zurueck.
 * **Einspielen** (``/{component}/update``) holt ein Image und erzeugt genau
   einen Container neu. Das passiert nur auf Klick, verlangt vorher eine
   Antwort auf die Sicherungsfrage und landet im Systemtagebuch. Es laeuft als
@@ -31,7 +34,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import containers, journal
+from .. import container_config, containers, journal
 from ..auth import get_current_admin
 from ..database import async_session, get_db
 from ..events import STACK_CHANGED, bus
@@ -47,6 +50,12 @@ class UpdateRequest(BaseModel):
     """Ein Image holen und den Container damit neu erzeugen."""
     confirm: str = Field(..., description="Muss der Name des Containers sein")
     backup: Optional[BackupDecision] = None
+
+
+class ConfigRequest(BaseModel):
+    """Neuer Abschnitt fuer docker-compose.override.yml (leer = Anpassung entfernen)."""
+    content: str = Field("", max_length=container_config.MAX_BYTES)
+    apply: bool = Field(True, description="Container gleich mit der neuen Einstellung neu erzeugen")
 
 
 class LifecycleRequest(BaseModel):
@@ -157,6 +166,98 @@ async def begin_update(component: str, backup: Optional[BackupDecision], *,
         return containers.start_update(component, actor=actor, prepare=prepare, on_finish=finish)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _config_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, container_config.ConfigError):
+        return HTTPException(status_code=422, detail=str(exc))
+    return HTTPException(status_code=409, detail=str(exc))
+
+
+async def read_config(component: str) -> dict:
+    """Gemeinsam fuer Oberflaeche und App (/api/app/server/containers/{component}/config)."""
+    try:
+        return await container_config.read(component)
+    except (ValueError, RuntimeError) as exc:
+        raise _config_error(exc) from exc
+
+
+async def check_config(component: str, content: str) -> dict:
+    try:
+        _, section = await container_config.check(component, content)
+    except (ValueError, RuntimeError) as exc:
+        raise _config_error(exc) from exc
+    return {"ok": True, "customized": bool(section),
+            "message": "Compose akzeptiert die Einstellung." if section
+            else "Ohne Anpassung gilt die Grundeinstellung."}
+
+
+async def save_config(component: str, content: str, apply: bool, *, actor: str,
+                      source_ip: str, via: str = "") -> dict:
+    """Pruefen, alten Stand sichern, schreiben - und auf Wunsch anwenden (Auftrag)."""
+    try:
+        result = await container_config.save(component, content)
+    except (ValueError, RuntimeError) as exc:
+        raise _config_error(exc) from exc
+
+    if result["changed"]:
+        journal.fire(
+            category="container", event="container.config.saved", level="warning",
+            message=(f"Einstellungen von '{component}' geändert{via}." if result["customized"]
+                     else f"Anpassungen von '{component}' entfernt{via}."),
+            actor=actor, source_ip=source_ip, target=component,
+            detail={"file": container_config.OVERRIDE_NAME, "backup": result["backup"]})
+
+    job = None
+    if apply:
+        previous = result["previous"]
+
+        async def finish(state: dict) -> None:
+            ok = state["status"] == "done"
+            journal.fire(
+                category="container", event="container.config.applied" if ok else "container.config.failed",
+                level="warning" if ok else "error", ok=ok, actor=actor, source_ip=source_ip,
+                target=component, message=(f"'{component}' mit geänderten Einstellungen neu erzeugt{via}."
+                                           if ok else f"Einstellungen von '{component}' nicht angewendet{via}: "
+                                           f"{state['message'][:500]}"))
+            bus.publish(STACK_CHANGED, {"component": component, "action": "configured"}, sticky=False)
+
+        try:
+            job = containers.start_job(
+                component, kind="config", actor=actor, step="apply",
+                message="Container wird mit der neuen Einstellung neu erzeugt …",
+                work=lambda: container_config.apply(component, previous), on_finish=finish)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if not result["changed"]:
+        message = "Keine Änderung." + (" Container wird trotzdem neu erzeugt." if apply else "")
+    elif apply:
+        message = "Gespeichert – der Container wird jetzt neu erzeugt."
+    else:
+        message = "Gespeichert. Wirksam, sobald der Container neu erzeugt wird."
+    return {"component": component, "saved": result["changed"], "customized": result["customized"],
+            "backup": result["backup"], "job": job, "message": message}
+
+
+@router.get("/{component}/config")
+async def get_config(component: str, _=Depends(get_current_admin)):
+    """Compose-Anpassung eines fremden Dienstes und die wirksame Einstellung."""
+    return await read_config(component)
+
+
+@router.post("/{component}/config/check")
+async def post_config_check(component: str, data: ConfigRequest, _=Depends(get_current_admin)):
+    """Nur pruefen (docker compose config), nichts schreiben."""
+    return await check_config(component, data.content)
+
+
+@router.put("/{component}/config")
+async def put_config(component: str, data: ConfigRequest, request: Request,
+                     admin=Depends(get_current_admin)):
+    """Anpassung speichern und auf Wunsch anwenden (Fortschritt ueber ``/jobs``)."""
+    return await save_config(component, data.content, data.apply, actor=admin.username,
+                             source_ip=real_client_ip(request))
 
 
 @router.get("/jobs")

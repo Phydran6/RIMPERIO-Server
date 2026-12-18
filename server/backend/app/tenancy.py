@@ -413,7 +413,7 @@ def install() -> None:
     # Proxmox-Hosts bzw. Rechners, der Verlauf haengt am Stand.
     _strict.append(m.HvState)
     _via_parent.append((m.HvSample, "state_id", m.HvState))
-    # VMware vCenter/ESXi (seit 0.39.0): gehoert einem Mandanten wie ein Proxmox-Host.
+    # VMware vCenter/ESXi (seit 0.40.0): gehoert einem Mandanten wie ein Proxmox-Host.
     _strict.append(m.VmwHost)
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
