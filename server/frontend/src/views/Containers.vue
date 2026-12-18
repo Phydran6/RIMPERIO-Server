@@ -19,6 +19,11 @@
      samt "Was ist neu?". Das Update laeuft als Auftrag im Hintergrund
      (Sicherung, Image holen, neu erzeugen); die Seite zeigt den Fortschritt
      und darf zwischendurch geschlossen werden.
+
+     "Einstellungen" (nur fremde Dienste) bearbeitet die eigene Compose-Anpassung
+     in docker-compose.override.yml: pruefen, speichern, anwenden. Anwenden ist
+     ebenfalls ein Auftrag und nimmt sich bei Fehlschlag selbst zurueck
+     (backend/app/container_config.py).
      ============================================================================== -->
 
 <template>
@@ -205,6 +210,15 @@
                 <AppIcon name="logs" :size="14" />
                 Protokoll
               </button>
+              <button
+                v-if="item.can_configure"
+                class="btn btn-ghost btn-sm"
+                :disabled="jobOf(item)?.status === 'running'"
+                @click="openConfig(item)"
+              >
+                <AppIcon name="settings" :size="14" />
+                Einstellungen
+              </button>
             </div>
           </div>
         </div>
@@ -237,6 +251,74 @@
         </div>
         <div class="card-body">
           <pre class="console">{{ logView.lines.join('\n') || 'Keine Ausgabe.' }}</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compose-Einstellungen eines fremden Dienstes -->
+    <div v-if="cfg" class="modal-backdrop" @click.self="closeConfig">
+      <div class="modal cfg-modal">
+        <div class="card-header flex items-center justify-between">
+          <p class="card-title">Einstellungen: {{ cfg.name }}</p>
+          <button class="btn-icon" aria-label="Schließen" @click="closeConfig"><AppIcon name="close" :size="18" /></button>
+        </div>
+        <div class="card-body space-y-3">
+          <p v-if="cfg.loading" class="text-sm" style="color: var(--color-text-muted)">Lese die Einstellungen …</p>
+          <template v-else-if="cfg.data">
+            <p class="text-sm" style="color: var(--color-text-secondary)">
+              Was hier steht, legt der Server in <code>{{ cfg.data.file }}</code> über die Grundeinstellung
+              von „{{ cfg.data.service }}“. Server-Updates lassen die Datei unangetastet.
+            </p>
+            <div class="flex gap-2">
+              <button class="btn btn-sm" :class="cfg.tab === 'edit' ? 'btn-primary' : 'btn-secondary'" @click="cfg.tab = 'edit'">
+                Anpassung{{ cfg.data.customized ? '' : ' (keine)' }}<span v-if="cfgDirty" class="cfg-dirty">●</span>
+              </button>
+              <button class="btn btn-sm" :class="cfg.tab === 'effective' ? 'btn-primary' : 'btn-secondary'" @click="cfg.tab = 'effective'">
+                Wirksam
+              </button>
+            </div>
+
+            <template v-if="cfg.tab === 'effective'">
+              <pre class="console">{{ cfg.data.effective || cfg.data.effective_error || 'Keine Angabe.' }}</pre>
+              <p class="hint">Grundeinstellung und Anpassung zusammen, Passwörter verdeckt. Werte wie ${DB_PASSWORD} kommen aus der .env.</p>
+            </template>
+            <template v-else>
+              <textarea
+                v-model="cfg.text"
+                class="cfg-text"
+                spellcheck="false"
+                wrap="off"
+                :disabled="cfg.busy"
+                @keydown.tab.prevent="cfgTab"
+              />
+              <div v-if="cfg.result" class="rounded p-3 text-sm"
+                :style="{ backgroundColor: cfg.result.ok ? 'var(--success-soft)' : 'var(--danger-soft)' }">
+                <p class="whitespace-pre-wrap break-words"
+                  :style="{ color: cfg.result.ok ? 'var(--color-success)' : 'var(--color-danger)' }">{{ cfg.result.message }}</p>
+              </div>
+              <ul class="text-xs space-y-1" style="color: var(--color-text-muted)">
+                <li v-for="hint in cfg.data.hints || []" :key="hint">{{ hint }}</li>
+              </ul>
+              <div class="flex flex-wrap items-center gap-2">
+                <button class="btn btn-secondary btn-sm" :disabled="cfg.busy" @click="checkConfig">Prüfen</button>
+                <button
+                  v-if="cfg.data.customized"
+                  class="btn btn-ghost btn-sm"
+                  style="color: var(--color-danger)"
+                  :disabled="cfg.busy"
+                  @click="saveConfig(true, '')"
+                >
+                  Anpassungen entfernen
+                </button>
+                <span class="flex-1" />
+                <button class="btn btn-secondary btn-sm" :disabled="cfg.busy" @click="saveConfig(false)">Nur speichern</button>
+                <button class="btn btn-primary btn-sm" :disabled="cfg.busy" @click="saveConfig(true)">
+                  {{ cfg.busy ? 'Läuft …' : 'Speichern und anwenden' }}
+                </button>
+              </div>
+            </template>
+          </template>
+          <p v-else-if="cfg.error" class="text-sm" style="color: var(--color-danger)">{{ cfg.error }}</p>
         </div>
       </div>
     </div>
@@ -308,8 +390,13 @@ function jobOf(item) {
 }
 
 function jobTitle(job) {
-  if (job.status === 'running') return job.step === 'backup' ? 'Sicherung läuft…' : 'Update läuft…'
-  return job.status === 'done' ? 'Update fertig' : 'Update fehlgeschlagen'
+  const config = job.kind === 'config'
+  if (job.status === 'running') {
+    if (job.step === 'backup') return 'Sicherung läuft…'
+    return config ? 'Einstellung wird angewendet…' : 'Update läuft…'
+  }
+  if (job.status === 'done') return config ? 'Einstellung übernommen' : 'Update fertig'
+  return config ? 'Einstellung nicht übernommen' : 'Update fehlgeschlagen'
 }
 
 function jobColor(job) {
@@ -435,6 +522,87 @@ async function showLogs(item) {
   }
 }
 
+// --- Compose-Einstellungen ----------------------------------------------------
+const cfg = ref(null)
+const cfgDirty = computed(() => !!cfg.value?.data && cfg.value.text !== cfg.value.loaded)
+
+async function openConfig(item) {
+  cfg.value = { component: item.component, name: item.name, critical: item.critical, loading: true,
+    data: null, error: '', text: '', loaded: '', tab: 'edit', busy: false, result: null }
+  try {
+    const data = await auth.api(`/api/containers/${encodeURIComponent(item.component)}/config`)
+    // Ohne Anpassung steht die Vorlage (nur Kommentare) im Feld - leer
+    // gespeichert bleibt es bei der Grundeinstellung.
+    const text = data.content || data.template || ''
+    Object.assign(cfg.value, { data, text, loaded: text, loading: false })
+  } catch (e) {
+    Object.assign(cfg.value, { error: e.message, loading: false })
+  }
+}
+
+function closeConfig() {
+  if (cfg.value?.busy) return
+  if (cfgDirty.value && !confirm('Ungespeicherte Änderungen verwerfen?')) return
+  cfg.value = null
+}
+
+function cfgTab(event) {
+  const area = event.target
+  const { selectionStart: start, selectionEnd: end } = area
+  cfg.value.text = cfg.value.text.slice(0, start) + '  ' + cfg.value.text.slice(end)
+  requestAnimationFrame(() => { area.selectionStart = area.selectionEnd = start + 2 })
+}
+
+async function checkConfig() {
+  const c = cfg.value
+  c.busy = true
+  c.result = null
+  try {
+    const r = await auth.api(`/api/containers/${encodeURIComponent(c.component)}/config/check`, {
+      method: 'POST', body: { content: c.text },
+    })
+    c.result = { ok: true, message: r.message }
+  } catch (e) {
+    c.result = { ok: false, message: e.message }
+  } finally {
+    c.busy = false
+  }
+}
+
+async function saveConfig(apply, content) {
+  const c = cfg.value
+  const reset = content !== undefined
+  if (apply) {
+    const text = [
+      reset ? `${c.name} läuft danach wieder mit der Grundeinstellung.`
+        : `${c.name} wird mit der neuen Einstellung neu erzeugt.`,
+      'Läuft der Dienst danach nicht sauber, holt der Server den alten Stand selbst zurück.',
+      c.critical ? 'Gehört zum Kern – RIMPERIO ist dabei kurz nicht erreichbar.' : '',
+    ].filter(Boolean).join('\n\n')
+    if (!confirm(text)) return
+  }
+  c.busy = true
+  c.result = null
+  try {
+    const r = await auth.api(`/api/containers/${encodeURIComponent(c.component)}/config`, {
+      method: 'PUT', body: { content: reset ? content : c.text, apply },
+    })
+    if (r.job) {
+      setJobs([r.job, ...jobList.value.filter((j) => j.component !== c.component)])
+      cfg.value = null
+      return
+    }
+    c.result = { ok: true, message: r.message }
+    const data = await auth.api(`/api/containers/${encodeURIComponent(c.component)}/config`)
+    const text = data.content || data.template || ''
+    Object.assign(c, { data, text, loaded: text })
+  } catch (e) {
+    c.result = { ok: false, message: e.message }
+  } finally {
+    if (cfg.value) cfg.value.busy = false
+  }
+}
+
 async function prune() {
   pruning.value = true
   pruneMessage.value = ''
@@ -473,6 +641,32 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.cfg-modal {
+  width: min(960px, 96vw);
+  max-width: 96vw;
+}
+
+.cfg-text {
+  width: 100%;
+  height: 45vh;
+  min-height: 16rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text-primary);
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre;
+  overflow: auto;
+  resize: vertical;
+  tab-size: 2;
+}
+
+.cfg-dirty {
+  color: var(--color-warning);
+  margin-left: 0.3rem;
+}
+
 .notes {
   max-height: 16rem;
   margin-top: 0.25rem;

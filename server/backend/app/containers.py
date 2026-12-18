@@ -69,6 +69,8 @@ logger = logging.getLogger("rimperio.containers")
 # Wie lange das Ergebnis einer Registry-Abfrage gilt. Registries moegen es
 # nicht, im Minutentakt gefragt zu werden - und die Antwort aendert sich selten.
 _CHECK_TTL = 3600.0
+# Nur die Antwort der Registry (Abdruck des Tags) - der lokale Stand wird
+# bei jeder Pruefung frisch gelesen.
 _check_cache: Dict[str, Tuple[float, dict]] = {}
 
 # Zuordnung fuer Container ohne Labels (Installationen vor dieser Fassung).
@@ -107,9 +109,17 @@ SERVICE_BY_COMPONENT: Dict[str, str] = {
     "openwebui": "openwebui", "guacd": "guacd",
 }
 
+# Deren Compose-Einstellungen lassen sich ueber app/container_config.py anpassen:
+# nur fremde Dienste, nie die aus dem Quellcode gebauten.
+CONFIGURABLE = ("postgres", "caddy", "n8n", "portainer", "postfix", "openwebui", "guacd")
+
 # Diese Dienste liegen hinter einem Compose-Profil - ohne `--profile` tut sich
 # nichts.
 PROFILED = {"portainer", "postfix", "n8n", "openwebui", "tugtainer", "watchtower"}
+
+# Offizielle Images, die ihre Version in einer Umgebungsvariable tragen - das
+# OCI-Label fehlt dort, und ohne das stuende "Version unbekannt" da.
+ENV_VERSIONS: Dict[str, str] = {"postgres": "PG_VERSION", "caddy": "CADDY_VERSION"}
 
 # Wo der Dienst selbst sagt, welche Version laeuft (im Netz des Stacks).
 # Das Image-Label hilft bei mitlaufenden Tags wie Open WebUI ":main" nicht -
@@ -230,6 +240,7 @@ async def inventory(include_foreign: bool = True) -> dict:
             "critical": labels.get("de.rimperio.critical") == "true",
             "stack": labels.get("de.rimperio.stack") or ("core" if is_ours else ""),
             "version_label": _version_from_label(labels),
+            "can_configure": kind["origin"] == "upstream" and kind["component"] in CONFIGURABLE,
             "source_repo": _source_repo(row.get("Image") or "", labels, kind["component"]),
             # Wird erst durch check_updates() gefuellt.
             "update": None,
@@ -341,13 +352,13 @@ _ACCEPT = ", ".join([
 ])
 
 
-async def remote_digest(image: str) -> Tuple[str, str]:
-    """Welchen Abdruck fuehrt die Registry fuer diesen Tag? Gibt (Digest, Fehler)."""
+async def _manifest_request(image: str, method: str) -> Tuple[Optional[httpx.Response], str]:
+    """HEAD oder GET auf das Manifest eines Tags. Gibt (Antwort, Fehler)."""
     parsed = parse_image(image)
     if not parsed:
-        return "", "Das Image ist auf einen festen Abdruck genagelt — da ändert sich nichts."
+        return None, "Das Image ist auf einen festen Abdruck genagelt — da ändert sich nichts."
     if parsed["registry"] in ("localhost", "localhost:5000") or parsed["reference"].endswith(":local"):
-        return "", "Selbst gebautes Image — es gibt keine Registry, die man fragen könnte."
+        return None, "Selbst gebautes Image — es gibt keine Registry, die man fragen könnte."
 
     url = (f"https://{parsed['registry']}/v2/{parsed['repository']}"
            f"/manifests/{parsed['tag']}")
@@ -358,7 +369,7 @@ async def remote_digest(image: str) -> Tuple[str, str]:
             if token:
                 headers["Authorization"] = f"Bearer {token}"
 
-            response = await client.head(url, headers=headers)
+            response = await client.request(method, url, headers=headers)
             if response.status_code == 401 and not token:
                 # Registry verlangt doch einen Token und sagt im Kopf, woher.
                 challenge = response.headers.get("www-authenticate", "")
@@ -374,46 +385,98 @@ async def remote_digest(image: str) -> Tuple[str, str]:
                         token = (token_response.json().get("token")
                                  or token_response.json().get("access_token") or "")
                         headers["Authorization"] = f"Bearer {token}"
-                        response = await client.head(url, headers=headers)
+                        response = await client.request(method, url, headers=headers)
 
             if response.status_code == 404:
-                return "", f"Die Registry kennt '{parsed['reference']}' nicht."
+                return None, f"Die Registry kennt '{parsed['reference']}' nicht."
             if response.status_code >= 400:
-                return "", (f"Die Registry hat mit HTTP {response.status_code} geantwortet "
-                            f"(evtl. ein privates Image, dafür braucht es eine Anmeldung).")
-
-            digest = response.headers.get("docker-content-digest", "")
-            if not digest:
+                return None, (f"Die Registry hat mit HTTP {response.status_code} geantwortet "
+                              f"(evtl. ein privates Image, dafür braucht es eine Anmeldung).")
+            if method == "HEAD" and not response.headers.get("docker-content-digest"):
                 # Manche Registries liefern den Abdruck nur bei GET mit.
                 response = await client.get(url, headers=headers)
-                digest = response.headers.get("docker-content-digest", "")
-            return digest, "" if digest else "Die Registry nennt keinen Abdruck."
+            return response, ""
     except httpx.HTTPError as exc:
-        return "", f"Registry nicht erreichbar: {exc}"
+        return None, f"Registry nicht erreichbar: {exc}"
     except Exception as exc:                                        # defensiv
-        return "", f"Prüfung fehlgeschlagen: {exc}"
+        return None, f"Prüfung fehlgeschlagen: {exc}"
+
+
+async def remote_digest(image: str) -> Tuple[str, str]:
+    """Welchen Abdruck fuehrt die Registry fuer diesen Tag? Gibt (Digest, Fehler)."""
+    response, error = await _manifest_request(image, "HEAD")
+    if response is None:
+        return "", error
+    digest = response.headers.get("docker-content-digest", "")
+    return digest, "" if digest else "Die Registry nennt keinen Abdruck."
+
+
+async def remote_platform_digests(image: str) -> List[str]:
+    """Die Abdruecke der einzelnen Plattform-Manifeste im Index des Tags.
+
+    Lokal steht je nach Docker-Version, Spiegel-Registry oder Art des Holens
+    mal der Abdruck des Index, mal der des Manifests fuer diese Plattform.
+    Beides ist derselbe, aktuelle Stand.
+    """
+    response, _ = await _manifest_request(image, "GET")
+    if response is None:
+        return []
+    try:
+        data = response.json()
+    except ValueError:
+        return []
+    return [str(m.get("digest")) for m in (data.get("manifests") or [])
+            if isinstance(m, dict) and m.get("digest")]
 
 
 async def local_digests(image: str) -> List[str]:
-    """Welche Abdruecke traegt das lokal vorhandene Image?"""
+    """Welche Abdruecke traegt das lokal vorhandene Image?
+
+    RepoDigests (Abdruck, unter dem es geholt wurde) und - beim containerd-
+    Image-Speicher - den Abdruck, unter dem Docker es fuehrt (Descriptor).
+    """
     result = await hostexec.run_host(
-        ["docker", "image", "inspect", image, "--format", "{{json .RepoDigests}}"],
+        ["docker", "image", "inspect", image, "--format",
+         "{{json .RepoDigests}}\t{{if .Descriptor}}{{.Descriptor.Digest}}{{end}}"],
         timeout=20.0)
     if not result.ok:
-        return []
+        # Aeltere Docker-Versionen kennen .Descriptor nicht.
+        result = await hostexec.run_host(
+            ["docker", "image", "inspect", image, "--format", "{{json .RepoDigests}}"], timeout=20.0)
+        if not result.ok:
+            return []
+    repo, _, descriptor = (result.stdout or "").strip().partition("\t")
     try:
-        entries = json.loads((result.stdout or "[]").strip() or "[]")
+        entries = json.loads(repo.strip() or "[]") or []
     except json.JSONDecodeError:
-        return []
-    return [str(entry).split("@", 1)[-1] for entry in entries if "@" in str(entry)]
+        entries = []
+    digests = [str(entry).split("@", 1)[-1] for entry in entries if "@" in str(entry)]
+    descriptor = descriptor.strip()
+    if descriptor.startswith("sha256:") and descriptor not in digests:
+        digests.append(descriptor)
+    return digests
+
+
+async def _remote(image: str, force: bool) -> Tuple[dict, bool]:
+    """Registry-Antwort, zwischengespeichert (1 h). Gibt (Eintrag, aus dem Speicher?)."""
+    cached = _check_cache.get(image)
+    if cached and not force and time.time() - cached[0] < _CHECK_TTL:
+        return cached[1], True
+    digest, error = await remote_digest(image)
+    entry = {"digest": digest, "error": error, "checked_at": time.time(), "platforms": None}
+    _check_cache[image] = (time.time(), entry)
+    return entry, False
 
 
 async def check_image(image: str, force: bool = False) -> dict:
-    """Steht fuer dieses Image ein Update an?"""
-    cached = _check_cache.get(image)
-    if cached and not force and time.time() - cached[0] < _CHECK_TTL:
-        return {**cached[1], "cached": True}
+    """Steht fuer dieses Image ein Update an?
 
+    Zwischengespeichert wird nur die Antwort der Registry - die zu fragen ist
+    teuer und gedrosselt. Den lokalen Stand liest jede Pruefung frisch: sonst
+    meldet die Seite nach einem Update (oder einem `docker compose pull` auf dem
+    Host) noch bis zu einer Stunde "neueres Image liegt bereit", wenn eine
+    Pruefung gerade waehrend des Holens lief und ihr altes Ergebnis ablegte.
+    """
     parsed = parse_image(image)
     outcome = {
         "image": image,
@@ -429,26 +492,31 @@ async def check_image(image: str, force: bool = False) -> dict:
     if image.endswith(":local"):
         outcome["error"] = ("Dieses Image wird hier gebaut — eine Registry gibt es dafür "
                             "nicht. Updates laufen über RIMPERIO-Server → Updates.")
-        _check_cache[image] = (time.time(), outcome)
         return outcome
 
-    digest, error = await remote_digest(image)
-    if error:
-        outcome["error"] = error
-        _check_cache[image] = (time.time(), outcome)
+    remote, cached = await _remote(image, force)
+    outcome["cached"] = cached
+    outcome["checked_at"] = remote["checked_at"]
+    if remote["error"]:
+        outcome["error"] = remote["error"]
         return outcome
 
     locals_ = await local_digests(image)
-    outcome["remote_digest"] = digest
+    outcome["remote_digest"] = remote["digest"]
     outcome["local_digest"] = locals_[0] if locals_ else ""
 
     if not locals_:
         outcome["error"] = ("Das lokale Image trägt keinen Abdruck (typisch für selbst "
                             "gebaute Images) — ein Vergleich ist nicht möglich.")
-    else:
-        outcome["update_available"] = digest not in locals_
+        return outcome
+    if remote["digest"] in locals_:
+        return outcome
 
-    _check_cache[image] = (time.time(), outcome)
+    # Steht lokal der Abdruck eines Plattform-Manifests aus demselben Index,
+    # ist es ebenfalls der aktuelle Stand.
+    if remote["platforms"] is None:
+        remote["platforms"] = await remote_platform_digests(image)
+    outcome["update_available"] = not set(remote["platforms"]) & set(locals_)
     return outcome
 
 
@@ -578,9 +646,31 @@ async def latest_release(repo: str, force: bool = False) -> dict:
     return info
 
 
+async def env_version(image: str, variable: str) -> str:
+    """Version aus der Umgebung des lokalen Images (PG_VERSION=17.2 -> '17.2')."""
+    if not image or not variable:
+        return ""
+    result = await hostexec.run_host(
+        ["docker", "image", "inspect", image, "--format", "{{json .Config.Env}}"], timeout=20.0)
+    if not result.ok:
+        return ""
+    try:
+        env = json.loads((result.stdout or "[]").strip() or "[]") or []
+    except json.JSONDecodeError:
+        return ""
+    for entry in env:
+        name, _, value = str(entry).partition("=")
+        if name == variable:
+            return clean_version(value)
+    return ""
+
+
 async def version_info(item: dict, force: bool = False) -> dict:
     """Welche Version laeuft, welche ist erschienen, und lohnt sich der Schritt?"""
-    installed = await probe_version(item.get("component") or "") or item.get("version_label") or ""
+    component = item.get("component") or ""
+    installed = await probe_version(component) or item.get("version_label") or ""
+    if not installed and component in ENV_VERSIONS:
+        installed = await env_version(item.get("image") or "", ENV_VERSIONS[component])
     repo = item.get("source_repo") or ""
     release = await latest_release(repo, force=force) if repo else {}
     latest = release.get("version") or ""
@@ -670,8 +760,8 @@ async def pull_and_recreate(component: str) -> dict:
         raise RuntimeError(f"Der Container ließ sich nicht neu erzeugen: "
                            f"{(up.stdout or up.stderr or '').strip()[-1500:]}")
 
-    # Der Zwischenspeicher ist jetzt falsch.
-    _check_cache.clear()
+    # Der lokale Abdruck wird bei jeder Pruefung frisch gelesen (check_image);
+    # die Antwort der Registry bleibt richtig.
 
     return {
         "component": component,
