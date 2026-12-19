@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.1 — FRITZ!Box-Oberfläche auf eigenem Port
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
 
 ### Changed
 - **FRITZ!Box-Detail** (`FritzBoxDetail.vue`): *Oberfläche öffnen* öffnet die Box-Seiten unter der eigenen Adresse, ohne Verweis zurück auf das RIMPERIO-Fenster (`opener = null`, Ersatzlink mit `noopener noreferrer`).
+
+## 0.42.0 — Gemini direkt
+
+### Added
+- **KI-Auswertung:** Anbieter *Gemini (Google) — direkt* erscheint über den Katalog des Backends (Schlüssel, Modellliste, Hinweis zur kostenlosen Stufe).
 
 ## 0.41.0 — KI-Weg „Claude-Abo“
 

@@ -2,12 +2,32 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.1 — FRITZ!Box-Oberfläche auf eigenem Port
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
 
 ### Security
 - `fritzweb_site.py`: hängt beim Anwenden jeder Caddy-Konfiguration (`caddy_admin.enforce_admin`, vor dem Cluster-Umbau) einen eigenen Listener an (`FRITZWEB_PORT`, Standard 8444; je HTTPS-Site mit demselben `tls`, sonst `:8444`), der nur `/api/fritzbox/web/*` weiterreicht und `X-Rimperio-Listener: fritzweb` setzt; die normalen Sites setzen `main`. Ein vom Client gesendeter Kopf wird überschrieben.
 - `routes/fritzbox.py`: Start, Sitzung und Proxy der Box-Seiten nur über diesen Listener (sonst 404); `web/open` liefert die absolute Startadresse auf dem eigenen Port (`fritzweb_site.origin`, `FRITZWEB_URL` als feste Adresse), 409 bei `FRITZWEB_PORT=0`.
 - `main.py`: Auf dem eigenen Listener beantwortet die API alles außerhalb von `/api/fritzbox/web/` mit 404.
+
+## 0.43.0 — Analyse-Chat im Hintergrund
+
+### Added
+- `chat.prepare` / `chat.answer` (bisher in `chat.ask`): Lagebericht in der Anfrage (Datenbank, Mandanten), KI-Frage getrennt.
+- `chat.start_job` / `chat.get_job`: Fragen im Hintergrund, nur im Speicher, je Benutzer höchstens 3 gleichzeitig, fertige Antworten 15 min abholbar.
+- Routen `POST /api/app/chat/jobs` (202, `job`) und `GET /api/app/chat/jobs/{job}` (`running` | `done` mit `result` | `error` mit `error`); fremde Aufträge → 404.
+- Fähigkeit `ai-chat-jobs` (`/api/app/bootstrap`).
+
+### Fixed
+- `claude_code.run`: bei Abbruch von aussen (Obergrenze) den Prozess beenden.
+- Analyse-Chat: Gesamtgrenze `ANSWER_DEADLINE` (300 s) um die KI-Anfrage (`asyncio.wait_for`) – die httpx-Grenze gilt je Lesevorgang und griff bei OpenRouter-Lebenszeichen nie; die Anfrage hing, bis ein Proxy davor mit 504 abbrach. Meldung mit Hinweis auf kostenlose OpenRouter-Modelle.
+## 0.42.0 — Gemini direkt
+
+### Added
+- `app/ai.py`: Anbieter `gemini` – Googles OpenAI-kompatible Schnittstelle (`…/v1beta/openai/chat/completions`), Bearer-Schlüssel, Vorgabemodell `gemini-helium`, Schlüssel-Link Google AI Studio; in `ask`, `chat`, `ask_text` und `test_connection`. Modellliste über `…/v1beta/openai/models`, Vorsatz `models/` entfernt, nur Text-Modelle (`_gemini_text_model`: ohne TTS, Bild, Live, Einbettung …). Keine Websuche.
+- Tests: `tests/test_ai_gemini.py`.
+
+### Fixed
+- `_json_or_error`: Fehler als Liste (`[{"error": {...}}]`, so bei Google) warf `AttributeError` statt der Meldung des Anbieters; „API key not valid“ (Google, HTTP 400) bekommt den Hinweis auf den Schlüssel.
 
 ## 0.41.0 — KI-Weg „Claude-Abo“
 

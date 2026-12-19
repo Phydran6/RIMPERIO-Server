@@ -30,17 +30,29 @@ ausführt.
 sequenceDiagram
     participant A as Agent (Dienst)
     participant S as RIMPERIO-Server
-    A->>S: POST /api/agents/inventory  (einmal + alle 30 min)
-    loop im Takt (Standard 60 s)
-        A->>S: POST /api/agents/checkin  (Messwerte)
-        S-->>A: offene Befehle
-        A->>A: Befehle ausführen (mit Zeitlimit)
-        A->>S: POST /api/agents/results  (Ausgabe, Rückgabecode)
+    A->>S: POST /api/rmm/agent/enroll  (einmal: Einladung gegen Geräteschlüssel)
+    A->>S: POST /api/rmm/agent/inventory  (beim Start + alle 30 min)
+    par im Takt (Standard 60 s, Server kann ihn ändern)
+        A->>S: POST /api/rmm/agent/checkin  (Messwerte)
+        S-->>A: offene Aufträge, Checks, Einstellungen
+        A->>S: POST /api/rmm/agent/check-results · /logs
+    and Warte-Verbindung (Long-Poll)
+        A->>S: POST /api/rmm/agent/wait
+        S-->>A: neuer Auftrag sofort
+    end
+    A->>A: Auftrag ausführen (mit Zeitlimit)
+    A->>S: POST /api/rmm/agent/results  (Ausgabe, Rückgabecode)
+    opt Live-Shell, Remotedesktop, RDP, Weiterleitung
+        A->>S: WebSocket /api/rmm/agent/tunnel/…
     end
 ```
 
 Der Agent **holt** ab — der Server verbindet sich nie zum Agent. Darum braucht
-der Rechner keine offene Tür nach außen.
+der Rechner keine offene Tür nach außen. Neben dem Check-in hält er eine
+Warte-Verbindung offen: Ein neuer Auftrag kommt so in Bruchteilen einer Sekunde
+an statt erst beim nächsten Takt. Für Live-Shell, Remotedesktop und die
+Weiterleitung baut er auf Auftrag einen Tunnel zum Server auf — ebenfalls von
+innen nach außen.
 
 **Logs gehören dazu — ein Agent für alles.** Der Agent liest die Logs seines
 Rechners selbst und schickt sie an `/api/rmm/agent/logs`: unter Linux das Journal

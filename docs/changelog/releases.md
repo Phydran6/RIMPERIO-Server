@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.41.1 (2026-12-19) – FRITZ!Box-Oberfläche auf eigenem Port
+## v0.43.1 (2026-12-19) – FRITZ!Box-Oberfläche auf eigenem Port
 
 - **Eigene Adresse für die Box-Seiten:** Die Oberfläche der FRITZ!Box öffnet RIMPERIO jetzt unter einem eigenen
   Port (Standard `8444`, `FRITZWEB_PORT`). Skripte der Box laufen damit im Browser getrennt von RIMPERIO und
@@ -19,6 +19,27 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   Box-Seiten mehr.
 - **Port freigeben:** Installer, Appliance und Cluster (HAProxy auf der VIP) öffnen den Port selbst. Hinter einem
   externen Proxy den Port weiterleiten oder `FRITZWEB_URL` setzen; `FRITZWEB_PORT=0` schaltet die Box-Oberfläche ab.
+
+## v0.43.0 (2026-12-19) – Analyse-Chat ohne Proxy-Timeout (HTTP 504)
+
+- **Analyse-Chat bricht bei langsamer KI nicht mehr mit „HTTP 504“ ab:** Die App stellt die Frage jetzt als
+  Hintergrund-Auftrag (`POST /api/app/chat/jobs`) und holt die Antwort mit kurzen Anfragen ab
+  (`GET /api/app/chat/jobs/{job}`). Ein Reverse Proxy vor dem Server (Nginx Proxy Manager, Cloudflare & Co.)
+  muss keine Verbindung mehr minutenlang offen halten. Fähigkeit `ai-chat-jobs` für die App.
+- **Feste Obergrenze für die KI-Antwort (5 Minuten):** Die Zeitgrenze je Lesevorgang griff nicht, solange der
+  Anbieter Lebenszeichen schickt – OpenRouter tut das, während ein kostenloses Modell in der Warteschlange
+  steht. Jetzt gibt es nach 5 Minuten eine klare Meldung, bei kostenlosen OpenRouter-Modellen mit Hinweis.
+## v0.42.0 (2026-12-19) – Gemini direkt als KI-Anbieter
+
+- **Gemini (Google) direkt:** Unter *Automatisierung → KI-Auswertung* (und in der App unter *KI verbinden*) lässt
+  sich Gemini jetzt ohne Umweg über OpenRouter anbinden – nur ein API-Schlüssel aus Google AI Studio, keine
+  Adresse. Gilt für alle Bereiche: Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen und
+  den Analyse-Chat.
+- **Modellliste:** *Modelle laden* zeigt die Text-Modelle des Schlüssels (Gemini und Gemma); Vorgabe `gemini-helium`.
+- **Datenschutz-Hinweis:** In der kostenlosen Stufe darf Google die Eingaben zur Verbesserung seiner Produkte
+  nutzen – das steht direkt bei der Auswahl. Mit aktivierter Abrechnung nicht mehr.
+- **Behoben:** Fehlerantworten, die als Liste statt als Objekt kommen (so antwortet Google), führten zu einem
+  unverständlichen Absturz statt zur Meldung des Anbieters.
 
 ## v0.41.0 (2026-12-19) – Claude über das eigene Abo, ohne API-Guthaben
 

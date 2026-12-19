@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Tests: Analyse-Chat (Lagebericht, Verlauf, Telegram, n8n-Payload)
+# Beschreibung: RIMPERIO - Tests: Analyse-Chat (Lagebericht, Verlauf, Telegram, n8n-Payload, Hintergrund-Fragen)
 # ==============================================================================
 """Analyse-Chat: python -m unittest discover -s tests (in server/backend).
 
@@ -205,6 +205,80 @@ class Report(unittest.TestCase):
         self.assertEqual([m["role"] for m in seen["messages"]], ["user", "assistant", "user"])
         self.assertIn("LAGEBERICHT", seen["messages"][-1]["content"])
         self.assertEqual(seen["extra"]["user_question"], "Was ist los?")
+
+
+
+def _prepared(config=None):
+    return {"config": config or {"provider": "openrouter", "model": "x/y:free"}, "system": "s",
+            "messages": [{"role": "user", "content": "q"}], "question": "Was ist los?", "channel": "app",
+            "started": 0.0,
+            "report": {"text": "", "logs": [{"id": 7, "message": "m"}], "hours": 24, "focus_hosts": [],
+                       "stats": {"logs_sent": 1, "hours": 24}}}
+
+
+class Jobs(unittest.TestCase):
+    """Fragen im Hintergrund: sofort annehmen, Antwort abholen, Obergrenze."""
+
+    def tearDown(self):
+        chat._jobs.clear()
+
+    def test_job_runs_and_result_is_fetched_by_owner_only(self):
+        async def fake_chat(config, system, messages, max_tokens=2500, extra=None):
+            await asyncio.sleep(0.05)
+            return {"answer": "Platte voll [#7]", "model": "m", "provider": "openrouter"}
+
+        async def run():
+            with mock.patch.object(ai, "chat", fake_chat):
+                job = chat.start_job(_prepared(), owner="1")
+                self.assertEqual(job["status"], "running")
+                self.assertIsNone(chat.get_job(job["job"], owner="2"))    # fremder Benutzer
+                await asyncio.sleep(0.2)
+                return chat.get_job(job["job"], owner="1")
+        res = asyncio.run(run())
+        self.assertEqual(res["status"], "done")
+        self.assertEqual([e["id"] for e in res["result"]["evidence"]], [7])
+
+    def test_deadline_gives_clear_message(self):
+        async def slow_chat(config, system, messages, max_tokens=2500, extra=None):
+            await asyncio.sleep(5)
+
+        async def run():
+            with mock.patch.object(ai, "chat", slow_chat), mock.patch.object(chat, "ANSWER_DEADLINE", 0.05):
+                job = chat.start_job(_prepared(), owner="1")
+                await asyncio.sleep(0.3)
+                return chat.get_job(job["job"], owner="1")
+        res = asyncio.run(run())
+        self.assertEqual(res["status"], "error")
+        self.assertIn("nicht geantwortet", res["error"])
+        self.assertIn("OpenRouter", res["error"])
+
+    def test_error_is_reported(self):
+        async def bad_chat(config, system, messages, max_tokens=2500, extra=None):
+            raise RuntimeError("OpenRouter hat mit HTTP 429 geantwortet")
+
+        async def run():
+            with mock.patch.object(ai, "chat", bad_chat):
+                job = chat.start_job(_prepared(), owner="1")
+                await asyncio.sleep(0.05)
+                return chat.get_job(job["job"], owner="1")
+        res = asyncio.run(run())
+        self.assertEqual(res["status"], "error")
+        self.assertIn("429", res["error"])
+
+    def test_limit_per_user(self):
+        async def slow_chat(config, system, messages, max_tokens=2500, extra=None):
+            await asyncio.sleep(5)
+
+        async def run():
+            with mock.patch.object(ai, "chat", slow_chat):
+                for _ in range(chat.JOB_MAX_RUNNING):
+                    chat.start_job(_prepared(), owner="1")
+                with self.assertRaises(ValueError):
+                    chat.start_job(_prepared(), owner="1")
+                chat.start_job(_prepared(), owner="2")               # andere Benutzer nicht betroffen
+                for t in list(chat._tasks):
+                    t.cancel()
+        asyncio.run(run())
 
 
 if __name__ == "__main__":
