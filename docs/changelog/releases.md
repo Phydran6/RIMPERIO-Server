@@ -25,6 +25,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **PostgreSQL und Caddy zeigen ihre Version** (aus `PG_VERSION` bzw. `CADDY_VERSION` im Image) statt
   „Version unbekannt“.
 - Release-Notiz 0.39.0: die passende App-Version ist 0.25.0.
+## v0.43.1 (2026-12-19) – FRITZ!Box-Oberfläche auf eigenem Port
+
+- **Eigene Adresse für die Box-Seiten:** Die Oberfläche der FRITZ!Box öffnet RIMPERIO jetzt unter einem eigenen
+  Port (Standard `8444`, `FRITZWEB_PORT`). Skripte der Box laufen damit im Browser getrennt von RIMPERIO und
+  kommen nicht an dessen Anmeldung. Unter dem Port gibt es nur die Box-Seiten, unter der RIMPERIO-Adresse keine
+  Box-Seiten mehr.
+- **Port freigeben:** Installer, Appliance und Cluster (HAProxy auf der VIP) öffnen den Port selbst. Hinter einem
+  externen Proxy den Port weiterleiten oder `FRITZWEB_URL` setzen; `FRITZWEB_PORT=0` schaltet die Box-Oberfläche ab.
+
 ## v0.43.0 (2026-12-19) – Analyse-Chat ohne Proxy-Timeout (HTTP 504)
 
 - **Analyse-Chat bricht bei langsamer KI nicht mehr mit „HTTP 504“ ab:** Die App stellt die Frage jetzt als

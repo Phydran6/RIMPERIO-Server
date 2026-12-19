@@ -85,6 +85,10 @@ def enforce_admin(caddyfile: str) -> str:
     """Wie _enforce_admin - im Cluster zusaetzlich der Umbau fuer zwei Knoten
     (API zum Leader, Pruefport, PROXY-Protokoll; siehe app/cluster.py)."""
     text = _enforce_admin(caddyfile)
+    # Box-Oberflaeche auf eigenem Port (vor dem Cluster-Umbau, damit auch ihr
+    # Weg zum Leader fuehrt).
+    from . import fritzweb_site
+    text = fritzweb_site.inject(text)
     from . import cluster
     if cluster.ENABLED:
         text = cluster.transform_caddyfile(text)

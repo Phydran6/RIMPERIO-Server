@@ -6,6 +6,11 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Added
 - `Containers.vue`: Knopf *Einstellungen* bei fremden Diensten (`can_configure`). Dialog mit Reitern *Anpassung* (YAML, Tab rückt ein) und *Wirksam*; *Prüfen*, *Nur speichern*, *Speichern und anwenden*, *Anpassungen entfernen*; Rückfrage bei ungespeicherten Änderungen. Anwenden startet einen Auftrag (`kind: config`), der wie ein Update mit Fortschritt erscheint („Einstellung wird angewendet…“ / „übernommen“ / „nicht übernommen“).
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
+
+### Changed
+- **FRITZ!Box-Detail** (`FritzBoxDetail.vue`): *Oberfläche öffnen* öffnet die Box-Seiten unter der eigenen Adresse, ohne Verweis zurück auf das RIMPERIO-Fenster (`opener = null`, Ersatzlink mit `noopener noreferrer`).
+
 ## 0.42.0 — Gemini direkt
 
 ### Added
