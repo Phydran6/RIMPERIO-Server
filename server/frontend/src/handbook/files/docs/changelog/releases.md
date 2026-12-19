@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.42.0 (2026-12-19) – Zusatzdienste: Einstellungen im Browser, Update-Anzeige stimmt
+## v0.44.0 (2026-12-19) – Zusatzdienste: Einstellungen im Browser, Update-Anzeige stimmt
 
 - **Einstellungen auch in der Weboberfläche:** Unter *RIMPERIO-Server → Container* hat jeder fremde Dienst
   (PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix, guacd) den Knopf *Einstellungen* – derselbe
@@ -25,6 +25,26 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **PostgreSQL und Caddy zeigen ihre Version** (aus `PG_VERSION` bzw. `CADDY_VERSION` im Image) statt
   „Version unbekannt“.
 - Release-Notiz 0.39.0: die passende App-Version ist 0.25.0.
+## v0.43.0 (2026-12-19) – Analyse-Chat ohne Proxy-Timeout (HTTP 504)
+
+- **Analyse-Chat bricht bei langsamer KI nicht mehr mit „HTTP 504“ ab:** Die App stellt die Frage jetzt als
+  Hintergrund-Auftrag (`POST /api/app/chat/jobs`) und holt die Antwort mit kurzen Anfragen ab
+  (`GET /api/app/chat/jobs/{job}`). Ein Reverse Proxy vor dem Server (Nginx Proxy Manager, Cloudflare & Co.)
+  muss keine Verbindung mehr minutenlang offen halten. Fähigkeit `ai-chat-jobs` für die App.
+- **Feste Obergrenze für die KI-Antwort (5 Minuten):** Die Zeitgrenze je Lesevorgang griff nicht, solange der
+  Anbieter Lebenszeichen schickt – OpenRouter tut das, während ein kostenloses Modell in der Warteschlange
+  steht. Jetzt gibt es nach 5 Minuten eine klare Meldung, bei kostenlosen OpenRouter-Modellen mit Hinweis.
+## v0.42.0 (2026-12-19) – Gemini direkt als KI-Anbieter
+
+- **Gemini (Google) direkt:** Unter *Automatisierung → KI-Auswertung* (und in der App unter *KI verbinden*) lässt
+  sich Gemini jetzt ohne Umweg über OpenRouter anbinden – nur ein API-Schlüssel aus Google AI Studio, keine
+  Adresse. Gilt für alle Bereiche: Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen und
+  den Analyse-Chat.
+- **Modellliste:** *Modelle laden* zeigt die Text-Modelle des Schlüssels (Gemini und Gemma); Vorgabe `gemini-helium`.
+- **Datenschutz-Hinweis:** In der kostenlosen Stufe darf Google die Eingaben zur Verbesserung seiner Produkte
+  nutzen – das steht direkt bei der Auswahl. Mit aktivierter Abrechnung nicht mehr.
+- **Behoben:** Fehlerantworten, die als Liste statt als Objekt kommen (so antwortet Google), führten zu einem
+  unverständlichen Absturz statt zur Meldung des Anbieters.
 
 ## v0.41.0 (2026-12-19) – Claude über das eigene Abo, ohne API-Guthaben
 

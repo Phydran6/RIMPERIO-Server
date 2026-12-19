@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.42.0 — Image-Prüfung, Einstellungen im Browser
+## 0.44.0 — Image-Prüfung, Einstellungen im Browser
 
 ### Fixed
 - `containers.check_image`: `_check_cache` hält nur noch die Registry-Antwort (Abdruck, Fehler, Plattform-Abdrücke); `local_digests` wird bei jeder Prüfung frisch gelesen. Vorher konnte eine Prüfung, die während `pull_and_recreate` lief, ihr Ergebnis mit dem alten lokalen Abdruck nach dem Leeren des Speichers ablegen („Update verfügbar“ bis zu 1 h nach dem Update). `pull_and_recreate` leert den Speicher nicht mehr.
@@ -16,6 +16,25 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - `remote_digest` über `_manifest_request` (HEAD/GET mit derselben Token-Logik).
+## 0.43.0 — Analyse-Chat im Hintergrund
+
+### Added
+- `chat.prepare` / `chat.answer` (bisher in `chat.ask`): Lagebericht in der Anfrage (Datenbank, Mandanten), KI-Frage getrennt.
+- `chat.start_job` / `chat.get_job`: Fragen im Hintergrund, nur im Speicher, je Benutzer höchstens 3 gleichzeitig, fertige Antworten 15 min abholbar.
+- Routen `POST /api/app/chat/jobs` (202, `job`) und `GET /api/app/chat/jobs/{job}` (`running` | `done` mit `result` | `error` mit `error`); fremde Aufträge → 404.
+- Fähigkeit `ai-chat-jobs` (`/api/app/bootstrap`).
+
+### Fixed
+- `claude_code.run`: bei Abbruch von aussen (Obergrenze) den Prozess beenden.
+- Analyse-Chat: Gesamtgrenze `ANSWER_DEADLINE` (300 s) um die KI-Anfrage (`asyncio.wait_for`) – die httpx-Grenze gilt je Lesevorgang und griff bei OpenRouter-Lebenszeichen nie; die Anfrage hing, bis ein Proxy davor mit 504 abbrach. Meldung mit Hinweis auf kostenlose OpenRouter-Modelle.
+## 0.42.0 — Gemini direkt
+
+### Added
+- `app/ai.py`: Anbieter `gemini` – Googles OpenAI-kompatible Schnittstelle (`…/v1beta/openai/chat/completions`), Bearer-Schlüssel, Vorgabemodell `gemini-helium`, Schlüssel-Link Google AI Studio; in `ask`, `chat`, `ask_text` und `test_connection`. Modellliste über `…/v1beta/openai/models`, Vorsatz `models/` entfernt, nur Text-Modelle (`_gemini_text_model`: ohne TTS, Bild, Live, Einbettung …). Keine Websuche.
+- Tests: `tests/test_ai_gemini.py`.
+
+### Fixed
+- `_json_or_error`: Fehler als Liste (`[{"error": {...}}]`, so bei Google) warf `AttributeError` statt der Meldung des Anbieters; „API key not valid“ (Google, HTTP 400) bekommt den Hinweis auf den Schlüssel.
 
 ## 0.41.0 — KI-Weg „Claude-Abo“
 

@@ -192,6 +192,10 @@ async def run(token: str, model: str, system: str, prompt: str, *, web_search: b
                 proc.kill()
                 await proc.wait()
                 raise RuntimeError(f"Claude (Abo) hat nicht innerhalb von {timeout:.0f} Sekunden geantwortet.") from exc
+            except asyncio.CancelledError:
+                # Von aussen abgebrochen (Obergrenze im Analyse-Chat): Prozess nicht verwaisen lassen.
+                proc.kill()
+                raise
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 

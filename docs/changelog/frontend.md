@@ -2,10 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.42.0 — Einstellungen der Zusatzdienste
+## 0.44.0 — Einstellungen der Zusatzdienste
 
 ### Added
 - `Containers.vue`: Knopf *Einstellungen* bei fremden Diensten (`can_configure`). Dialog mit Reitern *Anpassung* (YAML, Tab rückt ein) und *Wirksam*; *Prüfen*, *Nur speichern*, *Speichern und anwenden*, *Anpassungen entfernen*; Rückfrage bei ungespeicherten Änderungen. Anwenden startet einen Auftrag (`kind: config`), der wie ein Update mit Fortschritt erscheint („Einstellung wird angewendet…“ / „übernommen“ / „nicht übernommen“).
+## 0.42.0 — Gemini direkt
+
+### Added
+- **KI-Auswertung:** Anbieter *Gemini (Google) — direkt* erscheint über den Katalog des Backends (Schlüssel, Modellliste, Hinweis zur kostenlosen Stufe).
 
 ## 0.41.0 — KI-Weg „Claude-Abo“
 
