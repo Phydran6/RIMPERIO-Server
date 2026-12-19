@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.13.21.30.00
+# Version:      2026.12.18.12.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.43.0"
+RIMPERIO_VERSION="0.43.1"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -381,7 +381,7 @@ port_free() {
 # belegt (auch wenn sie gerade nicht laeuft), gelten als vergeben.
 pick_port() {
     local port="$1" taken
-    taken="$(cat /opt/rimperio*/.env 2>/dev/null | grep -E '^(HTTP_PORT|HTTPS_PORT|SYSLOG_PORT|DB_HOST_PORT)=' | cut -d= -f2 | tr '\n' ' ')"
+    taken="$(cat /opt/rimperio*/.env 2>/dev/null | grep -E '^(HTTP_PORT|HTTPS_PORT|SYSLOG_PORT|DB_HOST_PORT|FRITZWEB_PORT)=' | cut -d= -f2 | tr '\n' ' ')"
     while ! port_free "$port" || [[ " $taken " == *" $port "* ]]; do
         port=$((port + 1))
     done
@@ -770,6 +770,32 @@ ensure_secret_key() {
     log_warn "Diesen Schlüssel SEPARAT sichern (Passwortmanager) - er ist nicht in den RIMPERIO-Sicherungen enthalten."
 }
 
+# Eigener Port fuer die Weboberflaeche der FRITZ!Box (app/fritzweb_site.py):
+# Ihre Seiten laufen dann nicht unter der Adresse von RIMPERIO. Fehlt der Wert
+# (neue Installation oder Update von einer aelteren Fassung), den ersten freien
+# Port ab 8444 nehmen und eintragen. Laesst eine aktive ufw-Firewall HTTPS
+# schon durch, kommt der Port dazu - sonst waere die Box-Oberflaeche zu.
+ensure_fritzweb_port() {
+    local env_file="$INSTALL_DIR/.env" port https
+    [[ -f "$env_file" ]] || return 0
+    port="$(grep -E '^FRITZWEB_PORT=' "$env_file" 2>/dev/null | head -n1 | cut -d= -f2)"
+    if [[ -z "$port" ]]; then
+        port="$(pick_port 8444)"
+        set_env_value "$env_file" "FRITZWEB_PORT" "$port"
+        log_info "Oberfläche der FRITZ!Box: eigener Port ${port} (FRITZWEB_PORT in der .env)"
+    fi
+    [[ "$port" =~ ^[0-9]+$ ]] && (( port > 0 )) || return 0
+    if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "^Status: active"; then
+        https="$(grep -E '^HTTPS_PORT=' "$env_file" 2>/dev/null | head -n1 | cut -d= -f2)"
+        https="${https:-443}"
+        if ufw status 2>/dev/null | grep -qE "^${https}(/tcp)?[[:space:]]+ALLOW" \
+                && ! ufw status 2>/dev/null | grep -qE "^${port}(/tcp)?[[:space:]]+ALLOW"; then
+            ufw allow "${port}/tcp" >/dev/null 2>&1 && log_info "Firewall: Port ${port}/tcp freigegeben"
+        fi
+    fi
+    return 0
+}
+
 ensure_env() {
     local env_file="$INSTALL_DIR/.env"
 
@@ -780,6 +806,7 @@ ensure_env() {
         apply_addon_config
         apply_https_config
         apply_instance_config
+        ensure_fritzweb_port
         return 0
     fi
 
@@ -852,6 +879,7 @@ EOF
     apply_addon_config
     apply_https_config
     apply_instance_config
+    ensure_fritzweb_port
 }
 
 # ==============================================================================

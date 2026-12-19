@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me"
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 1440
-    app_version: str = "0.43.0"
+    app_version: str = "0.43.1"
     caddy_admin_url: str = "http://caddy:2019"
     caddy_certs_dir: str = "/caddy-certs"
     # Notausstieg ohne Web-UI: CADDY_FORCE_HTTP=true startet mit reinem HTTP auf
@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     rimperio_acme_email: str = ""
     # install.sh --https-only: Port 80 nur als Weiterleitung auf HTTPS.
     rimperio_https_only: bool = False
+    # Weboberflaeche der FRITZ!Box auf eigener Adresse (eigener Port): Ihre
+    # Seiten laufen dann nicht unter der Adresse von RIMPERIO und kommen nicht
+    # an die Anmeldung im Browser. FRITZWEB_PORT ist der Port am Host (Caddy
+    # lauscht im Container immer auf 8444), 0 schaltet die Box-Oberflaeche ab.
+    # FRITZWEB_URL setzt die Adresse fest, etwa hinter einem externen Proxy
+    # (z. B. "https://fritz.example.com" oder "https://example.com:8444").
+    fritzweb_port: int = 8444
+    fritzweb_url: str = ""
     # Name der Instanz (install.sh --instance kunde1 -> "rimperio-kunde1").
     # Vorsilbe aller Containernamen; so laufen mehrere RIMPERIO-Instanzen
     # nebeneinander auf einem Server. Standard: "rimperio".

@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
+
+### Security
+- `fritzweb_site.py`: hängt beim Anwenden jeder Caddy-Konfiguration (`caddy_admin.enforce_admin`, vor dem Cluster-Umbau) einen eigenen Listener an (`FRITZWEB_PORT`, Standard 8444; je HTTPS-Site mit demselben `tls`, sonst `:8444`), der nur `/api/fritzbox/web/*` weiterreicht und `X-Rimperio-Listener: fritzweb` setzt; die normalen Sites setzen `main`. Ein vom Client gesendeter Kopf wird überschrieben.
+- `routes/fritzbox.py`: Start, Sitzung und Proxy der Box-Seiten nur über diesen Listener (sonst 404); `web/open` liefert die absolute Startadresse auf dem eigenen Port (`fritzweb_site.origin`, `FRITZWEB_URL` als feste Adresse), 409 bei `FRITZWEB_PORT=0`.
+- `main.py`: Auf dem eigenen Listener beantwortet die API alles außerhalb von `/api/fritzbox/web/` mit 404.
+
 ## 0.43.0 — Analyse-Chat im Hintergrund
 
 ### Added

@@ -397,11 +397,16 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         self.s = await fritzweb.open_session(fritz_id=2, fritz_name="Büro", firmware="8.22", host="192.168.178.1",
                                             web_port=80, tr064_port=49000, via_agent_id=AGENT, username=USER,
                                             password=PASSWORD, actor="admin")
-        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://rimperio.test",
-                                        headers={"x-forwarded-proto": "https"})
+        # Die Box-Oberflaeche laeuft auf eigenem Port: Caddy kennzeichnet ihre
+        # Anfragen mit X-Rimperio-Listener: fritzweb (app/fritzweb_site.py).
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://rimperio.test:8444",
+                                        headers={"x-forwarded-proto": "https", "x-rimperio-listener": "fritzweb"})
+        self.main_client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://rimperio.test",
+                                             headers={"x-forwarded-proto": "https", "x-rimperio-listener": "main"})
 
     async def asyncTearDown(self):
         await self.client.aclose()
+        await self.main_client.aclose()
         await fritzweb.close_for(2)
         fritzweb.clear_cache()
         await self.agent.stop()
@@ -444,8 +449,35 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         r = await self.client.get("/api/fritzbox/web/unbekannt/x")
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.headers["x-frame-options"], "SAMEORIGIN")
-        r = await self.client.get("/api/health")
+        r = await self.main_client.get("/api/health")
         self.assertEqual(r.headers.get("x-frame-options"), "DENY")
+
+    async def test_box_pages_never_on_rimperio_address(self):
+        """Unter der Adresse von RIMPERIO liefert das Backend keine Box-Seite aus -
+        auch nicht mit gueltigem Code. Sonst kaemen deren Skripte an die
+        Anmeldung von RIMPERIO im Browser."""
+        s = self.s
+        for client in (self.main_client,):
+            r = await client.get(f"{s.prefix}__rimperio/start", params={"code": s.code})
+            self.assertEqual(r.status_code, 404)
+            self.assertNotIn("set-cookie", r.headers)
+            r = await client.get(f"{s.prefix}", params={"sid": s.sid})
+            self.assertEqual(r.status_code, 404)
+        # Ohne Kennzeichnung (alte Caddy-Konfiguration) ebenso
+        import httpx
+        from app import main
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app),
+                                     base_url="https://rimperio.test") as bare:
+            r = await bare.get(f"{s.prefix}__rimperio/start", params={"code": s.code})
+            self.assertEqual(r.status_code, 404)
+        # Der Code ist dabei nicht verbraucht worden
+        r = await self.client.get(f"{s.prefix}__rimperio/start", params={"code": s.code})
+        self.assertEqual(r.status_code, 200)
+
+    async def test_own_port_serves_nothing_else(self):
+        for path in ("/api/health", "/api/auth/me", "/", "/api/fritzbox"):
+            r = await self.client.get(path)
+            self.assertEqual(r.status_code, 404, path)
 
 
 if __name__ == "__main__":

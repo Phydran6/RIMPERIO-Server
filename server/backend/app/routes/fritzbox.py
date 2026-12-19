@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.07.12.00.00
+# Version:     2026.12.18.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
 #               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,
@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import fritzprobe, fritzweb, journal, relay, vault
+from .. import fritzprobe, fritzweb, fritzweb_site, journal, relay, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, Log, User
@@ -221,7 +221,25 @@ async def connect(data: ConnectIn, db: AsyncSession = Depends(get_db), user: Use
 # =============================================================================
 # Weboberflaeche der Box im Browser (app/fritzweb.py)
 # =============================================================================
+def _on_own_port(request: Request) -> bool:
+    """Kam die Anfrage ueber den eigenen Port der Box-Oberflaeche?
+
+    Den Kopf setzt Caddy (app/fritzweb_site.py) und ueberschreibt ihn auf den
+    normalen Ports - ein Browser kann ihn bei einem Seitenaufruf nicht setzen.
+    """
+    return (request.headers.get(fritzweb_site.HEADER, "") or "").strip().lower() == "fritzweb"
+
+
+def _wrong_port() -> HTMLResponse:
+    return HTMLResponse("<!DOCTYPE html><meta charset=utf-8><p>Die Oberfläche der FRITZ!Box läuft aus "
+                        "Sicherheitsgründen unter einer eigenen Adresse (eigener Port). Bitte in RIMPERIO "
+                        "erneut „Oberfläche der Box öffnen“ wählen.</p>", status_code=404,
+                        headers={"Content-Security-Policy": "default-src 'none'"})
+
+
 def _web_session(request: Request, key: str) -> "fritzweb.WebSession":
+    if not _on_own_port(request):
+        raise HTTPException(status_code=404, detail="Die Oberfläche der Box läuft unter eigener Adresse.")
     try:
         return fritzweb.get(key, request.cookies.get(fritzweb.COOKIE, ""))
     except fritzweb.WebError as exc:
@@ -233,6 +251,8 @@ _JS_HEADERS = {"Cache-Control": "no-store", "Content-Security-Policy": "default-
 
 @router.get("/web/{key}/__rimperio/start", include_in_schema=False)
 async def web_start(key: str, request: Request, code: str = Query("", max_length=100)) -> Response:
+    if not _on_own_port(request):
+        return _wrong_port()
     try:
         s = fritzweb.redeem(key, code)
     except fritzweb.WebError as exc:
@@ -273,6 +293,8 @@ async def web_close(key: str, request: Request) -> dict:
 @router.api_route("/web/{key}/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"],
                   include_in_schema=False)
 async def web_proxy(key: str, path: str, request: Request) -> Response:
+    if not _on_own_port(request):
+        return _wrong_port()
     s = _web_session(request, key)
     body = await request.body()
     try:
@@ -290,9 +312,21 @@ async def web_proxy(key: str, path: str, request: Request) -> Response:
 
 
 @router.post("/{fritz_id}/web")
-async def web_open(fritz_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
-    """Weboberflaeche der Box oeffnen: anmelden, Sitzung anlegen, Startadresse."""
+async def web_open(fritz_id: int, request: Request, db: AsyncSession = Depends(get_db),
+                   user: User = Depends(get_current_admin)) -> dict:
+    """Weboberflaeche der Box oeffnen: anmelden, Sitzung anlegen, Startadresse.
+
+    Die Startadresse liegt auf dem eigenen Port der Box-Oberflaeche
+    (app/fritzweb_site.py), nie unter der Adresse von RIMPERIO.
+    """
     d = await _get(db, fritz_id)
+    from .caddy import DEFAULT_CADDYFILE, _get_saved_caddyfile
+    base = fritzweb_site.origin(
+        request.headers.get("host", ""), (await _get_saved_caddyfile(db)) or DEFAULT_CADDYFILE,
+        request.headers.get("x-rimperio-outer-proto") or request.headers.get("x-forwarded-proto") or "")
+    if not base:
+        raise HTTPException(status_code=409, detail=("Die Oberfläche der Box ist abgeschaltet "
+                                                     "(FRITZWEB_PORT=0 in der .env)."))
     try:
         u, pw = await fritzprobe._credentials(db, d)
         s = await fritzweb.open_session(fritz_id=d.id, fritz_name=d.name, firmware=d.firmware or "", host=d.host,
@@ -303,7 +337,7 @@ async def web_open(fritz_id: int, db: AsyncSession = Depends(get_db), user: User
         raise _bad(exc) from exc
     journal.fire(category="rmm", event="fritzbox.web", actor=user.username,
                  message=f"Weboberfläche der FRITZ!Box „{d.name}“ geöffnet.")
-    return {"url": f"{s.prefix}__rimperio/start?code={s.code}", "expires_in_seconds": fritzweb.CODE_SECONDS,
+    return {"url": f"{base}{s.prefix}__rimperio/start?code={s.code}", "expires_in_seconds": fritzweb.CODE_SECONDS,
             "idle_seconds": fritzweb.IDLE_SECONDS}
 
 

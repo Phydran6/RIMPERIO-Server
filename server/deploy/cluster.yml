@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.14.00.00
+# Version:     2026.12.18.12.00.00
 # Changelog:   docs/changelog/releases.md
 # Beschreibung: RIMPERIO im Cluster (zwei Knoten) - Ergaenzung zur docker-compose.yml
 # ==============================================================================
@@ -138,4 +138,5 @@ services:
     ports: !override
       - "${PUBLISH_IP:?PUBLISH_IP fehlt - rimperio-cluster setup erneut ausfuehren}:${HTTP_PORT:-80}:80"
       - "${PUBLISH_IP:?PUBLISH_IP fehlt}:${HTTPS_PORT:-443}:443"
+      - "${PUBLISH_IP:?PUBLISH_IP fehlt}:${FRITZWEB_PORT:-8444}:8444"
       - "${PUBLISH_IP:?PUBLISH_IP fehlt}:${CLUSTER_CHECK_PORT:-8099}:8099"

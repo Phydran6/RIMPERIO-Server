@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.10.12.00.00
+     Version:     2026.12.18.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
                    Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
@@ -40,7 +40,7 @@
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
     <p v-if="webUrl" class="rmm-note">Der Browser hat das neue Fenster blockiert.
-      <a :href="webUrl" target="_blank" rel="opener" @click="webUrl = ''">Oberfläche der Box hier öffnen</a> (gilt eine Minute).</p>
+      <a :href="webUrl" target="_blank" rel="noopener noreferrer" @click="webUrl = ''">Oberfläche der Box hier öffnen</a> (gilt eine Minute).</p>
     <p v-if="b?.last_error" class="rmm-note is-error">{{ b.last_error }}
       <button v-if="auth.isAdmin" class="btn btn-secondary btn-sm" style="margin-left:.5rem" @click="openEdit(true)">Neu anmelden</button></p>
 
@@ -253,6 +253,9 @@ function setTab(key) {
 async function openWeb() {
   error.value = ''; webUrl.value = ''
   const w = window.open('', '_blank')
+  // Die Box-Seiten laufen auf eigener Adresse (eigener Port) und sollen dieses
+  // Fenster nicht umlenken koennen.
+  if (w) { try { w.opener = null } catch { /* egal */ } }
   webBusy.value = true
   try {
     const r = await auth.api(`/api/fritzbox/${route.params.id}/web`, { method: 'POST' })
