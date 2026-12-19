@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.42.0 — Gemini direkt
+
+### Added
+- **KI-Auswertung:** Anbieter *Gemini (Google) — direkt* erscheint über den Katalog des Backends (Schlüssel, Modellliste, Hinweis zur kostenlosen Stufe).
+
 ## 0.41.0 — KI-Weg „Claude-Abo“
 
 ### Changed
