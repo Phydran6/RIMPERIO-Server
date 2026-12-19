@@ -2,11 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.40.1 — FRITZ!Box-Oberfläche auf eigenem Port
+## 0.41.1 — FRITZ!Box-Oberfläche auf eigenem Port
 
 ### Changed
 - **FRITZ!Box-Detail** (`FritzBoxDetail.vue`): *Oberfläche öffnen* öffnet die Box-Seiten unter der eigenen Adresse, ohne Verweis zurück auf das RIMPERIO-Fenster (`opener = null`, Ersatzlink mit `noopener noreferrer`).
 
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Changed
+- **KI-Auswertung** (`AiSettings.vue`): beim Weg „Claude-Abo (Pro/Max)“ heißt das Feld „Abo-Token (claude setup-token)“; Weg, Hinweise und Modellliste kommen vom Server.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

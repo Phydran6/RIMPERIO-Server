@@ -2,13 +2,23 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.40.1 — FRITZ!Box-Oberfläche auf eigenem Port
+## 0.41.1 — FRITZ!Box-Oberfläche auf eigenem Port
 
 ### Security
 - `fritzweb_site.py`: hängt beim Anwenden jeder Caddy-Konfiguration (`caddy_admin.enforce_admin`, vor dem Cluster-Umbau) einen eigenen Listener an (`FRITZWEB_PORT`, Standard 8444; je HTTPS-Site mit demselben `tls`, sonst `:8444`), der nur `/api/fritzbox/web/*` weiterreicht und `X-Rimperio-Listener: fritzweb` setzt; die normalen Sites setzen `main`. Ein vom Client gesendeter Kopf wird überschrieben.
 - `routes/fritzbox.py`: Start, Sitzung und Proxy der Box-Seiten nur über diesen Listener (sonst 404); `web/open` liefert die absolute Startadresse auf dem eigenen Port (`fritzweb_site.origin`, `FRITZWEB_URL` als feste Adresse), 409 bei `FRITZWEB_PORT=0`.
 - `main.py`: Auf dem eigenen Listener beantwortet die API alles außerhalb von `/api/fritzbox/web/` mit 404.
 
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Added
+- `app/claude_code.py`: Anbieter `claude_code` – startet das offizielle Claude Code kopflos (`claude -p --output-format json`) mit `CLAUDE_CODE_OAUTH_TOKEN` (Token aus `claude setup-token`) statt der API. Ohne Werkzeuge (`--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--permission-mode dontAsk`), nur bei angeforderter Websuche `--tools WebSearch`. Eigenes `HOME` (`/app/data/claude-code/home`), leerer Arbeitsordner je Lauf, schlanke Umgebung ohne Backend-Geheimnisse; höchstens zwei Läufe gleichzeitig. Gespräche mit Verlauf werden zu einer Eingabe zusammengefasst. Fehler (Token falsch/abgelaufen, Abo-Limit, Modell) mit Hinweis.
+- `ai.py`: `claude_code` in `PROVIDERS`, `list_models` (feste Liste: sonnet, opus, haiku, volle Namen), `ask`, `chat`, `ask_text`, `supports_native_web_search`, `test_connection` (mit Version von Claude Code); `save_config` lehnt API-Schlüssel (`sk-ant-api…`) und fremde Schlüssel für diesen Weg ab.
+- `Dockerfile`: Claude Code aus Anthropics signiertem apt-Repository (`downloads.claude.ai`, Kanal stable); ohne Verbindung baut das Image trotzdem.
+- Tests: `tests/test_ai_claude_code.py`.
+
+### Changed
+- `_json_or_error`: Anthropic „credit balance is too low“ → Hinweis auf den Weg „Claude-Abo“.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

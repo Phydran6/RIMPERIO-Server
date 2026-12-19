@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.40.1 — Port der FRITZ!Box-Oberfläche
+## 0.41.1 — Port der FRITZ!Box-Oberfläche
 
 ### Changed
 - **`install.sh`:** neuer Wert `FRITZWEB_PORT` in der `.env` (erster freier ab 8444, auch bei Updates nachgetragen); bei aktiver ufw-Freigabe für HTTPS wird der Port mit freigegeben.
