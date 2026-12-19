@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.0 — Gemini direkt
+## 0.42.0 — Gemini direkt
 
 ### Added
 - `app/ai.py`: Anbieter `gemini` – Googles OpenAI-kompatible Schnittstelle (`…/v1beta/openai/chat/completions`), Bearer-Schlüssel, Vorgabemodell `gemini-helium`, Schlüssel-Link Google AI Studio; in `ask`, `chat`, `ask_text` und `test_connection`. Modellliste über `…/v1beta/openai/models`, Vorsatz `models/` entfernt, nur Text-Modelle (`_gemini_text_model`: ohne TTS, Bild, Live, Einbettung …). Keine Websuche.
@@ -11,6 +11,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - `_json_or_error`: Fehler als Liste (`[{"error": {...}}]`, so bei Google) warf `AttributeError` statt der Meldung des Anbieters; „API key not valid“ (Google, HTTP 400) bekommt den Hinweis auf den Schlüssel.
 
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Added
+- `app/claude_code.py`: Anbieter `claude_code` – startet das offizielle Claude Code kopflos (`claude -p --output-format json`) mit `CLAUDE_CODE_OAUTH_TOKEN` (Token aus `claude setup-token`) statt der API. Ohne Werkzeuge (`--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--permission-mode dontAsk`), nur bei angeforderter Websuche `--tools WebSearch`. Eigenes `HOME` (`/app/data/claude-code/home`), leerer Arbeitsordner je Lauf, schlanke Umgebung ohne Backend-Geheimnisse; höchstens zwei Läufe gleichzeitig. Gespräche mit Verlauf werden zu einer Eingabe zusammengefasst. Fehler (Token falsch/abgelaufen, Abo-Limit, Modell) mit Hinweis.
+- `ai.py`: `claude_code` in `PROVIDERS`, `list_models` (feste Liste: sonnet, opus, haiku, volle Namen), `ask`, `chat`, `ask_text`, `supports_native_web_search`, `test_connection` (mit Version von Claude Code); `save_config` lehnt API-Schlüssel (`sk-ant-api…`) und fremde Schlüssel für diesen Weg ab.
+- `Dockerfile`: Claude Code aus Anthropics signiertem apt-Repository (`downloads.claude.ai`, Kanal stable); ohne Verbindung baut das Image trotzdem.
+- Tests: `tests/test_ai_claude_code.py`.
+
+### Changed
+- `_json_or_error`: Anthropic „credit balance is too low“ → Hinweis auf den Weg „Claude-Abo“.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

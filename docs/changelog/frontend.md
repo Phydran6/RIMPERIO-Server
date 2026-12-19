@@ -2,11 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.0 — Gemini direkt
+## 0.42.0 — Gemini direkt
 
 ### Added
 - **KI-Auswertung:** Anbieter *Gemini (Google) — direkt* erscheint über den Katalog des Backends (Schlüssel, Modellliste, Hinweis zur kostenlosen Stufe).
 
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Changed
+- **KI-Auswertung** (`AiSettings.vue`): beim Weg „Claude-Abo (Pro/Max)“ heißt das Feld „Abo-Token (claude setup-token)“; Weg, Hinweise und Modellliste kommen vom Server.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

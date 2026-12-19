@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.41.0 (2026-12-19) – Gemini direkt als KI-Anbieter
+## v0.42.0 (2026-12-19) – Gemini direkt als KI-Anbieter
 
 - **Gemini (Google) direkt:** Unter *Automatisierung → KI-Auswertung* (und in der App unter *KI verbinden*) lässt
   sich Gemini jetzt ohne Umweg über OpenRouter anbinden – nur ein API-Schlüssel aus Google AI Studio, keine
@@ -23,6 +23,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Behoben:** Fehlerantworten, die als Liste statt als Objekt kommen (so antwortet Google), führten zu einem
   unverständlichen Absturz statt zur Meldung des Anbieters.
 
+## v0.41.0 (2026-12-19) – Claude über das eigene Abo, ohne API-Guthaben
+
+- **Neuer KI-Weg „Claude-Abo (Pro/Max)“:** Claude arbeitet jetzt auch ohne Guthaben in der Anthropic Console –
+  so wie in der Claude-App, über das eigene Pro- oder Max-Abo. RIMPERIO startet dafür das offizielle Claude Code
+  im Backend; angemeldet wird es mit einem Token, das man einmal auf dem eigenen Rechner mit
+  `claude setup-token` erzeugt (gilt ein Jahr). Gilt für alles, wofür RIMPERIO die KI fragt: Logs auswerten,
+  Logzeile erklären, Analyse-Chat (App, Telegram, n8n), Updates einschätzen (mit Websuche) und DB-Updates prüfen.
+- **Sicher eingesperrt:** Claude Code bekommt keine Werkzeuge (kein Terminal, keine Dateien, kein MCP) – nur
+  Text, bei der Update-Einschätzung zusätzlich die Websuche. Es läuft mit eigenem, leerem Home-Ordner und ohne die
+  Geheimnisse des Backends.
+- **Was dabei gilt:** Jede Anfrage zählt gegen die Nutzungslimits des Abos. Nur für das eigene Abo und die eigene
+  Nutzung – wer RIMPERIO für andere (z. B. Kunden) betreibt, nimmt einen API-Schlüssel.
+- **Klarere Meldung:** Lehnt die Anthropic-API wegen fehlenden Guthabens ab, weist RIMPERIO jetzt auf den Weg
+  „Claude-Abo“ hin.
+- Claude Code kommt aus Anthropics signiertem apt-Repository mit dem Backend-Image (kein Node nötig).
+- **App (0.26.0):** *Mehr → KI verbinden → Claude-Abo (Pro/Max)* mit Schritt-für-Schritt-Anleitung, Feld
+  „Abo-Token“ und Modellwahl (sonnet, opus, haiku).
 ## v0.40.0 (2026-12-18) – VMware vCenter und ESXi in der Hypervisor-Überwachung
 
 - **VMware vCenter und ESXi überwachen:** Unter *Überwachung → Hypervisoren → VMware verbinden* einen vCenter
