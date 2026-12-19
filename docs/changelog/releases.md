@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.44.0 (2026-12-19) – Zusatzdienste: Einstellungen im Browser, Update-Anzeige stimmt
+
+- **Einstellungen auch in der Weboberfläche:** Unter *RIMPERIO-Server → Container* hat jeder fremde Dienst
+  (PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix, guacd) den Knopf *Einstellungen* – derselbe
+  Editor wie in der App: eigene Anpassung als YAML, wirksame Einstellung, prüfen, speichern, anwenden.
+- **„Ein neueres Image liegt bereit“ nach dem Update behoben:** Die Prüfung hat bisher ihr ganzes Ergebnis eine
+  Stunde lang aufbewahrt, auch den lokalen Stand. Lief sie gerade, während ein Update das neue Image holte
+  (etwa der Autopilot oder eine offene Seite), meldete sie danach bis zu einer Stunde ein Update, das längst
+  eingespielt war – ebenso nach einem `docker compose pull` direkt auf dem Server. Jetzt wird nur die Antwort
+  der Registry aufbewahrt, der lokale Stand bei jeder Prüfung frisch gelesen. Trägt das lokale Image den
+  Abdruck des Plattform-Manifests statt des Index, gilt es ebenfalls als aktuell.
+- **PostgreSQL und Caddy zeigen ihre Version** (aus `PG_VERSION` bzw. `CADDY_VERSION` im Image) statt
+  „Version unbekannt“.
+- Release-Notiz 0.39.0: die passende App-Version ist 0.25.0.
 ## v0.43.1 (2026-12-19) – FRITZ!Box-Oberfläche auf eigenem Port
 
 - **Eigene Adresse für die Box-Seiten:** Die Oberfläche der FRITZ!Box öffnet RIMPERIO jetzt unter einem eigenen
@@ -89,7 +103,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   `data/compose-overrides/`, jede Änderung steht im Systemtagebuch.
 - Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
   (Backend, Oberfläche, Syslog) sind ausgenommen.
-- **App (0.23.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+- **App (0.25.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
 ## v0.38.0 (2026-12-18) – Schwachstellen automatisch beheben
 
 - **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –

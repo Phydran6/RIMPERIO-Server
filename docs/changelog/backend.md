@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.44.0 — Image-Prüfung, Einstellungen im Browser
+
+### Fixed
+- `containers.check_image`: `_check_cache` hält nur noch die Registry-Antwort (Abdruck, Fehler, Plattform-Abdrücke); `local_digests` wird bei jeder Prüfung frisch gelesen. Vorher konnte eine Prüfung, die während `pull_and_recreate` lief, ihr Ergebnis mit dem alten lokalen Abdruck nach dem Leeren des Speichers ablegen („Update verfügbar“ bis zu 1 h nach dem Update). `pull_and_recreate` leert den Speicher nicht mehr.
+- `local_digests`: zusätzlich `.Descriptor.Digest` (containerd-Image-Speicher), Rückfall ohne `.Descriptor` für ältere Docker-Versionen.
+- Aktuell ist auch, wer lokal den Abdruck eines Plattform-Manifests aus dem Index trägt (`remote_platform_digests`, nur bei Abweichung abgefragt und mitgespeichert).
+
+### Added
+- `containers.env_version`, `ENV_VERSIONS`: installierte Version von PostgreSQL (`PG_VERSION`) und Caddy (`CADDY_VERSION`) aus der Image-Umgebung.
+- `containers.CONFIGURABLE`, `can_configure` je Container in `/api/containers` (Weboberfläche); `container_config.EDITABLE` verweist darauf.
+- Tests: `tests/test_image_check.py`.
+
+### Changed
+- `remote_digest` über `_manifest_request` (HEAD/GET mit derselben Token-Logik).
 ## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
 
 ### Security

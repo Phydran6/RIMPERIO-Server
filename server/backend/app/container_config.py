@@ -59,7 +59,7 @@ KEEP_BACKUPS = 20
 
 # Nur fremde Dienste. Backend, Oberflaeche und Syslog werden aus dem Quellcode
 # gebaut und ueber RIMPERIO-Server -> Updates gepflegt.
-EDITABLE = ("postgres", "caddy", "n8n", "portainer", "postfix", "openwebui", "guacd")
+EDITABLE = containers.CONFIGURABLE
 
 # Daran haengt RIMPERIO selbst: Container werden ueber ihren Namen gefunden,
 # ueber das Profil ein- und ausgeschaltet und ueber die Labels einsortiert.
