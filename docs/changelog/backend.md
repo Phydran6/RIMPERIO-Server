@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.41.0 — Analyse-Chat im Hintergrund
+
+### Added
+- `chat.prepare` / `chat.answer` (bisher in `chat.ask`): Lagebericht in der Anfrage (Datenbank, Mandanten), KI-Frage getrennt.
+- `chat.start_job` / `chat.get_job`: Fragen im Hintergrund, nur im Speicher, je Benutzer höchstens 3 gleichzeitig, fertige Antworten 15 min abholbar.
+- Routen `POST /api/app/chat/jobs` (202, `job`) und `GET /api/app/chat/jobs/{job}` (`running` | `done` mit `result` | `error` mit `error`); fremde Aufträge → 404.
+- Fähigkeit `ai-chat-jobs` (`/api/app/bootstrap`).
+
+### Fixed
+- Analyse-Chat: Gesamtgrenze `ANSWER_DEADLINE` (300 s) um die KI-Anfrage (`asyncio.wait_for`) – die httpx-Grenze gilt je Lesevorgang und griff bei OpenRouter-Lebenszeichen nie; die Anfrage hing, bis ein Proxy davor mit 504 abbrach. Meldung mit Hinweis auf kostenlose OpenRouter-Modelle.
+
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added
