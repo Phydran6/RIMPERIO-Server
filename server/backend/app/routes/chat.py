@@ -8,7 +8,10 @@
 Endpunkte des Analyse-Chats (`app/chat.py`).
 
 * **App / Oberflaeche:** `POST /api/app/chat` - angemeldet wie ueberall. Die App
-  schickt den bisherigen Verlauf mit; der Server merkt sich nichts. Unter
+  schickt den bisherigen Verlauf mit; der Server merkt sich nichts.
+  Besser (ab 0.43.0): `POST /api/app/chat/jobs` nimmt die Frage sofort an,
+  `GET /api/app/chat/jobs/{job}` liefert die Antwort, sobald die KI fertig ist.
+  So bricht kein Proxy vor dem Server eine lange Antwort mit 504 ab. Unter
   `/api/app` liegt er, damit auch Kunden-Konten (Mandanten) fragen koennen -
   sie bekommen ohnehin nur ihren eigenen Lagebericht.
 * **n8n & Co.:** `POST /api/webhook/{id}/chat?token=…` - mit dem Token eines
@@ -121,6 +124,31 @@ async def chat_ask(data: ChatRequest, db: AsyncSession = Depends(get_db), user=D
         raise _http_error(exc) from exc
     logger.info("Analyse-Chat von %s: %s", user.username, data.question[:80])
     return result
+
+
+@router.post("/api/app/chat/jobs", status_code=202)
+async def chat_start(data: ChatRequest, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
+    """Frage annehmen und die KI im Hintergrund fragen; die Antwort holt
+    `GET /api/app/chat/jobs/{job}` ab. Kein Proxy vor dem Server muss dafuer
+    minutenlang eine Verbindung offen halten."""
+    config = await _require_usage_permission(db, user)
+    try:
+        prepared = await chat.prepare(db, data.question, history=[t.model_dump() for t in data.history],
+                                      hours=data.hours, host=data.host, channel="app", config=config)
+        job = chat.start_job(prepared, owner=str(user.id))
+    except (ValueError, RuntimeError) as exc:
+        raise _http_error(exc) from exc
+    logger.info("Analyse-Chat von %s: %s", user.username, data.question[:80])
+    return job
+
+
+@router.get("/api/app/chat/jobs/{job_id}")
+async def chat_job(job_id: str, user=Depends(get_current_user)):
+    """Stand einer Frage: `running`, `done` (mit `result`) oder `error` (mit `error`)."""
+    job = chat.get_job(job_id, owner=str(user.id))
+    if not job:
+        raise HTTPException(status_code=404, detail="Diese Frage ist nicht (mehr) bekannt – bitte neu stellen.")
+    return job
 
 
 # =============================================================================

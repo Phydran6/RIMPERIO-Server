@@ -97,6 +97,8 @@ CAPABILITIES = [
                            # vCenter-Alarme, Lizenzen, Cluster mit HA/DRS, Appliance-Zustand, Ereignisse)
     "ai-analysis",       # /api/ai/analyze, falls eingerichtet
     "ai-chat",           # /api/app/chat - Analyse-Chat: Frage stellen, RIMPERIO prueft Logs, Alarme, Checks selbst
+    "ai-chat-jobs",      # ab 0.43.0: POST /api/app/chat/jobs (sofort 202 mit "job"), GET /api/app/chat/jobs/{job}
+                         # -> status running|done (result)|error (error); kein Proxy-Timeout (504) bei langsamer KI
     "ai-connect",        # ab 0.17.0: KI aus der App einrichten (Admin) - GET/PUT /api/ai/config,
                          # POST /api/ai/models (ungespeicherte Angaben), POST /api/ai/test
     "nas",               # /api/nas - NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates
