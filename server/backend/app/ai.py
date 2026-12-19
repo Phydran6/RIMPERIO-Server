@@ -16,8 +16,9 @@ Vier Wege, und keiner davon ist Pflicht:
 * `n8n_local`    - dasselbe, nur laeuft n8n als Container neben RIMPERIO
                    (`server/deploy/optional.yml`, Profil `n8n`). Die Adresse ist dann
                    intern und verlaesst den Server gar nicht.
-* `anthropic` / `openai` - direkt an die KI, ohne Zwischenstation. Ein
-                   API-Schluessel genuegt.
+* `anthropic` / `openai` / `gemini` - direkt an die KI, ohne Zwischenstation.
+                   Ein API-Schluessel genuegt. Gemini spricht ueber Googles
+                   OpenAI-kompatible Schnittstelle (`/v1beta/openai/`).
 * `openrouter`   - ein Schluessel fuer viele Modelle (Claude, GPT, Gemini,
                    Llama, Mistral ...) ueber openrouter.ai. OpenAI-Schnittstelle,
                    Modell als `anbieter/modell`. Vorgabe `openrouter/free`: nur
@@ -89,6 +90,20 @@ PROVIDERS: Dict[str, dict] = {
         "default_model": "gpt-4o-mini",
         "endpoint": "https://api.openai.com/v1/chat/completions",
         "key_url": "https://platform.openai.com/api-keys",
+    },
+    "gemini": {
+        "label": "Gemini (Google) — direkt",
+        "label_en": "Gemini (Google) — direct",
+        "hint": ("Direkt an die Gemini-API von Google, nur ein API-Schlüssel aus Google AI Studio nötig. "
+                 "Achtung: In der kostenlosen Stufe darf Google die Eingaben – hier also Logzeilen – zur "
+                 "Verbesserung seiner Produkte nutzen. Erst mit aktivierter Abrechnung (bezahlte Stufe) nicht mehr."),
+        "needs_key": True,
+        "needs_url": False,
+        "default_model": "gemini-helium",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "models_endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/models",
+        "key_url": "https://aistudio.google.com/api-keys",
+        "key_hint": "Schlüssel aus Google AI Studio (beginnt meist mit AIza…).",
     },
     "openrouter": {
         "label": "OpenRouter — viele Modelle, ein Schlüssel",
@@ -377,7 +392,7 @@ def _chat_endpoint(config: dict) -> str:
     """Wohin die Chat-Anfrage geht (OpenAI-Format)."""
     provider = config.get("provider")
     base = normalize_base(config.get("webhook_url") or "")
-    if provider in ("openai", "openrouter"):
+    if provider in ("openai", "openrouter", "gemini"):
         return PROVIDERS[provider]["endpoint"]
     if not base:
         raise ValueError("Für diesen Anbieter fehlt die Adresse.")
@@ -430,6 +445,19 @@ async def list_models(config: dict) -> Dict[str, Any]:
                          if isinstance(m, dict) and m.get("id")
                          # Musik-/Bildmodelle (z. B. Lyria) liefern keinen Text und kosten je Stueck.
                          and "audio" not in ((m.get("architecture") or {}).get("output_modalities") or [])]
+            elif provider == "gemini":
+                if not key:
+                    return {"models": [], "error": "API-Schlüssel fehlt."}
+                r = await c.get(PROVIDERS["gemini"]["models_endpoint"], headers=_auth_headers(config))
+                data = _json_or_error(r, "Gemini")
+                items = []
+                for m in data.get("data", []) if isinstance(data, dict) else []:
+                    if not isinstance(m, dict) or not m.get("id"):
+                        continue
+                    # Google liefert "models/gemini-…"; im Chat geht der Name ohne Vorsatz.
+                    mid = str(m["id"]).removeprefix("models/")
+                    if _gemini_text_model(mid):
+                        items.append({"id": mid, "label": m.get("display_name") or mid})
             elif provider == "ollama":
                 r = await c.get(f"{normalize_base(config.get('webhook_url') or '')}/api/tags", headers=_auth_headers(config))
                 data = _json_or_error(r, "Ollama")
@@ -455,6 +483,17 @@ async def list_models(config: dict) -> Dict[str, Any]:
     # Kostenlose zuerst (bei OpenRouter: openrouter/free ganz oben), dann nach Name.
     items.sort(key=lambda m: (m["id"] != "openrouter/free", not m.get("free"), m["id"]))
     return {"models": items, "error": "" if items else "Die Gegenstelle meldet keine Modelle."}
+
+
+# Gemini-Modelle, die keinen Chat-Text liefern (Sprache, Bilder, Live, Einbettungen).
+_GEMINI_NOT_TEXT = ("embedding", "tts", "image", "imagen", "veo", "live", "audio", "transcribe",
+                    "translate", "aqa", "robotics", "computer-use", "lyria")
+
+
+def _gemini_text_model(model_id: str) -> bool:
+    """Nur Gemini-/Gemma-Modelle fuer Text - der Rest der Liste waere in der Auswahl nur Ballast."""
+    mid = model_id.lower()
+    return mid.startswith(("gemini", "gemma")) and not any(part in mid for part in _GEMINI_NOT_TEXT)
 
 
 def _openrouter_prices(model: dict) -> Optional[tuple]:
@@ -737,12 +776,17 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
         detail = ""
         try:
             body = response.json()
-            detail = ((body.get("error") or {}).get("message")
-                      if isinstance(body.get("error"), dict) else body.get("error")) or ""
+            if isinstance(body, list) and body and isinstance(body[0], dict):
+                body = body[0]                  # Google: [{"error": {...}}]
+            if isinstance(body, dict):
+                detail = ((body.get("error") or {}).get("message")
+                          if isinstance(body.get("error"), dict) else body.get("error")) or ""
+            else:
+                detail = response.text[:300]
         except ValueError:
             detail = response.text[:300]
         hint = ""
-        if response.status_code == 401:
+        if response.status_code == 401 or "API key not valid" in str(detail):
             hint = " Der API-Schlüssel stimmt nicht oder ist abgelaufen."
         elif response.status_code == 402:
             hint = (" Das Guthaben beim Anbieter reicht nicht. Bei OpenRouter: Credits aufladen oder ein "
@@ -776,6 +820,7 @@ async def ask(config: dict, logs: List[Any], question: str = "") -> dict:
         "ollama": _ask_openwebui,
         "openai_compatible": _ask_openwebui,
         "openrouter": _ask_openwebui,
+        "gemini": _ask_openwebui,
         "n8n_external": _ask_n8n,
         "n8n_local": _ask_n8n,
     }
@@ -891,7 +936,7 @@ async def chat(config: dict, system: str, messages: List[dict], max_tokens: int 
                 raise RuntimeError("Das Modell hat die Anfrage abgelehnt.")
             text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
             result = {"answer": text.strip(), "model": data.get("model", model), "usage": data.get("usage", {})}
-        elif provider in ("openai", "openwebui", "ollama", "openai_compatible", "openrouter"):
+        elif provider in ("openai", "openwebui", "ollama", "openai_compatible", "openrouter", "gemini"):
             if provider == "openai":
                 endpoint, model, who = PROVIDERS["openai"]["endpoint"], \
                     config.get("model") or PROVIDERS["openai"]["default_model"], "OpenAI"
@@ -1025,6 +1070,9 @@ async def ask_text(config: dict, system: str, prompt: str, web_search: bool = Fa
             result = await _text_openai_like(config, system, prompt, PROVIDERS["openrouter"]["endpoint"],
                                              PROVIDERS["openrouter"]["default_model"], "OpenRouter",
                                              web_search=web_search)
+        elif provider == "gemini":
+            result = await _text_openai_like(config, system, prompt, PROVIDERS["gemini"]["endpoint"],
+                                             PROVIDERS["gemini"]["default_model"], "Gemini")
         elif provider in ("openwebui", "ollama", "openai_compatible"):
             result = await _text_openai_like(config, system, prompt, _chat_endpoint(config), "",
                                              PROVIDERS[provider]["label"].split(" —")[0])

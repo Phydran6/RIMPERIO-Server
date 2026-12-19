@@ -133,6 +133,7 @@ Mehrere Wege, keiner davon voreingestellt (eigene KI wie Open WebUI oder Ollama:
 | **Aus** | nichts verlässt den Server | Voreinstellung |
 | **Claude (Anthropic)** | direkt an die API | „Erklär mir diese 200 Zeilen“ |
 | **ChatGPT (OpenAI)** | direkt an die API | dasselbe, anderer Anbieter |
+| **Gemini (Google)** | direkt an die Gemini-API | dasselbe, Schlüssel aus Google AI Studio |
 | **OpenRouter** | über openrouter.ai an das gewählte Modell | ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral, DeepSeek … |
 | **n8n extern** | an einen Webhook außerhalb | wenn n8n schon läuft |
 | **n8n als Container** | an das n8n daneben | alles auf einer Maschine |
@@ -159,6 +160,23 @@ Erklärung zu ein paar Logzeilen will, braucht das nicht.
    echten Daten.
 5. Optional für alle angemeldeten Benutzer freigeben. Standardmäßig dürfen nur
    Administratoren fragen.
+
+### Gemini (Google)
+
+Ein Schlüssel aus Google AI Studio (<https://aistudio.google.com/api-keys>, beginnt meist mit
+`AIza…`). RIMPERIO spricht Googles OpenAI-kompatible Schnittstelle
+(`generativelanguage.googleapis.com/v1beta/openai/`), eine Adresse muss man nicht eintragen.
+Vorgabemodell ist `gemini-helium`; *Modelle laden* zeigt die Text-Modelle des Schlüssels
+(Gemini und Gemma, ohne Sprach-, Bild-, Live- und Einbettungsmodelle).
+
+- **Kostenlose Stufe:** geht ohne Abrechnung, mit Ratenlimits. Google darf die Eingaben dort aber
+  zur Verbesserung seiner Produkte nutzen – bei Logdaten mit Benutzernamen und internen Adressen
+  abwägen.
+- **Bezahlte Stufe:** Abrechnung im Google-Cloud-Projekt des Schlüssels aktivieren; dann werden
+  die Eingaben nicht dafür verwendet.
+- Websuche bei der Update-Einschätzung gibt es über diesen Weg nicht; eingeschätzt wird ohne.
+- Antwortet Google mit „API key not valid“, stimmt der Schlüssel nicht; HTTP 429 heißt
+  Ratenlimit (kostenlose Stufe) erreicht.
 
 ### OpenRouter
 
