@@ -9,7 +9,7 @@ Endpunkte des Analyse-Chats (`app/chat.py`).
 
 * **App / Oberflaeche:** `POST /api/app/chat` - angemeldet wie ueberall. Die App
   schickt den bisherigen Verlauf mit; der Server merkt sich nichts.
-  Besser (ab 0.42.0): `POST /api/app/chat/jobs` nimmt die Frage sofort an,
+  Besser (ab 0.43.0): `POST /api/app/chat/jobs` nimmt die Frage sofort an,
   `GET /api/app/chat/jobs/{job}` liefert die Antwort, sobald die KI fertig ist.
   So bricht kein Proxy vor dem Server eine lange Antwort mit 504 ab. Unter
   `/api/app` liegt er, damit auch Kunden-Konten (Mandanten) fragen koennen -

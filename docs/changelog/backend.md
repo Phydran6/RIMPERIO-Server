@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.42.0 — Analyse-Chat im Hintergrund
+## 0.43.0 — Analyse-Chat im Hintergrund
 
 ### Added
 - `chat.prepare` / `chat.answer` (bisher in `chat.ask`): Lagebericht in der Anfrage (Datenbank, Mandanten), KI-Frage getrennt.
@@ -13,6 +13,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - `claude_code.run`: bei Abbruch von aussen (Obergrenze) den Prozess beenden.
 - Analyse-Chat: Gesamtgrenze `ANSWER_DEADLINE` (300 s) um die KI-Anfrage (`asyncio.wait_for`) – die httpx-Grenze gilt je Lesevorgang und griff bei OpenRouter-Lebenszeichen nie; die Anfrage hing, bis ein Proxy davor mit 504 abbrach. Meldung mit Hinweis auf kostenlose OpenRouter-Modelle.
+## 0.42.0 — Gemini direkt
+
+### Added
+- `app/ai.py`: Anbieter `gemini` – Googles OpenAI-kompatible Schnittstelle (`…/v1beta/openai/chat/completions`), Bearer-Schlüssel, Vorgabemodell `gemini-helium`, Schlüssel-Link Google AI Studio; in `ask`, `chat`, `ask_text` und `test_connection`. Modellliste über `…/v1beta/openai/models`, Vorsatz `models/` entfernt, nur Text-Modelle (`_gemini_text_model`: ohne TTS, Bild, Live, Einbettung …). Keine Websuche.
+- Tests: `tests/test_ai_gemini.py`.
+
+### Fixed
+- `_json_or_error`: Fehler als Liste (`[{"error": {...}}]`, so bei Google) warf `AttributeError` statt der Meldung des Anbieters; „API key not valid“ (Google, HTTP 400) bekommt den Hinweis auf den Schlüssel.
 
 ## 0.41.0 — KI-Weg „Claude-Abo“
 
