@@ -131,7 +131,8 @@ Mehrere Wege, keiner davon voreingestellt (eigene KI wie Open WebUI oder Ollama:
 | Weg | Was passiert | Wann sinnvoll |
 |-----|--------------|---------------|
 | **Aus** | nichts verlässt den Server | Voreinstellung |
-| **Claude (Anthropic)** | direkt an die API | „Erklär mir diese 200 Zeilen“ |
+| **Claude-Abo (Pro/Max)** | über das offizielle Claude Code im Backend, angemeldet mit dem eigenen Abo | Claude ohne API-Guthaben – wie in der Claude-App ([unten](#claude-über-das-abo-ohne-api-guthaben)) |
+| **Claude (Anthropic)** | direkt an die API (braucht Guthaben in der Console) | „Erklär mir diese 200 Zeilen“ |
 | **ChatGPT (OpenAI)** | direkt an die API | dasselbe, anderer Anbieter |
 | **OpenRouter** | über openrouter.ai an das gewählte Modell | ein Schlüssel für Claude, GPT, Gemini, Llama, Mistral, DeepSeek … |
 | **n8n extern** | an einen Webhook außerhalb | wenn n8n schon läuft |
@@ -145,6 +146,30 @@ Erklärung zu ein paar Logzeilen will, braucht das nicht.
 > **ausgewählten Logzeilen** an den eingestellten Empfänger. Das steht auch so
 > in der Oberfläche. Der Knopf *Vorschau* zeigt vorher genau, was gesendet
 > würde — Zeichenzahl, geschätzte Token und die ersten Zeilen im Klartext.
+
+### Claude über das Abo (ohne API-Guthaben)
+
+Die Anthropic-API rechnet über Guthaben in der Console ab – ein Claude-Abo (Pro, Max) gilt dort nicht
+(Meldung „Your credit balance is too low“). Das Abo gilt aber für Claude Code. Der Weg **Claude-Abo (Pro/Max)**
+startet deshalb das offizielle Claude Code im Backend-Container:
+
+1. Auf einem eigenen Rechner Claude Code installieren (`curl -fsSL https://claude.ai/install.sh | bash`,
+   Windows: `irm https://claude.ai/install.ps1 | iex`).
+2. `claude setup-token` ausführen, im Browser mit dem Konto anmelden, das das Abo hat.
+3. Das angezeigte Token (`sk-ant-oat…`, gilt ein Jahr) unter *KI-Auswertung* (oder in der App unter
+   *Mehr → KI verbinden*) bei „Claude-Abo“ einfügen, Modell wählen (`sonnet` schont das Limit, `opus` ist
+   gründlicher) und testen.
+
+Gut zu wissen:
+
+- Jede Anfrage zählt gegen die Nutzungslimits des Abos – auch die automatischen (Update-Einschätzung,
+  Analyse-Chat per Telegram). Ist das Limit erreicht, meldet RIMPERIO das; es setzt sich nach einigen Stunden zurück.
+- Claude Code läuft **ohne Werkzeuge** (kein Terminal, keine Dateien, kein MCP), nur bei der Update-Einschätzung
+  mit Websuche – der Backend-Container steuert den Host, da gehört keine KI mit Shell hinein.
+- Nur für das **eigene Abo und die eigene Nutzung**. Ein Abo für andere bereitzustellen (z. B. für Kunden),
+  erlaubt Anthropic nicht – dafür einen API-Schlüssel nehmen.
+- Claude Code kommt mit dem Backend-Image. Meldet der Test „nicht installiert“, war beim letzten Update
+  `downloads.claude.ai` nicht erreichbar: RIMPERIO erneut aktualisieren.
 
 ### Einrichten
 

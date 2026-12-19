@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.0 — Image-Prüfung, Einstellungen im Browser
+## 0.42.0 — Image-Prüfung, Einstellungen im Browser
 
 ### Fixed
 - `containers.check_image`: `_check_cache` hält nur noch die Registry-Antwort (Abdruck, Fehler, Plattform-Abdrücke); `local_digests` wird bei jeder Prüfung frisch gelesen. Vorher konnte eine Prüfung, die während `pull_and_recreate` lief, ihr Ergebnis mit dem alten lokalen Abdruck nach dem Leeren des Speichers ablegen („Update verfügbar“ bis zu 1 h nach dem Update). `pull_and_recreate` leert den Speicher nicht mehr.
@@ -17,6 +17,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - `remote_digest` über `_manifest_request` (HEAD/GET mit derselben Token-Logik).
 
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Added
+- `app/claude_code.py`: Anbieter `claude_code` – startet das offizielle Claude Code kopflos (`claude -p --output-format json`) mit `CLAUDE_CODE_OAUTH_TOKEN` (Token aus `claude setup-token`) statt der API. Ohne Werkzeuge (`--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--permission-mode dontAsk`), nur bei angeforderter Websuche `--tools WebSearch`. Eigenes `HOME` (`/app/data/claude-code/home`), leerer Arbeitsordner je Lauf, schlanke Umgebung ohne Backend-Geheimnisse; höchstens zwei Läufe gleichzeitig. Gespräche mit Verlauf werden zu einer Eingabe zusammengefasst. Fehler (Token falsch/abgelaufen, Abo-Limit, Modell) mit Hinweis.
+- `ai.py`: `claude_code` in `PROVIDERS`, `list_models` (feste Liste: sonnet, opus, haiku, volle Namen), `ask`, `chat`, `ask_text`, `supports_native_web_search`, `test_connection` (mit Version von Claude Code); `save_config` lehnt API-Schlüssel (`sk-ant-api…`) und fremde Schlüssel für diesen Weg ab.
+- `Dockerfile`: Claude Code aus Anthropics signiertem apt-Repository (`downloads.claude.ai`, Kanal stable); ohne Verbindung baut das Image trotzdem.
+- Tests: `tests/test_ai_claude_code.py`.
+
+### Changed
+- `_json_or_error`: Anthropic „credit balance is too low“ → Hinweis auf den Weg „Claude-Abo“.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added
