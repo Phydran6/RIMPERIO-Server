@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.10.45.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -14,7 +14,9 @@
 #               Syslog und die RMM- und Log-Schnittstellen. Dazu der
 #               Sicherheitsumbau: Host-Helfer (über hostd-bootstrap
 #               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
-#               Proxy (Neustart ja, exec/create nein); der Autopilot ist im
+#               Proxy (Neustart ja, exec/create nein), userns-remap (der
+#               ganze Lauf damit, zum Schluss aus und wieder an mit
+#               Datenuebernahme); der Autopilot ist im
 #               Test aus (er richtete sonst apt/needrestart auf dem Runner
 #               ein). Fehler stehen als
 #               Annotation am Lauf (ohne Anmeldung lesbar).
@@ -52,6 +54,10 @@ jobs:
           # Host-Helfer ein - derselbe Weg wie bei einer aelteren Installation,
           # deren altes Wartungsskript den Helfer noch nicht kennt.
           echo "RIMPERIO_INSTALL_DIR=$PWD" >> .env
+          # Wie eine Neuinstallation (install.sh, ISO): leerer Docker -> userns-remap.
+          # Alles Weitere laeuft damit; zum Schluss geht es einmal aus und wieder an.
+          sudo bash server/deploy/rimperio-userns.sh fresh
+          sudo bash server/deploy/rimperio-userns.sh status
           docker compose up -d --build
           ready=0
           for i in $(seq 1 90); do
@@ -121,6 +127,14 @@ jobs:
           check "hostd: ohne Token 401"               '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
           check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat secrets/hostd_token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
           check "Update-Seite sieht den Host"         'as_app python -c "import asyncio; from app import updater; s=asyncio.run(updater.local_state()); assert s[\"host_access\"], s" '
+
+          # userns-remap: root im Container ist auf dem Host ein gewoehnliches Konto.
+          BASE="$(sudo bash server/deploy/rimperio-userns.sh base)"
+          check "userns-remap aktiv (Versatz $BASE)"  '[ "$BASE" -gt 0 ]'
+          check "root in PostgreSQL ist kein Host-root" '[ "$(docker compose exec -T postgres awk "NR==1 {print \$2}" /proc/self/uid_map)" = "$BASE" ]'
+          check "Backend auf dem Host: UID Versatz+10020" '[ "$(ps -o uid= -p "$(pgrep -f "uvicorn app.main" | head -n1)" | tr -d " ")" = "$((BASE + 10020))" ]'
+          check "Systemcheck meldet die Isolation"    'as_app python -c "import asyncio; from app import diagnostics as d; c=asyncio.run(d.check_userns()); assert c.status == \"ok\", c"'
+          check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets/hostd_token)" = "$BASE:$((BASE + 10020))" ]'
           if [ "$fail" != 0 ]; then
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
           fi
@@ -434,6 +448,39 @@ jobs:
           check "Syslog angekommen" 'api "$B/api/logs?search=syslog-rimperio-test" | grep -q syslog-rimperio-test'
 
           check "Frontend ausgeliefert" 'curl -fsS "$B/" | grep -qi "<div id=\"app\""'
+          exit $fail
+
+      - name: userns-remap - Umstellung mit Datenübernahme (aus und wieder an)
+        run: |
+          set -u
+          fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=userns::$1"; fail=1; fi; }
+          U="sudo bash server/deploy/rimperio-userns.sh"
+          q() { docker compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -tAc \"$1\""; }
+          as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
+          ping_hostd() { as_app python -c "import asyncio; from app import hostd; assert asyncio.run(hostd.ping())"; }
+          backend_uid() { ps -o uid= -p "$(pgrep -f "uvicorn app.main" | head -n1)" | tr -d " "; }
+          logs="$(q 'select count(*) from logs')"; tokens="$(q 'select count(*) from agent_tokens')"
+          BASE="$($U base)"
+          echo "Vorher: $logs Logs, $tokens Schlüssel, Versatz $BASE"
+
+          $U disable "$PWD" -y
+          check "aus: Docker ohne Remapping"          '[ "$($U base)" = 0 ]'
+          check "aus: Logs übernommen"                '[ "$(q "select count(*) from logs")" -ge "$logs" ]'
+          check "aus: Schlüssel übernommen"           '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
+          check "aus: Backend als 10020"              '[ "$(backend_uid)" = 10020 ]'
+          check "aus: Host-Helfer erreichbar"         'ping_hostd'
+
+          $U enable "$PWD" -y
+          check "an: Versatz wieder da"               '[ "$($U base)" = "$BASE" ]'
+          check "an: Logs übernommen"                 '[ "$(q "select count(*) from logs")" -ge "$logs" ]'
+          check "an: Schlüssel übernommen"            '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
+          check "an: Backend als Versatz+10020"       '[ "$(backend_uid)" = "$((BASE + 10020))" ]'
+          check "an: Host-Helfer erreichbar"          'ping_hostd'
+          check "an: Weboberfläche"                   'curl -fsS http://localhost/api/health | grep -q healthy'
+          $U cleanup "$PWD" -y
+          check "Aufräumen lässt die laufenden Volumes" '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
+          $U status
           exit $fail
 
       - name: Bei Fehlern Logs anhängen

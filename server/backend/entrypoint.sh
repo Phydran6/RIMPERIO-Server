@@ -3,14 +3,14 @@
 # Datei:        server/backend/entrypoint.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Start des Backend-Containers. Laeuft kurz als root (nur mit
 #               CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID), gibt Volumes und
 #               Geheimnisse dem eigenen Konto (UID 10020) und wechselt dann
 #               endgueltig auf dieses Konto - ohne jede Faehigkeit, ohne
 #               Moeglichkeit, sie zurueckzubekommen (no-new-privileges).
 #               Danach ist der Prozess ein gewoehnlicher Benutzer ohne Rechte
-#               auf dem Host.
+#               auf dem Host (mit userns-remap sogar ein unbekanntes Konto).
 #
 #               Notfall-Overlay server/deploy/privileged.yml
 #               (RIMPERIO_LEGACY_PRIVILEGED=true): bleibt root wie vor 0.46.
@@ -46,8 +46,13 @@ mkdir -p /run/rimperio
 chmod 0700 /run/rimperio
 for name in secret_key hostd_token; do
     if [ -f "/run/rimperio-secrets/$name" ]; then
-        cp "/run/rimperio-secrets/$name" "/run/rimperio/$name"
-        chmod 0400 "/run/rimperio/$name"
+        # Mit userns-remap muss die Datei dem Versatz gehoeren
+        # (server/deploy/rimperio-userns.sh fix-perms) - sonst nur melden.
+        if cp "/run/rimperio-secrets/$name" "/run/rimperio/$name" 2>/dev/null; then
+            chmod 0400 "/run/rimperio/$name"
+        else
+            echo "entrypoint: secrets/$name nicht lesbar - Besitzer pruefen: sudo server/deploy/rimperio-userns.sh fix-perms <installation>" >&2
+        fi
     fi
 done
 chown -R "$APP_UID:$APP_GID" /run/rimperio

@@ -2,6 +2,12 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.47.0 — Host-Helfer mit userns-remap
+
+### Changed
+- **`internal/hostd`:** erlaubt neben den Konten aus `ALLOWED_UIDS` auch deren verschobene Gegenstücke (`<Basis>+uid`, nie für root); Basis aus `/etc/docker/daemon.json` (`userns-remap`) und `/etc/subuid`. `secret.write` gibt `portainer_password` der Basis.
+- **`hostd/install-hostd.sh`:** Ordner `secrets/` und Token gehören `<Basis>:<Basis>+10020`, wenn `userns-remap` aktiv ist.
+
 ## 0.46.0 — Host-Helfer rimperio-hostd
 
 ### Added

@@ -27,7 +27,10 @@ systemd-Dienst auf dem Server läuft:
   (die wäre root auf dem Server).
 - **Socket** `/run/rimperio-hostd/hostd.sock` – nur dieser Ordner ist im
   Backend eingehängt. Jede Anfrage braucht das **Token** und kommt nur von den
-  Konten 0 und 10020 (geprüft über den Kernel, `SO_PEERCRED`).
+  Konten 0 und 10020 (geprüft über den Kernel, `SO_PEERCRED`). Mit
+  `userns-remap` (seit 0.47) sind das auf dem Host die verschobenen Konten,
+  also `<Basis>+10020`; hostd liest die Basis aus Docker selbst – siehe
+  [Container-Isolation](userns.md).
 - **Feste Aktionen** mit festen Parametern. Unbekannte Aktionen, unbekannte
   Parameter und unzulässige Werte werden abgelehnt, bevor irgendetwas läuft.
 - **root nur über sudo, und nur für sich selbst:** `rimperio-ops` darf genau
@@ -122,7 +125,7 @@ Entfernen: `sudo sh agent/hostd/install-hostd.sh --uninstall`.
 |-----|----|
 | Programm | `/usr/local/lib/rimperio/rimperio-hostd` (root, 0755) |
 | Einstellungen | `/etc/rimperio-hostd/hostd.conf` (root:rimperio-ops, 0640) |
-| Token | `/etc/rimperio-hostd/token` und `<Installation>/secrets/hostd_token` (root:10020, 0640) |
+| Token | `/etc/rimperio-hostd/token` und `<Installation>/secrets/hostd_token` (root:10020, 0640; mit userns-remap `<Basis>:<Basis>+10020`) |
 | sudo | `/etc/sudoers.d/rimperio-hostd` |
 | polkit | `/etc/polkit-1/rules.d/60-rimperio-hostd.rules` |
 | Dienst | `rimperio-hostd.service` |

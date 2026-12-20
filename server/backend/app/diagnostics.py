@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.20.09.30.00
+# Version:     2026.12.20.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -809,6 +809,36 @@ async def check_update() -> Check:
                f"Installiert ist {local.get('version')} - das entspricht dem Stand auf GitHub.")
 
 
+def _uid_map(path: str = "/proc/self/uid_map") -> Optional[int]:
+    """Versatz des User-Namespace (0 = keiner), None wenn nicht lesbar."""
+    try:
+        first = open(path, encoding="ascii").readline().split()
+    except OSError:
+        return None
+    if len(first) != 3 or first[0] != "0":
+        return None
+    return int(first[1])
+
+
+async def check_userns() -> Check:
+    # userns-remap (server/deploy/rimperio-userns.sh): steht in /proc/self/uid_map
+    # des Backends - "0 165536 65536" statt "0 0 4294967295".
+    base = _uid_map()
+    if base is None:
+        return _skip("userns", "Container-Isolation", "Sicherheit", "Nicht feststellbar",
+                     "/proc/self/uid_map ist nicht lesbar.")
+    if base > 0:
+        return _ok("userns", "Container-Isolation", "Sicherheit", "userns-remap aktiv",
+                   f"root in den Containern ist auf dem Host UID {base} (ein gewoehnliches "
+                   f"Konto), das Backend UID {base + 10020}.", base=base)
+    return Check("userns", "Container-Isolation", "Sicherheit", "info", "Ohne userns-remap",
+                 "root in einem Container waere auf dem Host root (das Backend selbst laeuft "
+                 "trotzdem ohne Rechte).",
+                 "Umstellen mit Datenuebernahme: `sudo bash <installation>/server/deploy/"
+                 "rimperio-userns.sh enable <installation>` - siehe Handbuch "
+                 "\"Container-Isolation\".", 0.0, {"base": 0})
+
+
 async def check_host_access() -> Check:
     if hostexec.legacy_privileged():
         return _warn("host_access", "Zugriff auf den Host", "Netz & Updates",
@@ -854,6 +884,7 @@ ALL_CHECKS: List[Callable] = [
     check_containers,
     check_jwt_secret,
     check_admin_password,
+    check_userns,
     check_https,
     check_database_tls,
     check_log_flow,

@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.18.12.00.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -171,7 +171,11 @@ cmd_firstboot() {
         # QEMU-Boottest im Release-Workflow: nur pruefen, ob das installierte
         # System startet und dieser Dienst laeuft - ohne Internet, ohne Docker.
         cmd_check > "$STATE/check-result" 2>&1 || true
-        echo "RIMPERIO-FIRSTBOOT-OK $(cat "$SRC/VERSION" 2>/dev/null)" > /dev/ttyS0 2>/dev/null || true
+        # userns-remap steht ab Werk in /etc/docker/daemon.json (user-data):
+        # Docker startet spaeter gleich mit verschobenen UIDs.
+        local userns=off
+        grep -q '"userns-remap"' /etc/docker/daemon.json 2>/dev/null && userns=on
+        echo "RIMPERIO-FIRSTBOOT-OK $(cat "$SRC/VERSION" 2>/dev/null) userns=$userns" > /dev/ttyS0 2>/dev/null || true
         systemctl disable rimperio-firstboot.service >/dev/null 2>&1 || true
         return 0
     fi
@@ -349,7 +353,8 @@ apply_restore_source() {
     [ -n "$vol" ] && [ -d "$vol" ] || { umount "$mnt"; die "Sicherungsverzeichnis von RIMPERIO nicht gefunden"; }
     found=0
     while IFS= read -r -d '' f; do
-        cp -- "$f" "$vol/" && found=$((found+1))
+        # Besitzer wie der Ordner: das Backend (mit userns-remap verschoben).
+        cp -- "$f" "$vol/" && chown --reference="$vol" "$vol/$(basename "$f")" && found=$((found+1))
     done < <(find "$mnt" -maxdepth 2 -type f -name 'rimperio-backup-*.zip' -print0)
     umount "$mnt" || true
     [ "$found" -gt 0 ] || die "Keine Sicherung (rimperio-backup-*.zip) gefunden."

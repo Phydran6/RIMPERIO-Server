@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.12.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -426,10 +426,21 @@ rebuild_stack() {
         fi
     fi
     install_hostd
+    fix_container_perms
     log "Starte Container..."
     if ! compose up -d --remove-orphans >>"$LOG_FILE" 2>&1; then
         return 1
     fi
+    return 0
+}
+
+# Besitzer der Host-Dateien, die Container lesen, passend zu userns-remap
+# (server/deploy/rimperio-userns.sh). Ohne Remapping aendert sich nichts.
+fix_container_perms() {
+    local helper="$DIR/server/deploy/rimperio-userns.sh"
+    [[ -f "$helper" ]] || return 0
+    bash "$helper" fix-perms "$DIR" >>"$LOG_FILE" 2>&1 \
+        || log "WARNUNG: Besitzer für userns-remap nicht angepasst - siehe $LOG_FILE."
     return 0
 }
 

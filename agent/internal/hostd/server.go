@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Der Dienst: HTTP über einen Unix-Socket. Das Backend hängt nur
 //               den Ordner des Sockets ein - kein Port im Netz, kein
@@ -122,16 +122,8 @@ func (s *Server) handleCall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) authorized(r *http.Request, uid int) bool {
-	if allowed := s.Host.Cfg.AllowedUIDs; len(allowed) > 0 {
-		match := false
-		for _, a := range allowed {
-			if a == uid {
-				match = true
-			}
-		}
-		if !match {
-			return false
-		}
+	if allowed := s.Host.Cfg.AllowedUIDs; len(allowed) > 0 && !uidAllowed(allowed, uid) {
+		return false
 	}
 	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	return s.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1

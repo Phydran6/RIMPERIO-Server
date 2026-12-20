@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.47.0 — userns-remap
+
+### Added
+- `diagnostics.check_userns` (Sicherheit): liest `/proc/self/uid_map`; ok mit Basis, Hinweis mit Befehl zum Umstellen ohne Remapping. Tests in `tests/test_userns_check.py`.
+
+### Changed
+- `entrypoint.sh`: Kopieren der Geheimnisse bricht nicht mehr ab, wenn die Rechte nicht passen, sondern nennt `rimperio-userns.sh fix-perms`.
+- `scripts/rimperio-update.sh`: setzt nach dem Host-Helfer die Besitzer passend zur Basis (`fix-perms`).
+
 ## 0.46.0 — Ohne Rechte auf dem Host
 
 ### Added

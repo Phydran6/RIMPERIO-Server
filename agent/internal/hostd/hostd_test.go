@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.20.09.00.00
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Tests der Aktionsliste: Unbekanntes wird abgelehnt (Aktion,
 //               Parameter, Werte), die .env bekommt nichts Gefährliches, die
@@ -423,5 +423,35 @@ func TestConfigValidation(t *testing.T) {
 	cfg, err := LoadConfig(path)
 	if err != nil || cfg.InstallDir != "/srv/rimperio" || cfg.Instance != "kunde1" || len(cfg.AllowedUIDs) != 2 {
 		t.Fatalf("%+v %v", cfg, err)
+	}
+}
+
+func TestUsernsBaseAndAllowedUIDs(t *testing.T) {
+	dir := t.TempDir()
+	oldD, oldS := daemonJSONPath, subuidPath
+	daemonJSONPath, subuidPath = filepath.Join(dir, "daemon.json"), filepath.Join(dir, "subuid")
+	defer func() { daemonJSONPath, subuidPath = oldD, oldS }()
+
+	if UsernsBase() != 0 {
+		t.Fatal("ohne daemon.json muss der Versatz 0 sein")
+	}
+	_ = os.WriteFile(daemonJSONPath, []byte(`{"data-root":"/srv/rimperio/docker","userns-remap":"default"}`), 0o644)
+	_ = os.WriteFile(subuidPath, []byte("rimperio:100000:65536\ndockremap:165536:65536\n"), 0o644)
+	if b := UsernsBase(); b != 165536 {
+		t.Fatalf("Versatz %d, erwartet 165536", b)
+	}
+	allowed := []int{0, 10020}
+	for uid, want := range map[int]bool{0: true, 10020: true, 165536 + 10020: true, 165536: false, 4242: false} {
+		if got := uidAllowed(allowed, uid); got != want {
+			t.Errorf("uid %d: %v, erwartet %v", uid, got, want)
+		}
+	}
+	_ = os.WriteFile(daemonJSONPath, []byte(`{"userns-remap":"rimperio:rimperio"}`), 0o644)
+	if b := UsernsBase(); b != 100000 {
+		t.Errorf("eigener Benutzer: Versatz %d", b)
+	}
+	_ = os.WriteFile(daemonJSONPath, []byte(`{"data-root":"/x"}`), 0o644)
+	if uidAllowed(allowed, 165536+10020) {
+		t.Error("ohne Remapping darf die verschobene UID nicht gelten")
 	}
 }

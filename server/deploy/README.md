@@ -12,6 +12,7 @@ Hier liegen die Varianten, die man dazuschaltet.
 | [`privileged.yml`](privileged.yml) | **Nur Notfall, nur 0.46.x:** das Backend wieder mit allen Rechten wie vor 0.46 |
 | [`cluster.yml`](cluster.yml) | Zwei-Knoten-Cluster (legt `rimperio-cluster` an) |
 | [`optional.yml`](optional.yml) | Portainer, n8n, Open WebUI, Postfix — je hinter einem Profil |
+| [`rimperio-userns.sh`](rimperio-userns.sh) | Docker auf `userns-remap` umstellen und zurück, mit Datenübernahme ([Container-Isolation](../../docs/security/userns.md)) |
 
 ## Verwendung
 
@@ -73,6 +74,20 @@ COMPOSE_FILE=docker-compose.yml:server/deploy/privileged.yml
 
 Der Systemcheck warnt, solange es aktiv ist; das Overlay entfällt mit der
 nächsten Version.
+
+## userns-remap (seit 0.47)
+
+Neue Installationen (ISO und `install.sh`) stellen Docker auf `userns-remap`:
+root im Container ist auf dem Host ein unprivilegiertes Konto. Bestehende
+Server stellt man mit
+
+```
+sudo bash server/deploy/rimperio-userns.sh status
+sudo bash server/deploy/rimperio-userns.sh enable /opt/rimperio
+```
+
+um (Images und Volumes werden übernommen). Einzelheiten:
+[Container-Isolation](../../docs/security/userns.md).
 
 ## Zusatzdienste
 
