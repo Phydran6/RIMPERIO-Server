@@ -23,8 +23,10 @@ app/
   ai.py            KI-Auswertung: Claude, ChatGPT, n8n
   mail.py          Mailversand und Postfix-Konfiguration
   stacks.py        Zusatzdienste ein-/ausschalten
-  shell.py         Terminal im Browser (PTY auf dem Host)
-  hostexec.py      Befehle auf dem Host ausführen (nsenter/systemd-run)
+  shell.py         Terminal im Browser (nur noch im Notfall-Overlay)
+  hostd.py         Host-Helfer rimperio-hostd: feste Aktionen über den Unix-Socket
+  dockerapi.py     Docker nur über den Socket Proxy (lesen, start/stop/restart)
+  hostexec.py      Pfade der Installation, Quellen unter /srv/rimperio (nur lesend)
   archiving.py     Alte Logs auf SFTP/FTP/SMB auslagern
   diagnostics.py   Systemcheck (24 Prüfungen)
   branding.py      Whitelabel
@@ -35,21 +37,22 @@ app/
 
   routes/          Ein Modul je Bereich
 scripts/
-  rimperio-update.sh Wartungsskript — läuft auf dem HOST, nicht im Container
+  rimperio-update.sh         Wartungsskript — läuft auf dem HOST, nicht im Container
+  rimperio-dbswitch.sh       Datenbank umstellen (HOST, über rimperio-hostd)
+  rimperio-host-security.sh  Sicherheitsupdates des Hosts einrichten (HOST, über rimperio-hostd)
+entrypoint.sh                Start: Volumes übernehmen, dann als UID 10020 ohne Fähigkeiten
 ```
 
 ## Zwei Dinge, die überraschen könnten
 
-**Warum manches auf dem Host läuft.** Ein Update baut die Container neu — auch
-das Backend, das es angestoßen hat. Ein Prozess im Container stürbe dabei mitten
-im Lauf. Deshalb betritt `hostexec.py` per `nsenter` die Namensräume des
-Host-Init und startet den Lauf über `systemd-run` als eigene Unit. Dasselbe gilt
-für Neustart, Zusatzdienste und Terminal.
-
-Der Preis steht in [`docker-compose.yml`](../../docker-compose.yml): `privileged`,
-`pid: host`, `SYS_BOOT`. Wer das nicht will, nimmt
-[`server/deploy/hardened.yml`](../deploy/README.md) — dann entfallen genau diese
-Funktionen, alles andere läuft weiter.
+**Warum manches auf dem Host läuft – und wie, ohne Rechte.** Ein Update baut die
+Container neu — auch das Backend, das es angestoßen hat. Ein Prozess im
+Container stürbe dabei mitten im Lauf. Darum startet der Host-Helfer
+`rimperio-hostd` (Go, `agent/cmd/rimperio-hostd`) den Lauf über `systemd-run` als
+eigene Unit. Das Backend selbst hat seit 0.46 **keine** Rechte auf dem Host: es
+läuft als UID 10020 ohne Fähigkeiten auf schreibgeschütztem Dateisystem und
+ruft über `app/hostd.py` nur feste Aktionen auf. Docker sieht es nur über den
+Socket Proxy. Einzelheiten: [Rechte des Servers](../../docs/security/hostd.md).
 
 **Warum Migrationen beim Start laufen.** Fehlende Spalten, Indizes und Tabellen
 legt das Backend beim Hochfahren selbst an (`ALTER TABLE … IF NOT EXISTS`).

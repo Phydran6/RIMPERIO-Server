@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.15.30.00
+# Version:     2026.12.19.10.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Patchmanagement: Versionsvergleich, Update, Rueckfall
 # ==============================================================================
@@ -13,10 +13,9 @@ Aufgabenteilung:
 
 * Dieses Modul redet mit GitHub, liest den Zustand vom Host und startet das
   Wartungsskript. Es fuehrt selbst *keine* Docker-Befehle aus.
-* Das eigentliche Update macht `scripts/rimperio-update.sh` auf dem Host. Das
-  Skript wird bei jedem Lauf frisch aus dem Container auf den Host geschrieben,
-  damit Skript und Backend nie auseinanderlaufen (und damit eine alte
-  Installation ohne dieses Skript trotzdem aktualisiert werden kann).
+* Das eigentliche Update macht `scripts/rimperio-update.sh` auf dem Host. Den
+  Start uebernimmt der Host-Helfer rimperio-hostd (Aktion update.start); das
+  Backend selbst hat seit 0.46 keinen Zugriff mehr auf den Host.
 
 Zustandsfuehrung: Das Skript schreibt fortlaufend nach
 `<install>/data/update-state.json`. Die Oberflaeche fragt diesen Zustand ab.
@@ -27,7 +26,6 @@ waehrend eines Updates ist die Datenbank zeitweise nicht erreichbar.
 import asyncio
 import hashlib
 import hmac
-import json
 import logging
 import os
 import re
@@ -39,7 +37,7 @@ import httpx
 from sqlalchemy import select
 
 from .config import settings
-from . import hostexec
+from . import hostd, hostexec
 from .versioning import compare_versions, is_newer, is_prerelease, version_key
 from .events import UPDATE_AVAILABLE, bus
 
@@ -57,8 +55,8 @@ _REMOTE_CACHE_TTL = int(os.getenv("UPDATE_CHECK_CACHE_SECONDS", "900"))
 _remote_cache: Optional[dict] = None
 _remote_cache_expires: float = 0.0
 
-# Das Wartungsskript liegt im Backend-Image und wird vor jedem Lauf auf den Host
-# geschrieben.
+# Das Wartungsskript liegt in der Installation (server/backend/scripts/); der
+# Host-Helfer legt es vor jedem Lauf frisch unter /var/lib/rimperio-hostd ab.
 SCRIPT_SOURCE = Path(__file__).resolve().parent.parent / "scripts" / "rimperio-update.sh"
 
 
@@ -76,43 +74,31 @@ async def local_state() -> dict:
         "commit_short": None,
         "commit_date": None,
         "is_git": False,
-        "host_access": hostexec.nsenter_available(),
+        "host_access": hostexec.host_available(),
         "note": "",
     }
 
     if not state["host_access"]:
-        state["note"] = ("Kein Zugriff auf den Host - Version stammt aus dem laufenden "
-                         "Container. Update ueber die Oberflaeche ist nicht moeglich.")
+        state["note"] = ("Der Host-Helfer (rimperio-hostd) ist nicht erreichbar - Version stammt "
+                         "aus dem laufenden Container. Update über die Oberfläche ist nicht möglich.")
         return state
 
-    install_dir = paths["install_dir"]
-
-    # Alles in einem Aufruf: drei einzelne Host-Befehle kosten sonst je nach Last
-    # mehrere Sekunden, und der Systemcheck hat ein Zeitlimit.
-    # `safe.directory` verhindert Gits Beschwerde ueber fremde Besitzverhaeltnisse.
-    script = (
-        f'head -n1 "{install_dir}/VERSION" 2>/dev/null; echo "---"; '
-        f'git -c safe.directory="{install_dir}" -C "{install_dir}" rev-parse HEAD 2>/dev/null; echo "---"; '
-        f'git -c safe.directory="{install_dir}" -C "{install_dir}" log -1 --format=%cI 2>/dev/null'
-    )
-    result = await hostexec.run_host(["sh", "-c", script], timeout=15.0)
-    if not result.ok:
-        state["note"] = ("Der Zustand der Installation auf dem Host war nicht lesbar: "
-                         + (result.error or result.stderr or "unbekannter Fehler").strip())
+    # Ein Aufruf: Version, Commit und Datum liest der Host-Helfer ohne root.
+    try:
+        info = await hostd.call("install.info", timeout=20.0) or {}
+    except hostd.HostdError as exc:
+        state["note"] = f"Der Zustand der Installation auf dem Host war nicht lesbar: {exc}"
         return state
 
-    parts = (result.stdout or "").split("---")
-    version = parts[0].strip() if len(parts) > 0 else ""
-    commit = parts[1].strip() if len(parts) > 1 else ""
-    commit_date = parts[2].strip() if len(parts) > 2 else ""
-
+    version = str(info.get("version") or "").strip()
+    commit = str(info.get("commit") or "").strip()
     if version:
-        state["version"] = version.splitlines()[0].strip()
+        state["version"] = version
     if commit:
         state["is_git"] = True
         state["commit"] = commit
         state["commit_short"] = commit[:7]
-        state["commit_date"] = commit_date or None
+        state["commit_date"] = str(info.get("commit_date") or "").strip() or None
     else:
         state["note"] = ("Die Installation ist kein Git-Repository. Das Update holt die "
                          "Dateien dann per frischem Clone von GitHub.")
@@ -398,19 +384,25 @@ async def update_status(force: bool = False) -> dict:
 # =============================================================================
 # Laufender Vorgang
 # =============================================================================
+async def _update_state(**params) -> Optional[dict]:
+    """Zustand und Protokoll des Wartungslaufs vom Host-Helfer (None = nicht erreichbar)."""
+    if not hostexec.host_available():
+        return None
+    try:
+        return await hostd.call("update.state", timeout=20.0, **params) or {}
+    except hostd.HostdError as exc:
+        logger.debug("update.state: %s", exc)
+        return None
+
+
 async def read_run_state() -> dict:
     """Liest den Zustand des letzten/laufenden Wartungslaufs vom Host."""
-    paths = hostexec.host_paths()
-    if not hostexec.nsenter_available():
-        return {"status": "unknown", "message": "Kein Zugriff auf den Host."}
-
-    raw = await hostexec.read_host_file(paths["state_file"])
-    if not raw:
+    result = await _update_state()
+    if result is None:
+        return {"status": "unknown", "message": "Kein Zugriff auf den Host (rimperio-hostd)."}
+    state = result.get("state")
+    if not state:
         return {"status": "idle", "message": "Bisher kein Update ueber die Oberflaeche gelaufen."}
-    try:
-        state = json.loads(raw)
-    except json.JSONDecodeError:
-        return {"status": "unknown", "message": "Zustandsdatei ist unlesbar."}
     if not isinstance(state, dict):
         return {"status": "unknown", "message": "Zustandsdatei hat ein unerwartetes Format."}
     return state
@@ -418,21 +410,18 @@ async def read_run_state() -> dict:
 
 async def read_run_log(lines: int = 200) -> list:
     """Die letzten Zeilen des Wartungsprotokolls."""
-    paths = hostexec.host_paths()
-    raw = await hostexec.read_host_file(paths["log_file"], timeout=15.0)
-    if raw is None:
+    result = await _update_state(lines=max(1, min(int(lines), 2000)))
+    if not result:
         return []
-    return hostexec.split_lines(raw, limit=lines)
+    return [str(line) for line in (result.get("tail") or [])][-lines:]
 
 
 async def log_size() -> int:
     """Wie gross ist das Wartungsprotokoll gerade? (Bytes, 0 wenn es fehlt.)"""
-    paths = hostexec.host_paths()
-    result = await hostexec.run_host(
-        ["sh", "-c", f'wc -c < "{paths["log_file"]}" 2>/dev/null || echo 0'], timeout=10.0)
+    result = await _update_state()
     try:
-        return int((result.stdout or "0").strip() or 0)
-    except ValueError:
+        return int((result or {}).get("log_size") or 0)
+    except (TypeError, ValueError):
         return 0
 
 
@@ -444,24 +433,16 @@ async def read_log_from(offset: int, limit_bytes: int = 65536) -> tuple:
     Updates schreibt das Skript zuegig, und die Datei wird schnell gross.
 
     Wird die Datei kleiner als der Offset (ein neuer Lauf faengt von vorne an),
-    beginnt das Mitlesen wieder bei Null - sonst bliebe die Ausgabe stumm.
+    beginnt das Mitlesen wieder bei Null - das erledigt der Host-Helfer.
     """
-    paths = hostexec.host_paths()
-    size = await log_size()
-    if size < offset:
-        offset = 0                    # neuer Lauf, Datei wurde ueberschrieben
-    if size <= offset:
-        return "", offset
-
-    result = await hostexec.run_host(
-        ["sh", "-c",
-         f'tail -c +{offset + 1} "{paths["log_file"]}" 2>/dev/null | head -c {int(limit_bytes)}'],
-        timeout=15.0)
-    if not result.ok:
-        return "", offset
-
-    chunk = result.stdout or ""
-    return chunk, offset + len(chunk.encode("utf-8", "replace"))
+    result = await _update_state(offset=max(0, int(offset)), limit=int(limit_bytes))
+    if not result or "next_offset" not in result:
+        try:
+            size = int((result or {}).get("log_size") or 0)
+        except (TypeError, ValueError):
+            size = 0
+        return "", (0 if size < offset else offset)
+    return str(result.get("chunk") or ""), int(result["next_offset"])
 
 
 async def stream_run_log(poll_seconds: float = 1.0, idle_stop_seconds: float = 900.0):
@@ -522,75 +503,41 @@ async def stream_run_log(poll_seconds: float = 1.0, idle_stop_seconds: float = 9
 
 
 async def list_backups() -> list:
-    """Vorhandene Sicherungen (fuer den Rueckfall).
-
-    Bewusst ein einziger Host-Aufruf: pro Sicherung einzeln nachzufragen dauert
-    auf einem beschaeftigten Server zu lange. Jede Zeile ist
-    `Name<TAB>Groesse<TAB>backup.json in einer Zeile`.
-    """
-    paths = hostexec.host_paths()
-    if not hostexec.nsenter_available():
+    """Vorhandene Sicherungen (fuer den Rueckfall), neueste zuerst, hoechstens 20."""
+    if not hostexec.host_available():
         return []
-
-    root = paths["backup_dir"]
-    script = (
-        f'[ -d "{root}" ] || exit 0; '
-        f'for name in $(ls -1 "{root}" 2>/dev/null | sort -r | head -n 20); do '
-        f'  size=$(du -sh "{root}/$name" 2>/dev/null | cut -f1); '
-        f'  meta=$(cat "{root}/$name/backup.json" 2>/dev/null | tr -d "\\n\\r"); '
-        f'  printf "%s\\t%s\\t%s\\n" "$name" "$size" "$meta"; '
-        f'done'
-    )
-    result = await hostexec.run_host(["sh", "-c", script], timeout=25.0)
-    if not result.ok:
+    try:
+        result = await hostd.call("update.backups", timeout=30.0) or {}
+    except hostd.HostdError as exc:
+        logger.debug("update.backups: %s", exc)
         return []
 
     backups = []
-    for line in hostexec.split_lines(result.stdout, limit=20):
-        parts = line.split("\t")
-        name = parts[0].strip()
+    for item in result.get("backups") or []:
+        name = str(item.get("name") or "").strip()
         if not name:
             continue
-        entry = {"name": name, "created_at": None, "version": None, "commit": None,
-                 "database_dump": False, "size": (parts[1].strip() if len(parts) > 1 else None)}
-        if len(parts) > 2 and parts[2].strip():
-            try:
-                meta = json.loads(parts[2])
-                entry.update({
-                    "created_at": meta.get("created_at"),
-                    "version": meta.get("version"),
-                    "commit": meta.get("commit"),
-                    "database_dump": bool(meta.get("database_dump")),
-                })
-            except (json.JSONDecodeError, TypeError):
-                pass
-        backups.append(entry)
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        backups.append({
+            "name": name,
+            "size": item.get("size"),
+            "created_at": meta.get("created_at"),
+            "version": meta.get("version"),
+            "commit": meta.get("commit"),
+            "database_dump": bool(meta.get("database_dump")),
+        })
     return backups
 
 
 # =============================================================================
 # Wartungslauf starten
 # =============================================================================
-async def _install_script() -> Optional[str]:
-    """Legt das Wartungsskript auf dem Host ab. Gibt einen Fehlertext zurueck."""
-    if not SCRIPT_SOURCE.exists():
-        return f"Wartungsskript fehlt im Image ({SCRIPT_SOURCE})."
-    content = SCRIPT_SOURCE.read_text(encoding="utf-8")
-    # Zeilenenden vereinheitlichen - eine CRLF-Datei startet auf Linux nicht.
-    content = content.replace("\r\n", "\n")
-    paths = hostexec.host_paths()
-    result = await hostexec.write_host_file(paths["script"], content, mode="0750")
-    if not result.ok:
-        return (result.error or result.stderr or "Unbekannter Fehler").strip()
-    return None
-
-
 def build_command(action: str, database_backup: bool = True,
                   backup_name: str = "", ref: str = "") -> list:
-    """Die Befehlszeile, die auf dem Host laeuft.
+    """Die Befehlszeile, die auf dem Host laeuft - zur Anzeige.
 
-    Eine Stelle fuer beides: den echten Start und die Anzeige im Terminal der
-    Oberflaeche. So steht dort genau das, was nach dem Enter auch passiert.
+    Gestartet wird ueber den Host-Helfer (update.start), der dieselbe Zeile
+    selbst zusammensetzt (Repository und Zweig aus /etc/rimperio-hostd).
     """
     paths = hostexec.host_paths()
     command = [
@@ -645,11 +592,8 @@ async def start_run(action: str, database_backup: bool = True,
                             f"Wechsel, danach zieht der andere Knoten nach. Die Oberfläche "
                             f"bleibt erreichbar - Verlauf unter RIMPERIO-Server → Cluster.")}
 
-    if not hostexec.nsenter_available():
-        return {"started": False,
-                "error": ("Kein Zugriff auf den Host. Update ueber die Oberflaeche ist nur "
-                          "moeglich, wenn das Backend mit privileged/pid:host laeuft "
-                          "(Standard-docker-compose.yml).")}
+    if not hostexec.host_available():
+        return {"started": False, "error": hostd.UNAVAILABLE}
 
     running = await read_run_state()
     if running.get("status") == "running":
@@ -657,30 +601,24 @@ async def start_run(action: str, database_backup: bool = True,
                 "error": "Es laeuft bereits ein Wartungsvorgang.",
                 "run": running}
 
-    script_error = await _install_script()
-    if script_error:
-        return {"started": False, "error": f"Wartungsskript konnte nicht abgelegt werden: {script_error}"}
-
-    paths = hostexec.host_paths()
     if action == "apply":
         # Welchen Stand holen? Ohne Angabe der Zweig, sonst das gewaehlte Release.
         ref = (ref or await resolve_target_ref(await load_channel())).strip()
-    command = build_command(action, database_backup=database_backup,
-                            backup_name=backup_name, ref=ref)
+        if ref and ref != REPO_BRANCH and (not _GIT_REF_RE.match(ref) or ".." in ref):
+            raise ValueError("Ungültige Versionsangabe.")
 
-    # Jeder Lauf bekommt ein frisches Protokoll, der vorige bleibt als .1
-    # liegen. Frueher wurde nur angehaengt: die Datei wuchs mit jedem Update,
-    # und die Live-Ansicht begann mit der Ausgabe des *vorigen* Laufs.
-    log_file = paths["log_file"]
-    await hostexec.run_host(
-        ["sh", "-c", f'[ -f "{log_file}" ] && mv -f "{log_file}" "{log_file}.1"; : > "{log_file}" 2>/dev/null; true'],
-        timeout=10.0)
-
-    unit = f"rimperio-{action}-{int(time.time())}"
-    result = await hostexec.spawn_host(command, unit_name=unit, log_path=paths["log_file"])
-    if not result.ok:
-        return {"started": False,
-                "error": (result.error or result.stderr or "Start fehlgeschlagen").strip()}
+    # Der Host-Helfer legt das Wartungsskript aus der Installation ab, haengt
+    # das vorige Protokoll als .1 weg und startet den Lauf als eigene
+    # systemd-Unit (ueberlebt das Neu-Erzeugen dieses Containers).
+    try:
+        result = await hostd.call(
+            "update.start", timeout=60.0, mode=action,
+            ref=ref if action == "apply" and ref != REPO_BRANCH else "",
+            db_backup=bool(database_backup),
+            backup=backup_name if action == "rollback" else "")
+    except hostd.HostdError as exc:
+        return {"started": False, "error": str(exc)}
+    unit = str((result or {}).get("unit") or "")
 
     logger.warning("Wartungslauf '%s' gestartet (Unit %s)", action, unit)
     return {"started": True, "action": action, "unit": unit,

@@ -772,14 +772,13 @@ async def serve_linux_installer(request: Request):
     """Liefert agent/logship/install-linux.sh aus - fuer Systeme, die GitHub nicht erreichen.
 
     So funktioniert der Einzeiler auch ohne Internet: erst GitHub probieren, sonst
-    diesen Server. Gelesen wird die Datei vom Host (der Backend-Container hat die
-    agents/ nicht im Image). Oeffentlich wie das Rohskript auf GitHub - sie
+    diesen Server. Gelesen wird die Datei aus der Installation (nur lesend unter
+    /srv/rimperio eingehaengt - der Backend-Container hat agent/ nicht im Image). Oeffentlich wie das Rohskript auf GitHub - sie
     enthaelt keine Geheimnisse, der Schluessel kommt erst beim Aufruf dazu.
     """
     from . import hostexec
 
-    paths = hostexec.host_paths()
-    content = await hostexec.read_host_file(f"{paths['install_dir']}/agent/logship/install-linux.sh")
+    content = hostexec.read_source_file("agent/logship/install-linux.sh")
     if not content or "RIMPERIO Linux Agent" not in content:
         raise HTTPException(status_code=404, detail="Installer auf diesem Server nicht verfügbar.")
     return Response(content=content, media_type="text/x-shellscript")

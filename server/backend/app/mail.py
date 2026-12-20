@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import hostexec
+from . import hostd, hostexec
 from .models import Setting
 
 logger = logging.getLogger("rimperio.mail")
@@ -303,18 +303,18 @@ def render_postfix_env(config: dict) -> str:
 
 async def write_postfix_env(config: dict) -> dict:
     """Schreibt die Datei auf den Host, damit der Container sie lesen kann."""
-    if not hostexec.nsenter_available():
+    if not hostexec.host_available():
         return {"written": False,
-                "reason": ("Kein Zugriff auf den Host — die Postfix-Datei konnte nicht "
-                           "geschrieben werden. Auf der Kommandozeile: den Inhalt aus "
+                "reason": (hostd.UNAVAILABLE + " Auf der Kommandozeile: den Inhalt aus "
                            "der Vorschau nach data/postfix/settings.env kopieren.")}
 
     path = f"{hostexec.host_paths()['install_dir']}/{POSTFIX_ENV_RELATIVE}"
-    # 0600: da steht gegebenenfalls das Relay-Passwort drin.
-    result = await hostexec.write_host_file(path, render_postfix_env(config), mode="0600")
-    if not result.ok:
-        return {"written": False,
-                "reason": (result.error or result.stderr or "unbekannter Fehler").strip()}
+    # 0600: da steht gegebenenfalls das Relay-Passwort drin (schreibt rimperio-hostd).
+    try:
+        await hostd.call("secret.write", timeout=20.0, name="postfix_env",
+                         content=render_postfix_env(config))
+    except hostd.HostdError as exc:
+        return {"written": False, "reason": str(exc)}
     return {"written": True, "path": path,
             "note": "Damit es gilt, muss der Postfix-Container neu gestartet werden."}
 

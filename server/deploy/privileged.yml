@@ -1,0 +1,37 @@
+# ==============================================================================
+# Name:        Phydran6
+# Kontakt:     Phydran6
+# Version:     2026.12.19.10.00.00
+# Changelog:   docs/changelog/database.md
+# Beschreibung: NOTFALL - das alte privilegierte Backend (nur fuer 0.46.x)
+# ==============================================================================
+#
+# NUR FUER DEN NOTFALL, und nur fuer eine Version.
+#
+#   Bis 0.40 lief das Backend mit privileged, pid:host, seccomp=unconfined und
+#   SYS_BOOT - wer darin Code ausfuehren konnte, hatte den ganzen Server. Seit
+#   0.46 erledigt das der Host-Helfer rimperio-hostd mit festen Aktionen.
+#
+#   Laesst sich der Host-Helfer auf einem Server nicht einrichten (kein systemd,
+#   kein sudo) und braucht man Update und Neustart trotzdem aus der Oberflaeche,
+#   kann man hiermit fuer den Uebergang zurueck:
+#
+#     COMPOSE_FILE=docker-compose.yml:server/deploy/privileged.yml
+#
+#   Die Oberflaeche kann diese Datei nicht eintragen (der Host-Helfer lehnt das
+#   ab) - nur wer auf der Kommandozeile die .env bearbeitet. Der Systemcheck
+#   meldet den Betrieb als Sicherheitsrisiko. Mit 0.42 faellt die Datei weg.
+# ==============================================================================
+
+services:
+  backend:
+    privileged: true
+    pid: "host"
+    read_only: false
+    cap_drop: !reset []
+    cap_add: !override
+      - SYS_BOOT
+    security_opt: !override
+      - seccomp=unconfined
+    environment:
+      RIMPERIO_LEGACY_PRIVILEGED: "true"

@@ -17,6 +17,7 @@ sortiert, nicht nach Bauteilen.
 | täglich damit arbeiten | [Betrieb](operate/README.md) |
 | die Oberfläche auf Englisch stellen | [Betrieb → Sprache](operate/README.md#sprache) |
 | eine Shell auf dem Server öffnen | [Betrieb → Konsole](operate/README.md#konsole-im-browser) |
+| wissen, welche Rechte RIMPERIO auf dem Server hat (Host-Helfer, Socket Proxy) | [Rechte des Servers](security/hostd.md) |
 | wissen, wer wann was am System gemacht hat | [Betrieb → Systemtagebuch](operate/README.md#systemtagebuch) |
 | verstehen, welcher Container wem gehört | [Betrieb → Container](operate/README.md#container-und-ihre-updates) |
 | PostgreSQL, Caddy & Co. aktualisieren | [Betrieb → Container](operate/README.md#container-und-ihre-updates) |

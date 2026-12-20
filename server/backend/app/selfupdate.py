@@ -460,11 +460,10 @@ _FROM = re.compile(r"(?im)^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)")
 async def base_images() -> list:
     """Das Basis-Image der letzten Stufe jedes eigenen Dockerfiles (das laeuft spaeter wirklich)."""
     from . import hostexec
-    d = hostexec.host_paths()["install_dir"]
     out = []
     for svc in ("backend", "frontend", "syslog"):
-        r = await hostexec.run_host(["cat", f"{d}/server/{svc}/Dockerfile"], timeout=10.0)
-        found = _FROM.findall(r.stdout or "") if r.ok else []
+        text = hostexec.read_source_file(f"server/{svc}/Dockerfile") or ""
+        found = _FROM.findall(text)
         if found and found[-1] not in out:
             out.append(found[-1])
     return out
@@ -505,7 +504,7 @@ async def _base_images(cfg: dict, st: dict) -> None:
             or not _due(st.get("last_base"), IMAGE_CHECK_HOURS):
         return
     from . import containers, hostexec, updater
-    if not hostexec.nsenter_available():
+    if not hostexec.host_available():
         return
     st["last_base"] = _now()
     await _save_state(st)
@@ -531,69 +530,26 @@ async def _base_images(cfg: dict, st: dict) -> None:
 # -----------------------------------------------------------------------------
 # Host-Betriebssystem: die Werkzeuge der Distribution, nichts Eigenes
 # -----------------------------------------------------------------------------
-HOST_SECURITY_SCRIPT = r"""set -e
-REBOOT="$1"; REBOOT_TIME="$2"
-if command -v apt-get >/dev/null 2>&1; then
-  export DEBIAN_FRONTEND=noninteractive
-  need=""
-  dpkg -s unattended-upgrades >/dev/null 2>&1 || need="unattended-upgrades"
-  dpkg -s needrestart >/dev/null 2>&1 || need="$need needrestart"
-  if [ -n "$need" ]; then apt-get update -qq; apt-get install -y -qq $need; fi
-  cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-APT::Periodic::AutocleanInterval "7";
-EOF
-  cat > /etc/apt/apt.conf.d/52rimperio-unattended <<EOF
-// RIMPERIO (Autopilot): Sicherheitsupdates der Distribution und die Docker-Engine
-// taeglich von selbst. Wird neu geschrieben, wenn sich die Einstellung aendert.
-Unattended-Upgrade::Origins-Pattern { "origin=Docker"; };
-Unattended-Upgrade::Automatic-Reboot "$REBOOT";
-Unattended-Upgrade::Automatic-Reboot-Time "$REBOOT_TIME";
-Unattended-Upgrade::Remove-Unused-Dependencies "true";
-EOF
-  # Dienste, die eine gepatchte Bibliothek (OpenSSL, glibc ...) geladen haben,
-  # gleich neu starten - sonst laeuft der alte Code weiter.
-  mkdir -p /etc/needrestart/conf.d
-  echo "\$nrconf{restart} = 'a';" > /etc/needrestart/conf.d/rimperio.conf
-  systemctl enable --now unattended-upgrades >/dev/null 2>&1 || true
-  echo "OK: unattended-upgrades (Sicherheitsupdates und Docker täglich, Neustart: $REBOOT $REBOOT_TIME)"
-elif command -v dnf >/dev/null 2>&1; then
-  rpm -q dnf-automatic >/dev/null 2>&1 || rpm -q dnf5-plugin-automatic >/dev/null 2>&1 \
-    || dnf install -y -q dnf-automatic >/dev/null 2>&1 || dnf install -y -q dnf5-plugin-automatic >/dev/null
-  if [ "$REBOOT" = "true" ]; then RB="when-needed"; else RB="never"; fi
-  mkdir -p /etc/dnf
-  cat > /etc/dnf/automatic.conf <<EOF
-# RIMPERIO (Autopilot): Sicherheitsupdates taeglich von selbst einspielen.
-[commands]
-upgrade_type = security
-download_updates = yes
-apply_updates = yes
-reboot = $RB
-[emitters]
-emit_via = stdio
-EOF
-  systemctl enable --now dnf-automatic.timer >/dev/null 2>&1 \
-    || systemctl enable --now dnf5-automatic.timer >/dev/null 2>&1 || true
-  echo "OK: dnf-automatic (Sicherheitsupdates täglich, Neustart: $RB)"
-else
-  echo "UNSUPPORTED: weder apt noch dnf - Sicherheitsupdates des Hosts bitte selbst einrichten"
-fi
-"""
+# Das Skript liegt unter server/backend/scripts/rimperio-host-security.sh und
+# laeuft als root ueber den Host-Helfer (Aktion host.security).
 
 
 async def _ensure_host_security(cfg: Optional[dict] = None) -> dict:
-    from . import hostexec
+    from . import hostd, hostexec
     cfg = cfg or await load_config()
     reboot = "true" if cfg.get("host_reboot") else "false"
     when = (cfg.get("window") or {}).get("start") or "03:00"
-    if not hostexec.nsenter_available():
-        res = {"ok": False, "message": "Kein Zugriff auf den Host (gehärtetes Compose)."}
+    if not hostexec.host_available():
+        res = {"ok": False, "message": hostd.UNAVAILABLE}
     else:
-        r = await hostexec.run_host(["sh", "-c", HOST_SECURITY_SCRIPT, "rimperio", reboot, when], timeout=900.0)
-        out = (r.stdout or "").strip().splitlines()[-1:] or [""]
-        ok = r.ok and out[0].startswith("OK")
-        res = {"ok": ok, "message": out[0] if (ok or out[0]) else (r.stderr or r.error or "fehlgeschlagen")[-300:]}
+        try:
+            r = await hostd.call("host.security", timeout=900.0, reboot=reboot == "true", time=when) or {}
+        except hostd.HostdError as exc:
+            r = {"ok": False, "error": str(exc)}
+        out = (r.get("stdout") or "").strip().splitlines()[-1:] or [""]
+        ok = bool(r.get("ok")) and out[0].startswith("OK")
+        res = {"ok": ok, "message": out[0] if (ok or out[0]) else
+               (r.get("stderr") or r.get("error") or "fehlgeschlagen")[-300:]}
     st = await load_state()
     st["host_security"] = {**res, "at": _now(), "rev": HOST_SECURITY_REV, "reboot": reboot, "time": when}
     await _save_state(st)

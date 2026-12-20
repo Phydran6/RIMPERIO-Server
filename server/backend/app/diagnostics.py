@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.13.21.30.00
+# Version:     2026.12.20.09.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -45,7 +45,7 @@ from .database import async_session, engine
 from .models import Agent, Log, Setting, User
 from . import archiving as archiving_module
 from . import diskguard
-from . import hostexec
+from . import dockerapi, hostd, hostexec
 from . import proxy_detect
 from . import ldap_auth
 from . import updater
@@ -415,29 +415,35 @@ async def check_syslog() -> Check:
                  "HTTPS liefern, sind davon nicht betroffen.")
 
 
-async def check_containers() -> Check:
-    if not hostexec.nsenter_available():
-        return _skip("containers", "Container", "Dienste", "Kein Zugriff auf den Host",
-                     "Ohne privileged/pid:host kann der Container die anderen Container "
-                     "nicht abfragen. Die Dienste werden stattdessen einzeln geprueft.")
+ONESHOT_SUFFIXES = ("hostd-bootstrap",)
 
-    result = await hostexec.run_host(
-        ["docker", "ps", "-a", "--filter", "name=rimperio-",
-         "--format", "{{.Names}}|{{.State}}|{{.Status}}"],
-        timeout=12.0,
-    )
-    if not result.ok:
+
+async def check_containers() -> Check:
+    # Lesend ueber den Docker Socket Proxy - das Backend hat keinen Docker-Socket.
+    if not await dockerapi.available():
+        return _skip("containers", "Container", "Dienste", "Docker nicht abfragbar",
+                     "Der Docker Socket Proxy (docker-proxy) antwortet nicht. Die Dienste "
+                     "werden stattdessen einzeln geprueft.")
+    prefix = settings.container("")
+    try:
+        rows = await dockerapi.ps(all_containers=True)
+    except dockerapi.DockerError as exc:
         return _warn("containers", "Container", "Dienste", "Zustand nicht abfragbar",
-                     (result.error or result.stderr or "Unbekannter Fehler").strip(),
-                     "Laeuft Docker auf dem Host? `docker ps` von Hand versuchen.")
+                     str(exc), "`docker compose ps docker-proxy` pruefen.")
+    lines = [f"{r['Names']}|{r['State']}|{r['Status']}" for r in rows
+             if any(n.startswith(prefix) for n in str(r.get("Names") or "").split(","))]
 
     entries, unhealthy = [], []
-    for line in hostexec.split_lines(result.stdout, limit=50):
+    for line in lines[:50]:
         parts = line.split("|")
         if len(parts) < 3:
             continue
         name, state, status = parts[0], parts[1], parts[2]
         entries.append({"name": name, "state": state, "status": status})
+        # Einmal-Dienste (hostd-bootstrap) laufen nur kurz und enden mit 0 - das
+        # ist ihr Normalzustand, kein Fehler.
+        if name.endswith(ONESHOT_SUFFIXES) and status.startswith("Exited (0)"):
+            continue
         # Aeltere Docker-Fassungen kennen {{.State}} nicht - dann bleibt das Feld
         # leer und der Status ("Up 3 hours") muss die Auskunft geben.
         running = state.lower() == "running" if state.strip() else status.lower().startswith("up")
@@ -446,7 +452,7 @@ async def check_containers() -> Check:
 
     if not entries:
         return _warn("containers", "Container", "Dienste", "Keine RIMPERIO-Container gefunden",
-                     "`docker ps` liefert keine Container mit dem Namensmuster rimperio-.",
+                     f"`docker ps` liefert keine Container mit dem Namensmuster {prefix}.",
                      "Laeuft der Stack unter einem anderen Namen oder auf einem anderen Host?")
     if unhealthy:
         return _fail("containers", "Container", "Dienste",
@@ -804,29 +810,31 @@ async def check_update() -> Check:
 
 
 async def check_host_access() -> Check:
-    if not hostexec.nsenter_available():
+    if hostexec.legacy_privileged():
         return _warn("host_access", "Zugriff auf den Host", "Netz & Updates",
-                     "Nicht moeglich",
-                     "Der Backend-Container laeuft ohne privileged/pid:host.",
-                     "Update und Neustart ueber die Oberflaeche funktionieren dann nicht. "
-                     "Beides geht weiter ueber die Kommandozeile. Gewollt? Dann ist diese "
-                     "Meldung in Ordnung - sie ist der Preis fuer die engeren Rechte.")
-
-    result = await hostexec.run_host(["docker", "version", "--format", "{{.Server.Version}}"],
-                                     timeout=8.0)
-    if not result.ok:
+                     "Notfall-Overlay aktiv",
+                     "Das Backend laeuft mit server/deploy/privileged.yml (privileged, pid:host).",
+                     "Das Overlay ist nur fuer den Uebergang gedacht und entfaellt mit der "
+                     "naechsten Version. COMPOSE_FILE in der .env ohne privileged.yml setzen "
+                     "und `docker compose up -d` - Update und Neustart laufen ueber rimperio-hostd.")
+    info = await hostd.ping()
+    if info is None:
         return _warn("host_access", "Zugriff auf den Host", "Netz & Updates",
-                     "Docker auf dem Host nicht ansprechbar",
-                     (result.error or result.stderr or "Unbekannter Fehler").strip(),
+                     "Host-Helfer nicht erreichbar",
+                     "rimperio-hostd antwortet nicht (Socket /run/rimperio-hostd/hostd.sock).",
+                     hostd.UNAVAILABLE)
+    try:
+        result = await hostd.call("docker.version", timeout=15.0) or {}
+    except hostd.HostdError as exc:
+        return _warn("host_access", "Zugriff auf den Host", "Netz & Updates",
+                     "Docker auf dem Host nicht ansprechbar", str(exc),
                      "Ohne Docker-Zugriff kann die Oberflaeche kein Update einspielen.")
-
-    systemd = await hostexec.run_host(["sh", "-c", "command -v systemd-run"], timeout=6.0)
     note = ("Updates werden ueber systemd gestartet und ueberleben damit den Neubau der "
-            "Container." if systemd.ok else
-            "Achtung: systemd-run fehlt. Das Update laeuft dann als Hintergrundprozess und "
-            "kann beim Neubau der Container abbrechen.")
+            "Container." if result.get("systemd_run") else
+            "Achtung: systemd-run fehlt. Ohne systemd lassen sich Updates nur von Hand einspielen.")
     return _ok("host_access", "Zugriff auf den Host", "Netz & Updates", "Vorhanden",
-               f"Docker {result.output} auf dem Host. {note}")
+               f"rimperio-hostd {info.get('version') or ''} mit festen Aktionen, "
+               f"Docker {result.get('version') or '?'} auf dem Host. {note}")
 
 
 # =============================================================================

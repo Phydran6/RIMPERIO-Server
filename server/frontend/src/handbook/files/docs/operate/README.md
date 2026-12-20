@@ -152,39 +152,20 @@ Zwischenspeicher vorbei).
 
 *RIMPERIO-Server → Konsole* — nur für Administratoren.
 
-Eine echte Shell auf dem Server, **als root**, direkt im Browser — das Vorbild
-ist die Konsole in Proxmox VE. Befehle laufen auf dem Host, nicht im Container.
+> **Seit 0.46 vorübergehend nicht verfügbar.** Die Konsole öffnete eine Shell
+> **als root** auf dem Server, aus dem Backend-Container heraus. Dafür brauchte
+> das Backend volle Rechte auf dem Server – und wer im Backend Code ausführen
+> konnte, hatte damit den Server. Das Backend läuft jetzt ohne diese Rechte
+> (siehe [Rechte des Servers](../security/hostd.md)).
+>
+> Das neue Terminal kommt über SSH als **normaler Benutzer** (`sudo` mit
+> Passwort, auf Wunsch mit Einmalcode). Bis dahin: per SSH auf den Server.
+> Nur im Notfall-Overlay `server/deploy/privileged.yml` gibt es die alte
+> Konsole für die 0.46.x noch.
 
-Sie ist **ab Werk an**. Das klingt gewagt, ist aber die ehrlichere Einstellung:
-Wer diese Oberfläche als Administrator erreicht, kann ohnehin Updates
-einspielen, Container neu bauen und den Host neu starten — also in jedem Fall
-Code auf diesem Server ausführen. Ein Schalter davor hat keinen Angreifer
-aufgehalten, nur den Betreiber.
-
-Wer sie trotzdem nicht will, trägt in die `.env` ein:
-
-```
-RIMPERIO_WEBSHELL=false
-```
-
-Danach `docker compose up -d backend`. Dann antwortet der Endpunkt mit 403 und
-es wird gar nichts gestartet.
-
-Abgesichert ist sie so:
-
-- nur Administratoren, Token wird bei jedem Verbindungsaufbau geprüft
-- nur mit Host-Zugriff (bei der gehärteten Variante gibt es sie schlicht nicht)
-- jede Sitzung steht mit Benutzer, IP, Uhrzeit und Dauer im
-  [Systemtagebuch](#systemtagebuch)
-- höchstens 3 Sitzungen gleichzeitig (`RIMPERIO_WEBSHELL_MAX_SESSIONS`)
-- nach 15 Minuten ohne Eingabe endet die Sitzung (`RIMPERIO_WEBSHELL_IDLE_TIMEOUT`)
-
-**Was das Terminal nicht kann:** Programme mit voller Bildschirmsteuerung —
-`top`, `htop`, `nano`, `vim`. Der Bildschirm ist bewusst schlank gehalten
-(keine 300-kB-Bibliothek für ein Nebenwerkzeug) und hängt Ausgabe hinten an,
-statt einen Cursor zu führen. Für solche Fälle: SSH.
-
----
+Abschalten lässt sie sich weiterhin ganz (`RIMPERIO_WEBSHELL=false` in der
+`.env`, danach `docker compose up -d backend`); jede Sitzung steht mit Benutzer,
+IP, Uhrzeit und Dauer im [Systemtagebuch](#systemtagebuch).
 
 ## Befehle auf dem Server
 
@@ -351,9 +332,9 @@ Angriffserkennung kann trotzdem anschlagen. Abschalten oder den Takt ändern
 unter *Einstellungen* auf der Seite. Jeder Lauf steht im Systemtagebuch
 (Bereich „Netzwerksuche“).
 
-Im gehärteten Betrieb (`server/deploy/hardened.yml`) sieht das Backend das Netz des
-Hosts nicht: dann werden nur eingetragene Bereiche und Router abgesucht, und
-MAC-Adressen fehlen.
+Die Schnittstellen, Routen und die ARP-Tabelle des Servers liefert der
+[Host-Helfer](../security/hostd.md). Fehlt er, werden nur eingetragene Bereiche
+und Router abgesucht, und MAC-Adressen fehlen.
 
 ---
 

@@ -505,13 +505,14 @@ nicht wegklicken, sondern nur beantworten.
 
 ## Wenn das Update über die Oberfläche fehlt
 
-Läuft RIMPERIO mit `server/deploy/hardened.yml`, hat das Backend keinen Zugriff auf den
-Host (`privileged: false`, kein `pid: host`) — dann geht das Update nur über die
-Kommandozeile. Der Systemcheck sagt das ausdrücklich an, und die Update-Seite
-zeigt statt des Knopfes den Einzeiler zum Kopieren.
+Das Backend hat seit 0.46 keinen Zugriff auf den Host. Das Update startet der
+[Host-Helfer](../security/hostd.md) (`rimperio-hostd`) – fehlt er oder läuft er
+nicht, geht das Update nur über die Kommandozeile. Der Systemcheck sagt das
+ausdrücklich an, und die Update-Seite zeigt statt des Knopfes den Einzeiler zum
+Kopieren.
 
-Dasselbe gilt, wenn `nsenter` fehlt oder `RIMPERIO_INSTALL_DIR` auf ein
-Verzeichnis zeigt, in dem keine `docker-compose.yml` liegt.
+Dasselbe gilt ohne systemd (etwa Docker Desktop) und für eine zweite Instanz auf
+demselben Server: der Helfer gehört der ersten.
 
 ---
 
@@ -631,7 +632,7 @@ wie es ausging.
 
 | Meldung / Symptom | Ursache | Abhilfe |
 |---|---|---|
-| „Kein Zugriff auf den Host“ | Backend ohne `privileged`/`pid: host` (z. B. `hardened.yml`), oder `nsenter` fehlt | Update per Einzeiler auf dem Host |
+| „Der Host-Helfer (rimperio-hostd) ist nicht erreichbar“ | Helfer fehlt oder läuft nicht (`systemctl status rimperio-hostd`) | Update per Einzeiler – er richtet den Helfer mit ein; siehe [Rechte des Servers](../security/hostd.md) |
 | „GitHub hat die Anfrage abgelehnt (Limit …)“ | 60 anonyme Abfragen pro Stunde erschöpft | `GITHUB_TOKEN` in die `.env`, Backend neu starten |
 | „Der installierte Stand ist NEUER als …“ | Kanal *Stabil*, aber für den laufenden Stand gibt es kein Release | Release anlegen, Kanal auf *Aktuell* stellen, oder `--ref` angeben |
 | „Es läuft bereits ein Wartungsvorgang“ | `status: running` in der Zustandsdatei | `update.log` ansehen; nach einem abgestürzten Lauf `data/update-state.json` entfernen |

@@ -53,7 +53,6 @@ App warten muessen.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import re
@@ -62,7 +61,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-from . import hostexec
+from . import dockerapi, hostd
 
 logger = logging.getLogger("rimperio.containers")
 
@@ -146,27 +145,17 @@ TRACKING_TAGS = {"latest", "main", "stable", "release", "ollama", "cuda"}
 # =============================================================================
 # Bestand aufnehmen
 # =============================================================================
-def _docker_available() -> bool:
-    return hostexec.nsenter_available()
+async def _docker_available() -> bool:
+    """Docker ist nur noch lesend ueber den Socket Proxy erreichbar."""
+    return await dockerapi.available()
 
 
-async def _docker_json(args: List[str], timeout: float = 25.0) -> List[dict]:
-    """Fuehrt einen docker-Befehl aus, der je Zeile ein JSON-Objekt ausgibt."""
-    result = await hostexec.run_host(["docker", *args], timeout=timeout)
-    if not result.ok:
-        logger.debug("docker %s fehlgeschlagen: %s", " ".join(args),
-                     (result.stderr or result.error or "").strip())
+async def _ps_rows() -> List[dict]:
+    try:
+        return await dockerapi.ps(all_containers=True)
+    except dockerapi.DockerError as exc:
+        logger.debug("Container-Liste nicht lesbar: %s", exc)
         return []
-    rows = []
-    for line in (result.stdout or "").splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError:
-            continue
-    return rows
 
 
 def _classify(name: str, labels: Dict[str, str]) -> dict:
@@ -193,16 +182,16 @@ def _classify(name: str, labels: Dict[str, str]) -> dict:
 
 async def inventory(include_foreign: bool = True) -> dict:
     """Alle Container - einsortiert nach Herkunft."""
-    if not _docker_available():
+    if not await _docker_available():
         return {
             "available": False,
-            "reason": ("Kein Zugriff auf den Host. Die Container-Übersicht braucht ein "
-                       "Backend mit privileged/pid:host (Standard-docker-compose.yml). "
+            "reason": ("Docker ist nicht erreichbar. Die Container-Übersicht liest über den "
+                       "Docker Socket Proxy (Dienst docker-proxy) - läuft er? "
                        "Auf der Kommandozeile geht es weiterhin: 'docker ps'."),
             "containers": [],
         }
 
-    rows = await _docker_json(["ps", "-a", "--no-trunc", "--format", "{{json .}}"])
+    rows = await _ps_rows()
     items: List[dict] = []
 
     for row in rows:
@@ -210,8 +199,8 @@ async def inventory(include_foreign: bool = True) -> dict:
         if not name:
             continue
 
-        labels: Dict[str, str] = {}
-        for pair in (row.get("Labels") or "").split(","):
+        labels: Dict[str, str] = dict(row.get("LabelMap") or {})
+        for pair in ([] if labels else (row.get("Labels") or "").split(",")):
             if "=" in pair:
                 key, _, value = pair.partition("=")
                 labels[key.strip()] = value.strip()
@@ -435,26 +424,7 @@ async def local_digests(image: str) -> List[str]:
     RepoDigests (Abdruck, unter dem es geholt wurde) und - beim containerd-
     Image-Speicher - den Abdruck, unter dem Docker es fuehrt (Descriptor).
     """
-    result = await hostexec.run_host(
-        ["docker", "image", "inspect", image, "--format",
-         "{{json .RepoDigests}}\t{{if .Descriptor}}{{.Descriptor.Digest}}{{end}}"],
-        timeout=20.0)
-    if not result.ok:
-        # Aeltere Docker-Versionen kennen .Descriptor nicht.
-        result = await hostexec.run_host(
-            ["docker", "image", "inspect", image, "--format", "{{json .RepoDigests}}"], timeout=20.0)
-        if not result.ok:
-            return []
-    repo, _, descriptor = (result.stdout or "").strip().partition("\t")
-    try:
-        entries = json.loads(repo.strip() or "[]") or []
-    except json.JSONDecodeError:
-        entries = []
-    digests = [str(entry).split("@", 1)[-1] for entry in entries if "@" in str(entry)]
-    descriptor = descriptor.strip()
-    if descriptor.startswith("sha256:") and descriptor not in digests:
-        digests.append(descriptor)
-    return digests
+    return await dockerapi.image_digests(image)
 
 
 async def _remote(image: str, force: bool) -> Tuple[dict, bool]:
@@ -650,14 +620,7 @@ async def env_version(image: str, variable: str) -> str:
     """Version aus der Umgebung des lokalen Images (PG_VERSION=17.2 -> '17.2')."""
     if not image or not variable:
         return ""
-    result = await hostexec.run_host(
-        ["docker", "image", "inspect", image, "--format", "{{json .Config.Env}}"], timeout=20.0)
-    if not result.ok:
-        return ""
-    try:
-        env = json.loads((result.stdout or "[]").strip() or "[]") or []
-    except json.JSONDecodeError:
-        return ""
+    env = ((await dockerapi.image_inspect(image)).get("Config") or {}).get("Env") or []
     for entry in env:
         name, _, value = str(entry).partition("=")
         if name == variable:
@@ -727,12 +690,15 @@ async def check_updates(force: bool = False, include_foreign: bool = False) -> d
 # =============================================================================
 # Einspielen - immer auf Ansage, nie von selbst
 # =============================================================================
-async def _compose(args: List[str], timeout: float = 600.0) -> hostexec.HostResult:
-    install_dir = hostexec.host_paths()["install_dir"]
-    quoted = " ".join(f"'{a}'" for a in args)
-    return await hostexec.run_host(
-        ["sh", "-c", f"cd '{install_dir}' && docker compose {quoted} 2>&1"],
-        timeout=timeout)
+async def compose_run(op: str, service: str, *, recreate: bool = False,
+                      no_deps: bool = False, timeout: float = 900.0) -> Tuple[bool, str]:
+    """Ein fester docker-compose-Befehl ueber den Host-Helfer: (ok, Ausgabe)."""
+    try:
+        result = await hostd.call("compose.run", timeout=timeout, op=op, service=service,
+                                  recreate=recreate, no_deps=no_deps)
+    except hostd.HostdError as exc:
+        return False, str(exc)
+    return hostd.cmd_ok(result), hostd.cmd_output(result)
 
 
 async def pull_and_recreate(component: str) -> dict:
@@ -745,20 +711,16 @@ async def pull_and_recreate(component: str) -> dict:
     service = SERVICE_BY_COMPONENT.get(component)
     if not service:
         raise ValueError(f"Unbekannter Container '{component}'.")
-    if not _docker_available():
-        raise RuntimeError("Kein Zugriff auf den Host — von hier aus geht das nicht.")
+    if not hostd.available():
+        raise RuntimeError(hostd.UNAVAILABLE)
 
-    profile: List[str] = ["--profile", service] if service in PROFILED else []
+    pull_ok, pull_out = await compose_run("pull", service, timeout=900.0)
+    if not pull_ok:
+        raise RuntimeError(f"Das Image konnte nicht geholt werden: {pull_out[-1500:]}")
 
-    pull = await _compose([*profile, "pull", service], timeout=900.0)
-    if not pull.ok:
-        raise RuntimeError(f"Das Image konnte nicht geholt werden: "
-                           f"{(pull.stdout or pull.stderr or '').strip()[-1500:]}")
-
-    up = await _compose([*profile, "up", "-d", service], timeout=600.0)
-    if not up.ok:
-        raise RuntimeError(f"Der Container ließ sich nicht neu erzeugen: "
-                           f"{(up.stdout or up.stderr or '').strip()[-1500:]}")
+    up_ok, up_out = await compose_run("up", service, timeout=600.0)
+    if not up_ok:
+        raise RuntimeError(f"Der Container ließ sich nicht neu erzeugen: {up_out[-1500:]}")
 
     # Der lokale Abdruck wird bei jeder Pruefung frisch gelesen (check_image);
     # die Antwort der Registry bleibt richtig.
@@ -766,7 +728,7 @@ async def pull_and_recreate(component: str) -> dict:
     return {
         "component": component,
         "service": service,
-        "output": ((pull.stdout or "") + "\n" + (up.stdout or "")).strip()[-4000:],
+        "output": (pull_out + "\n" + up_out).strip()[-4000:],
         "message": f"{component} läuft jetzt mit dem neueren Image.",
     }
 
@@ -778,17 +740,14 @@ async def lifecycle(component: str, action: str) -> dict:
     service = SERVICE_BY_COMPONENT.get(component)
     if not service:
         raise ValueError(f"Unbekannter Container '{component}'.")
-    if not _docker_available():
-        raise RuntimeError("Kein Zugriff auf den Host — von hier aus geht das nicht.")
     if component == "backend" and action in ("stop", "restart"):
         # Das Backend ist genau der Prozess, der diesen Aufruf gerade bearbeitet.
         raise ValueError("Das Backend kann sich nicht selbst stoppen. Dafür gibt es "
                          "den Neustart unter RIMPERIO-Server → Neustart.")
 
-    profile: List[str] = ["--profile", service] if service in PROFILED else []
-    result = await _compose([*profile, action, service], timeout=180.0)
-    output = (result.stdout or result.stderr or "").strip()[-2000:]
-    if not result.ok:
+    ok, output = await compose_run(action, service, timeout=180.0)
+    output = output[-2000:]
+    if not ok:
         raise RuntimeError(f"'{action}' ist fehlgeschlagen: {output}")
     return {"component": component, "action": action, "output": output}
 
@@ -797,12 +756,11 @@ async def logs(name: str, lines: int = 200) -> List[str]:
     """Die letzten Protokollzeilen eines Containers - fuer die Fehlersuche."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,120}", name or ""):
         raise ValueError("Unzulässiger Containername.")
-    if not _docker_available():
+    try:
+        text = await dockerapi.logs(name, tail=lines)
+    except dockerapi.DockerError:
         return []
-    result = await hostexec.run_host(
-        ["docker", "logs", "--tail", str(max(10, min(int(lines), 2000))), name],
-        timeout=30.0)
-    return hostexec.split_lines((result.stdout or "") + (result.stderr or ""), limit=lines)
+    return [line.rstrip() for line in text.splitlines() if line.strip()][-lines:]
 
 
 async def prune_images() -> dict:
@@ -812,10 +770,11 @@ async def prune_images() -> dict:
     herum und fressen genau den Platz, den der Plattenwaechter gerade
     freigeraeumt hat.
     """
-    if not _docker_available():
-        raise RuntimeError("Kein Zugriff auf den Host.")
-    result = await hostexec.run_host(["docker", "image", "prune", "-af"], timeout=300.0)
-    output = (result.stdout or result.stderr or "").strip()
+    try:
+        result = await hostd.call("docker.image_prune", timeout=600.0)
+    except hostd.HostdError as exc:
+        raise RuntimeError(str(exc)) from exc
+    output = hostd.cmd_output(result)
     reclaimed = ""
     match = re.search(r"Total reclaimed space:\s*(.+)", output)
     if match:

@@ -11,6 +11,31 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.46.0 (2026-12-20) – Backend ohne Rechte auf dem Server (Host-Helfer, Socket Proxy)
+
+Erster Schritt des Sicherheitsumbaus ([Rechte des Servers](../security/hostd.md)).
+
+- **Backend ohne Sonderrechte:** kein `privileged`, kein `pid: host`, kein `seccomp=unconfined`, kein
+  `SYS_BOOT` mehr. Das Backend läuft als eigenes Konto (UID 10020) ohne Fähigkeiten, mit
+  `no-new-privileges` auf schreibgeschütztem Dateisystem. Wer im Backend Code ausführen könnte, hat damit
+  nicht mehr den Server.
+- **Host-Helfer `rimperio-hostd`:** Update, Rückfall, Neustart des Servers, Zusatzdienste, die
+  Compose-Einstellungen, der Datenbank-Umzug, die Sicherheitsupdates des Hosts und die Netzwerksuche laufen
+  über einen kleinen systemd-Dienst mit einer **festen Liste von Aktionen** (Konto `rimperio-ops`, root nur
+  über sudo für den eigenen, erneut prüfenden root-Teil, Neustart über polkit, gehärtete Unit). Installer und
+  Update richten ihn selbst ein; ältere Installationen bekommen ihn beim Update über den Einmal-Dienst
+  `hostd-bootstrap`.
+- **Docker nur über den Socket Proxy:** lesen und starten/stoppen/neu starten ja – Container erzeugen,
+  `exec`, Dateien aus Containern holen, Images ziehen, bauen nein. Portainer spricht ebenfalls nur über den
+  Proxy.
+- **Compose-Einstellungen der Zusatzdienste abgesichert:** keine neuen Rechte (`privileged`, `cap_add`,
+  `devices` …), keine Host-Ordner außer unter `data/`, nichts am Backend oder am Proxy.
+- **Konsole im Browser** vorübergehend nicht verfügbar (sie war eine Root-Shell aus dem Container); das neue
+  Terminal über SSH als normaler Benutzer folgt. **DNS des Backends** kommt vom Server (über Docker).
+- **Notfall:** `server/deploy/privileged.yml` gibt dem Backend für die 0.46.x die alten Rechte zurück.
+- **CI:** neuer Job `security` (Compose-Regeln, Aktionsliste, Proxy-Regeln, Trivy); der Smoke-Test prüft
+  Host-Helfer, Rechte des Backends und Ausbruchsversuche.
+
 ## v0.45.0 (2026-12-20) – Smarte Aufbewahrung: alte Sicherungen gehen von selbst
 
 - **Generationen statt „die letzten n“:** Backup-Aufträge behalten aus jüngster Zeit jede Sicherung, weiter

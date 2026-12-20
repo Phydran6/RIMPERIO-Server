@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.13.21.30.00
+# Version:     2026.12.19.10.00.00
 # Beschreibung: RIMPERIO - Tests: 4 GB Arbeitsspeicher (Systemcheck, Zusatzdienste)
 # ==============================================================================
 import asyncio
@@ -48,9 +48,9 @@ class SystemcheckRam(unittest.TestCase):
 
 class ZusatzdiensteRam(unittest.TestCase):
     def _run(self, ram_mb: int, wanted):
-        out = mock.Mock(ok=True, stdout=f"{ram_mb}\n---\n100000\n---\n4\n")
-        with mock.patch.object(stacks.hostexec, "nsenter_available", return_value=True), \
-             mock.patch.object(stacks.hostexec, "run_host", mock.AsyncMock(return_value=out)):
+        facts = {"ram_mb": ram_mb, "disk_free_mb": 100000, "cpus": 4}
+        with mock.patch.object(stacks.hostexec, "host_available", return_value=True), \
+             mock.patch.object(stacks.hostd, "call", mock.AsyncMock(return_value=facts)):
             return asyncio.run(stacks.capacity_check(wanted))
 
     def test_base_need_is_4gb(self):

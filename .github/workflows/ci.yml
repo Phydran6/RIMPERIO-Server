@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.14.12.00.00
+# Version:      2026.12.20.09.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -10,6 +10,9 @@
 #               Appliance-ISO (shellcheck, Plattenauswahl, Web-Assistent).
 #               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
 #               aktuell ist (scripts/handbook.sh check).
+#               security: Compose-Regeln (keine Sonderrechte, kein
+#               Docker-Socket ausser beim Proxy), Aktionsliste des Host-Helfers,
+#               Regeln des Socket Proxys, Trivy als Bericht.
 #               Branches ohne PR: von Hand über "Run workflow" starten.
 #               Ein neuer Commit im selben PR bricht den alten Lauf ab
 #               (keine Fehlermails für überholte Zwischenstände).
@@ -89,6 +92,32 @@ jobs:
           done
           shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh /tmp/rimperio-helper \
             || { echo "::error title=Installer::shellcheck meldet Fehler (siehe Log)"; exit 1; }
+
+  security:
+    # Sicherheitsumbau (docs/security/hostd.md): kein Dienst mit Sonderrechten
+    # oder Docker-Socket ausser den vorgesehenen, die Aktionsliste des
+    # Host-Helfers (Unbekanntes abgelehnt), die Regeln des Socket Proxys gegen
+    # einen echten Proxy und ein Trivy-Scan (nur Bericht).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: agent/go.sum
+      - name: Compose-Regeln (privileged, pid:host, Docker-Socket, Host-Ordner)
+        run: python3 scripts/security-check.py
+      - name: Host-Helfer - Aktionsliste und Prüfungen
+        working-directory: agent
+        run: go test -count=1 -v ./internal/hostd
+      - name: Socket Proxy - erlaubt und verboten
+        run: bash scripts/check.sh proxy
+      - name: Trivy (Bericht, bricht nicht ab)
+        continue-on-error: true
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sh -s -- -b /usr/local/bin
+          trivy config --exit-code 0 --severity HIGH,CRITICAL server/ agent/hostd/ docker-compose.yml
+          trivy fs --exit-code 0 --scanners vuln --severity HIGH,CRITICAL server/backend/requirements.txt agent/go.mod
 
   cluster:
     # Zwei-Knoten-Cluster (server/cluster) und Appliance-ISO (server/iso):

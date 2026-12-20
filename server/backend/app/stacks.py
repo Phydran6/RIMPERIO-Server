@@ -15,7 +15,8 @@ Updates laufen nicht ueber RIMPERIOs Patchmanagement, sondern unter
 Wie das laeuft: In der `.env` auf dem Host steht `COMPOSE_PROFILES`. Wird dort
 ein Profil ergaenzt oder gestrichen und danach `docker compose up -d` gestartet,
 kommt der Dienst dazu bzw. verschwindet. Genau das macht dieses Modul - ueber
-`hostexec`, weil Docker auf dem Host laeuft und nicht im Backend-Container.
+den Host-Helfer (app/hostd.py), der nur diese festen Schritte kennt: die
+erlaubten Werte der .env setzen, einen bekannten Dienst starten oder entfernen.
 
 Zugangsdaten: Portainer und n8n brauchen ein Passwort. Es steht in der `.env`,
 wird beim Installieren ausgewuerfelt und ist in der Oberflaeche unter
@@ -23,7 +24,7 @@ wird beim Installieren ausgewuerfelt und ist in der Oberflaeche unter
 Zweck der Uebung: Passwoerter, die man nur beim Installieren einmal sieht, sind
 zwei Wochen spaeter verloren.
 
-Ohne Host-Zugriff (gehaertetes Compose) laesst sich hier nichts schalten. Dann
+Ohne Host-Helfer laesst sich hier nichts schalten. Dann
 sagt das die Oberflaeche auch so, statt einen Knopf anzubieten, der nichts tut.
 """
 
@@ -34,7 +35,7 @@ import re
 import secrets
 from typing import Dict, List, Optional
 
-from . import hostexec
+from . import containers, dockerapi, hostd, hostexec
 from .config import RAM_RECOMMENDED_MB, RAM_SLACK_MB, settings
 
 logger = logging.getLogger("rimperio.stacks")
@@ -134,16 +135,15 @@ def _env_path() -> str:
 
 
 async def read_env() -> Dict[str, str]:
-    """Liest die .env vom Host als Zuordnung."""
-    raw = await hostexec.read_host_file(_env_path())
-    values: Dict[str, str] = {}
-    for line in (raw or "").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        values[key.strip()] = value.strip().strip('"').strip("'")
-    return values
+    """Die Werte der .env, die das Backend sehen darf (Profile, Compose-Dateien,
+    Ports, Passwoerter der Zusatzdienste). DB-Passwort & Co. gibt der
+    Host-Helfer bewusst nicht heraus."""
+    try:
+        result = await hostd.call("env.read", timeout=15.0)
+    except hostd.HostdError as exc:
+        logger.debug(".env nicht lesbar: %s", exc)
+        return {}
+    return {str(k): str(v) for k, v in ((result or {}).get("values") or {}).items()}
 
 
 async def write_env_values(updates: Dict[str, str]) -> bool:
@@ -156,33 +156,16 @@ async def write_env_values(updates: Dict[str, str]) -> bool:
     for key, value in updates.items():
         # Eine Zeile je Wert - ein Zeilenumbruch wuerde weitere Variablen in
         # die .env schreiben (DB-Passwort, JWT_SECRET, Compose-Dateien ...).
+        # Der Host-Helfer prueft das noch einmal - und laesst ohnehin nur
+        # bestimmte Schluessel zu.
         if any(ch in f"{key}{value}" for ch in "\r\n\x00") or "=" in key or not key.strip():
             raise ValueError(f"Ungültiger Wert für {key!r} in der .env.")
-
-    raw = await hostexec.read_host_file(_env_path())
-    if raw is None:
+    try:
+        await hostd.call("env.set", timeout=15.0, values=dict(updates))
+    except hostd.HostdError as exc:
+        logger.error(".env nicht geschrieben: %s", exc)
         return False
-
-    lines = raw.splitlines()
-    remaining = dict(updates)
-
-    for index, line in enumerate(lines):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key = stripped.split("=", 1)[0].strip()
-        if key in remaining:
-            lines[index] = f"{key}={remaining.pop(key)}"
-
-    if remaining:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines.append("# --- Zusatzdienste (RIMPERIO-Server -> Zusatzdienste) ---")
-        for key, value in remaining.items():
-            lines.append(f"{key}={value}")
-
-    result = await hostexec.write_host_file(_env_path(), "\n".join(lines) + "\n", mode="0600")
-    return result.ok
+    return True
 
 
 # =============================================================================
@@ -208,12 +191,9 @@ async def compose_files(env: Optional[Dict[str, str]] = None) -> List[str]:
 
 async def _running_containers() -> Dict[str, str]:
     """Welche der bekannten Container laufen gerade — und in welchem Zustand?"""
-    if not hostexec.nsenter_available():
-        return {}
-    result = await hostexec.run_host(
-        ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}\t{{.Status}}"],
-        timeout=20.0)
-    if not result.ok:
+    try:
+        rows = await dockerapi.ps(all_containers=True)
+    except dockerapi.DockerError:
         return {}
 
     states: Dict[str, str] = {}
@@ -224,10 +204,10 @@ async def _running_containers() -> Dict[str, str]:
     wanted |= {spec["legacy_container"] for spec in STACKS.values()
                if spec.get("legacy_container")}
     wanted |= {spec["container"] for spec in RETIRED.values()}
-    for line in (result.stdout or "").splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2 and parts[0].strip() in wanted:
-            states[parts[0].strip()] = parts[1].strip()
+    for row in rows:
+        for name in (row.get("Names") or "").split(","):
+            if name.strip() in wanted:
+                states[name.strip()] = (row.get("State") or "").strip()
     return states
 
 
@@ -236,14 +216,11 @@ async def _running_containers() -> Dict[str, str]:
 # =============================================================================
 async def overview(host_hint: str = "") -> dict:
     """Was ist eingeschaltet, was laeuft, wie kommt man hin?"""
-    if not hostexec.nsenter_available():
+    if not hostexec.host_available():
         return {
             "available": False,
-            "reason": ("Kein Zugriff auf den Host. Zusatzdienste lassen sich nur "
-                       "schalten, wenn das Backend mit privileged/pid:host läuft "
-                       "(Standard-docker-compose.yml). Auf der Kommandozeile geht es "
-                       "weiterhin: COMPOSE_PROFILES in der .env setzen und "
-                       "'docker compose up -d' ausführen."),
+            "reason": (hostd.UNAVAILABLE + " Auf der Kommandozeile geht es weiterhin: "
+                       "COMPOSE_PROFILES in der .env setzen und 'docker compose up -d' ausführen."),
             "stacks": [],
         }
 
@@ -309,8 +286,8 @@ async def credentials(stack: str) -> dict:
     if not spec.get("credentials"):
         return {"stack": stack, "has_credentials": False,
                 "message": f"{spec['label']} kennt keine eigenen Zugangsdaten."}
-    if not hostexec.nsenter_available():
-        raise RuntimeError("Kein Zugriff auf den Host — die .env ist nicht lesbar.")
+    if not hostexec.host_available():
+        raise RuntimeError(hostd.UNAVAILABLE)
 
     env = await read_env()
     config = spec["credentials"]
@@ -346,11 +323,12 @@ async def set_password(stack: str, password: str = "") -> dict:
 
     # Portainer liest sein Startpasswort aus einer Datei, nicht aus der Umgebung.
     if stack == "portainer":
-        target = f"{hostexec.host_paths()['install_dir']}/data/portainer_password"
-        written = await hostexec.write_host_file(target, password, mode="0600")
-        if not written.ok:
+        try:
+            await hostd.call("secret.write", timeout=15.0, name="portainer_password",
+                             content=password)
+        except hostd.HostdError as exc:
             raise RuntimeError("Die Passwortdatei für Portainer konnte nicht "
-                               "geschrieben werden.")
+                               f"geschrieben werden: {exc}") from exc
 
     logger.warning("Passwort für Zusatzdienst '%s' neu gesetzt", stack)
     return {"stack": stack, "password": password, "env_key": key,
@@ -361,14 +339,6 @@ async def set_password(stack: str, password: str = "") -> dict:
 # =============================================================================
 # Ein- und ausschalten
 # =============================================================================
-async def _compose(args: List[str], timeout: float = 300.0) -> hostexec.HostResult:
-    install_dir = hostexec.host_paths()["install_dir"]
-    quoted = " ".join(f"'{a}'" for a in args)
-    return await hostexec.run_host(
-        ["sh", "-c", f"cd '{install_dir}' && docker compose {quoted} 2>&1"],
-        timeout=timeout)
-
-
 async def _ensure_optional_file_listed(env: Dict[str, str]) -> None:
     """Sorgt dafuer, dass server/deploy/optional.yml ueberhaupt gelesen wird.
 
@@ -396,10 +366,8 @@ async def toggle(stack: str, enable: bool) -> dict:
         raise ValueError(f"Unbekannter Zusatzdienst '{stack}'.")
     if not _PROFILE_PATTERN.match(stack):
         raise ValueError("Unzulässiger Profilname.")
-    if not hostexec.nsenter_available():
-        raise RuntimeError(
-            "Kein Zugriff auf den Host. Zusatzdienste lassen sich nur schalten, wenn "
-            "das Backend mit privileged/pid:host läuft.")
+    if not hostexec.host_available():
+        raise RuntimeError(hostd.UNAVAILABLE)
 
     env = await read_env()
     profiles = await active_profiles(env)
@@ -433,16 +401,16 @@ async def toggle(stack: str, enable: bool) -> dict:
         raise RuntimeError("Die .env auf dem Host konnte nicht geschrieben werden.")
 
     if enable:
-        result = await _compose(["--profile", stack, "up", "-d", stack])
+        ok, output = await containers.compose_run("up", stack, timeout=600.0)
         action = "gestartet"
     else:
         # `down` waere zu grob - das nimmt den ganzen Stack mit. Nur diesen
         # einen Container stoppen und entfernen.
-        result = await _compose(["--profile", stack, "rm", "-sf", stack], timeout=120.0)
+        ok, output = await containers.compose_run("rm", stack, timeout=120.0)
         action = "gestoppt"
 
-    output = (result.stdout or result.stderr or "").strip()[-2000:]
-    if not result.ok:
+    output = output[-2000:]
+    if not ok:
         logger.error("Zusatzdienst '%s' %s fehlgeschlagen: %s", stack, action, output)
         raise RuntimeError(f"{spec['label']} konnte nicht {action} werden: {output}")
 
@@ -463,11 +431,14 @@ async def _remove_retired(stack: str) -> dict:
     profiles = [p for p in await active_profiles(env) if p != stack]
     await write_env_values({"COMPOSE_PROFILES": ",".join(profiles)})
 
-    result = await hostexec.run_host(
-        ["sh", "-c", f"docker rm -f '{spec['container']}' 2>&1 || true"], timeout=120.0)
+    try:
+        result = await hostd.call("docker.rm_retired", timeout=120.0, name=spec["container"])
+        output = hostd.cmd_output(result)
+    except hostd.HostdError as exc:
+        output = str(exc)
     logger.warning("Abgeloester Dienst '%s' entfernt", stack)
     return {"stack": stack, "enabled": False, "action": "entfernt",
-            "output": (result.stdout or result.stderr or "").strip()[-2000:],
+            "output": output[-2000:],
             "message": f"{spec['label']} wurde entfernt. Nachfolger: {spec['successor']}."}
 
 
@@ -475,12 +446,12 @@ async def restart(stack: str) -> dict:
     """Startet einen Zusatzdienst neu (z.B. nach einer Passwortaenderung)."""
     if stack not in STACKS:
         raise ValueError(f"Unbekannter Zusatzdienst '{stack}'.")
-    if not hostexec.nsenter_available():
-        raise RuntimeError("Kein Zugriff auf den Host.")
+    if not hostexec.host_available():
+        raise RuntimeError(hostd.UNAVAILABLE)
 
-    result = await _compose(["--profile", stack, "up", "-d", "--force-recreate", stack])
-    output = (result.stdout or result.stderr or "").strip()[-2000:]
-    if not result.ok:
+    ok, output = await containers.compose_run("up", stack, recreate=True, timeout=600.0)
+    output = output[-2000:]
+    if not ok:
         raise RuntimeError(f"Neustart fehlgeschlagen: {output}")
     return {"stack": stack, "restarted": True, "output": output}
 
@@ -490,12 +461,7 @@ async def logs(stack: str, lines: int = 200) -> List[str]:
     spec = STACKS.get(stack)
     if not spec:
         raise ValueError(f"Unbekannter Zusatzdienst '{stack}'.")
-    if not hostexec.nsenter_available():
-        return []
-    result = await hostexec.run_host(
-        ["docker", "logs", "--tail", str(max(10, min(lines, 2000))), spec["container"]],
-        timeout=30.0)
-    return hostexec.split_lines((result.stdout or "") + (result.stderr or ""), limit=lines)
+    return await containers.logs(spec["container"], lines=lines)
 
 
 # =============================================================================
@@ -518,17 +484,16 @@ async def capacity_check(wanted: List[str]) -> dict:
         needed["disk_mb"] += spec["requirements"]["disk_mb"]
 
     have = {"ram_mb": 0, "disk_mb": 0, "cpus": 0}
-    if hostexec.nsenter_available():
-        script = ("awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo; echo '---'; "
-                  "df -Pm / | awk 'NR==2 {print $4}'; echo '---'; nproc")
-        result = await hostexec.run_host(["sh", "-c", script], timeout=15.0)
-        if result.ok:
-            parts = (result.stdout or "").split("---")
-            for index, name in enumerate(("ram_mb", "disk_mb", "cpus")):
+    if hostexec.host_available():
+        try:
+            facts = await hostd.call("host.facts", timeout=15.0) or {}
+            for name, key in (("ram_mb", "ram_mb"), ("disk_mb", "disk_free_mb"), ("cpus", "cpus")):
                 try:
-                    have[name] = int((parts[index] if index < len(parts) else "").strip() or 0)
-                except ValueError:
+                    have[name] = int(facts.get(key) or 0)
+                except (TypeError, ValueError):
                     have[name] = 0
+        except hostd.HostdError as exc:
+            logger.debug("Host-Werte nicht lesbar: %s", exc)
 
     problems = []
     if have["ram_mb"] and have["ram_mb"] + RAM_SLACK_MB < needed["ram_mb"]:

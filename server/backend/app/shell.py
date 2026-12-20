@@ -19,8 +19,10 @@ Befehle auf dem System. Genau das gibt es hier, unter *RIMPERIO-Server -> Konsol
 den Server. Deshalb:
 
 * nur Administratoren, und der Token wird bei jedem Verbindungsaufbau geprueft;
-* nur, wenn der Zugriff auf den Host ueberhaupt offensteht (also nicht beim
-  gehaerteten Compose - dort gibt es die Shell schlicht nicht);
+* nur, wenn der Zugriff auf den Host ueberhaupt offensteht - seit 0.46 nur
+  noch im Notfall-Overlay server/deploy/privileged.yml; im Standardbetrieb
+  laeuft das Backend ohne Rechte auf dem Host, und das Terminal kommt dort
+  kuenftig ueber SSH als normaler Benutzer (sudo mit Passwort);
 * jede Sitzung steht im Systemtagebuch: wer, wann, wie lange, von welcher IP;
 * Sitzungen mit einer Obergrenze, damit nicht hundert vergessene Browser-Tabs
   hundert Shells offen halten;
@@ -43,6 +45,7 @@ import fcntl
 import logging
 import os
 import pty
+import shutil
 import signal
 import struct
 import termios
@@ -109,6 +112,12 @@ _sessions: Dict[str, ShellSession] = {}
 # =============================================================================
 # Verfuegbarkeit
 # =============================================================================
+def _host_shell_possible() -> bool:
+    """Nur im Notfall-Overlay (privileged + pid:host) gibt es noch die alte Root-Shell."""
+    return (hostexec.legacy_privileged() and os.path.exists("/proc/1/ns/mnt")
+            and shutil.which("nsenter") is not None)
+
+
 def availability() -> dict:
     """Gibt es die Shell hier - und wenn nein, warum nicht?"""
     if not ENABLED:
@@ -120,12 +129,14 @@ def availability() -> dict:
                        "wer sie erreicht, hat den Server."),
             "enable_hint": "RIMPERIO_WEBSHELL=true",
         }
-    if not hostexec.nsenter_available():
+    if not _host_shell_possible():
         return {
             "available": False,
-            "reason": ("Kein Zugriff auf den Host. Das Terminal braucht ein Backend mit "
-                       "privileged/pid:host (Standard-docker-compose.yml). Beim "
-                       "gehärteten Compose gibt es es bewusst nicht."),
+            "reason": ("Seit 0.46 läuft das Backend ohne Root-Rechte auf dem Host - eine "
+                       "Root-Shell aus dem Container gibt es deshalb nicht mehr. Das neue "
+                       "Terminal (SSH als normaler Benutzer, sudo mit Passwort) folgt. Bis "
+                       "dahin: per SSH auf den Server. Nur im Notfall-Overlay "
+                       "server/deploy/privileged.yml steht die alte Konsole noch bereit."),
         }
     return {
         "available": True,
@@ -150,7 +161,7 @@ def open_session(username: str, rows: int = 24, cols: int = 80,
     """Startet eine Root-Shell auf dem Host mit angehaengtem Terminal."""
     if not ENABLED:
         raise PermissionError("Die Konsole ist abgeschaltet (RIMPERIO_WEBSHELL=false).")
-    if not hostexec.nsenter_available():
+    if not _host_shell_possible():
         raise PermissionError("Kein Zugriff auf den Host — das Terminal ist hier nicht möglich.")
 
     _reap_idle()

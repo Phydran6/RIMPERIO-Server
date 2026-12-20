@@ -1,0 +1,23 @@
+// ---------------------------------------------------------------------------
+// Datei:        sys_other.go
+// Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
+// Paket:        hostd
+// Autor:        Phydran6
+// Version:      2026.12.18.23.00.00
+//
+// Beschreibung: Platzhalter für andere Systeme. Der Host-Helfer läuft nur auf
+//               dem Linux-Server; hier wird er nur mitgebaut, damit
+//               `go build ./...` überall durchläuft.
+// ---------------------------------------------------------------------------
+
+//go:build !linux
+
+package hostd
+
+import "net"
+
+func diskFreeMB(path string) (int64, bool) { return 0, false }
+
+func peerUID(conn net.Conn) int { return -1 }
+
+func listenUnix(path string) (net.Listener, error) { return net.Listen("unix", path) }

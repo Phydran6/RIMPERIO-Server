@@ -3,11 +3,10 @@ der lokale Stand frisch gelesen; Plattform-Abdruecke zaehlen als aktuell;
 Version aus der Image-Umgebung (PostgreSQL, Caddy)."""
 
 import asyncio
-import json
 import unittest
 from unittest import mock
 
-from app import containers, hostexec
+from app import containers, dockerapi
 
 IMG = "postgres:17-alpine"
 
@@ -72,27 +71,34 @@ class CheckImageTests(unittest.TestCase):
         self.assertEqual(remote.await_count, 2)
 
 
-def _result(out, ok=True):
-    return hostexec.HostResult(ok=ok, returncode=0 if ok else 1, stdout=out, stderr="")
+def _inspect(data):
+    # Antwort des Docker Socket Proxys auf GET /images/<name>/json
+    return mock.patch.object(dockerapi, "_get", mock.AsyncMock(
+        return_value=mock.Mock(json=mock.Mock(return_value=data))))
 
 
 class LocalDigestTests(unittest.TestCase):
     def test_repo_digests_and_descriptor(self):
-        out = json.dumps(["postgres@sha256:index"]) + "\tsha256:other\n"
-        with mock.patch.object(hostexec, "run_host", mock.AsyncMock(return_value=_result(out))):
+        data = {"RepoDigests": ["postgres@sha256:index"],
+                "Descriptor": {"mediaType": "x", "digest": "sha256:other"}}
+        with _inspect(data):
             self.assertEqual(run(containers.local_digests(IMG)), ["sha256:index", "sha256:other"])
 
     def test_old_docker_without_descriptor(self):
-        calls = mock.AsyncMock(side_effect=[_result("", ok=False),
-                                            _result(json.dumps(["postgres@sha256:index"]))])
-        with mock.patch.object(hostexec, "run_host", calls):
+        with _inspect({"RepoDigests": ["postgres@sha256:index"]}):
             self.assertEqual(run(containers.local_digests(IMG)), ["sha256:index"])
+
+
+    def test_missing_image(self):
+        with mock.patch.object(dockerapi, "_get", mock.AsyncMock(side_effect=dockerapi.DockerError("404"))):
+            self.assertEqual(run(containers.local_digests(IMG)), [])
+            self.assertEqual(run(containers.env_version(IMG, "PG_VERSION")), "")
 
 
 class EnvVersionTests(unittest.TestCase):
     def test_postgres_and_caddy(self):
-        env = json.dumps(["PATH=/usr/bin", "PG_MAJOR=17", "PG_VERSION=17.2", "CADDY_VERSION=v2.8.4"])
-        with mock.patch.object(hostexec, "run_host", mock.AsyncMock(return_value=_result(env))):
+        env = ["PATH=/usr/bin", "PG_MAJOR=17", "PG_VERSION=17.2", "CADDY_VERSION=v2.8.4"]
+        with _inspect({"Config": {"Env": env}}):
             self.assertEqual(run(containers.env_version(IMG, "PG_VERSION")), "17.2")
             self.assertEqual(run(containers.env_version("caddy:2-alpine", "CADDY_VERSION")), "2.8.4")
             self.assertEqual(run(containers.env_version(IMG, "FEHLT")), "")

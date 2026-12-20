@@ -36,8 +36,10 @@ from .config import settings
 SOCKET_PATH = os.getenv("CADDY_ADMIN_SOCKET", "/caddy-admin/admin.sock")
 
 # So steht die Admin-Adresse in jeder Caddyfile, die das Backend laedt.
-# Caddy-Schreibweise: "unix/" + absoluter Pfad.
-SOCKET_LISTEN = f"unix/{SOCKET_PATH}"
+# Caddy-Schreibweise: "unix/" + absoluter Pfad, "|0666" = Dateirechte. Caddy
+# laeuft als root, das Backend seit 0.46 als eigenes Konto (UID 10020) - ohne
+# die Rechte kaeme es nicht an den Socket. Das Volume haben nur die beiden.
+SOCKET_LISTEN = f"unix/{SOCKET_PATH}|0666"
 TCP_LISTEN = "0.0.0.0:2019"
 
 _SOCKET_BASE = "http://127.0.0.1"

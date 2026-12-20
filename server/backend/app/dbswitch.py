@@ -13,7 +13,8 @@ Die Installation nimmt immer die eingebaute Datenbank (Container
 dedizierten PostgreSQL-Server umziehen - und wieder zurueck.
 
 Ablauf beim Umzug (laeuft auf dem Host, losgeloest vom Container, weil das
-Backend dabei neu startet - wie beim Update):
+Backend dabei neu startet - wie beim Update; Skript
+``server/backend/scripts/rimperio-dbswitch.sh``, gestartet von rimperio-hostd):
 
 1. Test vorher (hier im Backend): Erreichbar? Version? Darf der Benutzer
    Tabellen anlegen? Liegt dort schon etwas?
@@ -36,15 +37,15 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import ssl as ssl_mod
 import time
-from datetime import datetime
 from typing import Optional
 from urllib.parse import quote
 
 import asyncpg
 
-from . import hostexec
+from . import hostd, hostexec
 from .config import settings
 
 logger = logging.getLogger("rimperio.dbswitch")
@@ -141,120 +142,52 @@ def current_mode() -> str:
     return "external" if settings.database_is_external else "builtin"
 
 
-def _q(value: str) -> str:
-    return hostexec._shell_quote(value)
-
-
-def _env_value(value: str) -> str:
-    """Wert fuer die .env - in einfachen Anfuehrungszeichen, wortwoertlich."""
-    return "'" + value.replace("'", "") + "'"
-
-
-def _script(target_url: Optional[str], sslmode: str, migrate: bool, state_file: str) -> str:
-    paths = hostexec.host_paths()
-    base = paths["install_dir"]
-    to_external = target_url is not None
-    lines = [
-        "#!/bin/sh",
-        "set -u",
-        f"cd {_q(base)} || exit 1",
-        f"STATE={_q(state_file)}",
-        'step() { printf \'{"step":"%s","status":"%s","at":"%s"}\\n\' "$1" "$2" "$(date -Iseconds)" >> "$STATE"; echo "[$(date -Iseconds)] $1: $2"; }',
-        'fail() { step "$1" "error"; echo "FEHLER: $2"; step done error; exit 1; }',
-        ': > "$STATE"',
-        "DBU=$(grep -E '^DB_USER=' .env | head -n1 | cut -d= -f2- | tr -d \"'\\\"\"); DBU=${DBU:-rimperio}",
-        "DBN=$(grep -E '^DB_NAME=' .env | head -n1 | cut -d= -f2- | tr -d \"'\\\"\"); DBN=${DBN:-rimperio}",
-        f"cp -a .env .env.before-db-switch-$(date +%Y%m%d%H%M%S) || fail backup '.env nicht sicherbar'",
-        "step backup ok",
-    ]
-    if to_external:
-        psql_target = _q(target_url + (f"?sslmode={sslmode}" if sslmode else ""))
-        lines += [
-            f"docker start {LOCAL_CONTAINER} >/dev/null 2>&1",
-            "docker compose stop backend syslog >/dev/null 2>&1",
-            "step stop ok",
-        ]
-        if migrate:
-            lines += [
-                "step copy running",
-                f"docker exec {LOCAL_CONTAINER} pg_dump -U \"$DBU\" -d \"$DBN\" --no-owner --no-acl --clean --if-exists "
-                f"| sed -e '/^SET transaction_timeout/d' "
-                f"| docker exec -i {LOCAL_CONTAINER} psql -q -v ON_ERROR_STOP=1 {psql_target} "
-                "|| { docker compose start backend syslog; fail copy 'Daten konnten nicht übernommen werden - alte Datenbank läuft weiter.'; }",
-                "step copy ok",
-            ]
-        else:
-            lines += [
-                "step schema running",
-                f"docker exec -i {LOCAL_CONTAINER} psql -q {psql_target} -c 'SELECT 1 FROM users LIMIT 1' >/dev/null 2>&1 "
-                f"|| docker exec -i {LOCAL_CONTAINER} psql -q -v ON_ERROR_STOP=1 {psql_target} < server/db/init.sql "
-                "|| { docker compose start backend syslog; fail schema 'Grundschema konnte nicht angelegt werden.'; }",
-                "step schema ok",
-            ]
-        lines += [
-            "sed -i -e '/^DATABASE_URL=/d' -e '/^DB_SSLMODE=/d' .env",
-            f"echo DATABASE_URL={_q(_env_value(target_url))} >> .env",
-            f"echo DB_SSLMODE={_q(sslmode)} >> .env",
-            "CF=$(grep -E '^COMPOSE_FILE=' .env | head -n1 | cut -d= -f2-); CF=${CF:-docker-compose.yml}",
-            f"case \":$CF:\" in *:{EXTERNAL_COMPOSE}:*) ;; *) CF=\"$CF:{EXTERNAL_COMPOSE}\" ;; esac",
-            "sed -i '/^COMPOSE_FILE=/d' .env; echo \"COMPOSE_FILE=$CF\" >> .env",
-            "step env ok",
-            "docker compose up -d --remove-orphans || fail start 'Neustart fehlgeschlagen - .env-Sicherung liegt daneben.'",
-            f"docker stop {LOCAL_CONTAINER} >/dev/null 2>&1",
-            "step start ok",
-        ]
-    else:
-        lines += [
-            "sed -i -e '/^DATABASE_URL=/d' -e '/^DB_SSLMODE=/d' .env",
-            "CF=$(grep -E '^COMPOSE_FILE=' .env | head -n1 | cut -d= -f2-)",
-            f"CF=$(printf '%s' \"$CF\" | sed -e 's#:{EXTERNAL_COMPOSE}##g' -e 's#{EXTERNAL_COMPOSE}:##g' -e 's#^{EXTERNAL_COMPOSE}$##')",
-            "sed -i '/^COMPOSE_FILE=/d' .env; [ -n \"$CF\" ] && echo \"COMPOSE_FILE=$CF\" >> .env",
-            "step env ok",
-            "docker compose up -d --remove-orphans || fail start 'Neustart fehlgeschlagen - .env-Sicherung liegt daneben.'",
-            "step start ok",
-        ]
-    lines += ["step done ok", 'rm -f "$0"']
-    return "\n".join(lines) + "\n"
-
-
 async def start_switch(target: Optional[dict], migrate: bool, actor: str) -> dict:
-    """Startet den Umzug auf dem Host. target=None heisst: zurueck zur eingebauten."""
-    if not hostexec.nsenter_available():
-        raise RuntimeError("Kein Zugriff auf den Host (gehärteter Betrieb) — Umstellen nur per Kommandozeile, "
+    """Startet den Umzug auf dem Host. target=None heisst: zurueck zur eingebauten.
+
+    Den Ablauf (server/backend/scripts/rimperio-dbswitch.sh) startet der
+    Host-Helfer als eigene systemd-Unit. Die Adresse mit dem Passwort geht
+    dort ueber eine Datei (0600), nicht ueber die Kommandozeile.
+    """
+    if not hostexec.host_available():
+        raise RuntimeError(hostd.UNAVAILABLE + " Ohne ihn: Umstellen per Kommandozeile, "
                            "siehe server/deploy/external-db.yml.")
-    paths = hostexec.host_paths()
-    stamp = datetime.utcnow().strftime("%Y%m%d%H%M%S")
-    state_file = f"{paths['state_dir']}/db-switch-state.jsonl"
-    log_file = f"{paths['state_dir']}/db-switch.log"
-    script_path = f"{paths['state_dir']}/db-switch-{stamp}.sh"
-    url = None
+    url = ""
     sslmode = ""
     if target:
         url = build_url(target["host"], target["port"], target["database"], target["user"], target["password"])
         sslmode = target.get("sslmode") or ""
-    written = await hostexec.write_host_file(script_path, _script(url, sslmode, migrate, state_file), mode="0700")
-    if not written.ok:
-        raise RuntimeError(f"Skript konnte nicht abgelegt werden: {written.stderr or written.error}")
-    await hostexec.write_host_file(log_file, f"--- Datenbank umstellen ({actor}, {stamp}) ---\n", mode="0600")
-    result = await hostexec.spawn_host(["/bin/sh", script_path], unit_name=f"rimperio-dbswitch-{stamp}",
-                                       log_path=log_file)
-    if not result.ok:
-        raise RuntimeError(f"Umzug konnte nicht gestartet werden: {result.stderr or result.error}")
+    try:
+        await hostd.call("dbswitch.start", timeout=60.0, url=url, sslmode=sslmode,
+                         migrate=bool(migrate), actor=_actor(actor))
+    except hostd.HostdError as exc:
+        raise RuntimeError(f"Umzug konnte nicht gestartet werden: {exc}") from exc
     logger.warning("Datenbank-Umstellung gestartet von %s: %s", actor,
                    f"extern {target['host']}" if target else "zurück zur eingebauten")
     return {"started": True}
 
 
+def _actor(actor: str) -> str:
+    """Name fuer die Protokollzeile - nur harmlose Zeichen."""
+    cleaned = re.sub(r"[^A-Za-z0-9@._ -]", "", actor or "")[:60].strip()
+    return cleaned or "unbekannt"
+
+
 async def switch_status() -> dict:
-    paths = hostexec.host_paths()
-    raw = await hostexec.read_host_file(f"{paths['state_dir']}/db-switch-state.jsonl") or ""
+    result: dict = {}
+    if hostexec.host_available():
+        try:
+            result = await hostd.call("dbswitch.state", timeout=15.0) or {}
+        except hostd.HostdError as exc:
+            logger.debug("dbswitch.state: %s", exc)
+    raw = str(result.get("state") or "")
     steps = []
     for line in raw.splitlines():
         try:
             steps.append(json.loads(line))
         except ValueError:
             continue
-    log = await hostexec.read_host_file(f"{paths['state_dir']}/db-switch.log") or ""
+    log = [str(line) for line in (result.get("log") or [])]
     done = next((s for s in reversed(steps) if s.get("step") == "done"), None)
     return {"steps": steps, "done": bool(done), "ok": bool(done and done.get("status") == "ok"),
-            "log": hostexec.split_lines(log, limit=60), "mode": current_mode()}
+            "log": log[-60:], "mode": current_mode()}

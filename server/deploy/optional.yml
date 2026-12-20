@@ -42,11 +42,12 @@
 #
 # ------------------------------------------------------------------------------
 # SICHERHEITSHINWEIS, bewusst hier und nicht im Kleingedruckten
-#   Portainer braucht den Docker-Socket (/var/run/docker.sock). Wer darauf
-#   SCHREIBEN kann, ist faktisch root auf diesem Server - egal, was in der
-#   Container-Konfiguration sonst steht. Deshalb bekommt Portainer den Socket
-#   hier nur LESEND (`:ro`): er zeigt alles an, kann aber nichts starten oder
-#   loeschen.
+#   Wer den Docker-Socket (/var/run/docker.sock) erreicht, ist faktisch root
+#   auf diesem Server - auch wenn er mit `:ro` eingehaengt ist: das schuetzt
+#   nur die Datei, nicht die Docker-API dahinter. Deshalb bekommt Portainer
+#   den Socket seit 0.46 gar nicht mehr, sondern spricht ueber den Socket
+#   Proxy (docker-compose.yml, Dienst docker-proxy): er zeigt alles an und
+#   kann Container starten, stoppen und neu starten - mehr nicht.
 # ==============================================================================
 
 # Container-Protokolle begrenzen (wie im Kern-Stack, docker-compose.yml):
@@ -78,16 +79,18 @@ services:
       de.rimperio.update: "image"
       de.rimperio.component: "portainer"
       de.rimperio.role: "Container-Oberflaeche im Browser"
+    # Kein Docker-Socket mehr: Portainer spricht ueber den Socket Proxy und
+    # darf damit nur lesen und Container starten, stoppen, neu starten.
     command: >
       --admin-password-file /run/secrets/portainer_password
       --http-enabled
+      -H tcp://docker-proxy:2375
     ports:
       # Standard: nur vom Server selbst erreichbar. Wer aus dem Netz herankommen
       # will, setzt PORTAINER_BIND=0.0.0.0 - und sollte vorher HTTPS einrichten.
       - "${PORTAINER_BIND:-127.0.0.1}:${PORTAINER_PORT:-9000}:9000"
       - "${PORTAINER_BIND:-127.0.0.1}:${PORTAINER_HTTPS_PORT:-9443}:9443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - portainer_data:/data
       - ./data/portainer_password:/run/secrets/portainer_password:ro
     networks:
@@ -95,6 +98,7 @@ services:
         aliases:
           - portainer
           - rimperio-portainer
+      docker:
 
   # ----------------------------------------------------------------------------
   # n8n - Automatisierung (fremdes Image)

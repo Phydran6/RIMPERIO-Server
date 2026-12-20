@@ -2,6 +2,15 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.46.0 — Host-Helfer rimperio-hostd
+
+### Added
+- **`cmd/rimperio-hostd`, `internal/hostd`:** Host-Helfer für den RIMPERIO-Server. HTTP über Unix-Socket (`POST /v1/call`, `GET /v1/health`), Token + Konten-Liste (`SO_PEERCRED`), feste Aktionsliste mit erlaubten Parametern und Prüfungen; root-Teil (`rimperio-hostd privileged`, über sudo) prüft erneut und liest nur `/etc/rimperio-hostd/hostd.conf`; interne Aktionen (`reboot.priv`) nicht über den Socket erreichbar. Lange Aufgaben über `systemd-run`.
+- **Prüfung der Compose-Anpassungen:** Vergleich der zusammengesetzten Konfiguration mit und ohne Anpassung über alle Profile, ohne Interpolation; gesperrte Felder, Host-Ordner nur unter `data/` (Symlinks aufgelöst), benannte Volumes nur deklariert.
+- **`hostd/install-hostd.sh`:** Konto `rimperio-ops`, Programm, Einstellungen, Token, sudoers (ein Befehl), polkit-Regel (Neustart), gehärtete systemd-Unit; `--uninstall`. Eine Installation je Server (Rückgabe 3 für eine zweite).
+- **`hostd/install-from-image.sh`, `hostd/Dockerfile`, `hostd/bootstrap.sh`:** Programm aus dem Image `rimperio/hostd:local`; Einmal-Dienst `hostd-bootstrap` für den Umstieg älterer Installationen.
+- Tests: `internal/hostd` (Aktionen, Parameter, `.env`-Regeln, Override-Regeln, echte `docker compose`-Prüfung, Server/Token).
+
 ## 0.43.1 — Port der FRITZ!Box-Oberfläche
 
 ### Changed

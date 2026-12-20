@@ -191,21 +191,26 @@ services:
       de.rimperio.component: "backend"
       de.rimperio.role: "API, Oberflaechen-Logik, Patchmanagement, Terminal"
       de.rimperio.critical: "true"
-    # ACHTUNG, bewusst weitreichende Rechte: privileged + pid:host + SYS_BOOT
-    # existieren fuer den Neustart-Knopf, das Terminal, das Patchmanagement und
-    # die Container-Verwaltung (der Container steuert damit den *Host*).
-    # Preis: wer im Backend Code ausfuehren kann, uebernimmt den ganzen Server.
-    # Wer das nicht braucht, faehrt die Rechte herunter mit:
-    #   docker compose -f docker-compose.yml -f server/deploy/hardened.yml up -d
-    privileged: true
-    pid: "host"
+    # KEINE Sonderrechte (seit 0.46): kein privileged, kein pid:host, kein
+    # Docker-Socket, kein Host-Ordner ausser den hier genannten (nur lesend).
+    # Der Container startet als root nur, um Volumes und Geheimnisse dem
+    # eigenen Konto (UID 10020) zu geben - dann wechselt er auf dieses Konto
+    # und verliert jede Faehigkeit (server/backend/entrypoint.sh).
+    #   Docker:  nur lesend ueber den Socket Proxy (docker-proxy, unten).
+    #   Host:    nur feste Aktionen ueber rimperio-hostd (Unix-Socket in
+    #            /run/rimperio-hostd) - Update, Neustart, Zusatzdienste.
+    # Notfall fuer genau eine Version: server/deploy/privileged.yml.
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     security_opt:
-      - seccomp=unconfined
-    cap_add:
-      - SYS_BOOT
-    # DNS wird zur Laufzeit ueber "Einstellungen -> Netzwerk -> DNS" verwaltet
-    # (schreibt /etc/resolv.conf im Container). Standard: per DHCP vergebener
-    # System-DNS des Hosts; optional eigene Server. Siehe backend routes/network.py.
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:mode=1777
+      - /run:mode=0755
+    # DNS: Dockers eingebauter DNS, der an die DNS-Server des Hosts weiterreicht.
+    # /etc/resolv.conf ist mit read_only schreibgeschuetzt - eigene Server
+    # werden auf dem Host eingestellt (siehe backend routes/network.py).
     environment:
       DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: ${DB_PORT:-5432}
@@ -264,9 +269,10 @@ services:
       # viele aufgehoben werden.
       RIMPERIO_BACKUP_DIR: /backups
       RIMPERIO_KEEP_BACKUPS: ${RIMPERIO_KEEP_BACKUPS:-10}
-      # Terminal im Browser (System -> Konsole). Es oeffnet eine Root-Shell auf
-      # dem HOST - wie die Konsole in Proxmox VE. Nur Administratoren, jede
-      # Sitzung wird protokolliert. Abschalten: RIMPERIO_WEBSHELL=false.
+      # Terminal im Browser (System -> Konsole). Seit 0.46 nur noch im
+      # Notfall-Overlay server/deploy/privileged.yml (Root-Shell auf dem Host);
+      # das neue Terminal (SSH als normaler Benutzer) folgt. Abschalten:
+      # RIMPERIO_WEBSHELL=false.
       RIMPERIO_WEBSHELL: ${RIMPERIO_WEBSHELL:-true}
       RIMPERIO_WEBSHELL_MAX_SESSIONS: ${RIMPERIO_WEBSHELL_MAX_SESSIONS:-3}
       RIMPERIO_WEBSHELL_IDLE_TIMEOUT: ${RIMPERIO_WEBSHELL_IDLE_TIMEOUT:-900}
@@ -313,7 +319,13 @@ services:
       # NAS-Anmeldungen ...). Liegt bewusst AUSSERHALB von app_data und damit
       # ausserhalb jeder RIMPERIO-Sicherung: <install>/secrets/secret_key,
       # angelegt von install.sh bzw. dem Update (chmod 600). Separat aufbewahren!
-      RIMPERIO_SECRET_KEY_FILE: /run/rimperio-secrets/secret_key
+      RIMPERIO_SECRET_KEY_FILE: /run/rimperio/secret_key
+      # Host-Helfer und Docker (nur lesend + start/stop/restart).
+      RIMPERIO_HOSTD_SOCKET: /run/rimperio-hostd/hostd.sock
+      RIMPERIO_HOSTD_TOKEN_FILE: /run/rimperio/hostd_token
+      DOCKER_HOST: tcp://docker-proxy:2375
+      # Quellen dieser Installation (Agent-Installer, Dockerfiles) - nur lesend.
+      RIMPERIO_SOURCE_DIR: /srv/rimperio
     expose:
       - "8000"
     # Lebt die API wirklich - nicht nur der Prozess? Caddy wartet darauf,
@@ -338,14 +350,23 @@ services:
       # der Stack startet trotzdem (das Backend faellt dann mit Warnung auf den
       # alten Schluessel im Volume zurueck). Nur lesend eingehaengt.
       - ${RIMPERIO_SECRETS_DIR:-./secrets}:/run/rimperio-secrets:ro
+      # Socket des Host-Helfers (rimperio-hostd). Nur der Ordner, nichts sonst.
+      - /run/rimperio-hostd:/run/rimperio-hostd
+      # Agent-Installer und Dockerfiles - frueher ueber den Host gelesen.
+      - ./agent:/srv/rimperio/agent:ro
+      - ./server:/srv/rimperio/server:ro
+      - ./VERSION:/srv/rimperio/VERSION:ro
     depends_on:
       postgres:
         condition: service_healthy
+      docker-proxy:
+        condition: service_started
     networks:
       rimperio:
         aliases:
           - backend
           - rimperio-backend
+      docker:
 
   # ============================================================================
   # EIGEN: Frontend (Vue, ausgeliefert von nginx). Aus ./server/frontend gebaut.
@@ -375,6 +396,72 @@ services:
         aliases:
           - frontend
           - rimperio-frontend
+
+  # ============================================================================
+  # FREMD: Docker Socket Proxy. Der EINZIGE Dienst mit dem Docker-Socket.
+  # ============================================================================
+  #   Das Backend fragt Docker nur hierueber - und darf dabei nur lesen und
+  #   Container starten, stoppen, neu starten. Kein create, kein exec, kein
+  #   Herauskopieren von Dateien (Regeln: server/docker-proxy/haproxy.cfg.template).
+  #   Eigenes Netz "docker": nur Backend (und Portainer) erreichen ihn.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy:${DOCKER_PROXY_VERSION:-latest}
+    container_name: ${RIMPERIO_NAME:-rimperio}-ext-docker-proxy
+    hostname: docker-proxy
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      de.rimperio.stack: "core"
+      de.rimperio.origin: "upstream"
+      de.rimperio.update: "image"
+      de.rimperio.component: "docker-proxy"
+      de.rimperio.role: "Docker nur lesend (plus Start/Stopp) fuer das Backend"
+      de.rimperio.critical: "true"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+      - /run
+    environment:
+      DISABLE_IPV6: "1"
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock:ro
+      - ./server/docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
+    networks:
+      docker:
+        aliases:
+          - docker-proxy
+
+  # ============================================================================
+  # EIGEN: Uebergang auf den Host-Helfer (laeuft einmal und beendet sich).
+  # ============================================================================
+  #   Aeltere Installationen bekommen den Host-Helfer (rimperio-hostd) nicht
+  #   ueber ihr altes Wartungsskript. Dieser Einmal-Dienst richtet ihn ein, wenn
+  #   er fehlt oder veraltet ist, und endet: kein Netz, kein Neustart, kein
+  #   Port. Er ist bewusst die einzige Ausnahme mit privileged - und faellt mit
+  #   der uebernaechsten Version weg (docs/security/hostd.md). Neue
+  #   Installationen richtet install.sh direkt ein; dann tut er nichts.
+  hostd-bootstrap:
+    build:
+      context: ./agent
+      dockerfile: hostd/Dockerfile
+    image: rimperio/hostd:local
+    container_name: ${RIMPERIO_NAME:-rimperio}-app-hostd-bootstrap
+    restart: "no"
+    logging: *default-logging
+    labels:
+      de.rimperio.stack: "core"
+      de.rimperio.origin: "rimperio"
+      de.rimperio.update: "source"
+      de.rimperio.component: "hostd-bootstrap"
+      de.rimperio.role: "Richtet einmalig den Host-Helfer ein (Uebergang)"
+    privileged: true
+    pid: "host"
+    network_mode: none
+    environment:
+      RIMPERIO_INSTALL_DIR: ${RIMPERIO_INSTALL_DIR:-/opt/rimperio}
 
   # ============================================================================
   # FREMD: Caddy. Reverse Proxy und TLS - nicht von RIMPERIO.
@@ -440,3 +527,8 @@ volumes:
 networks:
   rimperio:
     driver: bridge
+  # Nur Backend und Docker Socket Proxy (und Portainer, falls eingeschaltet).
+  # internal: kein Weg nach aussen.
+  docker:
+    driver: bridge
+    internal: true

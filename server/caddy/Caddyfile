@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.07.31.23.00.00
+# Version:     2026.12.20.09.00.00
 # Beschreibung: RIMPERIO - Caddy Reverse Proxy (Startkonfiguration)
 #
 # Das ist nur der Zustand beim ersten Start: reines HTTP auf Port 80.
@@ -17,7 +17,8 @@
     # Admin-API nur ueber einen Unix-Socket im Volume caddy_admin, das allein
     # Caddy und das Backend eingehaengt haben. Frueher: 0.0.0.0:2019 - offen
     # fuer jeden Container im Docker-Netz, auch fuer n8n & Co.
-    admin unix//caddy-admin/admin.sock
+    # |0666: das Backend laeuft als eigenes Konto (UID 10020), nicht als root.
+    admin unix//caddy-admin/admin.sock|0666
 }
 
 (rimperio_routes) {

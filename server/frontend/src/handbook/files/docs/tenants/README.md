@@ -234,9 +234,9 @@ je Domain an den HTTP-Port der Instanz weiterleitet.
 `https://rmm-kunde1.example.de` hinter dem Proxy oder `https://server:8443`), Syslog auf
 deren Syslog-Port.
 
-**Gut zu wissen:** Jede Instanz hat volle Rechte auf dem Host (Konsole, Updates,
-Container) – wie die Standard-Instanz. Kunden-Admins einer eigenen Instanz sind damit
-Admins des Servers. Wer das nicht will, gibt Kunden Konten mit Mandant (siehe oben) oder
-nutzt die gehärtete Variante (`server/deploy/hardened.yml`). Zusatzdienste (Portainer &
+**Gut zu wissen:** Seit 0.46 hat keine Instanz mehr Rechte auf dem Host – das Backend
+läuft ohne Sonderrechte. Update, Neustart und Zusatzdienste aus der Oberfläche gibt es
+über den [Host-Helfer](../security/hostd.md), und der gehört genau einer Instanz (der
+zuerst eingerichteten); weitere Instanzen aktualisiert man per Einzeiler. Zusatzdienste (Portainer &
 Co.) laufen am besten nur in der Standard-Instanz; braucht eine weitere sie auch, in deren
 `.env` eigene Ports setzen (`PORTAINER_PORT`, `N8N_PORT`, `OPENWEBUI_PORT` …).

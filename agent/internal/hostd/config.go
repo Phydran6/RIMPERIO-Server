@@ -1,0 +1,175 @@
+// ---------------------------------------------------------------------------
+// Datei:        config.go
+// Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
+// Paket:        hostd
+// Autor:        Phydran6
+// Version:      2026.12.18.23.00.00
+//
+// Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
+//               /etc/rimperio-hostd/hostd.conf (root, vom Installer
+//               geschrieben) und kommen NIE vom Aufrufer: welches Repository
+//               ein Update holt, wo die Installation liegt und wie die
+//               Container heißen, kann das Backend nicht verbiegen.
+// ---------------------------------------------------------------------------
+
+package hostd
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// Version des Host-Helfers. Wird beim Bauen über -ldflags gesetzt.
+var Version = "dev"
+
+// Feste Orte auf dem Host.
+const (
+	DefaultConfigFile = "/etc/rimperio-hostd/hostd.conf"
+	DefaultSocket     = "/run/rimperio-hostd/hostd.sock"
+	DefaultTokenFile  = "/etc/rimperio-hostd/token"
+	DefaultStateDir   = "/var/lib/rimperio-hostd"
+	DefaultBinary     = "/usr/local/lib/rimperio/rimperio-hostd"
+)
+
+// Config sind die festen Einstellungen.
+type Config struct {
+	InstallDir  string // z. B. /opt/rimperio
+	Repo        string // Git-Repository für Updates
+	Branch      string // Standard-Zweig
+	Instance    string // Vorsilbe der Container (RIMPERIO_NAME)
+	Socket      string // Unix-Socket für das Backend
+	TokenFile   string // gemeinsames Geheimnis mit dem Backend
+	StateDir    string // eigener Arbeitsordner
+	Binary      string // eigener Pfad (für sudo)
+	AllowedUIDs []int  // leer = jede UID mit gültigem Token
+}
+
+var (
+	reInstance = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
+	reRepo     = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._/-]+$`)
+	reBranch   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
+)
+
+// DefaultConfig: Werte, wenn die Datei etwas nicht nennt.
+func DefaultConfig() Config {
+	return Config{
+		InstallDir: "/opt/rimperio",
+		Repo:       "https://github.com/Phydran6/RIMPERIO-Server.git",
+		Branch:     "main",
+		Instance:   "rimperio",
+		Socket:     DefaultSocket,
+		TokenFile:  DefaultTokenFile,
+		StateDir:   DefaultStateDir,
+		Binary:     DefaultBinary,
+	}
+}
+
+// LoadConfig liest KEY=WERT-Zeilen. Fehlt die Datei, gelten die Vorgaben.
+func LoadConfig(path string) (Config, error) {
+	cfg := DefaultConfig()
+	f, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return cfg, cfg.Validate()
+		}
+		return cfg, err
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		switch strings.TrimSpace(key) {
+		case "INSTALL_DIR":
+			cfg.InstallDir = value
+		case "REPO":
+			cfg.Repo = value
+		case "BRANCH":
+			cfg.Branch = value
+		case "INSTANCE":
+			cfg.Instance = value
+		case "SOCKET":
+			cfg.Socket = value
+		case "TOKEN_FILE":
+			cfg.TokenFile = value
+		case "STATE_DIR":
+			cfg.StateDir = value
+		case "BINARY":
+			cfg.Binary = value
+		case "ALLOWED_UIDS":
+			cfg.AllowedUIDs = nil
+			for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
+				uid, err := strconv.Atoi(part)
+				if err != nil || uid < 0 {
+					return cfg, fmt.Errorf("ALLOWED_UIDS: %q ist keine UID", part)
+				}
+				cfg.AllowedUIDs = append(cfg.AllowedUIDs, uid)
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return cfg, err
+	}
+	return cfg, cfg.Validate()
+}
+
+// Validate prüft die Einstellungen - auch eine kaputte Datei darf keinen
+// Pfad wie "/" als Installationsordner durchreichen.
+func (c Config) Validate() error {
+	dir := filepath.Clean(c.InstallDir)
+	if !filepath.IsAbs(dir) || dir == "/" || strings.Count(dir, "/") < 1 || len(dir) < 4 {
+		return fmt.Errorf("INSTALL_DIR %q ist kein brauchbarer Installationsordner", c.InstallDir)
+	}
+	for _, p := range []string{c.Socket, c.TokenFile, c.StateDir, c.Binary} {
+		if !filepath.IsAbs(p) {
+			return fmt.Errorf("Pfad %q ist nicht absolut", p)
+		}
+	}
+	if !reInstance.MatchString(c.Instance) {
+		return fmt.Errorf("INSTANCE %q ist ungültig", c.Instance)
+	}
+	if !reRepo.MatchString(c.Repo) || strings.Contains(c.Repo, "..") {
+		return fmt.Errorf("REPO %q ist ungültig (nur https)", c.Repo)
+	}
+	if !reBranch.MatchString(c.Branch) || strings.Contains(c.Branch, "..") {
+		return fmt.Errorf("BRANCH %q ist ungültig", c.Branch)
+	}
+	return nil
+}
+
+// Path: Pfad innerhalb des Installationsordners.
+func (c Config) Path(rel string) string {
+	return filepath.Join(filepath.Clean(c.InstallDir), rel)
+}
+
+// DataDir: <install>/data - Zustand von Update und Datenbank-Umzug.
+func (c Config) DataDir() string { return c.Path("data") }
+
+// BackupDir: <install>-backups.
+func (c Config) BackupDir() string { return filepath.Clean(c.InstallDir) + "-backups" }
+
+// ReadToken liest das gemeinsame Geheimnis.
+func (c Config) ReadToken() (string, error) {
+	raw, err := os.ReadFile(c.TokenFile)
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(string(raw))
+	if len(token) < 32 {
+		return "", errors.New("Token ist zu kurz (mindestens 32 Zeichen)")
+	}
+	return token, nil
+}
