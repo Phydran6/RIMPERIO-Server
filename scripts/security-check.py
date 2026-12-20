@@ -3,13 +3,15 @@
 # Datei:        scripts/security-check.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Sicherheitsregeln der Compose-Dateien (CI-Job "security",
 #               scripts/check.sh security). Liest die von docker compose
 #               zusammengesetzte Konfiguration - Grundeinstellung mit jedem
 #               Overlay und allen Zusatzdiensten - und prüft:
 #                 * privileged und pid:host nur beim Einmal-Dienst
 #                   hostd-bootstrap (Übergang, ohne Netz),
+#                 * userns_mode:host (an userns-remap vorbei) nur dort und
+#                   beim Socket Proxy,
 #                 * den Docker-Socket nur beim Socket Proxy, und nur lesend,
 #                 * keine Host-Ordner wie /, /etc, /proc, /var/lib/docker,
 #                 * zusätzliche Fähigkeiten nur beim Backend (feste Liste),
@@ -91,7 +93,9 @@ def check(cfg: dict, workdir: str) -> list:
         if svc.get("privileged") and name != BOOTSTRAP:
             bad("privileged")
         for key in ("pid", "ipc", "userns_mode", "uts", "cgroup"):
-            if str(svc.get(key) or "") == "host" and not (name == BOOTSTRAP and key == "pid"):
+            allowed = (name == BOOTSTRAP and key in ("pid", "userns_mode")) or \
+                      (name == PROXY and key == "userns_mode")
+            if str(svc.get(key) or "") == "host" and not allowed:
                 bad(f"{key}: host")
         if str(svc.get("network_mode") or "") == "host":
             bad("network_mode: host")

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.20.12.00.00
 //
 // Beschreibung: Die feste Aktionsliste. Es gibt keinen Befehl "führe das hier
 //               aus" - nur benannte Aktionen mit geprüften Werten. Eine
@@ -167,6 +167,15 @@ var Actions = map[string]Action{
 			}
 			if err := writeFileAtomic(path, []byte(str(p, "content")), 0o600); err != nil {
 				return nil, err
+			}
+			// Das Portainer-Passwort liest root im Container: bei userns-remap
+			// ist das auf dem Host der Versatz, nicht root.
+			if str(p, "name") == "portainer_password" {
+				if b := UsernsBase(); b > 0 {
+					if err := os.Chown(path, b, b); err != nil {
+						return nil, err
+					}
+				}
 			}
 			return map[string]any{"path": rel}, nil
 		},

@@ -234,7 +234,7 @@ Was genau bleibt und was weg ist, dazu die Reste danach:
 
 **Optionen:** `--dir` · `--repo` · `--branch` · `--ref` · `--with` · `--no-addons` ·
 `--multi-tenant` · `--single-tenant` · `--instance` · `--http-port` · `--https-port` ·
-`--syslog-port` · `--db-port` · `--skip-preflight` · `--no-build` · `--yes` · `--timeout`
+`--syslog-port` · `--db-port` · `--skip-preflight` · `--no-build` · `--no-userns` · `--yes` · `--timeout`
 (alle auch als `RIMPERIO_*`-Umgebungsvariable).
 
 Eine vorhandene `.env` wird **nie** überschrieben — sonst passte das
@@ -273,6 +273,13 @@ COMPOSE_PROFILES=portainer,n8n
 > Zusatzdienste laufen über den Host-Helfer `rimperio-hostd`, den der Installer
 > mit einrichtet – siehe [Rechte des Servers](../security/hostd.md). Die frühere
 > Variante `server/deploy/hardened.yml` ist damit der Normalfall.
+>
+> **userns-remap:** Seit 0.47 richten Installer und ISO Docker so ein, dass
+> `root` in einem Container auf dem Host ein unprivilegiertes Konto ist
+> (`userns-remap`). Bei einer neuen Installation geschieht das automatisch;
+> laufen auf dem Server schon andere Container, zeigt der Installer nur den
+> Befehl zum Umstellen. Abschalten mit `--no-userns` – siehe
+> [Container-Isolation](../security/userns.md).
 
 ---
 

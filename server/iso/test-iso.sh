@@ -3,7 +3,7 @@
 # Datei:        server/iso/test-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.20.51.54
+# Version:      2026.12.20.12.00.00
 # Beschreibung: QEMU-Boottest des RIMPERIO-ISO (Release-Workflow).
 #
 #   1. Installation: ISO + zwei leere Platten (30 GB System, 50 GB Daten),
@@ -122,4 +122,6 @@ done
 kill "$(cat "$WORK/qemu.pid")" 2>/dev/null || true
 rm -rf -- "${WORK:?}"
 [ $ok -eq 1 ] || die "Kein RIMPERIO-FIRSTBOOT-OK auf der seriellen Konsole (siehe $LOGDIR/boot-$FW.log)"
+grep -q "RIMPERIO-FIRSTBOOT-OK.*userns=on" "$LOGDIR/boot-$FW.log" \
+    || die "userns-remap fehlt in /etc/docker/daemon.json (siehe $LOGDIR/boot-$FW.log)"
 log "Boottest ($FW) bestanden: $(grep -o 'RIMPERIO-FIRSTBOOT-OK.*' "$LOGDIR/boot-$FW.log" | head -n1)"

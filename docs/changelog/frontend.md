@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.47.0 — Container-Isolation
+
+### Changed
+- **Handbuch** (`handbook/index.js`): neue Seite *Container-Isolation* (`docs/security/userns.md`) unter *Betrieb & Updates*.
+
 ## 0.46.0 — Rechte des Servers
 
 ### Changed

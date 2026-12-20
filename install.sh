@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.12.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.46.0"
+RIMPERIO_VERSION="0.47.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -67,6 +67,7 @@ ASSUME_YES="${RIMPERIO_YES:-false}"   # true => nie fragen
 MANUAL="false"                      # true => Rueckfragen werden gestellt (kein Timeout)
 GATE_DONE="false"
 NO_BUILD="false"                    # true => Images nicht neu bauen
+USERNS="on"                         # off => Docker ohne userns-remap (--no-userns)
 SKIP_PREFLIGHT="${RIMPERIO_SKIP_PREFLIGHT:-false}"
 
 # Welche Zusatzdienste sollen mit? Komma-getrennt, z.B. "portainer,n8n".
@@ -206,6 +207,9 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
   --db-port <n>      PostgreSQL auf 127.0.0.1 (Standard 5432)
   --skip-preflight   Systemprüfung überspringen (nicht empfohlen)
   --no-build         Images nicht neu bauen (nur starten)
+  --no-userns        Docker ohne userns-remap einrichten (sonst bei leerem
+                     Docker ab Werk an: root im Container ist dann auf dem
+                     Host ein gewöhnliches Konto)
   --yes, -y          Keine Rückfragen (unattended)
   --timeout <sek>    Wartezeit des Start-Gates  (RIMPERIO_TIMEOUT) [${PROMPT_TIMEOUT}]
   --help, -h         Diese Hilfe
@@ -267,6 +271,7 @@ parse_args() {
             --db-port=*)            DB_HOST_PORT="${1#*=}" ;;
             --skip-preflight)       SKIP_PREFLIGHT="true" ;;
             --no-build)             NO_BUILD="true" ;;
+            --no-userns)            USERNS="off" ;;
             --yes|-y|--unattended)  ASSUME_YES="true" ;;
             --help|-h)              show_help; exit 0 ;;
             *)                      log_warn "Unbekannter Parameter: $1" ;;
@@ -1015,6 +1020,32 @@ install_hostd() {
     esac
 }
 
+# userns-remap (server/deploy/rimperio-userns.sh): bei einer Neuinstallation
+# auf leerem Docker gleich einschalten - VOR dem Bauen, sonst laegen die Images
+# im falschen Datenordner. Steht schon etwas in Docker, wird nichts umgestellt.
+setup_userns() {
+    local rc=0 script="$INSTALL_DIR/server/deploy/rimperio-userns.sh"
+    if [[ "$USERNS" == "off" ]]; then
+        log_info "userns-remap: ausgelassen (--no-userns)"
+        return 0
+    fi
+    [[ -f "$script" ]] || return 0
+    bash "$script" fresh || rc=$?
+    case "$rc" in
+        0) log_success "Docker mit userns-remap: root im Container ist auf dem Host kein root" ;;
+        3) log_info "userns-remap: Docker ist nicht leer - nicht umgestellt. Später mit Datenübernahme: sudo bash $script enable $INSTALL_DIR" ;;
+        *) log_warn "userns-remap ließ sich nicht einschalten (Code $rc) - RIMPERIO läuft ohne. Siehe docs/security/userns.md." ;;
+    esac
+}
+
+# Host-Dateien, die Container lesen (secrets/, Portainer-Passwort, Cluster):
+# Besitzer passend zu userns-remap. Ohne Remapping wie bisher.
+fix_container_perms() {
+    local script="$INSTALL_DIR/server/deploy/rimperio-userns.sh"
+    [[ -f "$script" ]] || return 0
+    bash "$script" fix-perms "$INSTALL_DIR" >/dev/null || log_warn "Besitzer für userns-remap nicht angepasst - siehe docs/security/userns.md"
+}
+
 build_and_start() {
     cd "$INSTALL_DIR"
 
@@ -1025,6 +1056,7 @@ build_and_start() {
     fi
 
     install_hostd
+    fix_container_perms
 
     log_info "Starte Container..."
     # --remove-orphans raeumt Container weg, die nicht mehr in der Compose-Datei
@@ -1228,6 +1260,7 @@ main() {
             run_preflight
             check_requirements
             install_rimperio
+            setup_userns
             build_and_start
             print_summary
             ;;

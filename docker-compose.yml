@@ -417,6 +417,11 @@ services:
       de.rimperio.component: "docker-proxy"
       de.rimperio.role: "Docker nur lesend (plus Start/Stopp) fuer das Backend"
       de.rimperio.critical: "true"
+    # Mit userns-remap (server/deploy/rimperio-userns.sh) waere root im
+    # Container kein root auf dem Host - und kaeme nicht an den Docker-Socket.
+    # Der Proxy bleibt deshalb im Namensraum des Hosts; ohne Faehigkeiten, nur
+    # lesend und nur im internen Netz.
+    userns_mode: "host"
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -459,6 +464,8 @@ services:
       de.rimperio.role: "Richtet einmalig den Host-Helfer ein (Uebergang)"
     privileged: true
     pid: "host"
+    # privileged und pid:host gehen mit userns-remap nur im Namensraum des Hosts.
+    userns_mode: "host"
     network_mode: none
     environment:
       RIMPERIO_INSTALL_DIR: ${RIMPERIO_INSTALL_DIR:-/opt/rimperio}

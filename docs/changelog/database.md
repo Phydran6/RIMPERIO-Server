@@ -3,6 +3,17 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.47.0 — userns-remap
+
+### Added
+- **`server/deploy/rimperio-userns.sh`:** `base`, `status`, `fresh`, `fix-perms`, `enable`, `disable`, `cleanup` – stellt Docker auf `userns-remap` um und zurück, übernimmt Images (`docker save`/`load`) und Volumes (Kopie mit verschobenen Besitzern), Rückfall bei Fehlern.
+
+### Changed
+- **`docker-compose.yml`:** `docker-proxy` und `hostd-bootstrap` mit `userns_mode: host`; `server/deploy/privileged.yml` ebenso für das Backend.
+- **`install.sh`:** richtet `userns-remap` auf leeren Docker-Installationen ein (`--no-userns` schaltet es ab) und setzt danach die Besitzer.
+- **ISO:** `daemon.json` mit `"userns-remap": "default"`, `/srv/rimperio` 0755; die Appliance übernimmt beim Wiederherstellen die Besitzer der Volumes.
+- **`server/cluster/rimperio-cluster.sh`:** Besitzer von Cluster-Schlüsseln, Peer-Ordner und Anfragen passend zur Basis.
+
 ## 0.41.0 — Gehärteter Standard-Stack
 
 ### Changed

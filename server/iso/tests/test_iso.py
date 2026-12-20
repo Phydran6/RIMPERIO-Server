@@ -2,10 +2,11 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.20.18.32
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
-#               und Code-Sperre des Web-Assistenten (webwizard.py).
+#               und Code-Sperre des Web-Assistenten (webwizard.py),
+#               daemon.json aus user-data (userns-remap ab Werk).
 #
 #   python3 -m unittest discover -s server/iso/tests
 # ---------------------------------------------------------------------------
@@ -158,6 +159,25 @@ class WizardTest(unittest.TestCase):
         ok, msg = webwizard.check_code("ABCD-2345")
         self.assertFalse(ok)
         self.assertIn("abgelaufen", msg)
+
+
+class DockerDaemonConfigTest(unittest.TestCase):
+    """user-data schreibt /etc/docker/daemon.json - als gueltiges JSON mit
+    eigenem Datenordner und userns-remap (Stufe 2 des Sicherheitsumbaus)."""
+
+    def test_daemon_json(self):
+        import subprocess
+        with open(os.path.join(HERE, "..", "autoinstall", "user-data"), encoding="utf-8") as fh:
+            text = fh.read()
+        line = next(l.strip() for l in text.splitlines() if "daemon.json" in l and "printf" in l)
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "etc", "docker"))
+            subprocess.run(["sh", "-c", line.replace("/target", tmp)], check=True)
+            with open(os.path.join(tmp, "etc", "docker", "daemon.json"), encoding="utf-8") as fh:
+                data = json.load(fh)
+        self.assertEqual(data.get("data-root"), "/srv/rimperio/docker")
+        self.assertEqual(data.get("userns-remap"), "default")
+        self.assertIn("chmod 755 /target/srv/rimperio", text)
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -12,6 +12,8 @@
 #     Einstellung  /etc/rimperio-hostd/hostd.conf                  root:rimperio-ops 0640
 #     Token        /etc/rimperio-hostd/token                       root:rimperio-ops 0640
 #                  <install>/secrets/hostd_token (für das Backend) root:10020 0640
+#                  (mit userns-remap: Versatz:Versatz+10020, siehe
+#                  server/deploy/rimperio-userns.sh)
 #     sudo         /etc/sudoers.d/rimperio-hostd - genau EIN Befehl:
 #                  rimperio-hostd privileged (der root-Teil, prüft selbst)
 #     polkit       Neustart des Servers für rimperio-ops
@@ -164,7 +166,8 @@ TOKEN_FILE=$TOKEN
 STATE_DIR=$STATE_DIR
 BINARY=$BIN
 # Wer den Socket nutzen darf: das Backend (UID 10020, server/backend/entrypoint.sh)
-# und root (docker compose exec, Notfall-Overlay). Dazu immer das Token.
+# und root (docker compose exec, Notfall-Overlay). Dazu immer das Token. Mit
+# userns-remap gilt 10020 auch als Versatz+10020 (hostd liest daemon.json).
 ALLOWED_UIDS=0,10020
 EOF
 install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
@@ -175,7 +178,15 @@ rm -f "$tmp"
 # secrets/ ist 0710 root:10020: das Backend (Gruppe 10020) kommt hinein, liest
 # aber nur, was ihm ausdrücklich gehört - das Token, nicht secret_key (0600).
 # So findet ein laufendes Backend ein neues Token ohne Neustart.
-install -d -m 0710 -o root -g "$BACKEND_GID" "$INSTALL_DIR/secrets"
+# Mit userns-remap ist root im Container auf dem Host der Versatz und das
+# Backend Versatz+10020 - die Besitzer folgen dem.
+USERNS_BASE=0
+if [ -x "$INSTALL_DIR/server/deploy/rimperio-userns.sh" ]; then
+    USERNS_BASE="$("$INSTALL_DIR/server/deploy/rimperio-userns.sh" base 2>/dev/null || echo 0)"
+    case "$USERNS_BASE" in ''|*[!0-9]*) USERNS_BASE=0 ;; esac
+fi
+BACKEND_GID=$((USERNS_BASE + BACKEND_GID))
+install -d -m 0710 -o "$USERNS_BASE" -g "$BACKEND_GID" "$INSTALL_DIR/secrets"
 value=""
 [ -s "$TOKEN" ] && value="$(cat "$TOKEN")"
 [ -z "$value" ] && [ -s "$INSTALL_DIR/secrets/hostd_token" ] && value="$(cat "$INSTALL_DIR/secrets/hostd_token")"
@@ -185,7 +196,7 @@ if [ "${#value}" -lt 32 ]; then
 fi
 ( umask 077; printf '%s\n' "$value" > "$TOKEN.tmp" ) && chown root:"$SVC_USER" "$TOKEN.tmp" && chmod 0640 "$TOKEN.tmp" && mv -f "$TOKEN.tmp" "$TOKEN"
 ( umask 077; printf '%s\n' "$value" > "$INSTALL_DIR/secrets/hostd_token.tmp" )
-chown root:"$BACKEND_GID" "$INSTALL_DIR/secrets/hostd_token.tmp"
+chown "$USERNS_BASE:$BACKEND_GID" "$INSTALL_DIR/secrets/hostd_token.tmp"
 chmod 0640 "$INSTALL_DIR/secrets/hostd_token.tmp"
 mv -f "$INSTALL_DIR/secrets/hostd_token.tmp" "$INSTALL_DIR/secrets/hostd_token"
 

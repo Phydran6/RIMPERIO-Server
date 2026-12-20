@@ -11,6 +11,30 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.47.0 (2026-12-20) – Container-Isolation: userns-remap im ISO und Installer
+
+Zweiter Schritt des Sicherheitsumbaus ([Container-Isolation](../security/userns.md)).
+
+- **root im Container ist auf dem Host niemand mehr:** Docker läuft mit `userns-remap`. Die Konten in den
+  Containern werden auf dem Host um eine Basis (meist 100000) verschoben – das Backend ist dort 110020,
+  PostgreSQL 100070, root in einem Container 100000. Bricht jemand aus einem Container aus, hat er auf dem
+  Host ein Konto ohne Rechte.
+- **Neue Server:** ISO und `install.sh` richten es von selbst ein (`--no-userns` schaltet es ab). Laufen auf
+  einem Server schon andere Container, zeigt der Installer nur den Befehl zum Umstellen.
+- **Bestehende Server:** `sudo bash server/deploy/rimperio-userns.sh enable /opt/rimperio` stellt um und
+  übernimmt Images und Volumes (mit verschobenen Besitzern); `disable` geht zurück, `cleanup` räumt die alten
+  Daten weg, wenn alles läuft. `status` zeigt den Stand, der Systemcheck ebenso (*Sicherheit*).
+- **Warum nicht rootless Docker:** dort kämen Syslog-Meldungen mit der Adresse des Docker-Netzes statt der
+  des Geräts an, und die Ports unter 1024 bräuchten Umwege. `userns-remap` trennt die Konten genauso, der
+  Docker-Dienst selbst bleibt root (wie bisher).
+- **Ausnahmen:** der Socket Proxy und der Einmal-Dienst `hostd-bootstrap` laufen mit `userns_mode: host`
+  (sie brauchen den Docker-Socket bzw. den Host); die CI-Prüfung `security` lässt das nur für diese zwei zu.
+- Host-Helfer, Cluster-Skript, Update, Wiederherstellung der Appliance und Installer setzen die Besitzer der
+  geteilten Ordner (Geheimnisse, Cluster-Schlüssel, Anfragen) passend zur Basis.
+- **CI:** der Smoke-Test läuft komplett mit `userns-remap`, prüft die verschobenen Konten und stellt am Ende
+  einmal ab und wieder an, jeweils mit Abgleich der Daten. Der ISO-Test prüft, dass ein frisch installierter
+  Server `userns-remap` aktiv hat.
+
 ## v0.46.0 (2026-12-20) – Backend ohne Rechte auf dem Server (Host-Helfer, Socket Proxy)
 
 Erster Schritt des Sicherheitsumbaus ([Rechte des Servers](../security/hostd.md)).

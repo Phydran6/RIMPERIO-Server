@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.18.12.00.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -69,7 +69,9 @@ CTL_KEY="$CONF_DIR/id_ed25519"
 KNOWN_HOSTS="$CONF_DIR/known_hosts"
 SVC_USER="rimperio-cluster"
 SVC_HOME="$STATE_DIR/home"
-LINK_UID=10001
+LINK_UID=10001          # cluster-peer im Container
+APP_UID=10020           # Backend im Container (schreibt Anfragen nach share/requests)
+USERNS_BASE=0; USERNS_AT=0
 BIN="/usr/local/sbin/rimperio-cluster"
 KEEPALIVED_CONF="/etc/keepalived/keepalived.conf"
 HAPROXY_CONF="/etc/haproxy/haproxy.cfg"
@@ -1676,9 +1678,35 @@ FAILBACK_OK_SINCE=""
 LAST_FP=""; LAST_SYNC_TRY=0; LAST_PENDING_CALC=0; LAST_ACTION=""; LAST_ACTION_AT=0
 LAST_UPDATE_TRY=""
 
+# userns-remap (server/deploy/rimperio-userns.sh): UID n im Container ist auf
+# dem Host USERNS_BASE+n. Ohne Unterschale aufrufen (setzt globale Werte),
+# alle 5 Minuten frisch.
+userns_refresh() {
+    local t i r b=0
+    t="$(date +%s)"
+    (( t - USERNS_AT < 300 )) && return 0
+    # Docker (noch) nicht da: alten Wert behalten und bald erneut fragen.
+    i="$(docker info --format '{{json .SecurityOptions}}|{{.DockerRootDir}}' 2>/dev/null)" || return 0
+    case "$i" in
+        *name=userns*) r="${i#*|}"; b="${r##*/}"; b="${b%%.*}"; [[ "$b" =~ ^[0-9]+$ ]] || b=0 ;;
+    esac
+    USERNS_BASE="$b"; USERNS_AT="$t"
+}
+
+# Besitzer der Dateien, die Container lesen oder schreiben.
+container_owners() {
+    userns_refresh
+    (( USERNS_AT > 0 )) || return 0     # Docker noch nie erreicht: nichts raten
+    [ -d "$PG_SECRET_DIR" ] && chown -R "$USERNS_BASE:$USERNS_BASE" "$PG_SECRET_DIR"
+    [ -d "$LINK_DIR" ] && chown -R "$((USERNS_BASE + LINK_UID)):$((USERNS_BASE + LINK_UID))" "$LINK_DIR"
+    [ -d "$SHARE/requests" ] && chown "$((USERNS_BASE + APP_UID)):$((USERNS_BASE + APP_UID))" "$SHARE/requests"
+    return 0
+}
+
 process_requests() {
     local f req
     mkdir -p "$SHARE/requests"; chmod 700 "$SHARE/requests"
+    container_owners
     for f in "$SHARE/requests"/*.req; do
         [ -f "$f" ] || continue
         req="$(head -c 80 "$f" | head -n1 | tr -cd 'a-z0-9 .-')"
@@ -2464,7 +2492,8 @@ ensure_keys() {
     chmod 700 "$CONF_DIR" "$PG_SECRET_DIR"
     [ -f "$CTL_KEY" ] || ssh-keygen -q -t ed25519 -N '' -C "rimperio-cluster-ctl@$(cget NODE_NAME)" -f "$CTL_KEY"
     [ -f "$LINK_DIR/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C "rimperio-cluster-link@$(cget NODE_NAME)" -f "$LINK_DIR/id_ed25519"
-    chown -R "$LINK_UID:$LINK_UID" "$LINK_DIR"; chmod 700 "$LINK_DIR"; chmod 600 "$LINK_DIR/id_ed25519"
+    chmod 700 "$LINK_DIR"; chmod 600 "$LINK_DIR/id_ed25519"
+    container_owners
     [ -f /etc/ssh/ssh_host_ed25519_key.pub ] || ssh-keygen -q -A
 }
 
@@ -2536,13 +2565,14 @@ write_ssh_configs() {
         echo "    ExitOnForwardFailure yes"
     } | write_atomic "$LINK_DIR/ssh_config" 600
     printf 'rimperio-peer %s\n' "$peer_hostkey" | write_atomic "$LINK_DIR/known_hosts" 600
-    chown -R "$LINK_UID:$LINK_UID" "$LINK_DIR"
+    container_owners
 }
 
 write_pg_secrets() {
     printf '%s\n' "$1" | write_atomic "$PG_SECRET_DIR/repl_password" 600
     printf '%s\n' "$(cget NODE_NAME)" | write_atomic "$PG_SECRET_DIR/node_name" 600
     printf '%s\n' "$(slot_for "$(cget NODE_NAME)")" | write_atomic "$PG_SECRET_DIR/slot_name" 600
+    container_owners
 }
 
 # keepalived: VRRP per Unicast auf der LAN-Schnittstelle (dort liegt auch die
@@ -2729,6 +2759,7 @@ apply_env_cluster() {
 prepare_dirs() {
     mkdir -p "$STATE_DIR" "$SHARE" "$SHARE/requests" "$SYNC_DIR" "$RUN_DIR"
     chmod 711 "$STATE_DIR"; chmod 755 "$SHARE"; chmod 700 "$SHARE/requests"; chmod 700 "$SYNC_DIR" "$RUN_DIR"
+    container_owners
 }
 
 start_ha_services() {

@@ -3,7 +3,7 @@
 # Datei:        server/iso/autoinstall/user-data
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.40.00
+# Version:      2026.12.20.12.00.00
 # Beschreibung: Autoinstall (Subiquity) des RIMPERIO-ISO.
 #
 #   Gefragt wird nur das Netzwerk (DHCP, statisch, VLAN). Alles andere steht
@@ -15,6 +15,9 @@
 #       Einrichtungsassistent; root bleibt gesperrt.
 #     * Kein Paket-Pool auf dem ISO (Groesse): Kernel und Pakete kommen vom
 #       Ubuntu-Spiegel - die Installation braucht Internet.
+#     * Docker mit userns-remap ab dem ersten Start: root in einem Container
+#       ist auf dem Host ein gewoehnliches Konto (server/deploy/rimperio-userns.sh).
+#       /srv/rimperio braucht dafuer o+x (Docker legt darunter <uid>.<gid> an).
 # ---------------------------------------------------------------------------
 autoinstall:
   version: 1
@@ -73,7 +76,8 @@ autoinstall:
     - install -m 644 /cdrom/rimperio/appliance/rimperio-firstboot.service /cdrom/rimperio/appliance/rimperio-console.service /cdrom/rimperio/appliance/rimperio-webwizard.service /target/etc/systemd/system/
     # Block-Text, damit YAML das ": " im JSON nicht als Schluessel liest.
     - |
-      printf '{\n  "data-root": "/srv/rimperio/docker"\n}\n' > /target/etc/docker/daemon.json
+      printf '{\n  "data-root": "/srv/rimperio/docker",\n  "userns-remap": "default"\n}\n' > /target/etc/docker/daemon.json
+    - chmod 755 /target/srv/rimperio
     - sh -c 'if grep -q "rimperio.mode=restore" /proc/cmdline; then echo restore; else echo deploy; fi > /target/etc/rimperio-appliance/install-mode'
     - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then touch /target/etc/rimperio-appliance/test-mode; fi'
     - sh -c 'if grep -q "rimperio.unattended=1" /proc/cmdline; then sed -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT=\"console=tty1 console=ttyS0,115200\"/" /target/etc/default/grub && curtin in-target --target=/target -- update-grub; fi'
