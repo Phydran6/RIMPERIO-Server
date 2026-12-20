@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.48.0 — Claude-Abo: Assistent, Token-Ablauf, Nutzungslimit
+
+### Added
+- `claude_code.LoginSession`, `login_start`/`login_finish`/`login_cancel`: `claude setup-token` im Pseudo-Terminal (eigenes HOME, 1000 Spalten breit), Link aus dem OSC-8-Verweis, Code weitergeben, Token (`sk-ant-oat…`) auslesen; eine Anmeldung zur Zeit, 15 Minuten gültig.
+- `claude_code`: Nutzungslimit aus `rate_limit_event` (stream-json) in `STATE`; `LimitReached` (erreicht, mit Zeitpunkt), `blocked()` lehnt bis zum Zurücksetzen ohne Aufruf ab; `public_state()` mit `limited`, `warning`, `utilization`, `resets_at`, `resets_text`, `message`, `auth_error`.
+- `ai`: `token_created_at`/`token_created_estimated` in der Einstellung (gesetzt beim Speichern eines neuen Tokens, für alte Tokens geschätzt), `token_expiry`, `claude_status`, `public_config.claude`; Limit-Stand in `ai_claude_state` gesichert (Neustart, zweiter Knoten); `claude_loop` erinnert 30/7/1 Tag vor dem Ablauf und beim Ablauf (`notify.push`, je Stufe einmal).
+- Endpunkte `GET /api/ai/claude`, `POST /api/ai/claude-login/start|finish|cancel` (finish speichert Weg, Token, Modell und testet); `limit` in `/api/ai/status` und `/api/app/chat/status`, in Chat-Aufträgen bei erreichtem Limit.
+- Fähigkeit `ai-claude-login` in `/api/app/bootstrap`.
+
+### Changed
+- `claude_code.run`: `--output-format stream-json --verbose` statt `json`.
+- Erreichtes Abo-Limit gibt HTTP 429 statt 502 (Log-Auswertung, Analyse-Chat); der Chat sammelt dann gar nicht erst den Lagebericht.
+
 ## 0.47.0 — userns-remap
 
 ### Added

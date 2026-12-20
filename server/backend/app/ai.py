@@ -47,7 +47,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -284,6 +284,11 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "prompts": {},                  # {bereich: eigene Anweisung} - leer = Vorgabe
     "prompt_templates": {},         # {bereich: gewaehlte Vorlage} - nur fuer die Oberflaeche
     "api_key": "",                  # wird nie ausgeliefert
+    # Claude-Abo: wann das Token erzeugt wurde (es gilt ein Jahr). "estimated":
+    # das Datum ist geschaetzt (Token war schon vor dieser Version gespeichert).
+    "token_created_at": "",
+    "token_created_estimated": False,
+    "token_reminded": "",           # letzte Erinnerung (30/7/1/abgelaufen) - nicht doppelt melden
 }
 
 DEFAULT_SYSTEM_PROMPT = (
@@ -343,6 +348,13 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
         config["api_key"] = incoming_key
     if incoming.get("clear_api_key"):
         config["api_key"] = ""
+    if provider == "claude_code" and incoming_key and incoming_key != current.get("api_key"):
+        # Neues Abo-Token: es gilt ab heute ein Jahr.
+        config["token_created_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+        config["token_created_estimated"] = False
+        config["token_reminded"] = ""
+    elif provider != "claude_code" or not config["api_key"]:
+        config["token_created_at"], config["token_created_estimated"], config["token_reminded"] = "", False, ""
 
     spec = PROVIDERS[provider]
     if config["webhook_url"] == "http://rimperio-openwebui:8080" and provider == "openwebui":
@@ -378,10 +390,150 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
 
 def public_config(config: dict) -> dict:
     """Die Konfiguration ohne Geheimnisse — so geht sie an die Oberflaeche."""
-    safe = {k: v for k, v in config.items() if k != "api_key"}
+    safe = {k: v for k, v in config.items() if k not in ("api_key", "token_reminded")}
     safe["api_key_set"] = bool(config.get("api_key"))
     safe["provider_label"] = PROVIDERS.get(config.get("provider", "off"), {}).get("label", "")
+    if config.get("provider") == "claude_code":
+        safe["claude"] = claude_status(config)
     return safe
+
+
+# =============================================================================
+# Claude-Abo: Token-Ablauf und Nutzungslimit
+# =============================================================================
+# Ein Token aus `claude setup-token` gilt ein Jahr.
+TOKEN_LIFETIME_DAYS = 365
+STATE_KEY = "ai_claude_state"
+# Erinnerungen vor dem Ablauf (Tage); 0 = abgelaufen.
+REMIND_DAYS = (30, 7, 1, 0)
+
+
+def _parse_utc(value: str) -> Optional[datetime]:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "")) if value else None
+    except ValueError:
+        return None
+
+
+def token_expiry(config: dict) -> Dict[str, Any]:
+    """Ablauf des Abo-Tokens: erzeugt + 1 Jahr."""
+    created = _parse_utc(config.get("token_created_at", ""))
+    if config.get("provider") != "claude_code" or not config.get("api_key") or not created:
+        return {"token_created_at": None, "token_expires_at": None, "token_days_left": None,
+                "token_estimated": False, "token_state": "unknown"}
+    expires = created + timedelta(days=TOKEN_LIFETIME_DAYS)
+    days = (expires - datetime.utcnow()).total_seconds() / 86400
+    left = int(days) if days >= 0 else -1
+    state = "expired" if days < 0 else "soon" if days <= 30 else "ok"
+    return {"token_created_at": created.isoformat(timespec="seconds") + "Z",
+            "token_expires_at": expires.isoformat(timespec="seconds") + "Z",
+            "token_days_left": left, "token_estimated": bool(config.get("token_created_estimated")),
+            "token_state": state}
+
+
+def claude_status(config: dict) -> Dict[str, Any]:
+    """Alles, was Oberflaeche und App zum Claude-Abo zeigen: Token und Limit."""
+    usage = claude_code.public_state()
+    expiry = token_expiry(config)
+    if usage.get("auth_error") and expiry["token_state"] != "expired":
+        expiry["token_state"] = "invalid"
+    return {**expiry, "usage": usage, "login_available": bool(claude_code.find_cli())}
+
+
+async def _store_state(state: dict) -> None:
+    """Callback fuer claude_code: Limit-Stand sichern (Anzeige, Neustart, zweiter Knoten)."""
+    from .database import async_session
+    try:
+        async with async_session() as db:
+            row = (await db.execute(select(Setting).where(Setting.key == STATE_KEY))).scalar_one_or_none()
+            if row:
+                row.value = state
+            else:
+                db.add(Setting(key=STATE_KEY, value=state, description="Claude-Abo: letzter Stand des Nutzungslimits"))
+            await db.commit()
+    except Exception as exc:                                        # defensiv
+        logger.debug("Claude-Abo-Stand nicht gesichert: %s", exc)
+
+
+async def sync_claude_state(db: AsyncSession) -> None:
+    """Gesicherten Stand uebernehmen, wenn er neuer ist (Neustart, anderer Knoten)."""
+    row = (await db.execute(select(Setting).where(Setting.key == STATE_KEY))).scalar_one_or_none()
+    if row and isinstance(row.value, dict):
+        if (row.value.get("updated_at") or 0) > (claude_code.STATE.get("updated_at") or 0):
+            claude_code.restore_state(row.value)
+
+
+claude_code.on_state = _store_state
+
+
+async def migrate_token_date(db: AsyncSession) -> None:
+    """Token ohne Datum (vor dieser Version gespeichert): Datum der Einstellung als Schaetzung."""
+    row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
+    if not row or not isinstance(row.value, dict):
+        return
+    value = dict(row.value)
+    if value.get("provider") != "claude_code" or not value.get("api_key") or value.get("token_created_at"):
+        return
+    when = getattr(row, "updated_at", None) or getattr(row, "created_at", None) or datetime.utcnow()
+    value["token_created_at"] = when.replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+    value["token_created_estimated"] = True
+    row.value = value
+    await db.commit()
+    logger.info("Claude-Abo: Erzeugungsdatum des Tokens geschätzt (%s)", value["token_created_at"])
+
+
+async def claude_watch_once(db: AsyncSession) -> Optional[str]:
+    """Erinnert vor dem Ablauf des Abo-Tokens (30/7/1 Tage, abgelaufen). Liefert die Stufe."""
+    from . import notify
+    config = await load_config(db)
+    info = token_expiry(config)
+    days = info["token_days_left"]
+    if days is None:
+        return None
+    step = 0 if days < 0 else next((d for d in sorted(REMIND_DAYS) if d and days < d), None)
+    if step is None:
+        return None
+    mark = f"{config.get('token_created_at')}:{step}"
+    if config.get("token_reminded") == mark:
+        return None
+    if step == 0:
+        title, level = "Claude-Abo: Token abgelaufen", "critical"
+        body = ("Das Token für die KI über dein Claude-Abo ist abgelaufen – KI-Auswertung und Analyse-Chat "
+                "antworten nicht mehr. Unter Automatisierung → KI-Auswertung „Mit Claude anmelden“ wählen "
+                "(dauert eine Minute).")
+    else:
+        when = "heute" if days == 0 else "morgen" if days == 1 else f"in {days} Tagen"
+        title, level = f"Claude-Abo: Token läuft {when} ab", "warning" if step <= 7 else "info"
+        body = (f"Das Token für die KI über dein Claude-Abo läuft am "
+                f"{_parse_utc(info['token_expires_at']):%d.%m.%Y} ab. Erneuern: Automatisierung → "
+                "KI-Auswertung → „Mit Claude anmelden“ (in der App: Einstellungen → KI). Dauert eine Minute.")
+    await notify.push(db, category="system", level=level, title=title, body=body, link="/ai",
+                      action="ai_token_renew", data={"provider": "claude_code"}, commit=False)
+    row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
+    if row:
+        row.value = {**row.value, "token_reminded": mark}
+    await db.commit()
+    return str(step)
+
+
+async def claude_loop() -> None:
+    """Hintergrund: Token-Datum nachtragen, gesicherten Stand laden, taeglich erinnern."""
+    import asyncio
+    from .database import async_session
+    await asyncio.sleep(20)
+    try:
+        async with async_session() as db:
+            await migrate_token_date(db)
+            await sync_claude_state(db)
+    except Exception as exc:                                        # defensiv
+        logger.warning("Claude-Abo: Start-Abgleich fehlgeschlagen: %s", exc)
+    while True:
+        try:
+            async with async_session() as db:
+                await claude_watch_once(db)
+        except Exception as exc:                                    # defensiv
+            logger.warning("Claude-Abo: Erinnerung fehlgeschlagen: %s", exc)
+        await asyncio.sleep(6 * 3600)
 
 
 def normalize_base(url: str) -> str:

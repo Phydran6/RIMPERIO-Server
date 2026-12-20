@@ -61,6 +61,12 @@ const routes = [
         component: () => import('../views/Dashboard.vue')
       },
       {
+        // Analyse-Chat im Browser (wie in App und Telegram).
+        path: 'chat',
+        name: 'AiChat',
+        component: () => import('../views/AiChat.vue')
+      },
+      {
         path: 'logs',
         name: 'Logs',
         component: () => import('../views/Logs.vue')
