@@ -2,6 +2,13 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.48.0 — Backup: ein Auftrag je System
+
+### Changed
+- **Backup → Aufträge:** *Wohin* als Liste zum Ankreuzen auch beim Bearbeiten (ein Auftrag, mehrere Orte); Spalte *Wohin* mit Stand je Ort, *Letzter Lauf* mit Gesamtstand („teilweise“, „2/3 Orte ok“); Hinweis mit *Zu einem Auftrag zusammenführen* für mehrere Aufträge desselben Systems; beim Anlegen Hinweis auf einen vorhandenen Auftrag des Systems. Knopf *Kopieren* entfällt. `?edit=<id>` öffnet einen Auftrag.
+- **Backup → Verlauf:** Spalte *Ort* mit dem Namen des Orts je Lauf.
+- **FRITZ!Box → Sicherung:** *Weiteres Ziel hinzufügen* öffnet den vorhandenen Auftrag; alle Orte je Auftrag.
+
 ## 0.47.0 — Container-Isolation
 
 ### Changed

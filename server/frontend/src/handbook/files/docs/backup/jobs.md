@@ -26,7 +26,7 @@ Eingriffen steht weiter unter [Sicherung](README.md) und ist dort mit dabei.
 
 Beim Speichern wird jeder Ort **geprüft**: Testdatei schreiben, zurücklesen, vergleichen, löschen.
 Zugangsdaten liegen in [Vaultwarden](../integrations/README.md#vaultwarden-zugangsdaten), sonst lokal
-verschlüsselt. Je Auftrag entsteht am Ort ein Unterordner `0007-<Name>/`.
+verschlüsselt. Je Auftrag entsteht an jedem seiner Orte ein Unterordner `0007-<Name>/`.
 
 ### Übertragung in Teilen und Zeitfenster
 
@@ -61,6 +61,9 @@ Art SMB, Server = IP des NAS, Freigabe `Backup`, Unterordner `rimperio`.
 | **Hyper Backup auf dem NAS** | Aufgabe auf dem NAS anstoßen und das Ergebnis abwarten; Ziel und Versionen regelt Hyper Backup | (Hyper Backup) |
 | **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS – **mit Ort** weiter an STRATO HiDrive, S3, NAS …, siehe [unten](#proxmox-vms-in-die-cloud-sichern) | ohne Ort: (Proxmox), mit Ort: ✓ |
 
+**Ein Auftrag je System:** Ein Auftrag sichert ein System (die FRITZ!Box, das NAS, einen Rechner,
+RIMPERIO selbst …) an **einen oder mehrere Orte** – siehe [unten](#ein-system-auf-mehrere-orte-sichern).
+
 **Zeitplan:** täglich zur Uhrzeit, an bestimmten Tagen, alle n Stunden oder nur von Hand (Zeitzone
 Europe/Berlin). **Aufbewahrung:** siehe [unten](#aufbewahrung-was-bleibt-was-geht) – Generationen
 (je Tag, Woche, Monat eine), Höchstalter, Speichergrenze; ältere Dateien werden am Ort gelöscht. **Überfällig:** ohne erfolgreichen Lauf seit dem 2,5-Fachen des Takts (täglich:
@@ -70,7 +73,7 @@ Europe/Berlin). **Aufbewahrung:** siehe [unten](#aufbewahrung-was-bleibt-was-geh
 
 Damit kein Ort volläuft, löscht RIMPERIO alte Sicherungen selbst – nach jedem erfolgreichen Lauf und
 zusätzlich **einmal am Tag** (ab 5 Uhr). Eingestellt wird das im Auftrag unter *Aufbewahrung*, als Vorlage
-oder mit eigenen Werten:
+oder mit eigenen Werten. Die Regel gilt **je Ort**: „die letzten 14“ heißt 14 am NAS *und* 14 bei HiDrive.
 
 | Vorlage | behält |
 |---|---|
@@ -91,35 +94,56 @@ Die Einzelwerte:
 
 Mit *Smart* liegen für ein ganzes Jahr täglicher Sicherungen rund 23 Dateien am Ort statt 365 – und der
 Stand von vor drei Monaten ist trotzdem da. **Die neueste erfolgreiche Sicherung wird nie gelöscht**, auch
-nicht durch Höchstalter oder Speichergrenze: Läuft ein Auftrag wochenlang nicht, bleibt die letzte erhalten.
+nicht durch Höchstalter oder Speichergrenze (je Ort): Läuft ein Auftrag wochenlang nicht, bleibt die letzte erhalten.
 
 Beim Ändern zeigt der Auftrag sofort, wie viele Sicherungen bleiben und welche gelöscht würden (mit Grund).
 Nach dem Speichern fragt RIMPERIO, ob die überzähligen gleich gelöscht werden sollen – sonst passiert das beim
 nächsten Lauf bzw. nachts. Bestehende Aufträge behalten ihre bisherige Regel, bis man sie umstellt. Bei
 Hyper-Backup-Aufgaben und Proxmox-Sicherungen ohne Ort regelt das Zielsystem die Aufbewahrung.
 
-### Ein Gerät auf mehrere Orte sichern
+### Ein System auf mehrere Orte sichern
 
-Ein Gerät (FRITZ!Box, NAS, Rechner, RIMPERIO selbst) lässt sich auf **beliebig viele Orte** sichern –
-z. B. die FRITZ!Box aufs NAS, zu STRATO HiDrive und in einen S3-Speicher:
+Ein System (FRITZ!Box, NAS, Rechner, Proxmox-VM, RIMPERIO selbst) hat **einen Auftrag** – mit **beliebig
+vielen Orten**, z. B. die FRITZ!Box aufs NAS, zu STRATO HiDrive und in einen S3-Speicher:
 
-1. *Auftrag anlegen* (oder auf der Geräteseite *Backup-Auftrag anlegen* bzw. *Weiteres Ziel hinzufügen*).
-2. Unter **Wohin** alle gewünschten Orte anhaken. Orte, auf die diese Quelle schon gesichert wird, tragen
-   „schon vorhanden“; vorgeschlagen ist der erste noch freie.
-3. *Speichern* – RIMPERIO legt **je Ort einen Auftrag** an („FRITZ!Box – Konfiguration → HiDrive“ …).
+1. *Auftrag anlegen* (oder auf der Geräteseite *Backup-Auftrag anlegen*).
+2. Unter **Wohin** alle gewünschten Orte anhaken.
+3. *Speichern* – fertig: ein Auftrag „FRITZ!Box – Konfiguration“ mit drei Orten.
 
-Für einen weiteren Ort zu einem vorhandenen Auftrag: in der Liste **Kopieren** – gleiche Quelle, gleicher
-Zeitplan, anderer Ort.
+Einen Ort dazunehmen oder weglassen: Auftrag **bearbeiten** und unter *Wohin* an- bzw. abhaken (auf der
+Geräteseite: *Weiteres Ziel hinzufügen* öffnet den vorhandenen Auftrag). Abgewählte Orte: die Dateien dort
+bleiben liegen.
 
-Warum je Ort ein eigener Auftrag: Jeder Ort hat seinen eigenen Verlauf, seine eigene Aufbewahrung und
-seine eigene Übertragung. Ist ein Ort nicht erreichbar oder wartet HiDrive aufs Nachtfenster, laufen die
-anderen trotzdem fertig.
+**So läuft ein Lauf:** RIMPERIO holt die Daten **einmal** (bei der FRITZ!Box also höchstens eine Bestätigung
+an der Box, ein Rechner packt und schickt einmal, Proxmox macht ein `vzdump`), verschlüsselt einmal und legt
+dieselbe Datei an jedem Ort ab. Im *Verlauf* steht dafür **je Ort ein Lauf** (Spalte *Ort*) – mit eigenem
+Ergebnis, eigener Prüfsumme und eigener Aufbewahrung. In der Auftragsliste zeigt *Wohin* den Stand je Ort
+(grün ok, rot Fehler, gelb pausiert), *Letzter Lauf* den Gesamtstand („teilweise“, wenn ein Ort fehlte).
 
-**Das Gerät wird trotzdem nur einmal gefragt:** Laufen mehrere Aufträge derselben FRITZ!Box bzw.
-desselben NAS (Konfiguration) nach Zeitplan, holt RIMPERIO die Datei nur einmal und legt sie an allen
-Orten ab – bei der FRITZ!Box also höchstens eine Bestätigung an der Box. Abfragen werden 15 Minuten lang
-übernommen; *Jetzt sichern* holt immer frisch. **Vor einem FRITZ!OS- bzw. DSM-Update** laufen alle
-Aufträge des Geräts nacheinander; das Update geht weiter, sobald mindestens ein Ort die Sicherung hat.
+**Ein Ort fällt aus, die anderen nicht:** Ist ein Ort nicht erreichbar, scheitert nur sein Lauf (Meldung
+„Sicherung „…“ → HiDrive fehlgeschlagen“); die anderen sind trotzdem fertig. Orte mit
+[Übertragung in Teilen](#übertragung-in-teilen-und-zeitfenster) (HiDrive) kommen zuletzt dran und laufen im
+Hintergrund bzw. im Nachtfenster weiter – sie halten die anderen nicht auf. Wird an einen Ort noch übertragen,
+lässt der nächste Lauf nur diesen Ort aus.
+
+**Proxmox:** Die Kopie in Proxmox wird erst gelöscht, wenn die Sicherung an **allen** Orten angekommen ist;
+scheitert ein Ort, bleibt sie in Proxmox.
+
+**Vor einem FRITZ!OS- bzw. DSM-Update** läuft der Auftrag des Geräts; das Update geht weiter, sobald
+mindestens ein Ort die Sicherung hat.
+
+#### Aus der Zeit „je Ort ein Auftrag“
+
+Bis 0.47 entstand je Ort ein eigener Auftrag („Eltern → NAS1“, „Eltern → Rimperio“ …). Beim Update auf 0.48
+fasst RIMPERIO **gleiche** Aufträge eines Systems (gleicher Zeitplan, gleiche Aufbewahrung und Verschlüsselung)
+von selbst zu einem zusammen. Unterscheiden sie sich, zeigt die Auftragsliste den Hinweis
+*Zu einem Auftrag zusammenführen*: Der älteste Auftrag bekommt alle Orte und behält seinen Zeitplan, seine
+Aufbewahrung und seinen Schlüssel. Verlauf und Dateien an den Orten bleiben erhalten (jeder alte Lauf kennt
+seinen Ordner). Legt eine ältere App noch „je Ort einen Auftrag“ an, ergänzt RIMPERIO den vorhandenen Auftrag
+um den Ort.
+
+Mehrere Aufträge für dasselbe System gehen weiterhin, wenn sie sich wirklich unterscheiden sollen – z. B.
+stündlich aufs NAS und einmal die Woche in die Cloud.
 
 ### Rechner-Sicherungen im Detail
 
@@ -238,16 +262,18 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | POST | `/api/backups/hidrive/setup` | HiDrive-Assistent: `username`, `password` (leer + `target_id` = hinterlegtes), `name`, `path`, `options` – probiert WebDAV und SFTP, legt den Ordner an, testet und speichert den Ort nur, wenn ein Weg geht; Antwort mit `steps`, `protocol` bzw. `todo` |
 | POST/GET | `/api/backups/cloud/…` | Assistent für SharePoint, OneDrive, Google Drive, Dropbox – siehe [Cloud-Orte](cloud.md#api) |
 | | | Orte `hidrive`/`webdav`/`sftp`: `options` mit `window`, `window_start`, `window_end`, `streams`, `part_mb`, `small_now`; HiDrive zusätzlich `protocol` (`webdav`/`sftp`) und `ipv4` |
-| GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
-| POST | `/api/backups/jobs` mit `target_ids: [1, 2, 3]` | ein Auftrag je Ort (Name „… → Ort“), Antwort ist dann eine Liste |
+| GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien an allen Orten) |
+| | | `target_ids: [1, 2, 3]` – die Orte des Auftrags (anlegen und ändern; `target_id` = erster Ort, für ältere Apps). Fehlt `target_ids` beim Ändern, bleiben die Orte (ein anderer `target_id` ersetzt den ersten). Antwort mit `targets` (je Ort Name und letzter Lauf) und `system_key` |
+| | | POST mit derselben Quelle und denselben Einstellungen wie ein vorhandener Auftrag: der vorhandene bekommt die Orte dazu, Antwort mit `merged: true` |
+| POST | `/api/backups/jobs/{id}/merge` | `job_ids: [..]` – Aufträge desselben Systems in diesen zusammenführen (Orte vereint, Verlauf übernommen, Einstellungen von `{id}`) |
 | | | Art `pve` mit `target_id`/`target_ids`: vzdump, dann an den Ort (ohne Ort: bleibt in Proxmox); `source`: `host_id`, `node`, `vmid`, `guest_type`, `storage`, `keep_on_pve`, `insecure` |
 | | | `keep_last`, `keep_days` und `retention`: `daily`, `weekly`, `monthly`, `yearly`, `max_days`, `max_gb` (fehlt `retention` beim Ändern, bleibt sie; beim Anlegen ohne Angabe: *Smart*) |
 | GET | `/api/backups/retention/presets` | Vorlagen der Aufbewahrung |
 | POST | `/api/backups/jobs/{id}/retention/preview` | was eine (geänderte) Aufbewahrung jetzt behält bzw. löscht – ohne zu löschen |
 | POST | `/api/backups/jobs/{id}/retention/apply` | jetzt aufräumen |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |
-| GET | `/api/backups/runs?job_id=` | Verlauf (Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total`) |
+| GET | `/api/backups/runs?job_id=` | Verlauf – je Ort ein Lauf mit `target_id`, `target_name` und `batch_id` (gleiche Ausführung). Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total` |
 | GET | `/api/backups/runs/{id}/download?decrypt=true` | Kopf `Authorization` oder `?token=` (Ticket `backup-download`) |
 | POST | `/api/backups/runs/{id}/verify` | Probe-Wiederherstellung |
 | POST | `/api/backups/runs/{id}/to-restore` | RIMPERIO-Sicherung unter *Sicherung* bereitlegen |
-| PUT | `/api/backup-upload/{run}` | Upload des Agents bzw. des Proxmox-Knotens (Kopf `X-Upload-Token`, einmalig) |
+| PUT | `/api/backup-upload/{run}` | Upload des Agents bzw. des Proxmox-Knotens (Kopf `X-Upload-Token`, einmalig) – einmal für alle Orte |
