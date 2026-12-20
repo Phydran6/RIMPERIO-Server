@@ -53,6 +53,8 @@ class ClaudeLoginFinish(BaseModel):
     login_id: str = Field(min_length=8, max_length=64)
     code: str = Field(min_length=4, max_length=4000,
                       description="Der Code, den claude.ai nach der Anmeldung zeigt")
+    model: Optional[str] = Field(default=None, max_length=100,
+                                 description="Modell gleich mitspeichern (leer = bisheriges bzw. sonnet)")
 
 
 class ModelsRequest(BaseModel):
@@ -187,8 +189,9 @@ async def claude_login_finish(data: ClaudeLoginFinish, db: AsyncSession = Depend
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     current = await ai.load_config(db)
     known = {m["id"] for m in claude_code.MODELS}
-    model = current.get("model") if current.get("provider") == "claude_code" and current.get("model") in known \
-        else ai.PROVIDERS["claude_code"]["default_model"]
+    model = (data.model or "").strip() or (
+        current.get("model") if current.get("provider") == "claude_code" and current.get("model") in known
+        else ai.PROVIDERS["claude_code"]["default_model"])
     try:
         config = await ai.save_config(db, {"provider": "claude_code", "api_key": token, "model": model})
     except ValueError as exc:
