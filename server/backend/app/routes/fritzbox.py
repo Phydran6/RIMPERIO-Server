@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import fritzprobe, fritzweb, fritzweb_site, journal, relay, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, Log, User
+from ..models import Agent, BackupJob, BackupRun, FritzDevice, Log, User
 
 router = APIRouter(prefix="/api/fritzbox", tags=["FRITZ!Box"])
 
@@ -596,8 +596,9 @@ async def backups(fritz_id: int, db: AsyncSession = Depends(get_db), _: User = D
         runs = (await db.execute(select(BackupRun).where(BackupRun.job_id.in_([j.id for j in jobs]))
                                  .order_by(desc(BackupRun.started_at)).limit(20))).scalars().all()
     out = []
+    from .backupjobs import job_targets, last_runs
     for j in jobs:
-        target = await db.get(BackupTarget, j.target_id) if j.target_id else None
-        out.append({**bj.public_job(j, target), "running": bj.running(j.id)})
+        last, per = await last_runs(db, j)
+        out.append({**bj.public_job(j, await job_targets(db, j), last, target_runs=per), "running": bj.running(j.id)})
     return {"jobs": out,
             "runs": [bj.public_run(r) for r in runs], "export_secret_id": d.export_secret_id}

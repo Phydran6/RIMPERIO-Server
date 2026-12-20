@@ -154,7 +154,7 @@ Die Anthropic-API rechnet über Guthaben in der Console ab – ein Claude-Abo (P
 (Meldung „Your credit balance is too low“). Das Abo gilt aber für Claude Code. Der Weg **Claude-Abo (Pro/Max)**
 startet deshalb das offizielle Claude Code im Backend-Container.
 
-**Einrichten mit dem Assistenten (ab 0.48.0, ohne Kommandozeile)** – im Browser unter *Integrationen →
+**Einrichten mit dem Assistenten (ab 0.49.0, ohne Kommandozeile)** – im Browser unter *Integrationen →
 KI-Anbieter* oder in der App unter *Mehr → KI verbinden*:
 
 1. „Claude-Abo (Pro/Max)“ wählen, **Mit Claude-Konto anmelden** tippen.
@@ -174,7 +174,7 @@ Modell: `sonnet` schont das Limit, `opus` ist gründlicher.
 **Token-Ablauf:** Das Token gilt ein Jahr. RIMPERIO zeigt, bis wann („Token gültig bis …, noch N Tage“), und
 erinnert 30, 7 und 1 Tag vorher sowie beim Ablauf (Glocke und App). Erneuern = den Assistenten noch einmal
 durchlaufen; ganz automatisch geht es nicht, weil Anthropic dafür eine Anmeldung im Browser verlangt. Lehnt
-Claude das Token vorher ab (z. B. abgemeldet), steht dort „Token ungültig“. Für Tokens, die vor 0.48.0
+Claude das Token vorher ab (z. B. abgemeldet), steht dort „Token ungültig“. Für Tokens, die vor 0.49.0
 gespeichert wurden, ist das Datum geschätzt.
 
 **Nutzungslimit wie in der Claude-App:** Jede Anfrage zählt gegen die Limits des Abos – auch die automatischen

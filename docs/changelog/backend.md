@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.48.0 — Claude-Abo: Assistent, Token-Ablauf, Nutzungslimit
+## 0.49.0 — Claude-Abo: Assistent, Token-Ablauf, Nutzungslimit
 
 ### Added
 - `claude_code.LoginSession`, `login_start`/`login_finish`/`login_cancel`: `claude setup-token` im Pseudo-Terminal (eigenes HOME, 1000 Spalten breit), Link aus dem OSC-8-Verweis, Code weitergeben, Token (`sk-ant-oat…`) auslesen; eine Anmeldung zur Zeit, 15 Minuten gültig.
@@ -14,6 +14,21 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - `claude_code.run`: `--output-format stream-json --verbose` statt `json`.
 - Erreichtes Abo-Limit gibt HTTP 429 statt 502 (Log-Auswertung, Analyse-Chat); der Chat sammelt dann gar nicht erst den Lagebericht.
+## 0.48.0 — Backup: ein Auftrag je System
+
+### Added
+- `BackupJob.target_ids` (JSON, Orte in Reihenfolge; `target_id` bleibt der erste), `BackupRun.target_id` und `BackupRun.batch_id` (erster Lauf derselben Ausführung); Spalten per `ensure_schema`.
+- `backupjobs`: `job_target_ids`, `set_targets`, `run_target_id`, `batch_status`; `_deliver_all` legt eine Datei an allen Orten ab (am Stück zuerst, Teil-Übertragung danach im Takt, Fehler je Ort); `_share` übernimmt Quelle und Protokoll in die Ort-Läufe.
+- Zusammenführen: `system_key`, `settings_key`, `base_name`, `merge_jobs`, `merge_duplicates` (beim Start und nach `POST /jobs` – nur bei gleichen Einstellungen); `POST /api/backups/jobs/{id}/merge`.
+- Fähigkeit `backup-multi-target` (`/api/app/bootstrap`).
+- Tests in `tests/test_backup_multi.py` (Verteilen, Ort-Fehler, Aufbewahrung je Ort, Zusammenführen, ältere Apps).
+
+### Changed
+- `start` legt je Ort einen Lauf an; Orte, an die noch übertragen wird, lässt der Lauf aus. `receive_upload`, `check_waiting`, `_run_before_update` und die Proxmox-Aufräumung (erst wenn alle Orte fertig) arbeiten je Ausführung.
+- Fortsetzen pausierter Teil-Übertragungen je Lauf (`_resuming`), nicht mehr je Auftrag.
+- Aufbewahrung je Ort (`retention_plan`/`prune` mit `target_id`).
+- `POST /api/backups/jobs` legt einen Auftrag mit allen `target_ids` an (keine Liste mehr); `PUT` nimmt `target_ids`, ohne sie bleiben die Orte.
+- Meldungen nennen bei mehreren Orten den Ort („… → HiDrive fehlgeschlagen“).
 
 ## 0.47.0 — userns-remap
 

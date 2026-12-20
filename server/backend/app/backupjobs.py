@@ -6,7 +6,8 @@
 #               (AES-256-GCM, Strom-Format RIMPBAK1), Zeitplan, Aufbewahrung;
 #               Orte: SMB, SFTP, FTP(S), S3, WebDAV, STRATO HiDrive, SharePoint,
 #               OneDrive (Business und privat), Google Drive und Dropbox; Proxmox-VMs
-#               per vzdump und Upload vom Knoten auch an einen Ort
+#               per vzdump und Upload vom Knoten auch an einen Ort; ein Auftrag je System
+#               mit mehreren Orten (je Ort ein Lauf, Aufbewahrung je Ort, Zusammenfuehren)
 # ==============================================================================
 """
 Das Backup-System von RIMPERIO.
@@ -19,7 +20,9 @@ Drei Begriffe:
   OneDrive for Business, OneDrive (privat), Google Drive oder Dropbox (diese
   fuenf in ``app/backupcloud.py``, eingerichtet per Assistent).
   Zugangsdaten liegen in Vaultwarden bzw. lokal verschluesselt (app/vault.py).
-* **Auftrag** (``BackupJob``) - WAS gesichert wird, WANN und WOHIN:
+* **Auftrag** (``BackupJob``) - WAS gesichert wird, WANN und WOHIN. Ein Auftrag
+  je System, mit beliebig vielen Orten (``target_ids``): die Daten werden einmal
+  geholt und verschluesselt und an jedem Ort abgelegt.
 
   ==========  ===============================================================
   rimperio    RIMPERIO selbst (Datenbank-Bereiche wie unter *Sicherung*)
@@ -32,6 +35,8 @@ Drei Begriffe:
   ==========  ===============================================================
 
 * **Lauf** (``BackupRun``) - ein Ergebnis mit Ort, Groesse, Pruefsumme, Protokoll.
+  Je Ort ein Lauf; die Laeufe einer Ausfuehrung teilen sich ``batch_id`` (Id des
+  ersten Laufs, der die Daten holt).
 
 Verschluesselung
 ----------------
@@ -1144,15 +1149,53 @@ def expected_hours(job: BackupJob) -> Optional[float]:
     return 30.0
 
 
-def public_job(job: BackupJob, target: Optional[BackupTarget] = None, last: Optional[BackupRun] = None,
-               source_label: str = "") -> dict:
+def job_target_ids(job: Any) -> List[int]:
+    """Die Orte eines Auftrags in ihrer Reihenfolge (aeltere Auftraege: nur ``target_id``)."""
+    ids = [int(i) for i in (getattr(job, "target_ids", None) or []) if i]
+    if not ids and getattr(job, "target_id", None):
+        ids = [int(job.target_id)]
+    return list(dict.fromkeys(ids))
+
+
+def set_targets(job: BackupJob, ids: List[int]) -> None:
+    ids = list(dict.fromkeys(int(i) for i in ids if i))
+    job.target_ids = ids
+    job.target_id = ids[0] if ids else None
+
+
+def run_target_id(run: Any) -> Optional[int]:
+    """Ort eines Laufs (aeltere Laeufe: aus ``detail``)."""
+    tid = getattr(run, "target_id", None) or (getattr(run, "detail", None) or {}).get("target_id")
+    return int(tid) if tid else None
+
+
+def public_job(job: BackupJob, targets: Any = None, last: Optional[BackupRun] = None,
+               source_label: str = "", target_runs: Optional[Dict[int, BackupRun]] = None) -> dict:
+    """``targets``: die Orte des Auftrags (Liste; ein einzelner Ort geht auch),
+    ``target_runs``: je Ort der letzte Lauf."""
     now = datetime.utcnow()
     exp = expected_hours(job)
     overdue = bool(job.enabled and exp and (not job.last_ok_at or (now - job.last_ok_at).total_seconds() > exp * 3600)
                    and job.created_at and (now - job.created_at).total_seconds() > exp * 3600)
+    if targets is not None and not isinstance(targets, (list, tuple)):
+        targets = [targets]
+    by_id = {t.id: t for t in (targets or []) if t is not None}
+    runs = target_runs or {}
+    tlist = []
+    for tid in job_target_ids(job):
+        t = by_id.get(tid)
+        r = runs.get(tid)
+        tlist.append({"id": tid, "name": t.name if t else f"Ort {tid} (entfernt)", "kind": t.kind if t else "",
+                      "enabled": bool(t.enabled) if t else False,
+                      "last_run": {"id": r.id, "status": r.status, "started_at": _iso(r.started_at),
+                                   "size_bytes": r.size_bytes, "error": r.error,
+                                   "detail": {k: v for k, v in (r.detail or {}).items()
+                                              if k in ("parts_done", "parts_total", "confirm")}} if r else None})
+    first = tlist[0] if tlist else None
     return {"id": job.id, "name": job.name, "kind": job.kind, "kind_label": KINDS.get(job.kind, job.kind),
             "source": job.source or {}, "source_label": source_label, "target_id": job.target_id,
-            "target": {"id": target.id, "name": target.name, "kind": target.kind} if target else None,
+            "target_ids": job_target_ids(job), "targets": tlist, "system_key": system_key(job),
+            "target": {"id": first["id"], "name": first["name"], "kind": first["kind"]} if first else None,
             "encrypt": job.encrypt, "key_secret_id": job.key_secret_id, "schedule": job.schedule or {},
             "keep_last": job.keep_last, "keep_days": job.keep_days, "max_age_hours": job.max_age_hours,
             "retention": policy_for(job), "retention_summary": retention.describe(policy_for(job)),
@@ -1164,7 +1207,8 @@ def public_job(job: BackupJob, target: Optional[BackupTarget] = None, last: Opti
 
 
 def public_run(r: BackupRun) -> dict:
-    return {"id": r.id, "job_id": r.job_id, "status": r.status, "trigger": r.trigger,
+    return {"id": r.id, "job_id": r.job_id, "target_id": run_target_id(r), "batch_id": r.batch_id or r.id,
+            "status": r.status, "trigger": r.trigger,
             "started_at": _iso(r.started_at), "finished_at": _iso(r.finished_at), "file_name": r.file_name,
             "location": r.location, "size_bytes": r.size_bytes, "plain_bytes": r.plain_bytes, "sha256": r.sha256,
             "encrypted": r.encrypted, "detail": r.detail or {}, "log": r.log or [], "error": r.error,
@@ -1197,6 +1241,8 @@ async def describe_source(db: AsyncSession, job: BackupJob) -> str:
 # Laeufe
 # =============================================================================
 _active: Dict[int, asyncio.Task] = {}
+_resuming: Dict[int, asyncio.Task] = {}          # Lauf-Id -> Fortsetzung einer Teil-Uebertragung
+TERMINAL = ("done", "error", "deleted")
 
 
 def running(job_id: int) -> bool:
@@ -1219,8 +1265,37 @@ def _sub(job: BackupJob) -> str:
     return f"{job.id:04d}-{_safe_part(job.name)}"
 
 
+async def _batch(db: AsyncSession, run: BackupRun) -> List[BackupRun]:
+    """Alle Laeufe derselben Ausfuehrung (je Ort einer), der erste holt die Daten."""
+    if not getattr(run, "batch_id", None):
+        return [run]
+    rows = (await db.execute(select(BackupRun).where(BackupRun.batch_id == run.batch_id).order_by(BackupRun.id)
+                             .execution_options(populate_existing=True))).scalars().all()
+    return list(rows) or [run]
+
+
+def batch_status(runs: List[BackupRun]) -> str:
+    """Gesamtstand einer Ausfuehrung: laeuft, solange ein Ort noch arbeitet; Fehler, wenn einer scheiterte."""
+    st = [r.status for r in runs]
+    if any(s in ("running", "waiting") for s in st):
+        return "running"
+    if "paused" in st:
+        return "paused"
+    if "error" in st:
+        return "error"
+    return "done" if "done" in st else (st[0] if st else "")
+
+
+async def _busy_targets(db: AsyncSession, job: BackupJob) -> set:
+    """Orte, an die ein frueherer Lauf noch uebertraegt (pausiert bzw. gerade fortgesetzt)."""
+    rows = (await db.execute(select(BackupRun).where(BackupRun.job_id == job.id,
+                                                     BackupRun.status.in_(("paused", "running"))))).scalars().all()
+    return {run_target_id(r) for r in rows if r.status == "paused" or (r.detail or {}).get("staged")}
+
+
 async def start(job_id: int, actor: str, trigger: str = "manual") -> int:
-    """Startet einen Lauf im Hintergrund. Gibt die Lauf-ID zurueck."""
+    """Startet einen Lauf im Hintergrund: je Ort ein Lauf, die Daten holt der erste.
+    Gibt die Id des ersten Laufs zurueck."""
     from .database import async_session
     if running(job_id):
         raise BackupError("Dieser Auftrag läuft gerade.")
@@ -1232,18 +1307,31 @@ async def start(job_id: int, actor: str, trigger: str = "manual") -> int:
                                                             BackupRun.status == "waiting"))).scalars().first()
         if waiting:
             raise BackupError("Ein Lauf wartet noch auf die Daten vom Rechner.")
-        paused = (await db.execute(select(BackupRun).where(BackupRun.job_id == job_id,
-                                                           BackupRun.status == "paused"))).scalars().first()
-        if paused:
-            raise BackupError("Der letzte Lauf wird noch zum Ort übertragen (wartet auf das nächste Fenster).")
-        run = BackupRun(job_id=job.id, status="running", trigger=trigger, created_by=actor, log=[], detail={})
-        db.add(run)
+        tids = job_target_ids(job)
+        busy = await _busy_targets(db, job) if tids else set()
+        free = [t for t in tids if t not in busy]
+        if tids and not free:
+            raise BackupError("Der letzte Lauf wird noch zum Ort übertragen (wartet auf das nächste Fenster)."
+                              if len(tids) == 1 else
+                              "Der letzte Lauf wird noch zu allen Orten übertragen (wartet auf das nächste Fenster).")
+        runs = [BackupRun(job_id=job.id, status="running", trigger=trigger, created_by=actor, log=[], detail={},
+                          target_id=tid) for tid in (free or [None])]
+        db.add_all(runs)
+        await db.flush()
+        for r in runs:
+            r.batch_id = runs[0].id
+        skipped = [t for t in tids if t in busy]
+        if skipped:
+            names = []
+            for tid in skipped:
+                t = await db.get(BackupTarget, tid)
+                names.append(t.name if t else str(tid))
+            _log(runs[0], f"Ausgelassen: {', '.join(names)} – der vorige Lauf wird dorthin noch übertragen.")
         job.last_run_at = datetime.utcnow()
         job.last_status = "running"
         job.next_run_at = next_run(job.schedule or {}, datetime.utcnow())
         await db.commit()
-        await db.refresh(run)
-        run_id = run.id
+        run_id = runs[0].id
     task = asyncio.create_task(_execute(job_id, run_id))
     _active[job_id] = task
     return run_id
@@ -1254,28 +1342,52 @@ async def _execute(job_id: int, run_id: int) -> None:
     async with async_session() as db:
         job = await db.get(BackupJob, job_id)
         run = await db.get(BackupRun, run_id)
+        failure = None
         try:
             handler = {"rimperio": _run_rimperio, "files": _run_files, "nas_config": _run_nas_config,
                        "nas_task": _run_nas_task, "pve": _run_pve, "fritz_config": _run_fritz_config}.get(job.kind)
             if handler is None:
                 raise BackupError(f"Unbekannte Art: {job.kind}")
             await handler(db, job, run)
-            if run.status == "running":
-                run.status = "done"
         except (BackupError, vault.VaultError, OSError, ValueError) as exc:
-            run.status, run.error = "error", str(exc)
-            _log(run, f"Fehler: {exc}")
+            failure = str(exc)
         except Exception as exc:                                    # defensiv
             logger.exception("Backup-Lauf %s fehlgeschlagen", run_id)
-            run.status, run.error = "error", str(exc) or exc.__class__.__name__
-            _log(run, f"Fehler: {run.error}")
-        if run.status == "paused":
-            job.last_status = "paused"
-            await db.commit()
-        elif run.status != "waiting":
-            await _finish(db, job, run)
-        else:
-            await db.commit()
+            failure = str(exc) or exc.__class__.__name__
+        runs = await _batch(db, run)
+        for r in runs:
+            if r.status != "running":
+                continue
+            if failure is None:
+                r.status = "done"
+            else:
+                # Die Daten kamen nicht zustande (oder es ging beim Ablegen schief) - alle Orte offen.
+                r.status, r.error = "error", failure
+                if r is not run and not r.log:
+                    r.log = list(run.log or [])
+                _log(r, f"Fehler: {failure}")
+        for r in runs:
+            if r.status not in ("paused", "waiting"):
+                await _finish(db, job, r)
+        await _job_status(db, job, run)
+        await db.commit()
+
+
+async def _job_status(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
+    """Stand des Auftrags aus seiner juengsten Ausfuehrung (ein spaeter fertiger alter Lauf aendert ihn nicht)."""
+    if not getattr(run, "batch_id", None):
+        job.last_status = batch_status([run])
+        return
+    latest = (await db.execute(select(BackupRun.batch_id).where(BackupRun.job_id == job.id)
+                               .order_by(desc(BackupRun.id)).limit(1))).scalar()
+    if latest and run.batch_id and run.batch_id != latest:
+        return
+    job.last_status = batch_status(await _batch(db, run))
+
+
+async def _target_name(db: AsyncSession, tid: Optional[int]) -> str:
+    t = await db.get(BackupTarget, tid) if tid else None
+    return t.name if t else ""
 
 
 async def _finish(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
@@ -1283,15 +1395,18 @@ async def _finish(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     if run.status != "done":
         _drop_staged(run)                    # gescheiterte Teil-Uebertragung: Zwischendatei weg
     run.finished_at = run.finished_at or datetime.utcnow()
-    job.last_status = run.status
     if run.status == "done":
-        job.last_ok_at = run.finished_at
+        job.last_ok_at = max(filter(None, [job.last_ok_at, run.finished_at]))
+    await _job_status(db, job, run)
     if pve_offsite(job):
         await _pve_cleanup(db, job, run)
     await db.commit()
+    tid = run_target_id(run)
+    where = await _target_name(db, tid) if len(job_target_ids(job)) > 1 else ""
+    label = f"„{job.name}“" + (f" → {where}" if where else "")
     if run.status == "done":
         try:
-            removed = await prune(db, job)
+            removed = await prune(db, job, target_id=tid)
             if removed:
                 _log(run, f"Aufbewahrung: {removed} alte Sicherung(en) entfernt")
                 await db.commit()
@@ -1299,16 +1414,16 @@ async def _finish(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
             _log(run, f"Aufbewahrung: {exc}")
             await db.commit()
         alerts.forget(f"backup-over:{job.id}")
-        await alerts.dispatch("backup_done", f"RIMPERIO: Sicherung „{job.name}“ erledigt",
+        await alerts.dispatch("backup_done", f"RIMPERIO: Sicherung {label} erledigt",
                               f"{run.location or ''} · {_fmt_size(run.size_bytes)}", level="info",
                               key=f"backup-run:{run.id}", detail={"link": "/backups/runs", "job_id": job.id})
     else:
-        await alerts.dispatch("backup_failed", f"RIMPERIO: Sicherung „{job.name}“ fehlgeschlagen",
-                              run.error or "", level="warning", key=f"backup-fail:{job.id}",
+        await alerts.dispatch("backup_failed", f"RIMPERIO: Sicherung {label} fehlgeschlagen",
+                              run.error or "", level="warning", key=f"backup-fail:{job.id}" + (f":{tid}" if where else ""),
                               detail={"link": "/backups/runs", "job_id": job.id})
     journal.fire(category="backup", event=f"backupjob.{run.status}", actor=run.created_by or "system",
                  level="info" if run.status == "done" else "warning", ok=run.status == "done",
-                 message=f"Sicherung „{job.name}“: {'erledigt' if run.status == 'done' else run.error} "
+                 message=f"Sicherung {label}: {'erledigt' if run.status == 'done' else run.error} "
                          f"{run.location or ''}".strip(), detail={"job_id": job.id, "run_id": run.id})
 
 
@@ -1322,10 +1437,9 @@ def _fmt_size(n: Optional[float]) -> str:
     return f"{n:.1f} PB"
 
 
-async def _target(db: AsyncSession, job: BackupJob) -> BackupTarget:
-    t = await db.get(BackupTarget, job.target_id) if job.target_id else None
+def _usable(t: Optional[BackupTarget]) -> BackupTarget:
     if t is None:
-        raise BackupError("Für diesen Auftrag ist kein Ort gewählt.")
+        raise BackupError("Den Ort gibt es nicht mehr.")
     if not t.enabled:
         raise BackupError(f"Der Ort „{t.name}“ ist abgeschaltet.")
     if t.kind == "local":
@@ -1335,10 +1449,97 @@ async def _target(db: AsyncSession, job: BackupJob) -> BackupTarget:
     return t
 
 
+async def _target(db: AsyncSession, job: BackupJob) -> BackupTarget:
+    """Der erste brauchbare Ort des Auftrags (Fehler, wenn keiner geht)."""
+    tids = job_target_ids(job)
+    if not tids:
+        raise BackupError("Für diesen Auftrag ist kein Ort gewählt.")
+    first_error = None
+    for tid in tids:
+        try:
+            return _usable(await db.get(BackupTarget, tid))
+        except BackupError as exc:
+            first_error = first_error or exc
+    raise first_error
+
+
+async def _run_target(db: AsyncSession, job: BackupJob, run: BackupRun) -> BackupTarget:
+    tid = run_target_id(run)
+    if tid is None:
+        return await _target(db, job)
+    return _usable(await db.get(BackupTarget, tid))
+
+
+# Was ein Ort-Lauf vom ersten Lauf uebernimmt (Quelle, Protokoll) - nicht dessen Uebertragung.
+_OWN_DETAIL = ("staged", "part_bytes", "parts_total", "parts_done", "failed_windows", "target_id", "sub",
+               "confirm", "confirm_why", "confirm_until", "verified")
+
+
+def _share(lead: BackupRun, runs: List[BackupRun]) -> None:
+    for r in runs:
+        if r is lead:
+            continue
+        r.log = list(lead.log or []) + list(r.log or [])
+        r.detail = {**{k: v for k, v in (lead.detail or {}).items() if k not in _OWN_DETAIL},
+                    **{k: v for k, v in (r.detail or {}).items() if k in _OWN_DETAIL}}
+        r.command_id = r.command_id or lead.command_id
+
+
+async def _deliver_all(db: AsyncSession, job: BackupJob, lead: BackupRun, runs: List[BackupRun], tmp: Path,
+                       name: str, plain: float, content: str, now: bool) -> None:
+    """Fertige Datei an alle Orte der Ausfuehrung bringen - je Ort unabhaengig.
+
+    Ein Ort: wie bisher (``now`` entscheidet, ob eine Teil-Uebertragung gleich laeuft).
+    Mehrere Orte: Orte am Stueck zuerst; Teil-Uebertragungen (HiDrive …) uebernimmt
+    der Takt, damit ein langsamer Ort die anderen nicht aufhaelt. Fehler an einem Ort
+    landen in dessen Lauf; nur wenn kein Ort klappt, geht der Fehler weiter.
+    """
+    todo = [r for r in runs if r.status == "running"]
+    if len(runs) == 1:
+        target = await _run_target(db, job, lead)
+        try:
+            await _deliver(db, job, lead, target, tmp, name, plain, content, now=now)
+        except Exception as exc:
+            target.last_error = str(exc)[:500]
+            raise
+        return
+    _share(lead, runs)
+    order = []
+    for r in todo:
+        try:
+            t = await _run_target(db, job, r)
+            order.append((bool(Store(t, None).part_bytes), r, t, None))
+        except BackupError as exc:
+            order.append((False, r, None, exc))
+    order.sort(key=lambda x: x[0])                   # am Stueck zuerst
+    errors = []
+    for i, (part, r, t, err) in enumerate(order):
+        copy = tmp if i == len(order) - 1 else WORK_DIR / f"{r.id}-{name}"
+        try:
+            if err is not None:
+                raise err
+            if copy != tmp:
+                await asyncio.to_thread(shutil.copyfile, tmp, copy)
+            await _deliver(db, job, r, t, copy, name, plain, content, now=now and not part)
+        except Exception as exc:
+            msg = str(exc) or exc.__class__.__name__
+            r.status, r.error = "error", msg
+            _log(r, f"Fehler: {msg}")
+            if t is not None:
+                t.last_error = msg[:500]
+            errors.append(msg)
+        finally:
+            if copy != tmp:
+                copy.unlink(missing_ok=True)
+        await db.commit()
+    if order and len(errors) == len(order):
+        raise BackupError(errors[0] if len(set(errors)) == 1 else "; ".join(errors))
+
+
 async def _store_bytes_or_file(db: AsyncSession, job: BackupJob, run: BackupRun, *, src: Optional[Path] = None,
                                data: Optional[bytes] = None, ext: str, content: str) -> None:
-    """Verschluesseln (falls gewuenscht), am Ort ablegen, Lauf ausfuellen."""
-    target = await _target(db, job)
+    """Verschluesseln (falls gewuenscht) - einmal -, an allen Orten ablegen, Laeufe ausfuellen."""
+    runs = await _batch(db, run)
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     name = _file_name(job, ext, job.encrypt)
     tmp = WORK_DIR / f"{run.id}-{name}"
@@ -1365,10 +1566,7 @@ async def _store_bytes_or_file(db: AsyncSession, job: BackupJob, run: BackupRun,
             else:
                 shutil.copyfile(src, tmp)
             plain = tmp.stat().st_size
-        await _deliver(db, job, run, target, tmp, name, plain, content, now=True)
-    except Exception as exc:
-        target.last_error = str(exc)[:500]
-        raise
+        await _deliver_all(db, job, run, runs, tmp, name, plain, content, now=True)
     finally:
         tmp.unlink(missing_ok=True)
         await db.commit()
@@ -1450,6 +1648,7 @@ async def _deliver(db: AsyncSession, job: BackupJob, run: BackupRun, target: Bac
     run.file_name = name
     run.size_bytes, run.plain_bytes = float(size), float(plain)
     run.sha256, run.encrypted = digest, bool(job.encrypt)
+    run.target_id = target.id
     run.detail = {**(run.detail or {}), "target_id": target.id, "sub": _sub(job), "content": content}
     if not store.part_bytes:
         _log(run, f"Übertrage nach „{target.name}“ …")
@@ -1571,10 +1770,11 @@ async def _resume(job_id: int, run_id: int) -> None:
         run = await db.get(BackupRun, run_id)
         if job is None or run is None or run.status != "paused":
             return
-        run.status, job.last_status = "running", "running"
+        run.status = "running"
+        await _job_status(db, job, run)
         await db.commit()
         try:
-            target = await db.get(BackupTarget, (run.detail or {}).get("target_id"))
+            target = await db.get(BackupTarget, run_target_id(run))
             if target is None:
                 raise BackupError("Den Ort gibt es nicht mehr.")
             await _transfer(db, job, run, target, await store_for(db, target))
@@ -1588,27 +1788,38 @@ async def _resume(job_id: int, run_id: int) -> None:
             run.status, run.error = "error", str(exc) or exc.__class__.__name__
             _log(run, f"Fehler: {run.error}")
         if run.status == "paused":
-            job.last_status = "paused"
+            await _job_status(db, job, run)
             await db.commit()
         else:
             await _finish(db, job, run)
 
 
+def resuming(run_id: int) -> bool:
+    t = _resuming.get(run_id)
+    return bool(t and not t.done())
+
+
 async def resume_paused(db: AsyncSession) -> None:
-    """Takt: pausierte Laeufe starten, sobald ihr Fenster offen ist."""
+    """Takt: pausierte Laeufe starten, sobald ihr Fenster offen ist (je Lauf - die Orte
+    eines Auftrags laufen unabhaengig, je Ort eine Uebertragung zur Zeit)."""
     now = datetime.utcnow()
+    for k in [k for k, t in _resuming.items() if t.done()]:
+        _resuming.pop(k, None)
     rows = (await db.execute(select(BackupRun).where(BackupRun.status == "paused"))).scalars().all()
     for run in rows:
-        if running(run.job_id):
+        if resuming(run.id):
             continue
-        target = await db.get(BackupTarget, (run.detail or {}).get("target_id"))
+        # Ein Lauf mit einem einzigen Ort, dessen Ausfuehrung gerade selbst uebertraegt: nicht doppelt.
+        if running(run.job_id) and not run.batch_id:
+            continue
+        target = await db.get(BackupTarget, run_target_id(run))
         if target is None or not target.enabled:
             continue
         det = run.detail or {}
         small = int(det.get("parts_total") or 0) == 1 and (target.options or {}).get("small_now", True) is not False
         if not small and not window_open(transfer_window(target), now):
             continue
-        _active[run.job_id] = asyncio.create_task(_resume(run.job_id, run.id))
+        _resuming[run.id] = asyncio.create_task(_resume(run.job_id, run.id))
 
 
 def _sha256(path: Path) -> str:
@@ -1694,7 +1905,7 @@ async def _run_before_update(db: AsyncSession, kind: str, field: str, dev_id: in
     Ergebnis: die Orte der erfolgreichen Laeufe; Fehler nur, wenn keiner geklappt hat."""
     jobs = (await db.execute(select(BackupJob).where(BackupJob.kind == kind, BackupJob.enabled.is_(True))
                              .order_by(BackupJob.id))).scalars().all()
-    jobs = [j for j in jobs if (j.source or {}).get(field) == dev_id and j.target_id]
+    jobs = [j for j in jobs if (j.source or {}).get(field) == dev_id and job_target_ids(j)]
     if not jobs:
         return None
     done: List[str] = []
@@ -1708,14 +1919,16 @@ async def _run_before_update(db: AsyncSession, kind: str, field: str, dev_id: in
         task = _active.get(job.id)
         if task:
             await asyncio.wait_for(task, timeout=600)
-        run = await db.get(BackupRun, run_id)
-        await db.refresh(run)
-        if run.status == "done":
-            done.append(run.location or job.name)
-        elif run.status == "paused":
-            errors.append(f"{job.name}: liegt bereit, Übertragung im nächsten Fenster")
-        else:
-            errors.append(f"{job.name}: {run.error or 'fehlgeschlagen'}")
+        lead = await db.get(BackupRun, run_id)
+        for run in await _batch(db, lead):
+            await db.refresh(run)
+            where = await _target_name(db, run_target_id(run)) or job.name
+            if run.status == "done":
+                done.append(run.location or where)
+            elif run.status == "paused":
+                errors.append(f"{where}: liegt bereit, Übertragung im nächsten Fenster")
+            else:
+                errors.append(f"{where}: {run.error or 'fehlgeschlagen'}")
     if not done:
         raise BackupError("; ".join(errors) or "Konfigurationssicherung fehlgeschlagen")
     return " · ".join(done) + (f" (nicht überall: {'; '.join(errors)})" if errors else "")
@@ -1826,7 +2039,7 @@ _pve_checked: Dict[int, datetime] = {}
 
 def pve_offsite(job: BackupJob) -> bool:
     """Proxmox-Auftrag, der an einen Ort uebertraegt (statt nur auf dem Proxmox-Speicher zu bleiben)."""
-    return job.kind == "pve" and bool(job.target_id)
+    return job.kind == "pve" and bool(job_target_ids(job))
 
 
 def _upload_files(run_id: int) -> str:
@@ -1959,7 +2172,7 @@ async def _pve_send(db: AsyncSession, job: BackupJob, run: BackupRun, host: PveH
     ext = base.split(".", 1)[1] if "." in base else "vzdump"
     run.file_name = ""
     run.upload_token_hash = hashlib.sha256(token.encode()).hexdigest()
-    run.status = "waiting"
+    await _wait_batch(db, run)
     run.detail = {**(run.detail or {}),
                   "pve": {"host_id": host.id, "node": node, "storage": storage, "volid": volid, "path": path,
                           "size": int(float(item.get("size") or 0)), "keep": bool(src.get("keep_on_pve"))},
@@ -2008,26 +2221,36 @@ async def _pve_upload_failed(db: AsyncSession, run: BackupRun) -> Optional[str]:
 
 
 async def _pve_cleanup(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
-    """Nach dem Lauf: Kopie in Proxmox loeschen (am Ort angekommen) oder behalten (gescheitert)."""
+    """Nach dem letzten Ort einer Ausfuehrung: Kopie in Proxmox loeschen (an allen Orten
+    angekommen) oder behalten (ein Ort gescheitert)."""
     from . import pve
-    pv = (run.detail or {}).get("pve") or {}
-    _pve_checked.pop(run.id, None)
-    if not pv.get("volid"):
+    runs = await _batch(db, run)
+    if any(r.status not in TERMINAL for r in runs):
+        return                                     # ein Ort uebertraegt noch (z. B. HiDrive im Nachtfenster)
+    lead = runs[0]
+    pv = (lead.detail or {}).get("pve") or (run.detail or {}).get("pve") or {}
+    _pve_checked.pop(lead.id, None)
+    if not pv.get("volid") or (lead.detail or {}).get("pve_cleanup"):
         return
-    if run.status != "done":
-        _log(run, f"Die Sicherung bleibt in Proxmox: {pv['volid']}")
+    lead.detail = {**(lead.detail or {}), "pve_cleanup": True}
+
+    def note(text: str) -> None:
+        for r in runs:
+            _log(r, text)
+    if any(r.status != "done" for r in runs):
+        note(f"Die Sicherung bleibt in Proxmox: {pv['volid']}")
         return
     if pv.get("keep"):
-        _log(run, f"Kopie bleibt zusätzlich in Proxmox: {pv['volid']}")
+        note(f"Kopie bleibt zusätzlich in Proxmox: {pv['volid']}")
         return
     host = await db.get(PveHost, pv.get("host_id"))
     try:
         if host is None:
             raise BackupError("Host fehlt")
         await pve.delete_volume(host, pv["node"], pv["storage"], pv["volid"])
-        _log(run, f"Zwischenablage in Proxmox gelöscht: {pv['volid']}")
+        note(f"Zwischenablage in Proxmox gelöscht: {pv['volid']}")
     except Exception as exc:                                        # defensiv - die Sicherung ist am Ort
-        _log(run, f"Zwischenablage in Proxmox nicht gelöscht ({pv['volid']}): {exc}")
+        note(f"Zwischenablage in Proxmox nicht gelöscht ({pv['volid']}): {exc}")
 
 
 # --- Ordner auf einem Rechner ------------------------------------------------
@@ -2100,7 +2323,7 @@ async def _run_files(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
     db.add(cmd)
     await db.flush()
     run.command_id = cmd.id
-    run.status = "waiting"
+    await _wait_batch(db, run)
     run.detail = {"agent_uid": agent.agent_uid, "hostname": agent.hostname, "paths": paths}
     _log(run, f"Auftrag an {agent.hostname} geschickt – wartet auf die Daten.")
     await db.commit()
@@ -2111,10 +2334,20 @@ async def _run_files(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
         pass
 
 
+async def _wait_batch(db: AsyncSession, run: BackupRun) -> None:
+    """Der erste Lauf wartet auf die Daten (Rechner, Proxmox-Knoten) - die Orte mit ihm."""
+    for r in await _batch(db, run):
+        if r.status == "running":
+            r.status = "waiting"
+    run.status = "waiting"
+
+
 async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator[bytes]) -> None:
-    """Strom vom Agent: verschluesseln, ablegen, Lauf abschliessen."""
+    """Strom vom Agent bzw. Proxmox-Knoten: einmal verschluesseln, an allen Orten ablegen, Laeufe abschliessen."""
     job = await db.get(BackupJob, run.job_id)
-    target = await _target(db, job)
+    runs = await _batch(db, run)
+    if len(runs) == 1:
+        await _run_target(db, job, run)                   # Ort pruefen, bevor Daten fliessen
     WORK_DIR.mkdir(parents=True, exist_ok=True)
     det = run.detail or {}
     ext = det.get("upload_ext") or "tar.gz"
@@ -2123,6 +2356,9 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
     expected = int((det.get("pve") or {}).get("size") or 0)
     tmp = WORK_DIR / f"{run.id}-{name}"
     run.upload_token_hash = ""          # Einmal-Schluessel: verbraucht
+    for r in runs:
+        if r.status == "waiting":
+            r.status = "running"
     run.status = "running"
     _log(run, "Daten kommen an …")
     await db.commit()
@@ -2146,26 +2382,32 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
             raise BackupError(f"Unvollständig übertragen: {plain} von {expected} Bytes.")
         # Der Rechner wartet auf die Antwort - eine lange Uebertragung (HiDrive)
         # uebernimmt darum der Takt im Hintergrund (now=False).
-        await _deliver(db, job, run, target, tmp, name, plain, ext, now=False)
-        if run.status == "running":
-            run.status = "done"
+        await _deliver_all(db, job, run, runs, tmp, name, plain, ext, now=False)
+        for r in runs:
+            if r.status == "running":
+                r.status = "done"
     except Exception as exc:
-        run.status, run.error = "error", str(exc) or exc.__class__.__name__
-        _log(run, f"Fehler: {run.error}")
+        msg = str(exc) or exc.__class__.__name__
+        for r in runs:
+            if r.status == "running":
+                r.status, r.error = "error", msg
+                _log(r, f"Fehler: {msg}")
         raise
     finally:
         tmp.unlink(missing_ok=True)
-        if run.status == "paused":
-            job.last_status = "paused"
-            await db.commit()
-        else:
-            await _finish(db, job, run)
+        for r in runs:
+            if r.status not in ("paused", "waiting"):
+                await _finish(db, job, r)
+        await _job_status(db, job, run)
+        await db.commit()
 
 
 async def check_waiting(db: AsyncSession) -> None:
     """Rechner-Laeufe: Befehl gescheitert oder zu lange ohne Daten -> Fehler."""
     rows = (await db.execute(select(BackupRun).where(BackupRun.status == "waiting"))).scalars().all()
     for run in rows:
+        if run.batch_id and run.batch_id != run.id:
+            continue                                 # Ort-Lauf: wartet mit dem ersten Lauf
         cmd = await db.get(Command, run.command_id) if run.command_id else None
         reason = None
         if cmd and cmd.status in ("error", "timeout"):
@@ -2182,10 +2424,14 @@ async def check_waiting(db: AsyncSession) -> None:
                 if run.status != "waiting":
                     continue
         if reason:
-            run.status, run.error, run.upload_token_hash = "error", reason, ""
-            _log(run, reason)
+            run.upload_token_hash = ""
             job = await db.get(BackupJob, run.job_id)
-            await _finish(db, job, run)
+            for r in await _batch(db, run):
+                if r.status != "waiting":
+                    continue
+                r.status, r.error = "error", reason
+                _log(r, reason)
+                await _finish(db, job, r)
 
 
 # =============================================================================
@@ -2194,10 +2440,10 @@ async def check_waiting(db: AsyncSession) -> None:
 async def delete_run_file(db: AsyncSession, run: BackupRun) -> None:
     _drop_staged(run)
     det = run.detail or {}
-    if not run.file_name or not det.get("target_id"):
+    if not run.file_name or not run_target_id(run):
         run.status = "deleted"
         return
-    target = await db.get(BackupTarget, det["target_id"])
+    target = await db.get(BackupTarget, run_target_id(run))
     if target is None:
         run.status = "deleted"
         return
@@ -2214,24 +2460,41 @@ def policy_for(job: BackupJob) -> dict:
 
 def own_retention(job: BackupJob) -> bool:
     """Regelt das Zielsystem die Aufbewahrung selbst (Hyper Backup, vzdump ohne Ort)?"""
-    return job.kind == "nas_task" or (job.kind == "pve" and not job.target_id)
+    return job.kind == "nas_task" or (job.kind == "pve" and not job_target_ids(job))
 
 
-async def retention_plan(db: AsyncSession, job: BackupJob, policy: Optional[dict] = None) -> dict:
-    """Was die Aufbewahrung jetzt behalten bzw. loeschen wuerde - ohne zu loeschen."""
+async def retention_plan(db: AsyncSession, job: BackupJob, policy: Optional[dict] = None,
+                         target_id: Optional[int] = None) -> dict:
+    """Was die Aufbewahrung jetzt behalten bzw. loeschen wuerde - ohne zu loeschen.
+
+    Die Regel gilt je Ort: an jedem Ort bleiben z. B. die letzten 14, und die
+    neueste Sicherung je Ort wird nie geloescht. ``target_id``: nur dieser Ort."""
     runs = (await db.execute(select(BackupRun).where(BackupRun.job_id == job.id, BackupRun.status == "done")
                              .order_by(desc(BackupRun.started_at)))).scalars().all()
-    items = [{"id": r.id, "at": r.started_at, "size": r.size_bytes or 0, "file_name": r.file_name,
-              "location": r.location} for r in runs]
+    groups: Dict[Optional[int], list] = {}
+    for r in runs:
+        tid = run_target_id(r)
+        if target_id is not None and tid != target_id:
+            continue
+        groups.setdefault(tid, []).append({"id": r.id, "at": r.started_at, "size": r.size_bytes or 0,
+                                           "file_name": r.file_name, "location": r.location, "target_id": tid})
     pol = retention.clean(policy, base=policy_for(job)) if policy is not None else policy_for(job)
     pol["min_free_pct"] = 0
-    return retention.plan(items, pol, tz=(job.schedule or {}).get("tz") or "Europe/Berlin")
+    tz = (job.schedule or {}).get("tz") or "Europe/Berlin"
+    plans = [retention.plan(items, pol, tz=tz) for items in groups.values()] or [retention.plan([], pol, tz=tz)]
+    out = dict(plans[0])
+    for key in ("keep", "delete"):
+        out[key] = sorted((row for p in plans for row in p[key]), key=lambda x: x.get("at") or datetime.min,
+                          reverse=True)
+    for key in ("keep_bytes", "delete_bytes"):
+        out[key] = sum(p[key] for p in plans)
+    return out
 
 
-async def prune(db: AsyncSession, job: BackupJob) -> int:
+async def prune(db: AsyncSession, job: BackupJob, target_id: Optional[int] = None) -> int:
     if own_retention(job):
         return 0                                    # Aufbewahrung regelt das Zielsystem
-    result = await retention_plan(db, job)
+    result = await retention_plan(db, job, target_id=target_id)
     removed = 0
     for item in result["delete"]:
         r = await db.get(BackupRun, item["id"])
@@ -2269,7 +2532,7 @@ async def prune_all(db: AsyncSession) -> int:
 async def fetch(db: AsyncSession, run: BackupRun, decrypt: bool = True) -> Tuple[Path, str]:
     """Datei vom Ort holen (und entschluesseln). Gibt (Pfad, Dateiname) zurueck; Aufrufer loescht."""
     det = run.detail or {}
-    target = await db.get(BackupTarget, det.get("target_id")) if det.get("target_id") else None
+    target = await db.get(BackupTarget, run_target_id(run)) if run_target_id(run) else None
     if target is None or not run.file_name:
         raise BackupError("Zu diesem Lauf liegt keine Datei bei RIMPERIO vor.")
     if run.status != "done":
@@ -2339,6 +2602,134 @@ async def to_restore(db: AsyncSession, run: BackupRun) -> str:
 
 
 # =============================================================================
+# Ein Auftrag je System: Auftraege derselben Quelle zusammenfuehren
+# =============================================================================
+# Bis 0.47 entstand je Ort ein eigener Auftrag ("FRITZ!Box → NAS", "FRITZ!Box →
+# HiDrive" …). Ab 0.48 hat ein Auftrag beliebig viele Orte. Gleiche Auftraege
+# (gleiche Quelle, gleicher Zeitplan, gleiche Aufbewahrung und Verschluesselung)
+# fuehrt RIMPERIO selbst zusammen; die uebrigen auf Knopfdruck.
+def system_key(job: Any) -> Optional[str]:
+    """Welches System ein Auftrag sichert (gleich = dasselbe System); None = nicht zusammenfuehrbar."""
+    src = getattr(job, "source", None) or {}
+    kind = getattr(job, "kind", "")
+    tenant = getattr(job, "tenant_id", None) or 0
+    if kind == "fritz_config" and src.get("fritz_id"):
+        key = f"fritz:{src['fritz_id']}"
+    elif kind == "nas_config" and src.get("nas_id"):
+        key = f"nas:{src['nas_id']}"
+    elif kind == "files" and src.get("agent_uid"):
+        key = "files:" + str(src["agent_uid"]) + ":" + "|".join(sorted(str(p) for p in src.get("paths") or []))
+    elif kind == "pve" and src.get("host_id") and src.get("vmid"):
+        key = f"pve:{src['host_id']}:{int(src['vmid'])}"
+    elif kind == "rimperio":
+        key = "rimperio:" + ",".join(sorted(src.get("scopes") or []))
+    else:
+        return None                                 # Hyper Backup: Ziel regelt das NAS
+    return f"{tenant}/{key}"
+
+
+def _norm_schedule(s: dict) -> dict:
+    s = dict(s or {})
+    typ = s.get("type") or "daily"
+    out = {"type": typ, "tz": s.get("tz") or "Europe/Berlin"}
+    if typ in ("daily", "weekly"):
+        out["time"] = s.get("time") or "02:30"
+    if typ == "weekly":
+        out["days"] = sorted(s.get("days") or [6])
+    if typ == "hourly":
+        out["every_hours"] = int(s.get("every_hours") or 6)
+    return out
+
+
+def settings_key(job: Any) -> str:
+    """Alles ausser Name, Notiz und Orten - gleich = verlustfrei zusammenfuehrbar."""
+    src = dict(job.source or {})
+    if job.kind == "files":
+        src["paths"] = sorted(src.get("paths") or [])
+        src["excludes"] = sorted(src.get("excludes") or [])
+    if job.kind == "rimperio":
+        src["scopes"] = sorted(src.get("scopes") or [])
+    src.pop("task_name", None)
+    return json.dumps({"kind": job.kind, "source": src, "encrypt": bool(job.encrypt), "key": job.key_secret_id,
+                       "schedule": _norm_schedule(job.schedule), "retention": policy_for(job),
+                       "max_age": int(job.max_age_hours or 0), "enabled": bool(job.enabled)},
+                      sort_keys=True, default=str)
+
+
+def base_name(name: str) -> str:
+    """„FRITZ!Box – Konfiguration → HiDrive“ -> „FRITZ!Box – Konfiguration“."""
+    import re
+    return re.sub(r"\s+→\s+[^→]+$", "", name or "").strip() or (name or "")
+
+
+async def merge_jobs(db: AsyncSession, keep: BackupJob, others: List[BackupJob], actor: str = "system") -> BackupJob:
+    """``others`` in ``keep`` aufgehen lassen: Orte vereinen, Verlauf uebernehmen, ``others`` entfernen.
+    Einstellungen (Zeitplan, Aufbewahrung, Schluessel) bleiben die von ``keep``. Die Dateien am Ort
+    bleiben, wo sie sind - jeder Lauf kennt seinen Ordner."""
+    others = [o for o in others if o.id != keep.id]
+    if not others:
+        return keep
+    for o in [keep, *others]:
+        if running(o.id):
+            raise BackupError(f"„{o.name}“ läuft gerade – bitte danach zusammenführen.")
+        if o.kind != keep.kind or system_key(o) != system_key(keep):
+            raise BackupError(f"„{o.name}“ sichert ein anderes System.")
+    ids = job_target_ids(keep)
+    for o in others:
+        ids += [t for t in job_target_ids(o) if t not in ids]
+    names = [keep.name] + [o.name for o in others]
+    for o in others:
+        runs = (await db.execute(select(BackupRun).where(BackupRun.job_id == o.id))).scalars().all()
+        for r in runs:
+            if r.status not in ("deleted",) and r.file_name and not (r.detail or {}).get("sub"):
+                r.detail = {**(r.detail or {}), "sub": _sub(o)}       # Ordner am Ort merken
+            r.target_id = run_target_id(r) or (o.target_id if r.file_name else None)
+            r.job_id = keep.id
+            _log(r, f"Aus Auftrag „{o.name}“ übernommen (zusammengeführt).")
+        for col in ("last_ok_at", "last_run_at"):
+            mine, theirs = getattr(keep, col), getattr(o, col)
+            if theirs and (not mine or theirs > mine):
+                setattr(keep, col, theirs)
+        notes = [n for n in (keep.note, o.note) if n]
+        keep.note = " · ".join(dict.fromkeys(notes))[:2000]
+    await db.flush()
+    for o in others:
+        await db.delete(o)
+    set_targets(keep, ids)
+    keep.name = base_name(keep.name)[:128]
+    await db.commit()
+    journal.fire(category="backup", event="backup.job.merged", actor=actor,
+                 message=f"Backup-Aufträge zusammengeführt: {', '.join(f'„{n}“' for n in names)} → „{keep.name}“ "
+                         f"mit {len(ids)} Ort(en).", detail={"job_id": keep.id, "merged": [o.id for o in others]})
+    return keep
+
+
+async def merge_duplicates(db: AsyncSession, only: Optional[List[int]] = None) -> List[int]:
+    """Gleiche Auftraege desselben Systems zusammenfuehren (nur verlustfrei: gleiche Einstellungen).
+    ``only``: nur Gruppen, in denen einer dieser Auftraege steckt. Ergebnis: Ids der verbliebenen."""
+    jobs = (await db.execute(select(BackupJob).order_by(BackupJob.id))).scalars().all()
+    groups: Dict[Tuple[str, str], List[BackupJob]] = {}
+    for j in jobs:
+        key = system_key(j)
+        if key is None or not job_target_ids(j):
+            continue
+        groups.setdefault((key, settings_key(j)), []).append(j)
+    kept = []
+    for group in groups.values():
+        if len(group) < 2 or (only and not any(j.id in only for j in group)):
+            continue
+        if any(running(j.id) for j in group):
+            continue
+        try:
+            await merge_jobs(db, group[0], group[1:])
+            kept.append(group[0].id)
+        except BackupError as exc:                                  # defensiv
+            logger.info("Aufträge nicht zusammengeführt: %s", exc)
+            await db.rollback()
+    return kept
+
+
+# =============================================================================
 # Takt
 # =============================================================================
 _overdue_sent: set = set()
@@ -2395,6 +2786,12 @@ async def ensure_schema() -> None:
                 await conn.exec_driver_sql(sql)
             await conn.execute(text("ALTER TABLE backup_targets ADD COLUMN IF NOT EXISTS options JSON"))
             await conn.execute(text("ALTER TABLE backup_jobs ADD COLUMN IF NOT EXISTS retention JSON"))
+            # 0.48.0: ein Auftrag je System mit mehreren Orten; je Ort ein Lauf
+            await conn.execute(text("ALTER TABLE backup_jobs ADD COLUMN IF NOT EXISTS target_ids JSON"))
+            await conn.execute(text("ALTER TABLE backup_runs ADD COLUMN IF NOT EXISTS target_id INTEGER"))
+            await conn.execute(text("ALTER TABLE backup_runs ADD COLUMN IF NOT EXISTS batch_id INTEGER"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_target_id ON backup_runs (target_id)"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_batch_id ON backup_runs (batch_id)"))
         logger.info("Backup-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("Backup-Schema nicht angelegt: %s", exc)
@@ -2414,6 +2811,15 @@ async def ensure_schema() -> None:
             await db.commit()
     except Exception:                                               # defensiv
         pass
+    # 0.48.0: gleiche Auftraege je Ort zu einem Auftrag mit mehreren Orten
+    try:
+        from .database import async_session
+        async with async_session() as db:
+            merged = await merge_duplicates(db)
+            if merged:
+                logger.info("Backup: %s Auftrag/Aufträge mit mehreren Orten zusammengeführt", len(merged))
+    except Exception as exc:                                        # defensiv
+        logger.warning("Backup-Aufträge nicht zusammengeführt: %s", exc)
 
 
 _pruned_day: Optional[str] = None
