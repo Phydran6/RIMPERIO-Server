@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.20.10.45.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -14,7 +14,9 @@
 #               Syslog und die RMM- und Log-Schnittstellen. Dazu der
 #               Sicherheitsumbau: Host-Helfer (über hostd-bootstrap
 #               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
-#               Proxy (Neustart ja, exec/create nein). Fehler stehen als
+#               Proxy (Neustart ja, exec/create nein); der Autopilot ist im
+#               Test aus (er richtete sonst apt/needrestart auf dem Runner
+#               ein). Fehler stehen als
 #               Annotation am Lauf (ohne Anmeldung lesbar).
 #               Läuft bei jedem PR und jedem Push auf main; ein neuer Commit im
 #               selben PR bricht den alten Lauf ab.
@@ -51,11 +53,19 @@ jobs:
           # deren altes Wartungsskript den Helfer noch nicht kennt.
           echo "RIMPERIO_INSTALL_DIR=$PWD" >> .env
           docker compose up -d --build
+          ready=0
           for i in $(seq 1 90); do
-            curl -fsS http://localhost/api/health >/dev/null 2>&1 && { echo "Backend nach ${i}x2 s bereit"; exit 0; }
+            curl -fsS http://localhost/api/health >/dev/null 2>&1 && { echo "Backend nach ${i}x2 s bereit"; ready=1; break; }
             sleep 2
           done
-          echo "::error title=Smoke::Backend wurde nicht gesund"; exit 1
+          [ "$ready" = 1 ] || { echo "::error title=Smoke::Backend wurde nicht gesund"; exit 1; }
+          # Der Autopilot (erster Lauf 90 s nach dem Start) richtet sonst über den
+          # Host-Helfer apt/needrestart auf dem Runner ein und zieht Images - das
+          # startet mitten im Test Dienste neu. Hier also aus.
+          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          curl -fsS -X PUT http://localhost/api/updates/auto -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
+            -d '{"enabled":false,"images":false,"images_now":false,"base_images":false,"host_security":false,"host_reboot":false}' >/dev/null
+          echo "Autopilot im Test aus"
 
       - name: Sicherheit - Host-Helfer, Rechte des Backends, Ausbruch
         run: |
@@ -431,6 +441,7 @@ jobs:
         run: |
           docker compose ps
           docker compose logs --no-color --tail 200 backend | tee /tmp/backend.log
+          sudo journalctl -u rimperio-hostd -u 'rimperio-hostd-*' -u docker --no-pager -n 60 || true
           grep -E "Error|Exception|Traceback|error" /tmp/backend.log | tail -15 | while IFS= read -r l; do echo "::error title=Backend-Log::$l"; done
           sudo journalctl -u rimperio-agent -u rimperio-log-agent -u 'rimperio-agent-remove-*' --no-pager -n 120 | tee /tmp/agent.log || true
           grep -Ei "fehl|error|denied|verweigert|nicht" /tmp/agent.log | tail -15 | while IFS= read -r l; do echo "::error title=Agent-Log::$l"; done
