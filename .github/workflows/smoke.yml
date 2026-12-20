@@ -186,6 +186,11 @@ jobs:
                   if m.get("type") == "output":
                       buf += m["data"]
               return text in buf[start:]
+          # Erst die Eingabeaufforderung abwarten: was vorher getippt wird, kann
+          # beim Anmelden (profile.d, MOTD) verloren gehen.
+          if not until("$ ", 0, timeout=30):
+              print("FEHLT Eingabeaufforderung")
+          time.sleep(0.5)
           for send, wait in steps:
               start = len(buf)
               ws.send(json.dumps({"type": "input", "data": send}))
@@ -199,8 +204,10 @@ jobs:
             local t; t=$(api -X POST http://localhost/api/auth/ticket -d '{"purpose":"shell"}' | jq -r .ticket)
             docker compose exec -T backend python - "$t" "$1" < /tmp/term.py 2>&1 | tee -a /tmp/term.log
           }
+          show() { echo "::group::Terminal-Ausgabe ($1)"; echo "$out" | tail -n 40; echo "::endgroup::"; }
           # Marken mit "" dazwischen: die getippte Zeile (Echo) enthält sie so nicht.
           out="$(term '[["id -un; echo ENDE\"\"-A\r","ENDE-A\r\n"],["sudo -n true 2>/dev/null || echo OHNE\"\"-PASSWORT\r","OHNE-PASSWORT\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-B\r","password for rimterm"],["Smoke-Terminal-1\r","ENDE-B\r\n"]]')"
+          show 1
           check "Sitzung als rimterm"                 'echo "$out" | grep -q "^READY ready rimterm"'
           check "Shell läuft als rimterm"             'echo "$out" | grep -qx "rimterm"'
           check "sudo ohne Passwort geht nicht"       'echo "$out" | grep -q "^OHNE-PASSWORT"'
@@ -215,6 +222,7 @@ jobs:
           sleep 31   # pam_oath nimmt jeden Code nur einmal
           code="$(oathtool --totp -b "$sec")"
           out="$(term '[["sudo -k; sudo id -u; echo ENDE\"\"-C\r","password for rimterm"],["Smoke-Terminal-1\r","One-time password"],["'"$code"'\r","ENDE-C\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-D\r","password for rimterm"],["Smoke-Terminal-1\r","One-time password"],["000000\r","Sorry"]]')"
+          show 2
           check "sudo fragt nach dem Code"            'echo "$out" | grep -q "One-time password"'
           check "sudo mit Passwort und Code wird root" 'echo "$out" | sed -n "/^ENDE-C/q;p" | grep -qx "0"'
           check "sudo mit falschem Code nicht"        'echo "$out" | sed -n "/^ENDE-C/,\$p" | grep -q "Sorry, try again"'
@@ -236,6 +244,7 @@ jobs:
           check "sshd: keine Passwort-Anmeldung"      'sudo sshd -T | grep -qx "passwordauthentication no"'
           check "sshd: kein root-Login"               'sudo sshd -T | grep -qx "permitrootlogin no"'
           out="$(term '[["id -un; echo ENDE\"\"-E\r","ENDE-E\r\n"]]')"
+          show 3
           check "Terminal geht nach der Härtung"      'echo "$out" | grep -qx "rimterm"'
           check "Härtung zurückgenommen"              'api -X POST http://localhost/api/shell/ssh/harden -d "{\"mode\":\"default\"}" | jq -e ".sshd.hardened == false"'
           if [ "$fail" != 0 ]; then
