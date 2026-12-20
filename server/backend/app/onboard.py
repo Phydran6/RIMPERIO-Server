@@ -486,32 +486,21 @@ def _check_account(session: SshSession, state: OnboardState, service: str, what:
 
 
 def _installer_source(relative: str, marker: str) -> str:
-    """Den Inhalt eines Installers aus dem Host-Installationsverzeichnis.
+    """Den Inhalt eines Installers aus dem Installationsverzeichnis.
 
-    Der Backend-Container hat agent/ nicht im Image; er liest es ueber den
-    Host (pid:host + privileged). Bei jedem Einbinden frisch gelesen - sonst
-    verteilte ein Backend nach einem Update der Dateien noch den alten Stand.
+    Der Backend-Container hat agent/ nicht im Image; die Installation haengt
+    es nur lesend unter /srv/rimperio ein. Bei jedem Einbinden frisch gelesen -
+    sonst verteilte ein Backend nach einem Update der Dateien noch den alten Stand.
     """
     from . import hostexec
 
-    paths = hostexec.host_paths()
-    candidate = f"{paths['install_dir']}/{relative}"
-    content = None
-    try:
-        # synchroner Aufruf im Executor-Thread - eigener Loop
-        content = asyncio.run(hostexec.read_host_file(candidate))
-    except RuntimeError:
-        # Es laeuft schon eine Schleife (sollte im Executor nicht passieren).
-        loop = asyncio.new_event_loop()
-        try:
-            content = loop.run_until_complete(hostexec.read_host_file(candidate))
-        finally:
-            loop.close()
+    candidate = hostexec.source_file(relative)
+    content = hostexec.read_source_file(relative)
     if not content or marker not in content:
         raise OnboardError(
             "Der Linux-Installer ließ sich auf dem Server nicht finden "
-            f"({candidate}). Im gehärteten Betrieb ist das automatische "
-            "Einbinden nicht möglich — bitte den Einzeiler von Hand nutzen.")
+            f"({candidate}). Ist ./agent im Backend eingehängt (docker-compose.yml)? "
+            "Sonst bitte den Einzeiler von Hand nutzen.")
     return content
 
 

@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.13.21.30.00
+# Version:      2026.12.20.09.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.40.0"
+RIMPERIO_VERSION="0.41.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -973,6 +973,20 @@ update_rimperio() {
 # Docker Build und Start
 # ==============================================================================
 
+# Host-Helfer (rimperio-hostd, seit 0.41): das Backend laeuft ohne Rechte auf
+# dem Host; Update, Neustart und Zusatzdienste gehen ueber diesen Dienst mit
+# festen Aktionen. Ohne ihn laeuft RIMPERIO weiter - nur ohne diese Knoepfe.
+install_hostd() {
+    local rc=0
+    sh "$INSTALL_DIR/agent/hostd/install-from-image.sh" "$INSTALL_DIR" || rc=$?
+    case "$rc" in
+        0) log_success "Host-Helfer rimperio-hostd eingerichtet" ;;
+        3) log_warn "Host-Helfer gehört zu einer anderen Instanz - diese läuft ohne Update/Neustart aus der Oberfläche." ;;
+        4) log_warn "Kein systemd - RIMPERIO läuft ohne Update/Neustart aus der Oberfläche." ;;
+        *) log_warn "Host-Helfer ließ sich nicht einrichten (Code $rc) - siehe docs/security/hostd.md." ;;
+    esac
+}
+
 build_and_start() {
     cd "$INSTALL_DIR"
 
@@ -981,6 +995,8 @@ build_and_start() {
         docker compose build
         log_success "Docker Images gebaut"
     fi
+
+    install_hostd
 
     log_info "Starte Container..."
     # --remove-orphans raeumt Container weg, die nicht mehr in der Compose-Datei

@@ -1,15 +1,11 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.23.30.00
+# Version:     2026.12.20.09.00.00
 # Beschreibung: RIMPERIO - Settings API Endpoints (allgemeine Einstellungen;
 #              Nicht-Admins sehen nur die allgemeinen Werte)
 # ==============================================================================
 
-import asyncio
-import platform
-import shutil
-from pathlib import Path
 from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, func, text
@@ -20,50 +16,10 @@ from ..config import settings as app_settings
 from ..schemas import SettingsResponse, SettingUpdate, RetentionResponse, DatabaseSettingsResponse
 from ..auth import get_current_user, get_current_admin
 from ..limiter import client_ip as real_client_ip
-from .. import diskguard, journal
+from .. import diskguard, hostd, journal
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
 
-
-def _choose_reboot_command():
-    """Ermittelt ein geeignetes Reboot-Kommando je nach Plattform."""
-    if platform.system().lower() == "windows":
-        return ["shutdown", "/r", "/t", "0"]
-
-    candidates = [
-        ["systemctl", "reboot"],
-        ["/bin/systemctl", "reboot"],
-        ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "/sbin/reboot"],
-        ["nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "/sbin/reboot", "-f"],
-        ["reboot"],
-        ["reboot", "-f"],
-        ["/sbin/reboot"],
-        ["/usr/sbin/reboot"],
-        ["shutdown", "-r", "now"],
-        ["/sbin/shutdown", "-r", "now"],
-        ["/usr/sbin/shutdown", "-r", "now"],
-        ["busybox", "reboot"],
-        ["busybox", "reboot", "-f"],
-        ["/bin/busybox", "reboot"],
-        ["/bin/busybox", "reboot", "-f"],
-    ]
-
-    for cmd in candidates:
-        exe = cmd[0]
-        if shutil.which(exe) or Path(exe).exists():
-            return cmd
-    return None
-
-
-def _try_sysrq_reboot() -> bool:
-    """Versucht einen direkten SysRq-Reboot auszulösen. Gibt True bei Erfolg."""
-    try:
-        # sysrq einschalten (idempotent)
-        Path("/proc/sys/kernel/sysrq").write_text("1")
-        Path("/proc/sysrq-trigger").write_text("b")
-        return True
-    except Exception:
-        return False
 
 # Einstellungen mit eigener Verwaltung (und eigenen Geheimnissen). Ueber die
 # allgemeinen Endpunkte hier sind sie weder lesbar noch schreibbar: vorher
@@ -309,31 +265,13 @@ async def reboot_system(request: Request = None, db: AsyncSession = Depends(get_
         message="Neustart des Servers ausgelöst.",
         actor=admin.username,
         source_ip=real_client_ip(request) if request else "")
-    if _try_sysrq_reboot():
-        return {"message": "SysRq-Reboot wurde ausgeloest", "method": "sysrq-trigger"}
-
-    cmd = _choose_reboot_command()
-    if not cmd:
-        raise HTTPException(status_code=500, detail="Kein Neustart-Kommando gefunden")
-
+    # Sauberer Neustart des Hosts ueber den Host-Helfer (systemctl reboot per
+    # polkit-Regel). Frueher: SysRq/nsenter aus dem privilegierten Container.
+    if not hostd.available():
+        raise HTTPException(status_code=503, detail=hostd.UNAVAILABLE)
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Reboot fehlgeschlagen: {exc}")
-
-    try:
-        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=2)
-        if process.returncode not in (0, None):
-            error_output = (stderr or stdout or b"").decode().strip()
-            detail = error_output or f"Exit-Code: {process.returncode}"
-            raise HTTPException(status_code=500, detail=f"Neustart-Kommando fehlgeschlagen: {detail}")
-    except asyncio.TimeoutError:
-        # Kommando laeuft noch (System faehrt vermutlich herunter) - trotzdem Erfolg melden
-        pass
-
-    return {"message": "Systemneustart wurde ausgeloest", "command": " ".join(cmd)}
+        result = await hostd.call("reboot", timeout=20.0) or {}
+    except hostd.HostdError as exc:
+        raise HTTPException(status_code=500, detail=f"Neustart fehlgeschlagen: {exc}")
+    return {"message": "Systemneustart wurde ausgeloest", "method": result.get("method") or "systemctl"}
 

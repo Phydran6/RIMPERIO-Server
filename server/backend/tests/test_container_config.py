@@ -8,7 +8,7 @@ from unittest import mock
 from fastapi import HTTPException
 
 from app import container_config as cc
-from app import containers, hostexec
+from app import containers, hostd, hostexec
 from app.routes import containers as container_routes
 from app.routes import mobile
 
@@ -17,52 +17,63 @@ OVERRIDE = f"{BASE}/docker-compose.override.yml"
 
 
 class FakeHost:
-    """Dateien und docker compose auf dem Host - so weit, wie das Modul sie braucht."""
+    """Der Host-Helfer (rimperio-hostd) - so weit, wie das Modul ihn braucht.
+
+    Bildet override.read/check/write/effective und compose.run nach; die
+    eigentlichen Pruefregeln testet agent/internal/hostd."""
 
     def __init__(self, files=None, config_ok=True, up_ok=True, states=None):
         self.files = dict(files or {})
         self.config_ok = config_ok
         self.up_ok = up_ok
         self.states = list(states or [("running", "")])
-        self.commands = []
+        self.calls = []
+        self.backups = 0
 
-    async def read(self, path, timeout=10.0):
-        return self.files.get(path)
+    @staticmethod
+    def _cmd(ok, out=""):
+        return {"ok": ok, "exit_code": 0 if ok else 1, "stdout": out, "stderr": ""}
 
-    async def write(self, path, content, mode="0644", timeout=20.0):
-        self.files[path] = content
-        return hostexec.HostResult(ok=True, returncode=0, stdout="", stderr="")
-
-    async def run(self, command, timeout=60.0, input_text=None):
-        self.commands.append(command)
-        result = lambda ok, out="": hostexec.HostResult(ok=ok, returncode=0 if ok else 1, stdout=out, stderr="")
-        if command[:2] == ["rm", "-f"]:
-            self.files.pop(command[2], None)
-            return result(True)
-        script = command[-1] if command[0] == "sh" else ""
-        if "config' '--quiet'" in script:
-            if self.config_ok:
-                return result(True)
-            return result(False, f"services.postgres.mem_limit invalid in {BASE}/data/compose-override.candidate.yml")
-        if "'--no-interpolate'" in script:
-            return result(True, json.dumps({"services": {"postgres": {
+    async def call(self, action, timeout=60.0, **params):
+        self.calls.append((action, params))
+        if action == "override.read":
+            raw = self.files.get(OVERRIDE)
+            return {"exists": raw is not None, "content": raw}
+        if action in ("override.check", "override.write"):
+            if params["content"] and not self.config_ok:
+                raise hostd.HostdError(
+                    f"Compose lehnt die Einstellung ab: services.postgres.mem_limit invalid in {cc.OVERRIDE_NAME}")
+            if action == "override.check":
+                return {"ok": True}
+            previous = self.files.get(OVERRIDE)
+            backup = ""
+            if previous is not None:
+                self.backups += 1
+                backup = f"{BASE}/data/compose-overrides/{self.backups}.yml"
+                self.files[backup] = previous
+            if params["content"]:
+                self.files[OVERRIDE] = params["content"]
+            else:
+                self.files.pop(OVERRIDE, None)
+            return {"previous": previous, "backup": backup, "exists": bool(params["content"])}
+        if action == "override.effective":
+            return self._cmd(True, json.dumps({"services": {"postgres": {
                 "image": "postgres:${POSTGRES_VERSION:-17}-alpine",
                 "environment": {"POSTGRES_PASSWORD": "geheim", "TZ": "Europe/Berlin"}}}}))
-        if "'up' '-d'" in script:
-            return result(self.up_ok, "Container recreated" if self.up_ok else "Error: bad option")
-        if "'ps' '-a'" in script:
-            state, health = self.states.pop(0) if len(self.states) > 1 else self.states[0]
-            return result(True, json.dumps({"Service": "postgres", "State": state, "Health": health}))
-        return result(True)
+        if action == "compose.run":
+            if params["op"] == "up":
+                return self._cmd(self.up_ok, "Container recreated" if self.up_ok else "Error: bad option")
+            if params["op"] == "ps":
+                state, health = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+                return self._cmd(True, json.dumps({"Service": "postgres", "State": state, "Health": health}))
+            return self._cmd(True)
+        raise hostd.HostdError(f"unbekannte Aktion {action}")
 
     def patches(self):
         return [
-            mock.patch.object(hostexec, "nsenter_available", return_value=True),
-            mock.patch.object(hostexec, "host_paths", return_value={
-                "install_dir": BASE, "state_dir": f"{BASE}/data"}),
-            mock.patch.object(hostexec, "read_host_file", side_effect=self.read),
-            mock.patch.object(hostexec, "write_host_file", side_effect=self.write),
-            mock.patch.object(hostexec, "run_host", side_effect=self.run),
+            mock.patch.object(hostexec, "host_available", return_value=True),
+            mock.patch.object(hostd, "available", return_value=True),
+            mock.patch.object(hostd, "call", side_effect=self.call),
             mock.patch.object(cc.asyncio, "sleep", new=mock.AsyncMock()),
         ]
 
@@ -76,8 +87,8 @@ class FakeHost:
         for p in reversed(self._p):
             p.stop()
 
-    def scripts(self):
-        return [c[-1] for c in self.commands if c[0] == "sh"]
+    def actions(self, name):
+        return [params for action, params in self.calls if action == name]
 
 
 def run(coro):
@@ -156,8 +167,7 @@ class HostTests(unittest.TestCase):
         self.assertTrue(data["customized"])
         self.assertIn("••••••", data["effective"])
         self.assertNotIn("geheim", data["effective"])
-        # Die Anpassungsdatei ist Teil der -f-Liste, auch wenn COMPOSE_FILE sie nicht nennt.
-        self.assertTrue(any("'-f' 'docker-compose.override.yml'" in s for s in host.scripts()))
+        self.assertEqual(host.actions("override.effective"), [{"service": "postgres"}])
 
     def test_save_checks_backs_up_and_lists_file(self):
         files = {**self.env(), OVERRIDE: "services:\n  caddy:\n    mem_limit: 256m\n"}
@@ -168,13 +178,11 @@ class HostTests(unittest.TestCase):
         self.assertEqual(written["services"]["postgres"], {"environment": {"TZ": "Europe/Berlin"}})
         self.assertEqual(written["services"]["caddy"], {"mem_limit": "256m"})
         self.assertTrue(host.files[OVERRIDE].startswith("# Von RIMPERIO verwaltet"))
-        self.assertIn("COMPOSE_FILE=docker-compose.yml:server/deploy/optional.yml:docker-compose.override.yml",
-                      host.files[f"{BASE}/.env"])
         self.assertTrue(res["backup"].startswith(f"{BASE}/data/compose-overrides/"))
         self.assertEqual(host.files[res["backup"]], "services:\n  caddy:\n    mem_limit: 256m\n")
-        check = next(s for s in host.scripts() if "'--quiet'" in s)
-        self.assertIn("compose-override.candidate.yml", check)
-        self.assertNotIn(f"{BASE}/data/compose-override.candidate.yml", host.files)   # aufgeraeumt
+        # Erst gepruefte Pruefung, dann Schreiben (das der Helfer selbst noch einmal prueft).
+        self.assertEqual([a for a, _ in host.calls if a.startswith("override.") and a != "override.read"],
+                         ["override.check", "override.write"])
 
     def test_rejected_config_writes_nothing(self):
         files = self.env()
@@ -184,7 +192,7 @@ class HostTests(unittest.TestCase):
         self.assertIn(cc.OVERRIDE_NAME, str(ctx.exception))
         self.assertNotIn("candidate", str(ctx.exception))
         self.assertNotIn(OVERRIDE, host.files)
-        self.assertNotIn("override", host.files[f"{BASE}/.env"])
+        self.assertEqual(host.actions("override.write"), [])
 
     def test_empty_removes_file_and_listing(self):
         files = {**self.env("docker-compose.yml:docker-compose.override.yml"),
@@ -193,14 +201,7 @@ class HostTests(unittest.TestCase):
             res = run(cc.save("postgres", ""))
         self.assertFalse(res["customized"])
         self.assertNotIn(OVERRIDE, host.files)
-        self.assertIn("COMPOSE_FILE=docker-compose.yml\n", host.files[f"{BASE}/.env"])
-
-    def test_without_compose_file_env_untouched(self):
-        files = {f"{BASE}/.env": "DB_PASSWORD=x\n"}
-        with FakeHost(files) as host:
-            run(cc.save("postgres", "mem_limit: 1g\n"))
-        self.assertEqual(host.files[f"{BASE}/.env"], "DB_PASSWORD=x\n")
-        self.assertIn(OVERRIDE, host.files)
+        self.assertEqual(host.actions("override.write")[-1], {"content": ""})
 
     def test_unchanged_is_noop(self):
         with FakeHost(self.env()) as host:
@@ -212,9 +213,8 @@ class HostTests(unittest.TestCase):
         with FakeHost(self.env(), states=[("running", "starting"), ("running", "healthy")]) as host:
             res = run(cc.apply("postgres", None))
         self.assertIn("neuen Einstellung", res["message"])
-        up = [s for s in host.scripts() if "'up' '-d'" in s]
-        self.assertEqual(len(up), 1)
-        self.assertIn("'--no-deps' 'postgres'", up[0])
+        up = [p for p in host.actions("compose.run") if p["op"] == "up"]
+        self.assertEqual(up, [{"op": "up", "service": "postgres", "recreate": False, "no_deps": True}])
 
     def test_apply_rolls_back_when_container_dies(self):
         previous = "services:\n  caddy:\n    mem_limit: 256m\n"
@@ -224,7 +224,7 @@ class HostTests(unittest.TestCase):
                 run(cc.apply("postgres", previous))
         self.assertIn("alte Stand ist zurück", str(ctx.exception))
         self.assertEqual(host.files[OVERRIDE], previous)
-        self.assertEqual(len([s for s in host.scripts() if "'up' '-d'" in s]), 2)
+        self.assertEqual(len([p for p in host.actions("compose.run") if p["op"] == "up"]), 2)
 
     def test_apply_rollback_removes_new_file(self):
         files = {**self.env(), OVERRIDE: "services:\n  postgres:\n    command: kaputt\n"}

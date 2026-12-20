@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.30.12.00.00
+# Version:      2026.12.20.09.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -11,7 +11,10 @@
 #               Patch- und Docker-Suche, Update, Deinstallation auf allen drei
 #               Wegen. Dazu der Log-Agent (HTTPS) neben dem Fernwartungs-Agent,
 #               die Übernahme älterer Installationen, die als root liefen,
-#               Syslog und die RMM- und Log-Schnittstellen. Fehler stehen als
+#               Syslog und die RMM- und Log-Schnittstellen. Dazu der
+#               Sicherheitsumbau: Host-Helfer (über hostd-bootstrap
+#               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
+#               Proxy (Neustart ja, exec/create nein). Fehler stehen als
 #               Annotation am Lauf (ohne Anmeldung lesbar).
 #               Läuft bei jedem PR und jedem Push auf main; ein neuer Commit im
 #               selben PR bricht den alten Lauf ab.
@@ -43,12 +46,75 @@ jobs:
       - name: Stack bauen und starten
         run: |
           printf 'DB_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+          # Die Installation ist dieser Checkout: so richtet hostd-bootstrap den
+          # Host-Helfer ein - derselbe Weg wie bei einer aelteren Installation,
+          # deren altes Wartungsskript den Helfer noch nicht kennt.
+          echo "RIMPERIO_INSTALL_DIR=$PWD" >> .env
           docker compose up -d --build
           for i in $(seq 1 90); do
             curl -fsS http://localhost/api/health >/dev/null 2>&1 && { echo "Backend nach ${i}x2 s bereit"; exit 0; }
             sleep 2
           done
           echo "::error title=Smoke::Backend wurde nicht gesund"; exit 1
+
+      - name: Sicherheit - Host-Helfer, Rechte des Backends, Ausbruch
+        run: |
+          set -u
+          fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=Sicherheit::$1"; fail=1; fi; }
+          for i in $(seq 1 60); do test -S /run/rimperio-hostd/hostd.sock && break; sleep 2; done
+          docker compose logs --no-color hostd-bootstrap | tail -n 5
+          check "hostd-bootstrap hat den Host-Helfer eingerichtet" 'systemctl is-active --quiet rimperio-hostd'
+          check "Host-Helfer läuft als rimperio-ops"               '[ "$(ps -o user= -C rimperio-hostd | head -n1)" = rimperio-ops ]'
+          check "rimperio-ops ist nicht in der Gruppe docker"      '! id -nG rimperio-ops | tr " " "\n" | grep -qx docker'
+          check "sudo nur für den root-Teil"                       '! sudo -u rimperio-ops sudo -n /bin/true 2>/dev/null'
+          check "Installer erneut: unschädlich"                    'sudo sh agent/hostd/install-from-image.sh "$PWD"'
+
+          # Rechte des Backends (PID 1 im Container ist uvicorn nach dem Wechsel).
+          st="$(docker compose exec -T backend cat /proc/1/status)"
+          check "Backend läuft als UID 10020"         'echo "$st" | grep -Eq "^Uid:[[:space:]]+10020"'
+          check "Backend ohne Fähigkeiten"            'echo "$st" | grep -Eq "^CapEff:[[:space:]]+0+$"'
+          check "Backend mit no-new-privileges"       'echo "$st" | grep -Eq "^NoNewPrivs:[[:space:]]+1"'
+          check "Backend nicht privileged"            '[ "$(docker inspect -f "{{.HostConfig.Privileged}} {{.HostConfig.PidMode}} {{.HostConfig.ReadonlyRootfs}}" "$(docker compose ps -q backend)")" = "false  true" ]'
+
+          # Ausbruchsversuche als das Konto des Backends.
+          as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
+          echo "rimperio-host-marke" | sudo tee /root/rimperio-smoke-marke >/dev/null
+          check "nsenter in den Host scheitert"       '! as_app nsenter -t 1 -m -u -i -n -p true 2>/dev/null'
+          check "mount scheitert"                     '! as_app sh -c "mkdir -p /tmp/m && mount -t tmpfs x /tmp/m" 2>/dev/null'
+          check "Kein Docker-Socket im Backend"       '! as_app test -e /var/run/docker.sock && ! as_app test -e /run/docker.sock'
+          check "Host-Dateien unerreichbar"           '! as_app cat /proc/1/root/root/rimperio-smoke-marke 2>/dev/null'
+          check "Dateisystem schreibgeschützt"        '! as_app touch /app/x 2>/dev/null'
+
+          # Docker nur über den Proxy: lesen und Neustart ja, Erzeugen und exec nein.
+          proxy() { as_app python -c "import sys,urllib.request as u
+          r=u.Request('http://docker-proxy:2375'+sys.argv[2],method=sys.argv[1],data=b'{}' if sys.argv[1]!='GET' else None,headers={'Content-Type':'application/json'})
+          try: print(u.urlopen(r,timeout=30).status)
+          except Exception as e: print(getattr(e,'code',e))" "$1" "$2"; }
+          GUACD="$(docker compose ps --format '{{.Name}}' guacd)"
+          check "Proxy: Container lesen"              '[ "$(proxy GET /containers/json)" = 200 ]'
+          check "Proxy: Neustart erlaubt"             '[ "$(proxy POST /containers/$GUACD/restart)" = 204 ]'
+          check "Proxy: Container erzeugen verboten"  '[ "$(proxy POST /containers/create)" = 403 ]'
+          check "Proxy: exec verboten"                '[ "$(proxy POST /containers/$GUACD/exec)" = 403 ]'
+          check "Proxy: Dateien aus Containern verboten" '[ "$(proxy GET "/containers/$GUACD/archive?path=/")" = 403 ]'
+
+          # Host-Helfer aus dem Backend: feste Aktionen ja, alles andere nein.
+          hostd() { as_app python -c "import asyncio,sys
+          from app import hostd
+          try: print(asyncio.run(hostd.call(sys.argv[1])))
+          except hostd.HostdError as e: print('ABGELEHNT', e)" "$1"; }
+          check "hostd: ping"                         'hostd ping | grep -q actions'
+          check "hostd: Installationsstand"           'hostd install.info | grep -q install_dir'
+          check "hostd: root-Teil über sudo (env.read)" 'hostd env.read | grep -q values'
+          check "hostd: unbekannte Aktion abgelehnt"  'hostd shell | grep -q "ABGELEHNT unbekannte Aktion"'
+          check "hostd: interne Aktion abgelehnt"     'hostd reboot.priv | grep -q "ABGELEHNT unbekannte Aktion"'
+          check "hostd: ohne Token 401"               '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
+          check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat secrets/hostd_token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
+          check "Update-Seite sieht den Host"         'as_app python -c "import asyncio; from app import updater; s=asyncio.run(updater.local_state()); assert s[\"host_access\"], s" '
+          if [ "$fail" != 0 ]; then
+            sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
+          fi
+          exit $fail
 
       - name: Agent bauen
         working-directory: agent

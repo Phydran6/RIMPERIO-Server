@@ -255,12 +255,6 @@ Externe Datenbank:
 sudo docker compose -f docker-compose.yml -f server/deploy/external-db.yml up -d
 ```
 
-Ohne erweiterte Container-Rechte:
-
-```bash
-sudo docker compose -f docker-compose.yml -f server/deploy/hardened.yml up -d
-```
-
 Mit Zusatzdiensten:
 
 ```bash
@@ -274,11 +268,11 @@ COMPOSE_FILE=docker-compose.yml:server/deploy/optional.yml
 COMPOSE_PROFILES=portainer,n8n
 ```
 
-> **Zur gehärteten Variante:** Sie nimmt dem Backend `privileged`, `pid: host`
-> und `SYS_BOOT`. RIMPERIO läuft normal weiter — es entfallen aber der
-> Neustart-Knopf, das Update über die Oberfläche, die Konsole, die
-> Container-Verwaltung und die Zusatzdienst-Schalter. Der Systemcheck sagt das
-> ausdrücklich an.
+> **Rechte:** Seit 0.41 läuft das Backend ab Werk ohne Sonderrechte (eigenes
+> Konto, schreibgeschützt, kein Docker-Socket). Update, Neustart und
+> Zusatzdienste laufen über den Host-Helfer `rimperio-hostd`, den der Installer
+> mit einrichtet – siehe [Rechte des Servers](../security/hostd.md). Die frühere
+> Variante `server/deploy/hardened.yml` ist damit der Normalfall.
 
 ---
 

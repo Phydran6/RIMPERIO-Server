@@ -8,7 +8,9 @@ Hier liegen die Varianten, die man dazuschaltet.
 | Datei | Wofür |
 |-------|-------|
 | [`external-db.yml`](external-db.yml) | Daten auf einem eigenen Datenbankserver, RIMPERIO läuft nur als Anwendung |
-| [`hardened.yml`](hardened.yml) | Ohne erweiterte Container-Rechte |
+| [`hardened.yml`](hardened.yml) | Seit 0.41 ohne Wirkung (der Standard ist gehärtet) – bleibt für alte `COMPOSE_FILE`-Einträge |
+| [`privileged.yml`](privileged.yml) | **Nur Notfall, nur 0.41.x:** das Backend wieder mit allen Rechten wie vor 0.41 |
+| [`cluster.yml`](cluster.yml) | Zwei-Knoten-Cluster (legt `rimperio-cluster` an) |
 | [`optional.yml`](optional.yml) | Portainer, n8n, Open WebUI, Postfix — je hinter einem Profil |
 
 ## Verwendung
@@ -17,12 +19,6 @@ Externe Datenbank:
 
 ```bash
 docker compose -f docker-compose.yml -f server/deploy/external-db.yml up -d
-```
-
-Gehärtet, ohne erweiterte Container-Rechte:
-
-```bash
-docker compose -f docker-compose.yml -f server/deploy/hardened.yml up -d
 ```
 
 Mit Zusatzdiensten (hier Portainer):
@@ -57,21 +53,26 @@ psql "postgresql://user:pw@db.example.com:5432/rimperio" -f db/init.sql
 Der mitgelieferte PostgreSQL-Container bleibt dabei stehen, das Volume
 unangetastet — der Rückweg ist offen.
 
-## Gehärtet
+## Rechte (seit 0.41)
 
-Nimmt dem Backend `privileged`, `pid: host`, `seccomp=unconfined` und
-`SYS_BOOT`. RIMPERIO läuft unverändert: Logs annehmen, anzeigen, filtern,
-archivieren, Reverse Proxy, Agents.
+Der Standard-Stack ist gehärtet: das Backend läuft als eigenes Konto ohne
+Fähigkeiten, schreibgeschützt, ohne Docker-Socket. Docker erreicht es nur über
+den Socket Proxy (`docker-proxy`: lesen, start/stop/restart), den Host nur über
+den Host-Helfer `rimperio-hostd` mit festen Aktionen. Einzelheiten:
+[Rechte des Servers](../../docs/security/hostd.md).
 
-**Was dann nicht mehr geht:** Neustart-Knopf, Update über die Oberfläche,
-Terminal, Zusatzdienst-Schalter und das automatische Übernehmen der Host-DNS.
-Der Systemcheck sagt das ausdrücklich an; Updates laufen weiter über den
-Einzeiler.
+`hardened.yml` tut darum nichts mehr und bleibt nur, damit ältere
+`COMPOSE_FILE`-Einträge gültig bleiben.
 
-**Warum es die Wahl überhaupt gibt:** Die Standardrechte heben die Trennung
-zwischen Container und Server praktisch auf. Wer es schafft, im Backend Code
-auszuführen, hat den ganzen Server. Wer die Bequemlichkeit nicht braucht,
-sollte sie nicht bezahlen.
+**Notfall:** `privileged.yml` gibt dem Backend für die 0.41.x die alten Rechte
+zurück (privileged, pid: host, root, alte Konsole):
+
+```
+COMPOSE_FILE=docker-compose.yml:server/deploy/privileged.yml
+```
+
+Der Systemcheck warnt, solange es aktiv ist; das Overlay entfällt mit der
+nächsten Version.
 
 ## Zusatzdienste
 

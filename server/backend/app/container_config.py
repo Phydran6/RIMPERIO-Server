@@ -45,17 +45,17 @@ import json
 import logging
 import re
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, List, Optional, Tuple
 
 import yaml
 
-from . import containers, hostexec, stacks
+from . import containers, hostd, hostexec
 
 logger = logging.getLogger("rimperio.container_config")
 
 OVERRIDE_NAME = "docker-compose.override.yml"
 MAX_BYTES = 64 * 1024
-KEEP_BACKUPS = 20
+KEEP_BACKUPS = 20                       # haelt rimperio-hostd (override.write)
 
 # Nur fremde Dienste. Backend, Oberflaeche und Syslog werden aus dem Quellcode
 # gebaut und ueber RIMPERIO-Server -> Updates gepflegt.
@@ -220,18 +220,12 @@ def mask_secrets(value: Any, key: str = "") -> Any:
 
 
 # =============================================================================
-# Datei auf dem Host
+# Datei auf dem Host - nur ueber die gepruefte Schnittstelle des Host-Helfers
 # =============================================================================
-def _paths() -> Dict[str, str]:
-    base = hostexec.host_paths()
-    return {
-        "install_dir": base["install_dir"],
-        "file": f"{base['install_dir']}/{OVERRIDE_NAME}",
-        "candidate": f"{base['state_dir']}/compose-override.candidate.yml",
-        "backups": f"{base['state_dir']}/compose-overrides",
-    }
-
-
+# Das Backend sieht den Installationsordner nicht mehr direkt. Lesen, Pruefen
+# (dieselben Regeln wie hier plus die Sicherheitsregeln des Helfers: kein
+# privileged, kein Host-Pfad ausser unter data/ ...), Sichern und Schreiben
+# erledigt rimperio-hostd (agent/internal/hostd).
 def _service(component: str) -> str:
     if component not in EDITABLE:
         raise ConfigError(f"Die Einstellungen von '{component}' lassen sich hier nicht bearbeiten."
@@ -240,14 +234,17 @@ def _service(component: str) -> str:
 
 
 def _require_host() -> None:
-    if not hostexec.nsenter_available():
-        raise RuntimeError("Kein Zugriff auf den Host – die Compose-Dateien sind von hier aus "
-                           "nicht erreichbar (Backend ohne privileged/pid:host).")
+    if not hostexec.host_available():
+        raise RuntimeError(hostd.UNAVAILABLE)
 
 
 async def _read_file() -> Tuple[Optional[str], dict]:
     """(Rohtext oder None, gelesenes Dokument)."""
-    raw = await hostexec.read_host_file(_paths()["file"])
+    try:
+        result = await hostd.call("override.read", timeout=15.0) or {}
+    except hostd.HostdError as exc:
+        raise RuntimeError(f"{OVERRIDE_NAME} ist nicht lesbar: {exc}") from exc
+    raw = result.get("content") if result.get("exists") else None
     if raw is None:
         return None, {}
     try:
@@ -260,89 +257,29 @@ async def _read_file() -> Tuple[Optional[str], dict]:
     return raw, doc
 
 
-async def _file_args(candidate: str = "", without_override: bool = False) -> List[str]:
-    """Die -f-Liste, mit der Compose arbeitet - wahlweise mit dem Kandidaten
-    an Stelle der Anpassungsdatei (oder ganz ohne sie)."""
-    env = await stacks.read_env()
-    files = [f for f in await stacks.compose_files(env) if f != OVERRIDE_NAME]
-    if candidate:
-        files.append(candidate)
-    elif not without_override and await hostexec.read_host_file(_paths()["file"]) is not None:
-        files.append(OVERRIDE_NAME)
-    args: List[str] = []
-    for f in files:
-        args += ["-f", f]
-    return args
-
-
-async def _compose(args: List[str], timeout: float = 120.0, merge_stderr: bool = True) -> hostexec.HostResult:
-    """docker compose im Installationsordner. Fuer JSON-Ausgaben `merge_stderr=False`:
-    Compose schreibt Warnungen (z. B. bei --no-interpolate) nach stderr."""
-    install_dir = _paths()["install_dir"]
-    quoted = " ".join("'" + a.replace("'", "'\\''") + "'" for a in args)
-    tail = " 2>&1" if merge_stderr else ""
-    return await hostexec.run_host(["sh", "-c", f"cd '{install_dir}' && docker compose {quoted}{tail}"],
-                                   timeout=timeout)
-
-
-def _profile(service: str) -> List[str]:
-    return ["--profile", service] if service in containers.PROFILED else []
-
-
 async def _effective(service: str) -> Tuple[str, str]:
     """Die wirksame Einstellung des Dienstes (Grundeinstellung + Anpassung) als YAML."""
-    result = await _compose([*await _file_args(), *_profile(service), "config", "--no-interpolate",
-                             "--format", "json", service], timeout=60.0, merge_stderr=False)
-    if not result.ok:
-        return "", (result.stderr or result.stdout or result.error or "").strip()[-1500:]
     try:
-        data = json.loads(result.stdout or "{}")
+        result = await hostd.call("override.effective", timeout=60.0, service=service) or {}
+    except hostd.HostdError as exc:
+        return "", str(exc)
+    if not hostd.cmd_ok(result):
+        return "", hostd.cmd_output(result)[-1500:]
+    try:
+        data = json.loads(result.get("stdout") or "{}")
     except json.JSONDecodeError:
         return "", "Compose hat keine lesbare Antwort geliefert."
     section = ((data.get("services") or {}).get(service)) or {}
     return dump(mask_secrets(section)), ""
 
 
-async def _ensure_listed(listed: bool) -> None:
-    """Steht COMPOSE_FILE in der .env, muss die Anpassungsdatei dort auftauchen
-    (bzw. wieder verschwinden, wenn es sie nicht mehr gibt)."""
-    env = await stacks.read_env()
-    if not env.get("COMPOSE_FILE", "").strip():
-        return                                  # Compose findet die Datei von selbst
-    files = [f for f in await stacks.compose_files(env) if f != OVERRIDE_NAME]
-    if listed:
-        files.append(OVERRIDE_NAME)
-    if ":".join(files) != env.get("COMPOSE_FILE", ""):
-        if not await stacks.write_env_values({"COMPOSE_FILE": ":".join(files)}):
-            raise RuntimeError("Die .env auf dem Host konnte nicht geschrieben werden.")
-
-
-async def _write(text: Optional[str]) -> None:
-    """Schreibt die Anpassungsdatei (None = entfernen) und haelt COMPOSE_FILE passend."""
-    paths = _paths()
-    if text is None:
-        await _ensure_listed(False)
-        await hostexec.run_host(["rm", "-f", paths["file"]], timeout=15.0)
-        return
-    result = await hostexec.write_host_file(paths["file"], text, mode="0600")
-    if not result.ok:
-        raise RuntimeError(f"{OVERRIDE_NAME} konnte nicht geschrieben werden: "
-                           f"{(result.stderr or result.error or '').strip()[:500]}")
-    await _ensure_listed(True)
-
-
-async def _backup(raw: Optional[str]) -> str:
-    """Legt den bisherigen Stand ab (nur die letzten KEEP_BACKUPS bleiben)."""
-    if raw is None:
-        return ""
-    paths = _paths()
-    target = f"{paths['backups']}/{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}.yml"
-    if not (await hostexec.write_host_file(target, raw, mode="0600")).ok:
-        raise RuntimeError("Der bisherige Stand konnte nicht gesichert werden – nichts geändert.")
-    await hostexec.run_host(
-        ["sh", "-c", f"cd '{paths['backups']}' && ls -1t *.yml 2>/dev/null | tail -n +{KEEP_BACKUPS + 1} "
-                     "| xargs -r rm -f --"], timeout=15.0)
-    return target
+async def _write(text: Optional[str]) -> dict:
+    """Schreibt die Anpassungsdatei (None/leer = entfernen). Der Helfer prueft
+    erneut, sichert den alten Stand und haelt COMPOSE_FILE passend."""
+    try:
+        return await hostd.call("override.write", timeout=120.0, content=text or "") or {}
+    except hostd.HostdError as exc:
+        raise RuntimeError(f"{OVERRIDE_NAME} konnte nicht geschrieben werden: {exc}") from exc
 
 
 def _header(doc: dict) -> str:
@@ -382,7 +319,7 @@ async def check(component: str, text: str) -> Tuple[str, Optional[dict]]:
     """Prueft den neuen Abschnitt zusammen mit allen Compose-Dateien.
 
     Gibt den kompletten neuen Dateitext zurueck (leer = Datei faellt weg)
-    und den Abschnitt. Geschrieben wird nur der Kandidat unter data/.
+    und den Abschnitt. Geschrieben wird nur ein Pruefstand unter data/.
     """
     service = _service(component)
     _require_host()
@@ -390,30 +327,17 @@ async def check(component: str, text: str) -> Tuple[str, Optional[dict]]:
     _, doc = await _read_file()
     new_doc = merge_document(doc, service, section)
     new_text = _header(new_doc) if new_doc else ""
-    paths = _paths()
-    if new_text:
-        written = await hostexec.write_host_file(paths["candidate"], new_text, mode="0600")
-        if not written.ok:
-            raise RuntimeError("Prüfdatei konnte nicht angelegt werden.")
     try:
-        # Faellt die Datei ganz weg, wird der Stand ohne sie geprueft.
-        files = await _file_args(candidate=paths["candidate"] if new_text else "", without_override=not new_text)
-        result = await _compose([*files, *_profile(service), "config", "--quiet"], timeout=60.0)
-    finally:
-        if new_text:
-            await hostexec.run_host(["rm", "-f", paths["candidate"]], timeout=15.0)
-    if not result.ok:
-        detail = (result.stdout or result.stderr or result.error or "").strip()
-        detail = detail.replace(paths["candidate"], OVERRIDE_NAME)
-        raise ConfigError(f"Compose lehnt die Einstellung ab: {detail[-1500:]}")
+        await hostd.call("override.check", timeout=120.0, content=new_text)
+    except hostd.HostdError as exc:
+        raise ConfigError(str(exc)) from exc
     return new_text, section
 
 
 async def _state(service: str) -> Tuple[str, str]:
     """(Status, Gesundheit) des Containers - leer, wenn es ihn nicht gibt."""
-    result = await _compose([*await _file_args(), *_profile(service), "ps", "-a", "--format", "json", service],
-                            timeout=30.0, merge_stderr=False)
-    text = (result.stdout or "").strip()
+    ok, out = await containers.compose_run("ps", service, timeout=30.0)
+    text = out.strip() if ok else ""
     rows: List[dict] = []
     try:
         parsed = json.loads(text) if text.startswith("[") else [json.loads(x) for x in text.splitlines() if x.strip()]
@@ -441,17 +365,15 @@ async def wait_healthy(service: str, timeout: float = 90.0, settle: float = 8.0)
         await asyncio.sleep(3.0)
 
 
-async def _recreate(service: str) -> hostexec.HostResult:
-    return await _compose([*await _file_args(), *_profile(service), "up", "-d", "--no-deps", service],
-                          timeout=600.0)
+async def _recreate(service: str) -> Tuple[bool, str]:
+    return await containers.compose_run("up", service, no_deps=True, timeout=600.0)
 
 
 async def apply(component: str, previous: Optional[str]) -> dict:
     """Container mit der neuen Einstellung erzeugen; geht es schief, alter Stand zurueck."""
     service = _service(component)
-    up = await _recreate(service)
-    output = (up.stdout or up.stderr or "").strip()
-    ok, why = (True, "") if up.ok else (False, output[-1500:] or "docker compose up ist fehlgeschlagen.")
+    up_ok, output = await _recreate(service)
+    ok, why = (True, "") if up_ok else (False, output[-1500:] or "docker compose up ist fehlgeschlagen.")
     if ok:
         ok, why = await wait_healthy(service)
     if ok:
@@ -459,13 +381,13 @@ async def apply(component: str, previous: Optional[str]) -> dict:
 
     logger.warning("Neue Einstellung für %s greift nicht (%s) - nehme sie zurück", service, why)
     await _write(previous)
-    back = await _recreate(service)
-    if back.ok:
+    back_ok, back_out = await _recreate(service)
+    if back_ok:
         raise RuntimeError(f"Die neue Einstellung ließ {service} nicht sauber starten ({why}). "
                            "Der alte Stand ist zurück und läuft wieder.")
     raise RuntimeError(f"Die neue Einstellung ließ {service} nicht sauber starten ({why}), und auch "
                        "der alte Stand ließ sich nicht wieder starten: "
-                       f"{(back.stdout or back.stderr or '').strip()[-800:]}")
+                       f"{back_out[-800:]}")
 
 
 async def save(component: str, text: str) -> dict:
@@ -479,8 +401,8 @@ async def save(component: str, text: str) -> dict:
     if (raw or "") == new_text:
         return {"component": component, "service": service, "changed": False, "previous": raw,
                 "customized": bool(section), "backup": ""}
-    backup = await _backup(raw)
-    await _write(new_text or None)
+    written = await _write(new_text or None)
+    backup = str(written.get("backup") or "")
     logger.warning("Compose-Anpassung für %s gespeichert (%s)", service,
                    "Abschnitt gesetzt" if section else "Abschnitt entfernt")
     return {"component": component, "service": service, "changed": True, "previous": raw,

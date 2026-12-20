@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.41.0 — Rechte des Servers
+
+### Changed
+- **Handbuch** (`handbook/index.js`): neue Seite *Rechte des Servers* (`docs/security/hostd.md`) unter *Betrieb & Updates*.
+- Konsole, Update-Seite und Systemcheck zeigen die neuen Meldungen des Backends (Host-Helfer statt Host-Zugriff) – ohne Änderung an der Oberfläche.
+
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

@@ -3,6 +3,22 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.41.0 — Gehärteter Standard-Stack
+
+### Changed
+- **`docker-compose.yml`:** Backend ohne `privileged`/`pid: host`/`seccomp=unconfined`/`SYS_BOOT`; `read_only`, `cap_drop: ALL` (zum Start nur `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETUID`, `SETGID`, danach keine), `no-new-privileges`, tmpfs `/tmp` und `/run`; Socket des Host-Helfers, Quellen (`agent/`, `server/`, `VERSION`) nur lesend.
+- **`server/deploy/optional.yml`:** Portainer über `tcp://docker-proxy:2375` statt Docker-Socket.
+- **`server/deploy/hardened.yml`:** ohne Wirkung (Standard ist gehärtet), bleibt für alte `COMPOSE_FILE`-Einträge.
+- **`server/caddy/Caddyfile`:** Admin-Socket mit Rechten `0666`.
+- **`install.sh`:** richtet nach dem Bauen den Host-Helfer ein (`agent/hostd/install-from-image.sh`).
+- **`server/backend/scripts/rimperio-update.sh`:** richtet nach dem Bauen den Host-Helfer ein; gestartet von hostd.
+
+### Added
+- **`docker-proxy`** (Tecnativa docker-socket-proxy) mit eigenen Regeln (`server/docker-proxy/haproxy.cfg.template`) im internen Netz `docker`.
+- **`hostd-bootstrap`:** Einmal-Dienst (privileged, ohne Netz), richtet den Host-Helfer bei älteren Installationen ein; entfällt mit der übernächsten Version.
+- **`server/deploy/privileged.yml`:** Notfall-Overlay für die 0.41.x (altes Verhalten).
+- **`scripts/security-check.py`**, `scripts/check.sh security|proxy`, CI-Job `security`.
+
 ## 0.29.1 — 4 GB Arbeitsspeicher
 
 ### Changed

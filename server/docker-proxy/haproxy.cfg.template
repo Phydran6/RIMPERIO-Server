@@ -1,0 +1,62 @@
+# ==============================================================================
+# Datei:        server/docker-proxy/haproxy.cfg.template
+# Projekt:      RIMPERIO
+# Autor:        Phydran6
+# Version:      2026.12.19.10.00.00
+# Beschreibung: Regeln des Docker Socket Proxys (Image tecnativa/docker-socket-proxy,
+#               diese Datei ersetzt dessen Vorlage). Das Backend sieht Docker
+#               nur hierdurch - nie den Socket selbst.
+#
+#   Erlaubt:  lesen (GET): Container, Images, Version, Info, Ping, Protokolle,
+#             Volumes, Netzwerke, Ereignisse (Portainer)
+#             POST nur:    containers/<name>/start|stop|restart
+#   Gesperrt: alles andere - besonders containers/create, exec, build,
+#             Volumes, Netzwerke, Plugins, Swarm, und das Herauskopieren von
+#             Dateien (archive, export, attach, images/get).
+#
+#   Die Schalter des Images (CONTAINERS=1, POST=1 ...) wirken hier nicht: mit
+#   POST=1 wäre containers/create offen, und damit root auf dem Host.
+# ==============================================================================
+global
+    log stdout format raw daemon info
+    pidfile /tmp/haproxy.pid
+    maxconn 200
+
+defaults
+    mode http
+    log global
+    option httplog
+    option dontlognull
+    option http-server-close
+    timeout http-request 10s
+    timeout queue 1m
+    timeout connect 10s
+    timeout client 10m
+    timeout server 10m
+    timeout http-keep-alive 10s
+    maxconn 200
+
+backend dockerbackend
+    server dockersocket /var/run/docker.sock
+
+frontend dockerfrontend
+    bind ${BIND_CONFIG}
+
+    # Nie: Dateien aus Containern oder Images holen, sich in Container hängen.
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?/containers/[^/]+/(archive|export|attach|exec|update|rename|resize|wait|copy) }
+    http-request deny if { path,url_dec -m reg -i ^(/v[\d\.]+)?/images/[^/]+/get }
+    http-request deny if { path,url_dec -m reg -i /libpod/ }
+
+    # Schreiben: nur start, stop, restart eines vorhandenen Containers.
+    http-request allow if METH_POST { path,url_dec -m reg -i ^(/v[\d\.]+)?/containers/[a-zA-Z0-9][a-zA-Z0-9_.-]*/(start|stop|restart)$ }
+    http-request deny unless METH_GET || METH_HEAD
+
+    # Lesen.
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?/(_ping|version|info)$ }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?/containers/(json|[a-zA-Z0-9][a-zA-Z0-9_.-]*/(json|logs|stats|top))$ }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?/images/(json|[^/]+(/[^/]+)*/(json|history))$ }
+    # Für Portainer (nur lesen): Volumes, Netzwerke, Ereignisse, Platzbedarf.
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?/(volumes|networks)(/[a-zA-Z0-9_.-]+)?$ }
+    http-request allow if { path,url_dec -m reg -i ^(/v[\d\.]+)?/(events|system/df)$ }
+    http-request deny
+    default_backend dockerbackend

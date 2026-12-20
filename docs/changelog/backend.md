@@ -2,6 +2,29 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.41.0 — Ohne Rechte auf dem Host
+
+### Added
+- `app/hostd.py`: Aufrufe an `rimperio-hostd` über den Unix-Socket (`/run/rimperio-hostd/hostd.sock`, Token aus `/run/rimperio/hostd_token`, Rückfall `/run/rimperio-secrets/hostd_token`); `HostdError`, `available`, `ping`, `cmd_ok`/`cmd_output`.
+- `app/dockerapi.py`: Docker-API über den Socket Proxy (`DOCKER_HOST=tcp://docker-proxy:2375`): `ps` im Format von `docker ps`, `inspect_container`, `image_digests`, `version`, `logs`, `lifecycle` (start/stop/restart).
+- `entrypoint.sh`: Volumes (`/app/data`, `/backups`, `/caddy-certs`, Cluster-Anfragen) an UID 10020, Geheimnisse nach `/run/rimperio` (tmpfs, 0400), dann `setpriv` auf 10020 ohne Fähigkeiten, `no-new-privs`. Im Notfall-Overlay bleibt es root.
+- `scripts/rimperio-dbswitch.sh` (aus `dbswitch._script`), `scripts/rimperio-host-security.sh` (aus `selfupdate.HOST_SECURITY_SCRIPT`) – beide startet der Host-Helfer.
+
+### Changed
+- `hostexec.py`: kein `nsenter` mehr; nur noch Pfade, `host_available()`, `legacy_privileged()`, `read_source_file()` (Quellen nur lesend unter `/srv/rimperio`).
+- `containers`, `stacks`, `container_config`, `updater`, `selfupdate`, `dbswitch`, `discovery`, `diagnostics`, `mail`: Host-Zugriffe über hostd-Aktionen (`compose.run`, `env.read/set`, `secret.write`, `override.*`, `update.*`, `dbswitch.*`, `host.security`, `net.info`, `host.facts`, `install.info`, `docker.*`), Docker lesend über `dockerapi`.
+- `container_config`: Prüfen, Sichern und Schreiben der Anpassungsdatei macht hostd (`override.check`/`override.write`, inkl. Sicherheitsregeln); `COMPOSE_FILE` pflegt hostd.
+- `onboard`, `main` (`/api/agents/installer/linux.sh`): Installer aus `/srv/rimperio/agent` statt über den Host.
+- `routes/settings` Neustart: hostd `reboot` (polkit) statt SysRq/nsenter.
+- `routes/network`: Host-DNS über `net.info`; `/etc/resolv.conf` ist schreibgeschützt – manueller DNS-Modus meldet 409 mit Hinweis.
+- `shell`: Terminal nur noch mit `RIMPERIO_LEGACY_PRIVILEGED=true` (Notfall-Overlay).
+- `diagnostics.check_host_access`: Host-Helfer und Docker-Version; Warnung bei aktivem Notfall-Overlay. `check_containers` über den Proxy.
+- `caddy_admin.SOCKET_LISTEN`: `unix//caddy-admin/admin.sock|0666` (das Backend ist nicht mehr root).
+- `Dockerfile`: Konto `rimperio` (10020), `ENTRYPOINT entrypoint.sh`, Bytecode beim Bauen, ohne `busybox-static`.
+
+### Removed
+- `hostexec.run_host`, `spawn_host`, `read_host_file`, `write_host_file`, `nsenter_available`; SysRq-Neustart; `updater._install_script`.
+
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

@@ -3,13 +3,16 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.14.12.00.00
+# Version:      2026.12.20.09.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
-#   scripts/check.sh            alles: Version, Backend, Agent, Cluster, ISO, Frontend
-#   scripts/check.sh version    nur einzelne Teile (mehrere möglich:
-#   scripts/check.sh backend agent        version backend agent cluster iso frontend)
+#   scripts/check.sh            alles: Version, Backend, Agent, Sicherheit, Cluster, ISO, Frontend
+#   scripts/check.sh version    nur einzelne Teile (mehrere möglich: version backend
+#   scripts/check.sh backend agent        agent security proxy cluster iso frontend)
+#
+# security: Compose-Regeln (scripts/security-check.py), die Aktionsliste des
+# Host-Helfers und der Socket Proxy (proxy) gegen den echten Docker.
 #
 # cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
@@ -33,7 +36,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 parts=("$@")
-[ ${#parts[@]} -eq 0 ] && parts=(version backend agent cluster iso frontend)
+[ ${#parts[@]} -eq 0 ] && parts=(version backend agent security cluster iso frontend)
 
 fail=()
 step() { echo; echo "=== $1"; }
@@ -134,6 +137,67 @@ PY
     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server/iso/tests || return 1
 }
 
+check_security() {
+    command -v docker >/dev/null && docker compose version >/dev/null 2>&1 \
+        || { echo "(docker compose nicht da - übersprungen, die CI prüft es)"; return 0; }
+    python3 scripts/security-check.py || return 1
+    (cd agent && go test -count=1 ./internal/hostd) || return 1
+    check_proxy
+}
+
+# Der Socket Proxy mit den eigenen Regeln (server/docker-proxy) gegen den
+# echten Docker: lesen und start/stop/restart ja - erzeugen, exec, Dateien
+# aus Containern, Images, Bauen, Loeschen nein.
+check_proxy() {
+    command -v docker >/dev/null || { echo "(docker nicht da - übersprungen)"; return 0; }
+    local name=rimperio-proxytest port=23750 rc=0 sock=/var/run/docker.sock
+    docker rm -f "$name" "$name-target" >/dev/null 2>&1
+    docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+        --tmpfs /tmp --tmpfs /run -e DISABLE_IPV6=1 -p "127.0.0.1:$port:2375" \
+        -v "$sock:/var/run/docker.sock:ro" \
+        -v "$ROOT/server/docker-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro" \
+        tecnativa/docker-socket-proxy:latest >/dev/null || return 1
+    docker run -d --name "$name-target" alpine:3 sleep 600 >/dev/null || { docker rm -f "$name" >/dev/null; return 1; }
+    local i
+    for i in $(seq 1 30); do
+        curl -fs "http://127.0.0.1:$port/_ping" >/dev/null 2>&1 && break
+        sleep 1
+    done
+    expect() {   # <Code> <Methode> <Pfad>
+        local got
+        got="$(curl -s -o /dev/null -w '%{http_code}' -X "$2" -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$port$3")"
+        if [ "$got" = "$1" ]; then echo "ok   $2 $3 -> $got"; else echo "FEHLER $2 $3 -> $got (erwartet $1)"; rc=1; fi
+    }
+    local t="$name-target"
+    expect 200 GET /version
+    expect 200 GET /containers/json
+    expect 200 GET "/containers/$t/json"
+    expect 200 GET "/containers/$t/logs?stdout=1&tail=5"
+    expect 200 GET /images/json
+    expect 200 GET /volumes
+    expect 204 POST "/containers/$t/restart?t=1"
+    expect 403 POST /containers/create
+    expect 403 POST "/containers/$t/exec"
+    expect 403 POST "/containers/$t/attach"
+    expect 403 GET "/containers/$t/archive?path=/"
+    expect 403 PUT "/containers/$t/archive?path=/"
+    expect 403 GET "/containers/$t/export"
+    expect 403 DELETE "/containers/$t?force=1"
+    expect 403 POST "/containers/$t/update"
+    expect 403 POST /images/create
+    expect 403 GET /images/alpine:3/get
+    expect 403 POST /images/prune
+    expect 403 POST /build
+    expect 403 POST /volumes/create
+    expect 403 POST /networks/create
+    expect 403 POST /swarm/init
+    expect 403 POST /plugins/pull
+    expect 403 GET /v1.43/libpod/info
+    expect 403 POST "/v1.43/containers/$t/exec"
+    docker rm -f "$name" "$name-target" >/dev/null 2>&1
+    return $rc
+}
+
 check_frontend() {
     bash scripts/handbook.sh check || return 1
     (
@@ -145,8 +209,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|cluster|iso|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, cluster, iso, frontend)"; exit 2 ;;
+        version|backend|agent|security|proxy|cluster|iso|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, cluster, iso, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")

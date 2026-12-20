@@ -17,7 +17,7 @@ Woher die Systeme kommen
 ------------------------
 1. **Die eigenen Subnetze.** Gelesen aus den Schnittstellen des *Hosts*, nicht
    des Containers - der Container haengt in einem Docker-Netz und saehe sonst
-   nur sich selbst. Dafuer gibt es `hostexec` (nsenter in PID 1).
+   nur sich selbst. Dafuer gibt es den Host-Helfer (rimperio-hostd, net.info).
 2. **Router per SNMP.** Ein Router kennt, was hinter ihm haengt: seine
    ARP-Tabelle nennt IP und MAC jedes Nachbarn, seine Adress- und
    Routingtabelle die Subnetze. So wird subnetzuebergreifend gesucht, obwohl
@@ -73,7 +73,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import hostexec, hostnames, journal, snmp
+from . import hostd, hostexec, hostnames, journal, snmp
 from .models import Agent, DiscoveredDevice, Setting, SnmpCredential
 
 logger = logging.getLogger("rimperio.discovery")
@@ -254,6 +254,7 @@ class HostNetworks:
     interfaces: List[dict] = field(default_factory=list)   # {"iface","address","network"}
     gateways: List[str] = field(default_factory=list)
     routes: List[str] = field(default_factory=list)        # weitere, geroutete Netze
+    resolv: Dict[str, str] = field(default_factory=dict)   # Pfad -> Inhalt (resolv.conf des Hosts)
 
     @property
     def addresses(self) -> Set[str]:
@@ -291,82 +292,89 @@ async def host_networks(max_age: float = 30.0) -> HostNetworks:
     return result
 
 
-async def _read_host_networks() -> HostNetworks:
-    import json
+async def _net_info() -> Optional[dict]:
+    """Schnittstellen, Routen, resolv.conf und ARP-Tabelle des Hosts (rimperio-hostd)."""
+    if not hostexec.host_available():
+        return None
+    try:
+        return await hostd.call("net.info", timeout=20.0) or {}
+    except hostd.HostdError as exc:
+        logger.warning("Netz des Hosts nicht lesbar: %s", exc)
+        return None
 
-    result = HostNetworks(host_access=hostexec.nsenter_available())
-    if not result.host_access:
+
+async def _read_host_networks() -> HostNetworks:
+    info = await _net_info()
+    result = HostNetworks(host_access=info is not None)
+    if info is None:
         return result
 
-    addr = await hostexec.run_host(["ip", "-j", "-4", "addr", "show"], timeout=10)
-    if addr.ok:
-        try:
-            for link in json.loads(addr.stdout or "[]"):
-                name = link.get("ifname", "")
-                if _iface_ignored(name):
+    try:
+        for link in info.get("addr") or []:
+            name = link.get("ifname", "")
+            if _iface_ignored(name):
+                continue
+            for addr in link.get("addr_info", []):
+                if addr.get("family") != "inet" or addr.get("scope") != "global":
                     continue
-                for info in link.get("addr_info", []):
-                    if info.get("family") != "inet" or info.get("scope") != "global":
-                        continue
-                    prefix = int(info.get("prefixlen", 32))
-                    if prefix >= 31:
-                        continue                    # Punkt-zu-Punkt, kein Netz zum Absuchen
-                    net = ipaddress.IPv4Network(f"{info['local']}/{prefix}", strict=False)
-                    result.interfaces.append({"iface": name, "address": info["local"],
-                                              "network": str(net)})
-        except (ValueError, KeyError) as exc:
-            logger.warning("Schnittstellen des Hosts nicht lesbar: %s", exc)
+                prefix = int(addr.get("prefixlen", 32))
+                if prefix >= 31:
+                    continue                    # Punkt-zu-Punkt, kein Netz zum Absuchen
+                net = ipaddress.IPv4Network(f"{addr['local']}/{prefix}", strict=False)
+                result.interfaces.append({"iface": name, "address": addr["local"],
+                                          "network": str(net)})
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("Schnittstellen des Hosts nicht lesbar: %s", exc)
 
-    route = await hostexec.run_host(["ip", "-j", "-4", "route", "show"], timeout=10)
-    if route.ok:
-        try:
-            local = {i["network"] for i in result.interfaces}
-            for entry in json.loads(route.stdout or "[]"):
-                dev = entry.get("dev", "")
-                if _iface_ignored(dev):
-                    continue
-                dst = entry.get("dst", "")
-                gateway = entry.get("gateway")
-                if dst == "default":
-                    if gateway and gateway not in result.gateways:
-                        result.gateways.append(gateway)
-                    continue
-                if not gateway:
-                    continue
-                net = str(ipaddress.IPv4Network(dst if "/" in dst else f"{dst}/32", strict=False))
-                if net not in local and net not in result.routes and not net.endswith("/32"):
-                    result.routes.append(net)
-        except (ValueError, KeyError) as exc:
-            logger.warning("Routingtabelle des Hosts nicht lesbar: %s", exc)
+    try:
+        local = {i["network"] for i in result.interfaces}
+        for entry in info.get("route") or []:
+            dev = entry.get("dev", "")
+            if _iface_ignored(dev):
+                continue
+            dst = entry.get("dst", "")
+            gateway = entry.get("gateway")
+            if dst == "default":
+                if gateway and gateway not in result.gateways:
+                    result.gateways.append(gateway)
+                continue
+            if not gateway:
+                continue
+            net = str(ipaddress.IPv4Network(dst if "/" in dst else f"{dst}/32", strict=False))
+            if net not in local and net not in result.routes and not net.endswith("/32"):
+                result.routes.append(net)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        logger.warning("Routingtabelle des Hosts nicht lesbar: %s", exc)
 
+    resolv = info.get("resolv")
+    if isinstance(resolv, dict):
+        result.resolv = {str(k): str(v) for k, v in resolv.items()}
     return result
 
 
-def _read_arp_table() -> Dict[str, str]:
-    """ARP-Tabelle des Hosts: IP -> MAC. Nur vollstaendige Eintraege."""
+def parse_arp(text: str) -> Dict[str, str]:
+    """/proc/net/arp lesen: IP -> MAC. Nur vollstaendige Eintraege."""
     table: Dict[str, str] = {}
-    for path in ("/proc/1/net/arp", "/proc/net/arp"):
-        try:
-            with open(path, "r", encoding="ascii", errors="replace") as handle:
-                lines = handle.read().splitlines()[1:]
-        except OSError:
+    for line in (text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) < 6:
             continue
-        for line in lines:
-            parts = line.split()
-            if len(parts) < 6:
+        ip, flags, mac, dev = parts[0], parts[2], parts[3].lower(), parts[5]
+        if _iface_ignored(dev) or mac == "00:00:00:00:00:00":
+            continue
+        try:
+            if not int(flags, 16) & 0x2:           # ATF_COM: Eintrag ist aufgeloest
                 continue
-            ip, flags, mac, dev = parts[0], parts[2], parts[3].lower(), parts[5]
-            if _iface_ignored(dev) or mac == "00:00:00:00:00:00":
-                continue
-            try:
-                if not int(flags, 16) & 0x2:           # ATF_COM: Eintrag ist aufgeloest
-                    continue
-            except ValueError:
-                continue
-            table[ip] = mac
-        if table or path == "/proc/1/net/arp" and hostexec.nsenter_available():
-            break
+        except ValueError:
+            continue
+        table[ip] = mac
     return table
+
+
+async def _read_arp_table() -> Dict[str, str]:
+    """ARP-Tabelle des Hosts (frisch - nach dem Abtasten steht dort mehr)."""
+    info = await _net_info()
+    return parse_arp(str((info or {}).get("arp") or ""))
 
 
 # =============================================================================
@@ -498,7 +506,7 @@ async def lan_dns_servers(nets: HostNetworks) -> List[str]:
         # systemd-resolved: /etc/resolv.conf nennt nur den Stub 127.0.0.53,
         # die echten Server stehen in der ersten Datei.
         for path in ("/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"):
-            text = await hostexec.read_host_file(path, timeout=5)
+            text = nets.resolv.get(path)
             for server in hostnames.parse_resolv_conf(text or ""):
                 if server not in servers:
                     servers.append(server)
@@ -1116,7 +1124,7 @@ async def _discover(cfg: dict, snmp_cands: Optional[List[dict]] = None) -> Tuple
     # Die ARP-Tabelle des Hosts kennt jetzt jeden, der im eigenen Subnetz
     # geantwortet hat - auch auf Anfragen, die er ansonsten verworfen hat.
     if nets.host_access:
-        arp = _read_arp_table()
+        arp = await _read_arp_table()
         for ip, mac in arp.items():
             if ip not in targets:
                 continue

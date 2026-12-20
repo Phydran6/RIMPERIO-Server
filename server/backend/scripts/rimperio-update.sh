@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.09.10.00.00
+# Version:      2026.12.20.09.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -12,10 +12,11 @@
 #
 #   Das Skript laeuft auf dem HOST, nicht im Container: waehrend des Updates
 #   werden alle Container neu gebaut und ersetzt - inklusive des Backends, das
-#   den Lauf angestossen hat. Gestartet wird es vom Backend ueber systemd-run
-#   (siehe app/hostexec.py), das es dabei aus dem Image nach
-#   <install>/scripts/rimperio-update.sh schreibt - so passen Skript und Backend
-#   immer zusammen.
+#   den Lauf angestossen hat. Gestartet wird es seit 0.41 vom Host-Helfer
+#   rimperio-hostd (Aktion update.start) ueber systemd-run: der legt es aus
+#   der Installation nach /var/lib/rimperio-hostd/rimperio-update.sh und
+#   startet es als eigene Unit. Nach dem Bauen richtet das Skript den Helfer
+#   selbst aus dem neuen Stand ein (agent/hostd/install-from-image.sh).
 #
 #   Von Hand geht auch, direkt aus der Installation:
 #
@@ -424,10 +425,27 @@ rebuild_stack() {
             return 1
         fi
     fi
+    install_hostd
     log "Starte Container..."
     if ! compose up -d --remove-orphans >>"$LOG_FILE" 2>&1; then
         return 1
     fi
+    return 0
+}
+
+# Host-Helfer (seit 0.41) aus dem eben gebauten Image auffrischen. Laeuft
+# dieses Skript gerade selbst ueber den Helfer, stoert das nicht: es ist eine
+# eigene systemd-Unit. Ein Fehler hier bricht das Update nicht ab.
+install_hostd() {
+    local helper="$DIR/agent/hostd/install-from-image.sh" rc=0
+    [[ -f "$helper" ]] || return 0
+    log "Richte den Host-Helfer (rimperio-hostd) ein..."
+    sh "$helper" "$DIR" >>"$LOG_FILE" 2>&1 || rc=$?
+    case "$rc" in
+        0) log "Host-Helfer ist aktuell." ;;
+        3|4) log "Host-Helfer: für diese Installation nicht eingerichtet (Code $rc)." ;;
+        *) log "WARNUNG: Host-Helfer ließ sich nicht einrichten (Code $rc) - siehe $LOG_FILE." ;;
+    esac
     return 0
 }
 
