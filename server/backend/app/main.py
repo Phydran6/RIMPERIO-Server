@@ -1333,6 +1333,9 @@ async def _start_background_tasks_now():
     # Fragen, wenn eingeschaltet (app/telegram_chat.py, app/chat.py).
     from . import telegram_chat
     _spawn(telegram_chat.loop())
+    # Claude-Abo: Token-Ablauf beobachten und rechtzeitig erinnern (app/ai.py).
+    from . import ai as _ai_module
+    _spawn(_ai_module.claude_loop())
     _spawn(agent_retention_task())
     _spawn(archiving_task())
     _spawn(housekeeping_task())

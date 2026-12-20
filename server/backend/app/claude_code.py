@@ -3,7 +3,9 @@
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - KI-Weg "Claude-Abo": das offizielle Claude Code (CLI)
-#               im Backend, angemeldet mit dem eigenen Pro/Max-Abo statt API-Guthaben
+#               im Backend, angemeldet mit dem eigenen Pro/Max-Abo statt API-Guthaben;
+#               Anmelde-Assistent (claude setup-token im Pseudo-Terminal) und
+#               Nutzungslimit des Abos (rate_limit_event aus stream-json)
 # ==============================================================================
 """
 Claude ueber das eigene Abo (Pro, Max, Team) statt ueber API-Guthaben.
@@ -30,6 +32,19 @@ Was das heisst:
 * Claude Code laeuft mit eigenem, leerem HOME und leerem Arbeitsordner, damit
   keine fremden Einstellungen, Hooks oder CLAUDE.md-Dateien mitspielen, und
   ohne die Umgebung des Backends (keine Datenbank-Passwoerter, kein JWT_SECRET).
+
+**Anmelde-Assistent** (`LoginSession`): statt am eigenen Rechner ein Terminal
+zu oeffnen, startet RIMPERIO `claude setup-token` selbst - unveraendert, in
+einem Pseudo-Terminal. Den Anmeldelink, den Claude Code ausgibt, oeffnet man im
+Browser; angemeldet wird bei Anthropic (claude.ai). Den Code, den Anthropic
+danach zeigt, gibt RIMPERIO an Claude Code weiter, wie man ihn sonst ins
+Terminal einfuegen wuerde. Claude Code gibt das Token aus, RIMPERIO speichert es.
+
+**Nutzungslimit:** Claude Code meldet bei jeder Anfrage den Stand des Abo-Limits
+(`rate_limit_event`: allowed / allowed_warning / rejected, Auslastung, Zeitpunkt
+des Zuruecksetzens). Der letzte Stand liegt in `STATE`; ist das Limit erreicht,
+lehnt RIMPERIO weitere Anfragen bis zum Zuruecksetzen sofort ab (`LimitReached`)
+- genau wie die Claude-App.
 """
 
 from __future__ import annotations
@@ -41,7 +56,10 @@ import os
 import re
 import shutil
 import tempfile
-from typing import Any, Dict, List, Optional
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional
 
 logger = logging.getLogger("rimperio.claude_code")
 
@@ -69,6 +87,103 @@ MODELS: List[dict] = [
 ]
 
 _URL = re.compile(r"https?://[^\s)\]>\"'`]+")
+# Abo-Token in der Ausgabe von `claude setup-token`.
+_TOKEN = re.compile(r"sk-ant-oat\d{2}-[A-Za-z0-9_\-]{20,}")
+# Steuerzeichen des Terminals (Farben, Cursor, Hyperlinks).
+_ANSI = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][A-Za-z0-9]|\x1b[=>]")
+# „You've hit your session limit · resets 3:45pm“ (Text, falls kein Ereignis kam)
+_LIMIT_TEXT = re.compile(r"hit your (\w+) limit(?:\s*·\s*resets\s+([^\n.]+))?", re.I)
+
+
+class LimitReached(RuntimeError):
+    """Das Nutzungslimit des Abos ist erreicht - bis `resets_at` (UTC, epoch) geht nichts."""
+
+    def __init__(self, message: str, resets_at: Optional[float] = None, kind: str = ""):
+        super().__init__(message)
+        self.resets_at = resets_at
+        self.kind = kind
+
+
+# Letzter bekannter Stand des Abos - von jeder Anfrage aktualisiert, von
+# ai.py in der Datenbank gesichert (fuer Anzeige und nach einem Neustart).
+STATE: Dict[str, Any] = {"status": "", "utilization": None, "resets_at": None, "kind": "",
+                         "updated_at": None, "auth_error": ""}
+# Wird nach jeder Aenderung von STATE aufgerufen (ai.py setzt ihn).
+on_state: Optional[Callable[[Dict[str, Any]], Any]] = None
+
+
+def _epoch(value: Any) -> Optional[float]:
+    """resetsAt kommt als Zahl - Sekunden oder Millisekunden."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return v / 1000.0 if v > 1e11 else v
+
+
+def _utilization(value: Any) -> Optional[float]:
+    """Auslastung in Prozent (0-100); Claude Code liefert 0-1 oder 0-100."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(v * 100 if v <= 1.0 else v, 1)
+
+
+def reset_text(resets_at: Optional[float], tz: str = "") -> str:
+    """„um 15:45 Uhr“ bzw. „am Mo., 22.12. um 00:00 Uhr“ in der Zeitzone des Servers."""
+    if not resets_at:
+        return ""
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(tz or os.environ.get("TZ") or "Europe/Berlin")
+    except Exception:                                               # defensiv
+        zone = timezone.utc
+    when = datetime.fromtimestamp(resets_at, tz=timezone.utc).astimezone(zone)
+    now = datetime.now(tz=zone)
+    if when.date() == now.date():
+        return f"um {when:%H:%M} Uhr"
+    days = ["Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So."]
+    return f"am {days[when.weekday()]}, {when:%d.%m.} um {when:%H:%M} Uhr"
+
+
+def limit_message(resets_at: Optional[float], kind: str = "") -> str:
+    what = {"weekly": "Wochenlimit", "seven_day": "Wochenlimit", "opus": "Opus-Limit",
+            "sonnet": "Sonnet-Limit"}.get((kind or "").lower(), "Nutzungslimit")
+    when = reset_text(resets_at)
+    tail = f" Wieder verfügbar {when}." if when else " Es setzt sich nach einigen Stunden zurück."
+    return f"Dein Claude-{what} ist erreicht.{tail}"
+
+
+def blocked() -> Optional[LimitReached]:
+    """Limit erreicht und noch nicht zurueckgesetzt? Dann gar nicht erst fragen."""
+    if STATE.get("status") == "rejected":
+        reset = STATE.get("resets_at")
+        if reset and reset > time.time():
+            return LimitReached(limit_message(reset, STATE.get("kind", "")), reset, STATE.get("kind", ""))
+    return None
+
+
+def _set_state(**changes: Any) -> None:
+    STATE.update(changes)
+    STATE["updated_at"] = time.time()
+    if on_state:
+        try:
+            result = on_state(dict(STATE))
+            if asyncio.iscoroutine(result):
+                asyncio.ensure_future(result)
+        except Exception as exc:                                    # defensiv
+            logger.debug("Abo-Stand nicht gesichert: %s", exc)
+
+
+def _track(info: dict) -> None:
+    """rate_limit_event -> STATE."""
+    status = str(info.get("status") or "")
+    if not status:
+        return
+    _set_state(status=status, utilization=_utilization(info.get("utilization")),
+               resets_at=_epoch(info.get("resetsAt") if "resetsAt" in info else info.get("resets_at")),
+               kind=str(info.get("rateLimitType") or info.get("kind") or ""), auth_error="")
 
 
 def find_cli() -> Optional[str]:
@@ -150,8 +265,7 @@ def _error_text(data: dict) -> str:
         hint = (" Das Token stimmt nicht oder ist abgelaufen (es gilt ein Jahr). Auf einem Rechner mit "
                 "Claude Code „claude setup-token“ ausführen und das neue Token hier einfügen.")
     elif status == 429 or "limit" in low:
-        hint = (" Das Nutzungslimit des Claude-Abos ist erreicht – es setzt sich nach einigen Stunden "
-                "zurück. Bis dahin ein kleineres Modell (sonnet, haiku) wählen oder warten.")
+        hint = " Das Nutzungslimit des Claude-Abos ist erreicht – es setzt sich nach einigen Stunden zurück."
     elif "model" in kind or "model" in low:
         hint = " Dieses Modell gibt es im Abo nicht – „sonnet“ oder „opus“ wählen."
     return f"Claude (Abo) meldet: {text}.{hint}"
@@ -170,7 +284,11 @@ async def run(token: str, model: str, system: str, prompt: str, *, web_search: b
             "Download beim letzten Update fehl (keine Verbindung zu downloads.claude.ai), RIMPERIO erneut "
             "aktualisieren oder das Backend neu bauen (docker compose build backend).")
 
-    args = [cli, "-p", "--output-format", "json",
+    limit = blocked()
+    if limit:
+        raise limit
+
+    args = [cli, "-p", "--output-format", "stream-json", "--verbose",
             "--model", (model or "sonnet").strip(),
             "--system-prompt", system or "",
             "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence",
@@ -201,15 +319,25 @@ async def run(token: str, model: str, system: str, prompt: str, *, web_search: b
 
     raw = out.decode("utf-8", "replace").strip()
     data: Any = None
-    try:
-        data = json.loads(raw.splitlines()[-1]) if raw else None
-    except (ValueError, IndexError):
-        data = None
+    rate: Optional[dict] = None
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "rate_limit_event" and isinstance(event.get("rate_limit_info"), dict):
+            rate = event["rate_limit_info"]
+        elif event.get("type") == "result":
+            data = event
+    if rate:
+        _track(rate)
     if not isinstance(data, dict):
         detail = (err.decode("utf-8", "replace").strip() or raw or "keine Ausgabe")[-400:]
         raise RuntimeError(f"Claude Code ist fehlgeschlagen (Code {proc.returncode}): {detail}")
     if data.get("is_error") or proc.returncode not in (0, None):
-        raise RuntimeError(_error_text(data))
+        _raise_for(data, rate)
 
     answer = str(data.get("result") or "").strip()
     used = list((data.get("modelUsage") or {}).keys())
@@ -219,8 +347,60 @@ async def run(token: str, model: str, system: str, prompt: str, *, web_search: b
             url = url.rstrip(".,;:")
             if url not in [s["url"] for s in sources]:
                 sources.append({"title": "", "url": url})
+    if not rate and STATE.get("status") == "rejected":
+        _set_state(status="allowed")                 # ging wieder - Limit ist zurueckgesetzt
+    if STATE.get("auth_error"):
+        _set_state(auth_error="")
     return {"answer": answer, "model": used[0] if used else model, "usage": data.get("usage") or {},
-            "sources": sources[:20]}
+            "sources": sources[:20], "rate_limit": public_state()}
+
+
+def _raise_for(data: dict, rate: Optional[dict]) -> None:
+    """Fehler eines Laufs: Limit erreicht -> LimitReached, Anmeldung -> merken, sonst Text."""
+    text = str(data.get("result") or "")
+    match = _LIMIT_TEXT.search(text)
+    if (rate and rate.get("status") == "rejected") or match or data.get("api_error_status") == 429:
+        kind = (match.group(1) if match else "") or STATE.get("kind", "")
+        reset = STATE.get("resets_at") if rate else None
+        if not reset or reset < time.time():
+            reset = None
+        _set_state(status="rejected", kind=kind, resets_at=reset)
+        raise LimitReached(limit_message(reset, kind) + (
+            "" if reset or not (match and match.group(2)) else f" (Claude: zurückgesetzt {match.group(2).strip()})"),
+            reset, kind)
+    message = _error_text(data)
+    if data.get("api_error_status") in (401, 403) or "authenticat" in str(data.get("api_error_type") or ""):
+        _set_state(auth_error=message)
+    raise RuntimeError(message)
+
+
+def public_state() -> Dict[str, Any]:
+    """Stand des Abo-Limits fuer Oberflaeche und App."""
+    reset = STATE.get("resets_at")
+    status = STATE.get("status") or ""
+    if status == "rejected" and reset and reset <= time.time():
+        status = "allowed"                           # Zeit ist um - wieder frei
+    return {
+        "status": status or "unknown",
+        "limited": status == "rejected",
+        "warning": status == "allowed_warning",
+        "utilization": STATE.get("utilization"),
+        "resets_at": (datetime.fromtimestamp(reset, tz=timezone.utc).isoformat() if reset else None),
+        "resets_text": reset_text(reset) if reset else "",
+        "kind": STATE.get("kind") or "",
+        "message": limit_message(reset, STATE.get("kind", "")) if status == "rejected" else "",
+        "updated_at": (datetime.fromtimestamp(STATE["updated_at"], tz=timezone.utc).isoformat()
+                       if STATE.get("updated_at") else None),
+        "auth_error": STATE.get("auth_error") or "",
+    }
+
+
+def restore_state(saved: Optional[dict]) -> None:
+    """Stand aus der Datenbank (nach einem Neustart)."""
+    if isinstance(saved, dict):
+        for key in STATE:
+            if key in saved:
+                STATE[key] = saved[key]
 
 
 async def version() -> str:
@@ -237,3 +417,191 @@ async def version() -> str:
         return out.decode("utf-8", "replace").strip()
     except (OSError, asyncio.TimeoutError):
         return ""
+
+
+# =============================================================================
+# Anmelde-Assistent: `claude setup-token` im Pseudo-Terminal
+# =============================================================================
+LOGIN_TTL = 15 * 60                # so lange wartet eine angefangene Anmeldung
+_LOGINS: Dict[str, "LoginSession"] = {}
+
+
+def _clean(raw: bytes) -> str:
+    """Ausgabe des Terminals als Text: Cursor-Spruenge werden zu Leerzeichen."""
+    text = raw.decode("utf-8", "replace")
+    text = re.sub(r"\x1b\[\d*[CG]", " ", text)
+    text = _ANSI.sub("", text).replace("\r", "")
+    return re.sub(r"[ \t]+", " ", text)
+
+
+class LoginSession:
+    """Eine Anmeldung: Claude Code zeigt den Link, wartet auf den Code, gibt das Token aus."""
+
+    def __init__(self) -> None:
+        self.id = uuid.uuid4().hex
+        self.created = time.time()
+        self.url = ""
+        self.buf = b""
+        self.pid: Optional[int] = None
+        self.fd: Optional[int] = None
+        self.home = ""
+
+    # -- Terminal ---------------------------------------------------------------
+    def _spawn(self, cli: str) -> None:
+        import fcntl
+        import pty
+        import struct
+        import termios
+        self.home = tempfile.mkdtemp(prefix="rimperio-claude-login-")
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+            "HOME": self.home,
+            "LANG": "C.UTF-8",
+            "TERM": "dumb",
+            # Kein Browser auf dem Server: Claude Code zeigt dann den Link.
+            "BROWSER": "/bin/false",
+            "DISABLE_AUTOUPDATER": "1",
+            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        }
+        for key in ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+                    "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"):
+            if os.environ.get(key):
+                env[key] = os.environ[key]
+        pid, fd = pty.fork()
+        if pid == 0:                                                 # Kindprozess
+            try:
+                os.chdir(self.home)
+                os.execve(cli, [cli, "setup-token"], env)
+            finally:
+                os._exit(127)
+        # Breit genug, dass Link und Token nicht umbrechen.
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
+        self.pid, self.fd = pid, fd
+
+    def _read(self, seconds: float, until: Callable[[], bool]) -> None:
+        import select
+        end = time.time() + seconds
+        while time.time() < end and self.fd is not None:
+            ready, _, _ = select.select([self.fd], [], [], 0.3)
+            if ready:
+                try:
+                    chunk = os.read(self.fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                self.buf += chunk
+                if until():
+                    return
+            elif not self._alive():
+                break
+
+    def _alive(self) -> bool:
+        if self.pid is None:
+            return False
+        try:
+            done, _ = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:
+            return False
+        return done == 0
+
+    def _find_url(self) -> str:
+        link = re.search(rb"\x1b\]8;[^;]*;(https://[^\x07\x1b]+)", self.buf)
+        if link:
+            return link.group(1).decode("utf-8", "replace")
+        plain = re.search(r"https://claude\.(?:ai|com)/\S+", _clean(self.buf))
+        return plain.group(0) if plain else ""
+
+    def close(self) -> None:
+        if self.pid:
+            try:
+                os.kill(self.pid, 9)
+                os.waitpid(self.pid, 0)
+            except (OSError, ChildProcessError):
+                pass
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+        self.pid = self.fd = None
+        if self.home:
+            shutil.rmtree(self.home, ignore_errors=True)
+            self.home = ""
+
+    # -- Ablauf -----------------------------------------------------------------
+    def start_blocking(self, cli: str) -> str:
+        self._spawn(cli)
+        self._read(45, lambda: bool(self._find_url()) and b"Paste" in self.buf)
+        self.url = self._find_url()
+        if not self.url:
+            tail = _clean(self.buf).strip()[-300:]
+            self.close()
+            raise RuntimeError("Claude Code hat keinen Anmeldelink ausgegeben"
+                               + (f": {tail}" if tail else " – keine Verbindung zu claude.ai?"))
+        return self.url
+
+    def finish_blocking(self, code: str) -> str:
+        if self.fd is None:
+            raise RuntimeError("Diese Anmeldung ist abgelaufen – bitte neu starten.")
+        start = len(self.buf)
+        os.write(self.fd, code.strip().encode("utf-8") + b"\r")
+        def done() -> bool:
+            text = _clean(self.buf[start:])
+            return bool(_TOKEN.search(text)) or "OAuth error" in text or "Press Enter to retry" in text
+        self._read(90, done)
+        # Das Token kann in mehreren Stuecken kommen - kurz nachlesen.
+        self._read(1.5, lambda: False)
+        text = _clean(self.buf[start:])
+        token = _TOKEN.search(text)
+        self.close()
+        if token:
+            return token.group(0)
+        if "OAuth error" in text or "retry" in text:
+            raise ValueError("Der Code wurde nicht angenommen. Er muss vollständig kopiert und innerhalb weniger "
+                             "Minuten eingefügt werden – Anmeldung bitte neu starten.")
+        raise RuntimeError("Claude Code hat kein Token ausgegeben: " + (text.strip()[-300:] or "keine Ausgabe"))
+
+
+def _sweep_logins() -> None:
+    for key, session in list(_LOGINS.items()):
+        if time.time() - session.created > LOGIN_TTL:
+            session.close()
+            _LOGINS.pop(key, None)
+
+
+async def login_start() -> dict:
+    """Startet `claude setup-token` und liefert den Anmeldelink."""
+    _sweep_logins()
+    cli = find_cli()
+    if not cli:
+        raise RuntimeError("Claude Code ist im Backend nicht installiert – RIMPERIO aktualisieren.")
+    # Nur eine Anmeldung zur Zeit; eine alte wird beendet.
+    for key, old in list(_LOGINS.items()):
+        old.close()
+        _LOGINS.pop(key, None)
+    session = LoginSession()
+    url = await asyncio.to_thread(session.start_blocking, cli)
+    _LOGINS[session.id] = session
+    return {"login_id": session.id, "url": url, "expires_in": LOGIN_TTL}
+
+
+async def login_finish(login_id: str, code: str) -> str:
+    """Gibt den Code an Claude Code weiter und liefert das Token."""
+    _sweep_logins()
+    session = _LOGINS.pop(login_id or "", None)
+    if not session:
+        raise ValueError("Diese Anmeldung ist abgelaufen oder unbekannt – bitte neu starten.")
+    if not (code or "").strip():
+        session.close()
+        raise ValueError("Bitte den Code von der Claude-Seite einfügen.")
+    try:
+        return await asyncio.to_thread(session.finish_blocking, code)
+    finally:
+        session.close()
+
+
+def login_cancel(login_id: str) -> None:
+    session = _LOGINS.pop(login_id or "", None)
+    if session:
+        session.close()

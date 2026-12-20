@@ -132,6 +132,9 @@ CAPABILITIES = [
                          # POST /api/backups/jobs/{id}/merge {job_ids} fuehrt Auftraege eines Systems zusammen
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
+    "ai-claude-login",   # ab 0.49.0: Claude-Abo per Assistent: POST /api/ai/claude-login/start|finish|cancel,
+                         # GET /api/ai/claude - Token-Ablauf und Nutzungslimit; Chat/Analyse: 429 bei
+                         # erreichtem Limit, "limit" in /api/app/chat/status und in Chat-Auftraegen
 ]
 
 # Nur diese Spalten holen. `raw_message` bleibt draussen, bis jemand eine

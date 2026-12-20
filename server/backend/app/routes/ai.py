@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import ai
+from .. import ai, claude_code
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Log
@@ -47,6 +47,14 @@ class ConfigRequest(BaseModel):
     verify_tls: Optional[bool] = None
     prompts: Optional[Dict[str, str]] = None
     prompt_templates: Optional[Dict[str, str]] = None
+
+
+class ClaudeLoginFinish(BaseModel):
+    login_id: str = Field(min_length=8, max_length=64)
+    code: str = Field(min_length=4, max_length=4000,
+                      description="Der Code, den claude.ai nach der Anmeldung zeigt")
+    model: Optional[str] = Field(default=None, max_length=100,
+                                 description="Modell gleich mitspeichern (leer = bisheriges bzw. sonnet)")
 
 
 class ModelsRequest(BaseModel):
@@ -147,6 +155,61 @@ async def test(db: AsyncSession = Depends(get_db), _=Depends(get_current_admin))
     return await ai.test_connection(await ai.load_config(db))
 
 
+# =============================================================================
+# Claude-Abo: Anmelde-Assistent und Stand (Token, Nutzungslimit)
+# =============================================================================
+@router.get("/claude")
+async def claude_info(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    """Token-Ablauf und Nutzungslimit des Claude-Abos (auch fuer Nicht-Admins: Limit-Anzeige)."""
+    config = await ai.load_config(db)
+    await ai.sync_claude_state(db)
+    return {"active": config.get("provider") == "claude_code", **ai.claude_status(config)}
+
+
+@router.post("/claude-login/start")
+async def claude_login_start(_=Depends(get_current_admin)):
+    """Startet `claude setup-token` und liefert den Anmeldelink fuer claude.ai."""
+    try:
+        return await claude_code.login_start()
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/claude-login/finish")
+async def claude_login_finish(data: ClaudeLoginFinish, db: AsyncSession = Depends(get_db),
+                              admin=Depends(get_current_admin)):
+    """Gibt den Code an Claude Code weiter, speichert das Token und testet."""
+    try:
+        token = await claude_code.login_finish(data.login_id, data.code)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    current = await ai.load_config(db)
+    known = {m["id"] for m in claude_code.MODELS}
+    model = (data.model or "").strip() or (
+        current.get("model") if current.get("provider") == "claude_code" and current.get("model") in known
+        else ai.PROVIDERS["claude_code"]["default_model"])
+    try:
+        config = await ai.save_config(db, {"provider": "claude_code", "api_key": token, "model": model})
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    claude_code.restore_state({"auth_error": ""})
+    logger.warning("Claude-Abo per Assistent angemeldet von %s", admin.username)
+    test = await ai.test_connection(await ai.load_config(db))
+    return {"config": ai.public_config(await ai.load_config(db)) if test.get("ok") else config,
+            "providers": ai.catalog(), "test": test}
+
+
+@router.post("/claude-login/cancel")
+async def claude_login_cancel(data: Dict[str, str], _=Depends(get_current_admin)):
+    """Bricht eine angefangene Anmeldung ab."""
+    claude_code.login_cancel(str(data.get("login_id") or ""))
+    return {"ok": True}
+
+
 @router.post("/models")
 async def models_for(data: ModelsRequest, db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
     """Modellliste fuer die Angaben im Formular (auch ungespeichert) - fuer alle Anbieter."""
@@ -194,6 +257,8 @@ async def status(db: AsyncSession = Depends(get_db), user=Depends(get_current_us
         "provider": config["provider"] if available else "off",
         "provider_label": ai.PROVIDERS.get(config["provider"], {}).get("label", ""),
         "max_logs": config.get("max_logs", ai.DEFAULT_LOGS),
+        # Claude-Abo: Nutzungslimit, damit App und Oberflaeche es vor dem Fragen zeigen.
+        "limit": claude_code.public_state() if config["provider"] == "claude_code" else None,
     }
 
 
@@ -224,6 +289,8 @@ async def analyze(data: AskRequest, db: AsyncSession = Depends(get_db),
         result = await ai.ask(config, logs, data.question)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except claude_code.LimitReached as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except RuntimeError as exc:
         # Der Anbieter hat geantwortet, aber ablehnend - 502 sagt: der Fehler
         # liegt nicht bei dieser Anfrage, sondern hinter dem Server.

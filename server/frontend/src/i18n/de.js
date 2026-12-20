@@ -113,6 +113,7 @@ export default {
     scripts: 'Skripte',
     webhooks: 'Webhooks',
     ai: 'KI-Anbieter',
+    aiChat: 'KI-Chat',
     users: 'Benutzer',
     tenants: 'Mandanten',
     sso: 'Microsoft 365 / Entra ID (SSO)',

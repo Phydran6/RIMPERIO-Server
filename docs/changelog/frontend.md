@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.49.0 — Claude-Abo-Assistent, KI-Chat
+
+### Added
+- **KI-Chat** (`views/AiChat.vue`, `/chat`, oben im Menü): Analyse-Chat im Browser über `/api/app/chat/jobs`, mit Zeitraum, Vorschlägen, Belegen und Nutzungslimit.
+- `components/ClaudeAboCard.vue`: Anmelde-Assistent („Mit Claude-Konto anmelden“ → Anmeldeseite → Code einfügen), Token gültig bis / noch N Tage, Hinweis bei abgelehntem Token.
+- `components/ClaudeLimitBanner.vue`: Limit erreicht (mit Zeitpunkt), Warnung, Auslastungsbalken.
+
+### Changed
+- **KI-Anbieter** (`AiSettings.vue`): beim Claude-Abo der Assistent statt des Token-Felds; das Feld bleibt unter „Token lieber von Hand einfügen“.
 ## 0.48.0 — Backup: ein Auftrag je System
 
 ### Changed

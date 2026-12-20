@@ -1,8 +1,10 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
+     Version:     2026.12.20.12.00.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Automatisierung -> KI-Auswertung: Weg waehlen, testen, fragen.
+     Beschreibung: RIMPERIO - Automatisierung -> KI-Auswertung: Weg waehlen, testen, fragen;
+                   Claude-Abo per Anmelde-Assistent (ClaudeAboCard) mit Token-Ablauf und Limit.
      ============================================================================== -->
 
 <template>
@@ -52,10 +54,21 @@
           ausgewählten Zeilen dorthin.
         </p>
 
+        <!-- Claude-Abo: Anmeldung per Assistent, Token-Ablauf und Nutzungslimit. -->
+        <ClaudeAboCard v-if="config.provider === 'claude_code'" :key="'claude-' + claudeKey"
+                       :initial="config.claude || null" :has-token="!!config.api_key_set" @saved="claudeSaved" />
+
         <!-- Nur zeigen, was der gewählte Weg braucht. -->
-        <div v-if="current?.needs_key || current?.key_optional" class="space-y-1">
-          <!-- Claude-Abo: kein API-Schluessel, sondern das Token aus "claude setup-token". -->
-          <label class="label">{{ config.provider === 'claude_code' ? 'Abo-Token (claude setup-token)' : t('ai.apiKey') }} <span v-if="current?.key_optional" class="hint">({{ t('common.optional') }})</span></label>
+        <details v-if="config.provider === 'claude_code'" class="manual-token">
+          <summary class="hint">Token lieber von Hand einfügen (aus „claude setup-token“)</summary>
+          <div class="space-y-1 mt-2">
+            <input v-model="apiKey" type="password" class="input" autocomplete="off"
+                   :placeholder="config.api_key_set ? t('ai.apiKeyKeep') : 'sk-ant-oat01-…'">
+            <p class="hint">{{ current?.key_hint || '' }}</p>
+          </div>
+        </details>
+        <div v-else-if="current?.needs_key || current?.key_optional" class="space-y-1">
+          <label class="label">{{ t('ai.apiKey') }} <span v-if="current?.key_optional" class="hint">({{ t('common.optional') }})</span></label>
           <input
             v-model="apiKey"
             type="password"
@@ -233,6 +246,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
+import ClaudeAboCard from '../components/ClaudeAboCard.vue'
 
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -249,6 +263,14 @@ const areas = ref([])
 const templates = ref({})
 const prompts = ref({})
 const manualModel = ref(false)
+const claudeKey = ref(0)
+
+// Assistent fertig: Server hat Weg, Token und Modell schon gespeichert.
+function claudeSaved(data) {
+  if (data?.config) config.value = { ...config.value, ...data.config }
+  if (data?.test) testResult.value = data.test
+  apiKey.value = ''
+}
 watch(() => config.value.provider, (now, before) => { if (before && now !== before) { models.value = []; modelNote.value = ''; manualModel.value = false } })
 const isN8n = computed(() => ['n8n_external', 'n8n_local'].includes(config.value.provider))
 
@@ -306,6 +328,7 @@ async function save() {
     const data = await auth.api('/api/ai/config', { method: 'PUT', body })
     config.value = data.config
     apiKey.value = ''
+    claudeKey.value++
     message.value = t('common.success')
   } catch (err) {
     error.value = err.message
@@ -391,6 +414,10 @@ onMounted(load)
 </script>
 
 <style scoped>
+.manual-token summary {
+  cursor: pointer;
+}
+
 .provider-grid {
   display: grid;
   gap: 0.5rem;

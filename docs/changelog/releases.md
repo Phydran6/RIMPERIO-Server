@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.49.0 (2026-12-20) – Claude-Abo per Assistent, Token-Ablauf, Nutzungslimit, KI-Chat im Browser
+
+- **Claude-Abo ohne Kommandozeile:** „Mit Claude-Konto anmelden“ in den KI-Einstellungen (Browser und App):
+  Anmeldeseite öffnen, bei Claude anmelden, Code einfügen – fertig. RIMPERIO startet dafür das unveränderte
+  `claude setup-token` im Backend; angemeldet wird bei Anthropic.
+- **Token-Ablauf:** Anzeige „gültig bis …, noch N Tage“; Erinnerung 30, 7 und 1 Tag vorher und beim Ablauf.
+  Erneuern ist derselbe Assistent (eine Minute).
+- **Nutzungslimit wie in der Claude-App:** Auslastung des Abos, Warnung kurz vor dem Limit; ist es erreicht,
+  zeigen Chat, Log-Auswertung und App „Limit erreicht – wieder verfügbar um …“ und fragen bis dahin nicht.
+- **KI-Chat im Browser:** der Analyse-Chat aus App und Telegram jetzt auch in der Weboberfläche (*KI-Chat*
+  oben im Menü), mit Belegen.
 ## v0.48.0 (2026-12-20) – Backup: ein Auftrag je System, mehrere Orte
 
 Statt „je Ort ein Auftrag“ (FRITZ!Box → NAS, FRITZ!Box → HiDrive …) hat jetzt **jedes System einen Auftrag mit
