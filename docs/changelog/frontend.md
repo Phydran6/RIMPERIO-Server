@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.45.0 — Aufbewahrung von Sicherungen
+
+### Added
+- `components/RetentionEditor.vue`: Vorlagen (Smart, Sparsam, Langes Archiv, Einfach, Eigene), Einzelwerte, Höchstalter, Speichergrenze, freier Platz (nur am Server), Kurzfassung mit Obergrenze und Vorschau „bleiben / würden gelöscht (welche?)“.
+- `Backup.vue`: Karte *Aufbewahrung* mit *Speichern* bzw. *Speichern und aufräumen*; *Alte aufräumen* meldet die Anzahl.
+
+### Changed
+- `BackupJobs.vue`: Aufbewahrung über den Editor statt zwei Zahlenfeldern, Vorschau beim Ändern, nach dem Speichern auf Wunsch gleich aufräumen; die Liste zeigt die Kurzfassung (`retention_summary`). Neue Aufträge starten mit *Smart*.
+
 ## 0.44.0 — Einstellungen der Zusatzdienste
 
 ### Added

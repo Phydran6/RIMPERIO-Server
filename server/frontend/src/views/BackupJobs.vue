@@ -5,7 +5,8 @@
      Beschreibung: RIMPERIO - Backup -> Auftraege: WAS gesichert wird, WANN und WOHIN.
                    RIMPERIO selbst, Ordner auf Rechnern (auch Raspberry Pi),
                    NAS-Konfiguration, Hyper Backup, Proxmox-VMs (auch weiter an einen Ort,
-                   z. B. STRATO HiDrive), FRITZ!Box-Konfiguration.
+                   z. B. STRATO HiDrive), FRITZ!Box-Konfiguration. Aufbewahrung mit
+                   Generationen, Höchstalter und Speichergrenze (RetentionEditor).
      ============================================================================== -->
 <template>
   <div class="page">
@@ -56,7 +57,7 @@
               <td>{{ j.target ? j.target.name : (j.kind === 'nas_task' ? 'Ziel der Hyper-Backup-Aufgabe' : j.kind === 'pve' ? 'Proxmox-Speicher' : '–') }}
                 <div v-if="j.kind === 'pve' && j.target" class="rmm-muted">über Proxmox{{ j.source?.keep_on_pve ? ', Kopie bleibt dort' : '' }}</div></td>
               <td>{{ fmtSchedule(j.schedule) }}<div class="rmm-muted">nächster: {{ j.next_run_at ? fmtTime(j.next_run_at) : '–' }}</div>
-                <div v-if="!ownStorage(j)" class="rmm-muted">behalten: {{ j.keep_last ? j.keep_last : '' }}{{ j.keep_days ? `${j.keep_last ? ', mind. ' : ''}${j.keep_days} Tage` : '' }}</div></td>
+                <div v-if="!ownStorage(j)" class="rmm-muted" :title="'Aufbewahrung: ' + (j.retention_summary || '')">behalten: {{ j.retention_summary || j.keep_last }}</div></td>
               <td>
                 <template v-if="j.last_run">
                   <span class="badge" :class="RUN[j.last_run.status]?.[0]">{{ RUN[j.last_run.status]?.[1] || j.last_run.status }}</span>
@@ -199,8 +200,7 @@
           <div v-if="form.schedule.type === 'weekly'" class="is-wide bj-days">
             <label v-for="(dn, i) in DAYS" :key="i" class="pol-check"><input v-model="form.schedule.days" type="checkbox" :value="i" /> {{ dn }}</label>
           </div>
-          <label v-if="!ownStorage(form)">Behalten (letzte n, 0 = nur nach Tagen)<input v-model.number="form.keep_last" type="number" min="0" class="input" /></label>
-          <label v-if="!ownStorage(form)">… aber mindestens (Tage)<input v-model.number="form.keep_days" type="number" min="0" class="input" /></label>
+          <RetentionEditor v-if="!ownStorage(form)" v-model="form.ret" :preview="retPreview" @change="schedulePreview" />
           <label>Melden, wenn älter als (Stunden, 0 = aus Zeitplan)<input v-model.number="form.max_age_hours" type="number" min="0" class="input" /></label>
           <label class="pol-check"><input v-model="form.enabled" type="checkbox" /> aktiv</label>
           <label class="is-wide">Notiz<input v-model="form.note" class="input" /></label>
@@ -220,6 +220,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import RetentionEditor from '../components/RetentionEditor.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
 
 const auth = useAuthStore()
@@ -334,13 +335,34 @@ function blank(kind = 'rimperio') {
   return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null, keep_on_pve: false, insecure: false },
     target_id: usableTargets.value[0]?.id ?? null, target_ids: [], encrypt: true, own_key: false,
     schedule: { type: 'daily', time: '02:30', days: [6], every_hours: 6, tz: 'Europe/Berlin' },
-    keep_last: 14, keep_days: 0, max_age_hours: 0, enabled: true, note: '' }
+    keep_last: 3, keep_days: 0, max_age_hours: 0, enabled: true, note: '',
+    // Aufbewahrung neuer Auftraege: Smart (7 Tage, 4 Wochen, 12 Monate je eine)
+    ret: { ...SMART_RET } }
+}
+const SMART_RET = { keep_last: 3, keep_days: 0, daily: 7, weekly: 4, monthly: 12, yearly: 0, max_days: 0, max_gb: 0 }
+const RET_EXTRA = ['daily', 'weekly', 'monthly', 'yearly', 'max_days', 'max_gb']
+const retPreview = ref(null)
+let previewTimer = null
+function schedulePreview() {
+  clearTimeout(previewTimer)
+  const f = form.value
+  if (!f?.id) { retPreview.value = null; return }
+  previewTimer = setTimeout(async () => {
+    const r = f.ret || {}
+    try {
+      retPreview.value = await auth.api(`/api/backups/jobs/${f.id}/retention/preview`, { method: 'POST', body: {
+        keep_last: Math.max(0, Number(r.keep_last) || 0), keep_days: Math.max(0, Number(r.keep_days) || 0),
+        retention: Object.fromEntries(RET_EXTRA.map(k => [k, Math.max(0, Number(r[k]) || 0)])) } })
+    } catch { retPreview.value = null }
+  }, 400)
 }
 async function openForm(j, preset) {
   formError.value = ''
+  retPreview.value = null
   await loadRefs()
   if (j) {
     form.value = { ...blank(j.kind), ...JSON.parse(JSON.stringify(j)), own_key: !!j.key_secret_id }
+    form.value.ret = { ...SMART_RET, ...(j.retention || {}), keep_last: j.keep_last ?? 0, keep_days: j.keep_days ?? 0 }
     form.value.source = { ...blank(j.kind).source, ...j.source }
     form.value.schedule = { ...blank().schedule, ...j.schedule }
   } else {
@@ -357,6 +379,7 @@ async function openForm(j, preset) {
   pathsText.value = (form.value.source.paths || []).join('\n')
   excludesText.value = (form.value.source.excludes || []).join('\n')
   guestKey.value = form.value.source.vmid ? `${form.value.source.node}|${form.value.source.vmid}|${form.value.source.guest_type || 'qemu'}` : ''
+  schedulePreview()
   await loadTasks()
 }
 // Gleiche Quelle wie die Formular-Quelle (fuer „schon vorhanden“ und den Vorschlag)
@@ -387,6 +410,7 @@ async function save() {
   const f = form.value
   const body = { ...f, name: (f.name || '').trim() || suggestName.value, source: { ...f.source } }
   delete body.id; delete body.target; delete body.last_run; delete body.running
+  delete body.ret; delete body.retention_summary; delete body.retention_managed; delete body.retention
   if (!f.id && f.kind !== 'nas_task') {
     body.target_ids = (f.target_ids || []).filter(id => usableTargets.value.some(t => t.id === id))
     body.target_id = body.target_ids[0] ?? null
@@ -408,15 +432,27 @@ async function save() {
     return
   }
   if (!own) {
-    body.keep_last = Math.max(0, Number(body.keep_last) || 0)
-    body.keep_days = Math.max(0, Number(body.keep_days) || 0)
-    if (!body.keep_last && !body.keep_days) { formError.value = 'Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.'; return }
+    const r = f.ret || {}
+    body.keep_last = Math.max(0, Number(r.keep_last) || 0)
+    body.keep_days = Math.max(0, Number(r.keep_days) || 0)
+    body.retention = Object.fromEntries(RET_EXTRA.map(k => [k, Math.max(0, Number(r[k]) || 0)]))
+    if (!body.keep_last && !body.keep_days && !['daily', 'weekly', 'monthly', 'yearly'].some(k => body.retention[k])) {
+      formError.value = 'Bitte angeben, wie viele Sicherungen behalten werden (letzte n, Tage oder je Tag/Woche/Monat).'; return
+    }
   }
+  const pending = f.id && !own && retPreview.value?.delete_count ? retPreview.value : null
   busy.value = true
   try {
     const res = await auth.api(f.id ? `/api/backups/jobs/${f.id}` : '/api/backups/jobs', { method: f.id ? 'PUT' : 'POST', body })
     form.value = null
     notice.value = Array.isArray(res) ? `${res.length} Aufträge angelegt – je Ort einer: ${res.map(r => r.name).join(', ')}.` : 'Gespeichert.'
+    if (pending && confirm(`Nach der neuen Aufbewahrung sind ${pending.delete_count} ältere Sicherung(en) überzählig.\n\n`
+        + 'OK = jetzt am Ort löschen, Abbrechen = beim nächsten Lauf bzw. beim nächtlichen Aufräumen')) {
+      try {
+        const out = await auth.api(`/api/backups/jobs/${f.id}/retention/apply`, { method: 'POST' })
+        notice.value = `Gespeichert – ${out.removed} alte Sicherung(en) gelöscht.`
+      } catch (e) { error.value = e.message }
+    }
     await load()
   } catch (e) { formError.value = e.message } finally { busy.value = false }
 }
@@ -436,7 +472,7 @@ onMounted(async () => {
   await load()
   if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz })
 })
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(timer) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(timer); clearTimeout(previewTimer) })
 </script>
 
 <style scoped>

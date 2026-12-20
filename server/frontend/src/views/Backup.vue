@@ -2,7 +2,8 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - RIMPERIO-Server -> Sicherung: anlegen, herunterladen, zurueckspielen.
+     Beschreibung: RIMPERIO - RIMPERIO-Server -> Sicherung: anlegen, herunterladen, zurueckspielen,
+                   Aufbewahrung einstellen (Generationen, Hoechstalter, Speichergrenze, freier Platz).
      ============================================================================== -->
 
 <template>
@@ -85,6 +86,22 @@
       <div class="card-body">
         <p class="hint mb-2">{{ t('backup.uploadHint') }}</p>
         <input type="file" accept=".zip" class="input" :disabled="uploading" @change="upload">
+      </div>
+    </section>
+
+    <!-- ===================================================== Aufbewahrung -->
+    <section v-if="retention" class="card">
+      <div class="card-header">
+        <h2 class="card-title">{{ t('backup.retentionTitle') }}</h2>
+      </div>
+      <div class="card-body rmm-form">
+        <p class="hint is-wide">{{ t('backup.retentionHint') }}</p>
+        <RetentionEditor v-model="retention" local :preview="retPreview" @change="previewRetention" />
+        <div class="is-wide rmm-actions">
+          <button class="btn btn-primary btn-sm" :disabled="savingRetention" @click="saveRetention(false)">{{ t('backup.retentionSave') }}</button>
+          <button v-if="retPreview?.delete_count" class="btn btn-secondary btn-sm" :disabled="savingRetention"
+                  @click="saveRetention(true)">{{ t('backup.retentionSaveApply') }}</button>
+        </div>
       </div>
     </section>
 
@@ -242,6 +259,7 @@ import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
+import RetentionEditor from '../components/RetentionEditor.vue'
 
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -252,6 +270,10 @@ const uploading = ref(false)
 const restoring = ref(false)
 const error = ref('')
 const message = ref('')
+const retention = ref(null)
+const retPreview = ref(null)
+const savingRetention = ref(false)
+let retTimer = null
 
 const scopes = ref([])
 const backups = ref([])
@@ -356,6 +378,10 @@ async function load() {
     if (!form.value.scopes.length) {
       form.value.scopes = data.scopes.filter(s => s.default).map(s => s.id)
     }
+    if (!retention.value) {
+      const ret = await auth.api('/api/backup/retention').catch(() => null)
+      if (ret) { retention.value = ret.policy; retPreview.value = ret.plan }
+    }
   } catch (err) {
     error.value = err.message
   } finally {
@@ -416,10 +442,46 @@ async function remove(item) {
   }
 }
 
+function previewRetention() {
+  clearTimeout(retTimer)
+  retTimer = setTimeout(async () => {
+    try {
+      retPreview.value = await auth.api('/api/backup/retention/preview', { method: 'POST', body: cleanRetention() })
+    } catch { retPreview.value = null }
+  }, 400)
+}
+
+function cleanRetention() {
+  const r = retention.value || {}
+  const out = {}
+  for (const k of ['keep_last', 'keep_days', 'daily', 'weekly', 'monthly', 'yearly', 'max_days', 'max_gb', 'min_free_pct']) {
+    out[k] = Math.max(0, Number(r[k]) || 0)
+  }
+  return out
+}
+
+async function saveRetention(apply) {
+  savingRetention.value = true
+  error.value = ''
+  try {
+    const result = await auth.api(`/api/backup/retention?apply=${apply ? 'true' : 'false'}`, { method: 'PUT', body: cleanRetention() })
+    retention.value = result.policy
+    retPreview.value = result.plan
+    message.value = apply ? t('backup.pruned', { n: result.removed }) : t('backup.retentionSaved')
+    if (apply) await load()
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    savingRetention.value = false
+  }
+}
+
 async function prune() {
   try {
     const result = await auth.api('/api/backup/prune', { method: 'POST' })
-    message.value = `${result.removed}`
+    message.value = t('backup.pruned', { n: result.removed })
+    retPreview.value = null
+    previewRetention()
     await load()
   } catch (err) {
     error.value = err.message

@@ -121,6 +121,10 @@ CAPABILITIES = [
                          # weiter an HiDrive, S3, NAS …; source.keep_on_pve, source.insecure, encrypt, keep_last
     "system-access-pve", # ab 0.37.0: /api/vault/systems/pve/{id} (+ /suggest) - Proxmox-Login liegt im Tresor
                          # (Vaultwarden live), aendern oder Eintrag zuordnen; Benutzer mit "!" = API-Token
+    "backup-retention",  # ab 0.45.0: Backup-Auftraege mit "retention" (daily, weekly, monthly, yearly,
+                         # max_days, max_gb) und "retention_summary"; GET /api/backups/retention/presets,
+                         # POST /api/backups/jobs/{id}/retention/preview|apply; Server-Sicherungen:
+                         # GET/PUT /api/backup/retention. Ohne "retention" beim Aendern bleibt sie, wie sie ist.
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
 ]

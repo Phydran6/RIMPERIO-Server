@@ -11,6 +11,25 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.45.0 (2026-12-20) – Smarte Aufbewahrung: alte Sicherungen gehen von selbst
+
+- **Generationen statt „die letzten n“:** Backup-Aufträge behalten aus jüngster Zeit jede Sicherung, weiter
+  zurück nur noch eine je Tag, Woche, Monat oder Jahr (Großvater-Vater-Sohn). Die Vorlage *Smart* (Vorgabe für
+  neue Aufträge) hält eine Woche täglich, einen Monat wöchentlich und ein Jahr monatlich – rund 23 Sicherungen
+  für ein ganzes Jahr statt 365. Dazu die Vorlagen *Sparsam*, *Langes Archiv* und *Einfach: die letzten 14*,
+  oder alles einzeln einstellen.
+- **Harte Grenzen:** *Höchstalter* (älter als n Tage geht weg) und *Speichergrenze* (zusammen höchstens n GB,
+  die ältesten gehen zuerst) – je Auftrag. **Die neueste Sicherung wird nie gelöscht**, auch wenn ein Auftrag
+  lange nicht mehr lief.
+- **Vorschau:** Beim Ändern zeigt der Auftrag sofort, wie viele Sicherungen bleiben und welche (mit Grund)
+  gelöscht würden; nach dem Speichern auf Wunsch gleich aufräumen.
+- **Täglich aufräumen:** Die Aufbewahrung läuft nicht mehr nur nach einem erfolgreichen Lauf, sondern zusätzlich
+  einmal am Tag für alle Aufträge und die Sicherungen von RIMPERIO selbst.
+- **Sicherungen am Server einstellbar:** Unter *RIMPERIO-Server → Sicherung → Aufbewahrung* statt nur über
+  `RIMPERIO_KEEP_BACKUPS` in der `.env`. Vorgabe: die letzten n (Wert aus der `.env`), dazu 7 Tage, 4 Wochen,
+  6 Monate je eine – und wird der Platz knapp (unter 10 % frei), gehen die ältesten.
+- Bestehende Aufträge behalten ihre bisherige Regel, bis man sie umstellt.
+
 ## v0.44.0 (2026-12-19) – Zusatzdienste: Einstellungen im Browser, Update-Anzeige stimmt
 
 - **Einstellungen auch in der Weboberfläche:** Unter *RIMPERIO-Server → Container* hat jeder fremde Dienst

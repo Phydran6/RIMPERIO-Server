@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.45.0 — Smarte Aufbewahrung von Sicherungen
+
+### Added
+- `retention.py`: Aufbewahrungsregel (`keep_last`, `keep_days`, Generationen `daily`/`weekly`/`monthly`/`yearly`, `max_days`, `max_gb`, `min_free_pct`), `plan()` rechnet ohne Datenbank, was bleibt und was geht (mit Gründen); die neueste bleibt immer. Vorlagen `PRESETS`, Vorgabe `SMART_DEFAULT`.
+- `backup_jobs.retention` (JSON, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`): Generationen und harte Grenzen je Auftrag; `keep_last`/`keep_days` bleiben eigene Spalten.
+- `backupjobs.policy_for`, `retention_plan`, `prune_all`, `daily_prune` (einmal am Tag ab 5 Uhr: alle Aufträge und `/backups`).
+- API: `GET /api/backups/retention/presets`, `POST /api/backups/jobs/{id}/retention/preview|apply`; `GET|PUT /api/backup/retention`, `POST /api/backup/retention/preview`. `JobIn.retention`; Aufträge liefern `retention`, `retention_summary`, `retention_managed`. Fähigkeit `backup-retention` für die App.
+- `backup.get_retention`/`set_retention` (Einstellung `backup.local_retention`), `prune_policy`, `prune_auto`; Vorgabe aus `RIMPERIO_KEEP_BACKUPS` plus 7/4/6 und 10 % freier Platz.
+- Tests: `tests/test_backup_retention.py`.
+
+### Changed
+- `backupjobs.prune` arbeitet mit `retention.plan` und vermerkt im gelöschten Lauf den Grund.
+- Neue Aufträge ohne Angabe zur Aufbewahrung bekommen *Smart*; mit `keep_last`/`keep_days` (ältere Apps) bleibt es bei „letzte n“. Beim Ändern ohne `retention` bleibt die bisherige.
+- Nach einer Sicherung (`/api/backup/create`, Sicherung vor Eingriffen) räumt `prune_auto` nach der gespeicherten Regel auf; ein Fehler dabei stoppt den Eingriff nicht.
+
 ## 0.44.0 — Image-Prüfung, Einstellungen im Browser
 
 ### Fixed

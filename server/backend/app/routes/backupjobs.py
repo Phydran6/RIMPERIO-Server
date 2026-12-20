@@ -27,7 +27,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import backupjobs as bj
-from .. import journal, vault
+from .. import journal, retention, vault
 from ..auth import admin_from_token, get_current_admin, get_current_user
 from ..database import get_db
 from ..models import (Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, NasDevice, PveHost, StoredSecret,
@@ -79,6 +79,10 @@ class JobIn(BaseModel):
     keep_last: int = Field(default=14, ge=0, le=1000, description="0 = nur nach keep_days")
     keep_days: int = Field(default=0, ge=0, le=3650)
     max_age_hours: int = Field(default=0, ge=0, le=24 * 90)
+    retention: Optional[Dict[str, Any]] = Field(default=None, description=(
+        "Weitere Aufbewahrung: daily, weekly, monthly, yearly (Generationen), max_days (Höchstalter), "
+        "max_gb (Speichergrenze). Fehlt es beim Ändern, bleibt die bisherige; fehlt es beim Anlegen, "
+        "gilt die Empfehlung (7 Tage, 4 Wochen, 12 Monate), außer keep_last/keep_days sind angegeben."))
     enabled: bool = True
     note: str = ""
 
@@ -385,7 +389,11 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
-    if _keeps(data) and not data.keep_last and not data.keep_days:
+    if _keeps(data) and data.retention is not None and not retention.has_rule(
+            {**retention.clean(data.retention), "keep_last": data.keep_last, "keep_days": data.keep_days}):
+        raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen behalten werden "
+                                                    "(letzte n, Tage oder Generationen).")
+    if _keeps(data) and data.retention is None and not data.keep_last and not data.keep_days:
         raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.")
     st = data.schedule or {}
     if st.get("type", "daily") not in ("daily", "weekly", "hourly", "manual"):
@@ -408,11 +416,19 @@ async def jobs(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
     return await _jobs_out(db, rows)
 
 
-async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn) -> None:
+async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn, new: bool = False) -> None:
     job.name, job.kind, job.source, job.target_id = data.name.strip(), data.kind, dict(data.source), data.target_id
     job.encrypt = data.encrypt and _keeps(data)
     job.schedule = {"tz": "Europe/Berlin", **(data.schedule or {})}
     job.keep_last, job.keep_days, job.max_age_hours = data.keep_last, data.keep_days, data.max_age_hours
+    extra = {k: v for k, v in retention.SMART_DEFAULT.items() if k not in ("keep_last", "keep_days")}
+    if data.retention is not None:
+        rules = retention.clean(data.retention)
+        job.retention = {k: rules[k] for k in extra}
+    elif new and not ({"keep_last", "keep_days"} & data.model_fields_set):
+        job.retention, job.keep_last = extra, retention.SMART_DEFAULT["keep_last"]   # neu ohne Angabe: Empfehlung
+    elif job.retention is None:
+        job.retention = {}
     job.enabled, job.note = data.enabled, data.note
     if job.encrypt:
         if data.own_key and not job.key_secret_id:
@@ -451,7 +467,7 @@ async def _create_jobs(db: AsyncSession, variants: List[JobIn], user: User) -> L
         job = BackupJob(created_by=user.username)
         db.add(job)
         try:
-            await _apply_job(db, job, v)
+            await _apply_job(db, job, v, new=True)
         except vault.VaultError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         created.append(job)
@@ -498,6 +514,55 @@ async def delete_job(job_id: int, delete_files: bool = Query(False), db: AsyncSe
                  message=f"Backup-Auftrag „{name}“ entfernt" + (f", {removed} Dateien gelöscht." if delete_files else
                                                                  " (Dateien bleiben am Ort)."))
     return {"status": "ok", "removed": removed}
+
+
+class RetentionPreviewIn(BaseModel):
+    keep_last: Optional[int] = Field(default=None, ge=0, le=1000)
+    keep_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    retention: Optional[Dict[str, Any]] = None
+
+
+@router.get("/retention/presets")
+async def retention_presets(_: User = Depends(get_current_user)) -> dict:
+    """Vorlagen für die Aufbewahrung (Smart, Sparsam, Langes Archiv, Einfach)."""
+    return {"presets": retention.PRESETS, "default": retention.SMART_DEFAULT}
+
+
+@router.post("/jobs/{job_id}/retention/preview")
+async def retention_preview(job_id: int, data: RetentionPreviewIn, db: AsyncSession = Depends(get_db),
+                            _: User = Depends(get_current_admin)) -> dict:
+    """Was die (geänderte) Aufbewahrung jetzt behalten bzw. löschen würde – es wird nichts gelöscht."""
+    job = await db.get(BackupJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unbekannter Auftrag.")
+    policy = {**(data.retention or {})}
+    if data.keep_last is not None:
+        policy["keep_last"] = data.keep_last
+    if data.keep_days is not None:
+        policy["keep_days"] = data.keep_days
+    out = retention.public_plan(await bj.retention_plan(db, job, policy))
+    out["managed"] = not bj.own_retention(job)
+    return out
+
+
+@router.post("/jobs/{job_id}/retention/apply")
+async def retention_apply(job_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Jetzt aufräumen: Sicherungen, die die Aufbewahrung nicht mehr behält, am Ort löschen."""
+    job = await db.get(BackupJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unbekannter Auftrag.")
+    if bj.own_retention(job):
+        raise HTTPException(status_code=422, detail="Die Aufbewahrung regelt hier das Zielsystem.")
+    if bj.running(job.id):
+        raise HTTPException(status_code=409, detail="Der Auftrag läuft gerade – bitte danach aufräumen.")
+    try:
+        removed = await bj.prune(db, job)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Aufräumen am Ort fehlgeschlagen: {exc}") from exc
+    journal.fire(category="backup", event="backupjob.prune", actor=user.username, level="info", ok=True,
+                 message=f"Aufbewahrung „{job.name}“: {removed} alte Sicherung(en) gelöscht",
+                 detail={"job_id": job.id, "removed": removed})
+    return {"removed": removed, "plan": retention.public_plan(await bj.retention_plan(db, job))}
 
 
 @router.post("/jobs/{job_id}/run")
