@@ -54,6 +54,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import retention
 from .config import settings
 from .versioning import version_key
 
@@ -878,22 +879,99 @@ async def _server_backup_key(session: AsyncSession, create: bool = False) -> str
 # =============================================================================
 # Aufraeumen
 # =============================================================================
-def prune(keep: int = 0) -> int:
-    """Alte Sicherungen loeschen. keep=0 nimmt RIMPERIO_KEEP_BACKUPS (Standard 10)."""
-    keep = keep or int(os.getenv("RIMPERIO_KEEP_BACKUPS", "10"))
-    if keep <= 0 or not BACKUP_DIR.is_dir():
-        return 0
-    files = sorted(BACKUP_DIR.glob("rimperio-backup-*.zip"), reverse=True)
-    removed = 0
-    for path in files[keep:]:
+RETENTION_KEY = "backup.local_retention"
+
+
+def default_retention() -> dict:
+    """Vorgabe, solange unter *Sicherung -> Aufbewahrung* nichts gespeichert ist.
+
+    ``RIMPERIO_KEEP_BACKUPS`` (bisher die einzige Stellschraube) bleibt als "letzte n"
+    erhalten; dazu Generationen und ein Mindestmass an freiem Platz.
+    """
+    try:
+        keep = int(os.getenv("RIMPERIO_KEEP_BACKUPS", "") or 5)
+    except ValueError:
+        keep = 5
+    return retention.clean({"keep_last": keep, "daily": 7, "weekly": 4, "monthly": 6, "min_free_pct": 10})
+
+
+async def get_retention(session: AsyncSession) -> dict:
+    from .models import Setting
+    from sqlalchemy import select
+    row = (await session.execute(select(Setting).where(Setting.key == RETENTION_KEY))).scalar_one_or_none()
+    if row is None or not isinstance(row.value, dict):
+        return default_retention()
+    return retention.clean(row.value, base=default_retention())
+
+
+async def set_retention(session: AsyncSession, policy: dict) -> dict:
+    from .models import Setting
+    from sqlalchemy import select
+    value = retention.clean(policy, base=await get_retention(session))
+    row = (await session.execute(select(Setting).where(Setting.key == RETENTION_KEY))).scalar_one_or_none()
+    if row is None:
+        session.add(Setting(key=RETENTION_KEY, value=value,
+                            description="Aufbewahrung der Sicherungen von RIMPERIO selbst (/backups)"))
+    else:
+        row.value = value
+    await session.commit()
+    return value
+
+
+def _stamp(path: Path) -> datetime:
+    """Zeitpunkt einer Sicherung: aus dem Namen (UTC), sonst Aenderungszeit der Datei."""
+    m = re.match(r"^rimperio-backup-(\d{8}-\d{6})", path.name)
+    if m:
         try:
-            path.unlink()
+            return datetime.strptime(m.group(1), "%Y%m%d-%H%M%S")
+        except ValueError:
+            pass
+    return datetime.utcfromtimestamp(path.stat().st_mtime)
+
+
+def retention_plan(policy: Optional[dict] = None) -> dict:
+    """Was die Aufbewahrung jetzt behalten bzw. loeschen wuerde - ohne zu loeschen."""
+    pol = retention.clean(policy if policy is not None else default_retention())
+    items = []
+    if BACKUP_DIR.is_dir():
+        for path in BACKUP_DIR.glob("rimperio-backup-*.zip"):
+            try:
+                items.append({"id": path.name, "name": path.name, "at": _stamp(path),
+                              "size": path.stat().st_size})
+            except OSError:
+                continue
+    free = total = None
+    if pol.get("min_free_pct") and BACKUP_DIR.is_dir():
+        total, _, free = shutil.disk_usage(BACKUP_DIR)
+    return retention.plan(items, pol, free_bytes=free, total_bytes=total)
+
+
+def prune_policy(policy: dict) -> int:
+    """Sicherungen nach der Regel loeschen; die neueste bleibt immer."""
+    result = retention_plan(policy)
+    removed = 0
+    for item in result["delete"]:
+        try:
+            (BACKUP_DIR / item["name"]).unlink()
             removed += 1
         except OSError as exc:
-            logger.warning("Alte Sicherung %s nicht gelöscht: %s", path.name, exc)
+            logger.warning("Alte Sicherung %s nicht gelöscht: %s", item["name"], exc)
     if removed:
-        logger.info("%s alte Sicherungen entfernt (behalten: %s)", removed, keep)
+        logger.info("%s alte Sicherungen entfernt (Aufbewahrung: %s)", removed, result["summary"])
     return removed
+
+
+def prune(keep: int = 0) -> int:
+    """Nur die neuesten ``keep`` behalten (alter Weg, z. B. ``POST /api/backup/prune?keep=5``).
+    keep=0 nimmt die Vorgabe - die gespeicherte Regel gilt mit ``prune_auto``."""
+    if keep <= 0:
+        return prune_policy(default_retention())
+    return prune_policy({"keep_last": keep})
+
+
+async def prune_auto(session: AsyncSession) -> int:
+    """Mit der gespeicherten Regel aufraeumen (nach jeder neuen Sicherung und taeglich)."""
+    return prune_policy(await get_retention(session))
 
 
 def disk_usage() -> dict:

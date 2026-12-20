@@ -171,16 +171,19 @@ einen `pg_dump`.
 In einem eigenen Docker-Volume (`backup_data`, im Container unter `/backups`) —
 sie überstehen damit einen Neubau der Container, und genau dafür sind sie da.
 
-Aufgehoben werden standardmäßig die letzten 10:
+### Aufbewahrung
 
-In die `.env` eintragen:
+Unter *Sicherung → Aufbewahrung* einstellbar, wie bei den
+[Backup-Aufträgen](jobs.md#aufbewahrung-was-bleibt-was-geht): die letzten *n*, je Tag / Woche / Monat /
+Jahr eine, Höchstalter, Speichergrenze – und hier zusätzlich **mindestens frei auf der Platte**: Fällt der
+freie Platz darunter, gehen die ältesten Sicherungen, bis wieder genug frei ist.
 
-```
-RIMPERIO_KEEP_BACKUPS=10
-```
+Solange dort nichts gespeichert ist, gilt: die letzten *n* aus `RIMPERIO_KEEP_BACKUPS` (`.env`, Vorgabe 10),
+dazu 7 Tage, 4 Wochen und 6 Monate je eine, und mindestens 10 % frei.
 
-Ältere räumt RIMPERIO nach jeder neuen Sicherung selbst weg. Der Knopf *Alte
-aufräumen* macht dasselbe von Hand.
+RIMPERIO räumt nach jeder neuen Sicherung und einmal am Tag selbst auf. *Alte aufräumen* macht dasselbe von
+Hand, *Speichern und aufräumen* nach einer geänderten Regel. Die Vorschau zeigt vorher, was gelöscht würde.
+**Die neueste Sicherung bleibt immer.**
 
 **Wichtig:** Eine Sicherung auf demselben Server ist gegen einen Fehlgriff gut,
 nicht gegen einen Plattenausfall. Was zählt, ist die heruntergeladene Kopie

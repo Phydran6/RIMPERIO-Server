@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import backup as backup_module
+from .. import journal, retention
 from ..auth import admin_from_token, get_current_admin
 from ..config import settings
 from ..database import get_db
@@ -101,7 +102,10 @@ async def create(data: CreateRequest, db: AsyncSession = Depends(get_db),
         logger.exception("Sicherung fehlgeschlagen")
         raise HTTPException(status_code=500, detail=f"Sicherung fehlgeschlagen: {exc}") from exc
 
-    backup_module.prune()
+    try:
+        await backup_module.prune_auto(db)
+    except Exception as exc:                                        # defensiv
+        logger.warning("Aufbewahrung nach der Sicherung: %s", exc)
     return manifest
 
 
@@ -166,9 +170,51 @@ async def remove(name: str, _=Depends(get_current_admin)):
 
 
 @router.post("/prune")
-async def prune(keep: int = Query(0, ge=0, le=200), _=Depends(get_current_admin)):
-    """Alte Sicherungen aufräumen (0 = Vorgabe aus RIMPERIO_KEEP_BACKUPS)."""
-    return {"removed": backup_module.prune(keep), "storage": backup_module.disk_usage()}
+async def prune(keep: int = Query(0, ge=0, le=200), db: AsyncSession = Depends(get_db),
+                _=Depends(get_current_admin)):
+    """Alte Sicherungen aufräumen - nach der gespeicherten Aufbewahrung (``keep`` > 0: nur die
+    neuesten n behalten, wie früher)."""
+    removed = backup_module.prune(keep) if keep else await backup_module.prune_auto(db)
+    return {"removed": removed, "storage": backup_module.disk_usage()}
+
+
+class RetentionIn(BaseModel):
+    keep_last: int = Field(default=5, ge=0, le=1000, description="die neuesten n bleiben immer")
+    keep_days: int = Field(default=0, ge=0, le=3650, description="alles jünger als n Tage bleibt")
+    daily: int = Field(default=0, ge=0, le=3650, description="je Tag die neueste, für n Tage")
+    weekly: int = Field(default=0, ge=0, le=520)
+    monthly: int = Field(default=0, ge=0, le=240)
+    yearly: int = Field(default=0, ge=0, le=100)
+    max_days: int = Field(default=0, ge=0, le=36500, description="älter als n Tage geht weg (0 = aus)")
+    max_gb: float = Field(default=0, ge=0, le=1_000_000, description="zusammen höchstens n GB (0 = aus)")
+    min_free_pct: int = Field(default=0, ge=0, le=90, description="unter n % freiem Platz die ältesten löschen")
+
+
+@router.get("/retention")
+async def get_retention(db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
+    """Aufbewahrung der Sicherungen von RIMPERIO selbst, Vorlagen und was sie jetzt löschen würde."""
+    policy = await backup_module.get_retention(db)
+    return {"policy": policy, "default": backup_module.default_retention(), "presets": retention.PRESETS,
+            "plan": retention.public_plan(backup_module.retention_plan(policy))}
+
+
+@router.post("/retention/preview")
+async def preview_retention(data: RetentionIn, _=Depends(get_current_admin)):
+    """Was die Regel jetzt löschen würde - ohne zu löschen."""
+    return retention.public_plan(backup_module.retention_plan(data.model_dump()))
+
+
+@router.put("/retention")
+async def put_retention(data: RetentionIn, apply: bool = Query(False, description="gleich aufräumen"),
+                        db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Aufbewahrung speichern; mit ``apply=true`` gleich danach aufräumen."""
+    policy = await backup_module.set_retention(db, data.model_dump())
+    removed = backup_module.prune_policy(policy) if apply else 0
+    journal.fire(category="backup", event="backup.retention", actor=admin.username, level="info", ok=True,
+                 message=f"Aufbewahrung der Server-Sicherungen: {retention.describe(policy)}"
+                         + (f" – {removed} gelöscht" if removed else ""), detail={"policy": policy})
+    return {"policy": policy, "removed": removed, "storage": backup_module.disk_usage(),
+            "plan": retention.public_plan(backup_module.retention_plan(policy))}
 
 
 # =============================================================================
