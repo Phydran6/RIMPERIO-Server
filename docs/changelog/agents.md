@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.48.0 — Terminal über SSH
+## 0.50.0 — Terminal über SSH
 
 ### Added
 - **`internal/hostd/terminal.go`:** Terminal-Konto (`TERMINAL_USER` in `hostd.conf`, mit Prüfung gegen root-gleiche Konten), SSH-Zertifizierungsstelle (root 0600), sshd-Drop-in (`TrustedUserCAKeys`, `AuthorizedPrincipalsFile`), Aktionen `terminal.status`, `terminal.cert` (3 Minuten, Principal `rimperio-terminal`, `-O clear -O permit-pty`, `source-address` der Docker-Netze), `terminal.harden` (Drop-in `09-rimperio-hardening.conf`, `sshd -t`, Rückfall), `totp.setup|confirm|disable` (pam_oath nur für das Terminal-Konto, RFC 6238).

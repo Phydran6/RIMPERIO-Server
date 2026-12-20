@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import ai, logparse, tenancy
+from . import ai, claude_code, logparse, tenancy
 from .models import (Agent, Check, CheckResult, Log, NasDevice, Notification, PatchRun, RmmAlert,
                      SystemEvent)
 
@@ -487,6 +487,10 @@ async def prepare(db: AsyncSession, question: str, *, history: Optional[List[dic
     if not question:
         raise ValueError("Bitte eine Frage stellen.")
     config = config or await ai.load_config(db)
+    if config.get("provider") == "claude_code":
+        limit = claude_code.blocked()      # Abo-Limit erreicht: gar nicht erst sammeln
+        if limit:
+            raise limit
     started = time.time()
     report = await gather(db, question, hours=hours, host=host, host_like=host_like,
                           max_logs=int(config.get("max_logs") or ai.DEFAULT_LOGS))
@@ -600,6 +604,8 @@ def start_job(prepared: dict, owner: str) -> dict:
         except Exception as exc:                    # Auftrag darf nie haengen bleiben
             state["error"] = str(exc)[:2000] or exc.__class__.__name__
             state["status"] = "error"
+            if isinstance(exc, claude_code.LimitReached):
+                state["limit"] = claude_code.public_state()
             logger.info("Analyse-Chat (Hintergrund) fehlgeschlagen: %s", state["error"])
         finally:
             state["finished_at"] = time.time()
@@ -618,6 +624,8 @@ def job_view(state: dict) -> dict:
         out["result"] = state["result"]
     elif state["status"] == "error":
         out["error"] = state["error"]
+        if state.get("limit"):
+            out["limit"] = state["limit"]       # Claude-Abo: Limit erreicht, mit Zeitpunkt
     return out
 
 

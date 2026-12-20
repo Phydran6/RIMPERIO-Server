@@ -125,8 +125,16 @@ CAPABILITIES = [
                          # max_days, max_gb) und "retention_summary"; GET /api/backups/retention/presets,
                          # POST /api/backups/jobs/{id}/retention/preview|apply; Server-Sicherungen:
                          # GET/PUT /api/backup/retention. Ohne "retention" beim Aendern bleibt sie, wie sie ist.
+    "backup-multi-target",  # ab 0.48.0: ein Backup-Auftrag je System mit mehreren Orten ("target_ids",
+                         # auch beim Aendern; "targets" mit letztem Lauf je Ort). Die Daten werden einmal geholt
+                         # und an jedem Ort abgelegt, je Ort ein Lauf ("target_id", "batch_id"). POST /jobs mit
+                         # gleicher Quelle und gleichen Einstellungen ergaenzt den vorhandenen ("merged": true);
+                         # POST /api/backups/jobs/{id}/merge {job_ids} fuehrt Auftraege eines Systems zusammen
     "server-containers", # ab 0.24.0: /api/app/server/containers - Zusatzdienste (Open WebUI, n8n, Portainer …)
                          # mit Version und neuester Veroeffentlichung, Update im Hintergrund (vorher Sicherung)
+    "ai-claude-login",   # ab 0.49.0: Claude-Abo per Assistent: POST /api/ai/claude-login/start|finish|cancel,
+                         # GET /api/ai/claude - Token-Ablauf und Nutzungslimit; Chat/Analyse: 429 bei
+                         # erreichtem Limit, "limit" in /api/app/chat/status und in Chat-Auftraegen
 ]
 
 # Nur diese Spalten holen. `raw_message` bleibt draussen, bis jemand eine

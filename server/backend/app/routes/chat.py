@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import ai, chat
+from .. import ai, chat, claude_code
 from ..auth import get_current_user
 from ..database import get_db
 from ..limiter import limiter
@@ -81,6 +81,9 @@ class HookChatRequest(BaseModel):
 def _http_error(exc: Exception) -> HTTPException:
     if isinstance(exc, ValueError):
         return HTTPException(status_code=400, detail=str(exc))
+    if isinstance(exc, claude_code.LimitReached):
+        # Claude-Abo: Nutzungslimit erreicht - wie in der Claude-App mit Zeitpunkt.
+        return HTTPException(status_code=429, detail=str(exc))
     # Die KI hat abgelehnt oder ist nicht erreichbar - der Fehler liegt hinter dem Server.
     return HTTPException(status_code=502, detail=str(exc))
 
@@ -110,6 +113,8 @@ async def chat_status(db: AsyncSession = Depends(get_db), user=Depends(get_curre
         "max_logs": config.get("max_logs", ai.DEFAULT_LOGS),
         "default_hours": chat.DEFAULT_HOURS,
         "suggestions": SUGGESTIONS,
+        # Claude-Abo: Stand des Nutzungslimits (limited, resets_text, utilization ...)
+        "limit": claude_code.public_state() if config["provider"] == "claude_code" else None,
     }
 
 

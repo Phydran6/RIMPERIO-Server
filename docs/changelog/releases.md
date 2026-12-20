@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.48.0 (2026-12-20) – Konsole zurück: SSH als normaler Benutzer, sudo mit zweitem Faktor
+## v0.50.0 (2026-12-20) – Konsole zurück: SSH als normaler Benutzer, sudo mit zweitem Faktor
 
 Dritter Schritt des Sicherheitsumbaus ([Terminal im Browser](../security/terminal.md)).
 
@@ -31,6 +31,33 @@ Dritter Schritt des Sicherheitsumbaus ([Terminal im Browser](../security/termina
 - Warum nicht über guacd: dessen SSH kennt keine OpenSSH-Zertifikate; das Backend spricht SSH direkt.
 - **CI:** der Smoke-Test meldet sich über den echten WebSocket an, prüft sudo mit Passwort und mit Code, dass
   andere Konten unberührt bleiben, und härtet und entschärft sshd.
+## v0.49.0 (2026-12-20) – Claude-Abo per Assistent, Token-Ablauf, Nutzungslimit, KI-Chat im Browser
+
+- **Claude-Abo ohne Kommandozeile:** „Mit Claude-Konto anmelden“ in den KI-Einstellungen (Browser und App):
+  Anmeldeseite öffnen, bei Claude anmelden, Code einfügen – fertig. RIMPERIO startet dafür das unveränderte
+  `claude setup-token` im Backend; angemeldet wird bei Anthropic.
+- **Token-Ablauf:** Anzeige „gültig bis …, noch N Tage“; Erinnerung 30, 7 und 1 Tag vorher und beim Ablauf.
+  Erneuern ist derselbe Assistent (eine Minute).
+- **Nutzungslimit wie in der Claude-App:** Auslastung des Abos, Warnung kurz vor dem Limit; ist es erreicht,
+  zeigen Chat, Log-Auswertung und App „Limit erreicht – wieder verfügbar um …“ und fragen bis dahin nicht.
+- **KI-Chat im Browser:** der Analyse-Chat aus App und Telegram jetzt auch in der Weboberfläche (*KI-Chat*
+  oben im Menü), mit Belegen.
+## v0.48.0 (2026-12-20) – Backup: ein Auftrag je System, mehrere Orte
+
+Statt „je Ort ein Auftrag“ (FRITZ!Box → NAS, FRITZ!Box → HiDrive …) hat jetzt **jedes System einen Auftrag mit
+beliebig vielen Orten** ([Ein System auf mehrere Orte sichern](../backup/jobs.md#ein-system-auf-mehrere-orte-sichern)).
+
+- **Unter *Wohin* mehrere Orte anhaken** – beim Anlegen und beim Bearbeiten. RIMPERIO holt die Daten einmal
+  (Box, NAS, Rechner, Proxmox), verschlüsselt einmal und legt dieselbe Datei an jedem Ort ab.
+- **Je Ort ein Lauf:** eigener Verlauf, eigene Prüfsumme, Aufbewahrung je Ort. Fällt ein Ort aus, sind die anderen
+  trotzdem fertig; Orte mit Teil-Übertragung (HiDrive) laufen im Hintergrund bzw. im Nachtfenster weiter. Die
+  Liste zeigt den Stand je Ort, *Letzter Lauf* den Gesamtstand („teilweise“).
+- **Bestehende Aufträge:** gleiche Aufträge eines Systems fasst das Update von selbst zusammen; unterschiedliche
+  zeigt die Liste mit *Zu einem Auftrag zusammenführen*. Verlauf und Dateien an den Orten bleiben.
+- Knopf *Kopieren* entfällt – weitere Orte im Auftrag anhaken. Ältere Apps, die je Ort einen Auftrag anlegen,
+  ergänzen den vorhandenen Auftrag.
+- API: `target_ids` auch beim Ändern, `targets` je Auftrag, `target_id`/`batch_id` je Lauf,
+  `POST /api/backups/jobs/{id}/merge`; Fähigkeit `backup-multi-target` für die App.
 
 ## v0.47.0 (2026-12-20) – Container-Isolation: userns-remap im ISO und Installer
 

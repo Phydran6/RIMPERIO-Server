@@ -69,10 +69,11 @@ class JobIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config)$")
     source: Dict[str, Any] = Field(default_factory=dict)
-    target_id: Optional[int] = None
+    target_id: Optional[int] = Field(default=None, description="Erster Ort (ältere Apps); maßgeblich ist target_ids")
     target_ids: List[int] = Field(default_factory=list, description=(
-        "Nur beim Anlegen: mehrere Orte = ein Auftrag je Ort (gleiche Quelle, gleicher Zeitplan). "
-        "Ein Gerät lässt sich so auf beliebig viele Orte sichern."))
+        "Die Orte des Auftrags (ab 0.48.0): RIMPERIO holt die Daten einmal und legt sie an jedem Ort ab - "
+        "je Ort ein Lauf mit eigenem Verlauf und eigener Aufbewahrung. Fehlt es beim Ändern, bleiben die Orte "
+        "(ein geänderter target_id ersetzt den ersten)."))
     encrypt: bool = True
     own_key: bool = Field(default=False, description="Eigenen Schlüssel statt des Standard-Backup-Schlüssels")
     schedule: Dict[str, Any] = Field(default_factory=lambda: {"type": "daily", "time": "02:30", "tz": "Europe/Berlin"})
@@ -114,11 +115,11 @@ async def overview(db: AsyncSession = Depends(get_db), _: User = Depends(get_cur
 @router.get("/targets")
 async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
     rows = (await db.execute(select(BackupTarget).order_by(BackupTarget.name))).scalars().all()
+    users = await _target_users(db)
     out = []
     for t in rows:
         secret = await db.get(StoredSecret, t.secret_id) if t.secret_id else None
-        used = (await db.execute(select(func.count()).select_from(BackupJob).where(BackupJob.target_id == t.id))).scalar()
-        item = {**bj.public_target(t, secret), "jobs": used}
+        item = {**bj.public_target(t, secret), "jobs": users.get(t.id, 0)}
         if secret is not None and secret.backend == "vaultwarden":
             # RIMPERIO kennt nur die Referenz - den Benutzer fuer die Anzeige live lesen.
             try:
@@ -126,6 +127,15 @@ async def targets(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
             except vault.VaultError:
                 item["username"] = ""
         out.append(item)
+    return out
+
+
+async def _target_users(db: AsyncSession) -> Dict[int, int]:
+    """Wie viele Auftraege je Ort sichern (ein Auftrag kann mehrere Orte haben)."""
+    out: Dict[int, int] = {}
+    for j in (await db.execute(select(BackupJob))).scalars():
+        for tid in bj.job_target_ids(j):
+            out[tid] = out.get(tid, 0) + 1
     return out
 
 
@@ -253,7 +263,7 @@ async def delete_target(target_id: int, db: AsyncSession = Depends(get_db), user
     t = await db.get(BackupTarget, target_id)
     if t is None:
         raise HTTPException(status_code=404, detail="Unbekannter Ort.")
-    used = (await db.execute(select(func.count()).select_from(BackupJob).where(BackupJob.target_id == t.id))).scalar()
+    used = (await _target_users(db)).get(t.id, 0)
     if used:
         raise HTTPException(status_code=409, detail=f"Der Ort wird noch von {used} Auftrag/Aufträgen benutzt.")
     sid = t.secret_id
@@ -346,22 +356,42 @@ async def hidrive_setup(data: HiDriveSetupIn, db: AsyncSession = Depends(get_db)
 # =============================================================================
 # Auftraege
 # =============================================================================
-def _keeps(data: JobIn) -> bool:
+def _wanted_targets(data: JobIn, job: Optional[BackupJob] = None) -> List[int]:
+    """Die Orte, die der Auftrag haben soll. Aeltere Apps schicken nur ``target_id``: beim Aendern
+    bleiben dann die uebrigen Orte, ein anderer ``target_id`` ersetzt den ersten."""
+    if data.kind == "nas_task":
+        return []
+    if "target_ids" in data.model_fields_set or (job is None and data.target_ids):
+        return list(dict.fromkeys(i for i in data.target_ids if i))
+    if job is None:
+        return [data.target_id] if data.target_id else []
+    have = bj.job_target_ids(job)
+    if not data.target_id:
+        return []
+    if data.target_id in have:
+        return have
+    return [data.target_id] + have[1:]
+
+
+def _keeps(data: JobIn, ids: Optional[List[int]] = None) -> bool:
     """Legt RIMPERIO die Dateien selbst am Ort ab (Verschluesselung, Aufbewahrung)?"""
-    return data.kind != "nas_task" and (data.kind != "pve" or bool(data.target_id))
+    ids = _wanted_targets(data) if ids is None else ids
+    return data.kind != "nas_task" and (data.kind != "pve" or bool(ids))
 
 
-async def _validate_job(db: AsyncSession, data: JobIn) -> None:
+async def _validate_job(db: AsyncSession, data: JobIn, job: Optional[BackupJob] = None) -> None:
     src = data.source
+    ids = _wanted_targets(data, job)
     # Proxmox: ohne Ort bleibt die Sicherung auf dem Proxmox-Speicher, mit Ort geht sie weiter (HiDrive, S3 …).
-    if data.kind not in ("nas_task", "pve") and not data.target_id:
-        raise HTTPException(status_code=422, detail="Bitte einen Ort wählen, wohin gesichert wird.")
-    target = await db.get(BackupTarget, data.target_id) if data.target_id else None
-    if data.target_id and target is None:
-        raise HTTPException(status_code=422, detail="Unbekannter Ort.")
-    if target is not None and target.kind == "local":
-        raise HTTPException(status_code=422, detail=f"„{target.name}“ ist ein Ordner auf dem RIMPERIO-Server – "
-                            "RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort außerhalb wählen.")
+    if data.kind not in ("nas_task", "pve") and not ids:
+        raise HTTPException(status_code=422, detail="Bitte mindestens einen Ort wählen, wohin gesichert wird.")
+    for tid in ids:
+        target = await db.get(BackupTarget, tid)
+        if target is None:
+            raise HTTPException(status_code=422, detail="Unbekannter Ort.")
+        if target.kind == "local":
+            raise HTTPException(status_code=422, detail=f"„{target.name}“ ist ein Ordner auf dem RIMPERIO-Server – "
+                                "RIMPERIO speichert selbst keine Sicherungen. Bitte einen Ort außerhalb wählen.")
     if data.kind == "rimperio" and not data.encrypt:
         from .. import backup as backup_module
         if backup_module.has_sensitive(src.get("scopes") or backup_module.DEFAULT_SCOPES):
@@ -389,24 +419,44 @@ async def _validate_job(db: AsyncSession, data: JobIn) -> None:
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
-    if _keeps(data) and data.retention is not None and not retention.has_rule(
+    if _keeps(data, ids) and data.retention is not None and not retention.has_rule(
             {**retention.clean(data.retention), "keep_last": data.keep_last, "keep_days": data.keep_days}):
         raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen behalten werden "
                                                     "(letzte n, Tage oder Generationen).")
-    if _keeps(data) and data.retention is None and not data.keep_last and not data.keep_days:
+    if _keeps(data, ids) and data.retention is None and not data.keep_last and not data.keep_days:
         raise HTTPException(status_code=422, detail="Bitte angeben, wie viele Sicherungen (oder wie viele Tage) behalten werden.")
     st = data.schedule or {}
     if st.get("type", "daily") not in ("daily", "weekly", "hourly", "manual"):
         raise HTTPException(status_code=422, detail="Zeitplan: daily, weekly, hourly oder manual.")
 
 
+async def job_targets(db: AsyncSession, job: BackupJob) -> List[BackupTarget]:
+    out = []
+    for tid in bj.job_target_ids(job):
+        t = await db.get(BackupTarget, tid)
+        if t is not None:
+            out.append(t)
+    return out
+
+
+async def last_runs(db: AsyncSession, job: BackupJob) -> tuple:
+    """(letzter Lauf, {Ort: letzter Lauf dort})."""
+    recent = (await db.execute(select(BackupRun).where(BackupRun.job_id == job.id)
+                               .order_by(desc(BackupRun.started_at), desc(BackupRun.id)).limit(60))).scalars().all()
+    per: Dict[int, BackupRun] = {}
+    for r in recent:
+        tid = bj.run_target_id(r)
+        if tid is not None and tid not in per:
+            per[tid] = r
+    return (recent[0] if recent else None), per
+
+
 async def _jobs_out(db: AsyncSession, jobs: List[BackupJob]) -> List[dict]:
     out = []
     for j in jobs:
-        target = await db.get(BackupTarget, j.target_id) if j.target_id else None
-        last = (await db.execute(select(BackupRun).where(BackupRun.job_id == j.id)
-                                 .order_by(desc(BackupRun.started_at)).limit(1))).scalars().first()
-        out.append({**bj.public_job(j, target, last, await bj.describe_source(db, j)), "running": bj.running(j.id)})
+        last, per = await last_runs(db, j)
+        out.append({**bj.public_job(j, await job_targets(db, j), last, await bj.describe_source(db, j), per),
+                    "running": bj.running(j.id)})
     return out
 
 
@@ -417,8 +467,10 @@ async def jobs(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
 
 
 async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn, new: bool = False) -> None:
-    job.name, job.kind, job.source, job.target_id = data.name.strip(), data.kind, dict(data.source), data.target_id
-    job.encrypt = data.encrypt and _keeps(data)
+    ids = _wanted_targets(data, None if new else job)
+    job.name, job.kind, job.source = data.name.strip(), data.kind, dict(data.source)
+    bj.set_targets(job, ids)
+    job.encrypt = data.encrypt and _keeps(data, ids)
     job.schedule = {"tz": "Europe/Berlin", **(data.schedule or {})}
     job.keep_last, job.keep_days, job.max_age_hours = data.keep_last, data.keep_days, data.max_age_hours
     extra = {k: v for k, v in retention.SMART_DEFAULT.items() if k not in ("keep_last", "keep_days")}
@@ -444,39 +496,57 @@ async def _apply_job(db: AsyncSession, job: BackupJob, data: JobIn, new: bool = 
 
 
 @router.post("/jobs", status_code=201)
-async def create_job(data: JobIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> Any:
-    """Auftrag anlegen. Mit ``target_ids`` (mehr als ein Ort) entsteht je Ort ein eigener Auftrag –
-    Antwort ist dann eine Liste."""
-    ids = list(dict.fromkeys(i for i in data.target_ids if i)) or ([data.target_id] if data.target_id else [])
-    if len(ids) <= 1:
-        return (await _create_jobs(db, [data.model_copy(update={"target_id": ids[0] if ids else data.target_id})], user))[0]
-    names = {}
-    for tid in ids:
-        t = await db.get(BackupTarget, tid)
-        names[tid] = t.name if t is not None else str(tid)
-    base = data.name.strip()
-    variants = [data.model_copy(update={"target_id": tid, "name": f"{base} → {names[tid]}"[:128]}) for tid in ids]
-    return await _create_jobs(db, variants, user)
+async def create_job(data: JobIn, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Auftrag anlegen - ein Auftrag je System, mit ``target_ids`` beliebig viele Orte.
 
-
-async def _create_jobs(db: AsyncSession, variants: List[JobIn], user: User) -> List[dict]:
-    for v in variants:                                   # erst alles pruefen, dann anlegen
-        await _validate_job(db, v)
-    created = []
-    for v in variants:
-        job = BackupJob(created_by=user.username)
-        db.add(job)
-        try:
-            await _apply_job(db, job, v, new=True)
-        except vault.VaultError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        created.append(job)
+    Gibt es für dieselbe Quelle schon einen Auftrag mit gleichen Einstellungen (Zeitplan,
+    Aufbewahrung, Verschlüsselung), bekommt der die neuen Orte dazu, statt dass ein zweiter
+    entsteht (``merged: true``) - so legen auch ältere Apps keine Doppel mehr an."""
+    await _validate_job(db, data)
+    job = BackupJob(created_by=user.username)
+    db.add(job)
+    try:
+        await _apply_job(db, job, data, new=True)
+    except vault.VaultError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
-    for job in created:
-        await db.refresh(job)
-        journal.fire(category="backup", event="backup.job.created", actor=user.username,
-                     message=f"Backup-Auftrag „{job.name}“ ({bj.KINDS.get(job.kind)}) angelegt.")
-    return await _jobs_out(db, created)
+    await db.refresh(job)
+    new_id, name = job.id, job.name
+    kept = await bj.merge_duplicates(db, only=[new_id])
+    if kept and kept[0] != new_id:
+        survivor = await db.get(BackupJob, kept[0])
+        journal.fire(category="backup", event="backup.job.extended", actor=user.username,
+                     message=f"Backup-Auftrag „{survivor.name}“: Orte ergänzt (statt eines zweiten Auftrags „{name}“).")
+        return {**(await _jobs_out(db, [survivor]))[0], "merged": True}
+    journal.fire(category="backup", event="backup.job.created", actor=user.username,
+                 message=f"Backup-Auftrag „{name}“ ({bj.KINDS.get(job.kind)}) angelegt.")
+    return (await _jobs_out(db, [job]))[0]
+
+
+class MergeIn(BaseModel):
+    job_ids: List[int] = Field(min_length=1, description="Aufträge, die in diesen aufgehen (gleiche Quelle)")
+
+
+@router.post("/jobs/{job_id}/merge")
+async def merge_jobs(job_id: int, data: MergeIn, db: AsyncSession = Depends(get_db),
+                     user: User = Depends(get_current_admin)) -> dict:
+    """Aufträge desselben Systems zu diesem zusammenführen: Orte vereint, Verlauf übernommen,
+    Zeitplan/Aufbewahrung/Schlüssel von diesem Auftrag. Die Dateien an den Orten bleiben."""
+    keep = await db.get(BackupJob, job_id)
+    if keep is None:
+        raise HTTPException(status_code=404, detail="Unbekannter Auftrag.")
+    others = []
+    for oid in dict.fromkeys(data.job_ids):
+        o = await db.get(BackupJob, oid)
+        if o is None:
+            raise HTTPException(status_code=404, detail=f"Unbekannter Auftrag {oid}.")
+        others.append(o)
+    try:
+        keep = await bj.merge_jobs(db, keep, others, actor=user.username)
+    except bj.BackupError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.refresh(keep)
+    return (await _jobs_out(db, [keep]))[0]
 
 
 @router.put("/jobs/{job_id}")
@@ -484,7 +554,7 @@ async def update_job(job_id: int, data: JobIn, db: AsyncSession = Depends(get_db
     job = await db.get(BackupJob, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="Unbekannter Auftrag.")
-    await _validate_job(db, data)
+    await _validate_job(db, data, job)
     try:
         await _apply_job(db, job, data)
     except vault.VaultError as exc:
@@ -587,7 +657,9 @@ async def runs(job_id: Optional[int] = None, status: Optional[str] = None, limit
         q = q.where(BackupRun.status == status)
     rows = (await db.execute(q)).scalars().all()
     names = {j.id: j.name for j in (await db.execute(select(BackupJob))).scalars()}
-    return [{**bj.public_run(r), "job_name": names.get(r.job_id, "")} for r in rows]
+    tnames = {t.id: t.name for t in (await db.execute(select(BackupTarget))).scalars()}
+    return [{**bj.public_run(r), "job_name": names.get(r.job_id, ""),
+             "target_name": tnames.get(bj.run_target_id(r) or 0, "")} for r in rows]
 
 
 async def _run(db: AsyncSession, run_id: int) -> BackupRun:

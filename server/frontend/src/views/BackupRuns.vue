@@ -4,7 +4,8 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Verlauf & Wiederherstellen: jeder Lauf mit
                    Ort, Groesse, Pruefsumme, Protokoll; Fortschritt pausierter
-                   Teil-Uebertragungen (HiDrive, Nachtfenster). Herunterladen (entschluesselt
+                   Teil-Uebertragungen (HiDrive, Nachtfenster); je Ort eines Auftrags ein Lauf
+                   (Ort steht dabei). Herunterladen (entschluesselt
                    oder wie gespeichert), Probe-Wiederherstellung, RIMPERIO zurueckspielen.
      ============================================================================== -->
 <template>
@@ -43,11 +44,12 @@
                   <div v-if="r.detail?.parts_total > 1 && r.status !== 'done'" class="rmm-muted">
                     {{ (r.detail.parts_done || []).length }} / {{ r.detail.parts_total }} Teile am Ort</div>
                   <div v-if="r.error" class="rmm-muted br-err">{{ r.error }}</div></td>
-                <td class="rmm-code br-loc">{{ r.location || '–' }}</td>
+                <td><strong v-if="r.target_name">{{ r.target_name }}</strong>
+                  <div class="rmm-code br-loc" :class="r.target_name ? 'rmm-muted' : ''">{{ r.location || (r.target_name ? '' : '–') }}</div></td>
                 <td>{{ fmtBytes(r.size_bytes) }}<div v-if="r.plain_bytes && r.plain_bytes !== r.size_bytes" class="rmm-muted">Inhalt {{ fmtBytes(r.plain_bytes) }}</div></td>
                 <td class="rmm-actions" style="justify-content:flex-end">
                   <button class="btn btn-ghost btn-sm" @click="open[r.id] = !open[r.id]">Protokoll</button>
-                  <template v-if="auth.isAdmin && r.status === 'done' && r.file_name && r.detail?.target_id">
+                  <template v-if="auth.isAdmin && r.status === 'done' && r.file_name && (r.target_id || r.detail?.target_id)">
                     <button class="btn btn-secondary btn-sm" :disabled="busy" @click="download(r, true)">Herunterladen</button>
                     <button v-if="r.encrypted" class="btn btn-ghost btn-sm" :disabled="busy" title="verschlüsselt, wie am Ort gespeichert" @click="download(r, false)">.rimpbak</button>
                     <button class="btn btn-ghost btn-sm" :disabled="busy" @click="verify(r)">Prüfen</button>

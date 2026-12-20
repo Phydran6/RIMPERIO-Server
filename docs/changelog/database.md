@@ -3,7 +3,7 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.48.0 — Terminal über SSH
+## 0.50.0 — Terminal über SSH
 
 ### Changed
 - **`docker-compose.yml`:** Backend mit `extra_hosts: host.docker.internal:host-gateway` (SSH auf den eigenen Server).

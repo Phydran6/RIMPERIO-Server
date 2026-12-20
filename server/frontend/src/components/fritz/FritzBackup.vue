@@ -1,9 +1,9 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.15.21.00.00
+     Version:     2026.12.20.16.09.50
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - FRITZ!Box: Konfigurationssicherung (.export) - auf beliebig viele Orte,
+     Beschreibung: RIMPERIO - FRITZ!Box: Konfigurationssicherung (.export) - ein Auftrag mit beliebig vielen Orten,
                    sofort herunterladen, als Backup-Auftrag mit Zeitplan,
                    Kennwort, Wiederherstellen
      ============================================================================== -->
@@ -32,17 +32,17 @@
     <section class="card">
       <div class="card-header fz-head">
         <h2 class="card-title">Regelmäßig sichern</h2>
-        <router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :to="{ path: '/backups/jobs', query: { new: 'fritz_config', fritz: box.id } }">{{ data.jobs.length ? 'Weiteres Ziel hinzufügen' : 'Backup-Auftrag anlegen' }}</router-link>
+        <router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :to="data.jobs.length ? { path: '/backups/jobs', query: { edit: data.jobs[0].id } } : { path: '/backups/jobs', query: { new: 'fritz_config', fritz: box.id } }">{{ data.jobs.length ? 'Weiteres Ziel hinzufügen' : 'Backup-Auftrag anlegen' }}</router-link>
       </div>
       <div class="card-body text-sm">
         <p v-if="!data.jobs.length" class="rmm-muted">Noch kein Auftrag. Ein Backup-Auftrag sichert nach Zeitplan an einen Ort außerhalb von RIMPERIO
           (NAS, SFTP, HiDrive, S3), behält die letzten Stände und läuft automatisch vor jedem FRITZ!OS-Update aus RIMPERIO.
-          Beliebig viele Orte möglich – je Ort ein Auftrag; die Box wird zur selben Uhrzeit trotzdem nur einmal abgefragt.</p>
+          Ein Auftrag kann an beliebig viele Orte sichern – die Box wird dabei nur einmal abgefragt.</p>
         <ul v-else class="fz-list">
           <li v-for="j in data.jobs" :key="j.id">
             <span class="badge" :class="j.last_status === 'done' ? 'badge-success' : (j.last_status === 'error' ? 'badge-danger' : 'badge-neutral')">{{ STATUS[j.last_status] || 'noch nie' }}</span>
             <router-link :to="'/backups/jobs'"><strong>{{ j.name }}</strong></router-link>
-            <span class="rmm-muted">{{ scheduleText(j.schedule) }} · {{ j.target?.name || 'kein Ort' }} · zuletzt {{ fmtAgo(j.last_ok_at) }}</span>
+            <span class="rmm-muted">{{ scheduleText(j.schedule) }} · {{ (j.targets || []).map(t => t.name).join(', ') || 'kein Ort' }} · zuletzt {{ fmtAgo(j.last_ok_at) }}</span>
             <button v-if="auth.isAdmin" class="btn btn-ghost btn-sm" :disabled="!!busy || j.running" @click="runJob(j)">{{ j.running ? 'läuft …' : 'Jetzt sichern' }}</button>
           </li>
         </ul>
