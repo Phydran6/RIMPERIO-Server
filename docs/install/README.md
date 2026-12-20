@@ -268,7 +268,7 @@ COMPOSE_FILE=docker-compose.yml:server/deploy/optional.yml
 COMPOSE_PROFILES=portainer,n8n
 ```
 
-> **Rechte:** Seit 0.41 läuft das Backend ab Werk ohne Sonderrechte (eigenes
+> **Rechte:** Seit 0.46 läuft das Backend ab Werk ohne Sonderrechte (eigenes
 > Konto, schreibgeschützt, kein Docker-Socket). Update, Neustart und
 > Zusatzdienste laufen über den Host-Helfer `rimperio-hostd`, den der Installer
 > mit einrichtet – siehe [Rechte des Servers](../security/hostd.md). Die frühere

@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.41.0 (2026-12-20) – Backend ohne Rechte auf dem Server (Host-Helfer, Socket Proxy)
+## v0.46.0 (2026-12-20) – Backend ohne Rechte auf dem Server (Host-Helfer, Socket Proxy)
 
 Erster Schritt des Sicherheitsumbaus ([Rechte des Servers](../security/hostd.md)).
 
@@ -32,10 +32,90 @@ Erster Schritt des Sicherheitsumbaus ([Rechte des Servers](../security/hostd.md)
   `devices` …), keine Host-Ordner außer unter `data/`, nichts am Backend oder am Proxy.
 - **Konsole im Browser** vorübergehend nicht verfügbar (sie war eine Root-Shell aus dem Container); das neue
   Terminal über SSH als normaler Benutzer folgt. **DNS des Backends** kommt vom Server (über Docker).
-- **Notfall:** `server/deploy/privileged.yml` gibt dem Backend für die 0.41.x die alten Rechte zurück.
+- **Notfall:** `server/deploy/privileged.yml` gibt dem Backend für die 0.46.x die alten Rechte zurück.
 - **CI:** neuer Job `security` (Compose-Regeln, Aktionsliste, Proxy-Regeln, Trivy); der Smoke-Test prüft
   Host-Helfer, Rechte des Backends und Ausbruchsversuche.
 
+## v0.45.0 (2026-12-20) – Smarte Aufbewahrung: alte Sicherungen gehen von selbst
+
+- **Generationen statt „die letzten n“:** Backup-Aufträge behalten aus jüngster Zeit jede Sicherung, weiter
+  zurück nur noch eine je Tag, Woche, Monat oder Jahr (Großvater-Vater-Sohn). Die Vorlage *Smart* (Vorgabe für
+  neue Aufträge) hält eine Woche täglich, einen Monat wöchentlich und ein Jahr monatlich – rund 23 Sicherungen
+  für ein ganzes Jahr statt 365. Dazu die Vorlagen *Sparsam*, *Langes Archiv* und *Einfach: die letzten 14*,
+  oder alles einzeln einstellen.
+- **Harte Grenzen:** *Höchstalter* (älter als n Tage geht weg) und *Speichergrenze* (zusammen höchstens n GB,
+  die ältesten gehen zuerst) – je Auftrag. **Die neueste Sicherung wird nie gelöscht**, auch wenn ein Auftrag
+  lange nicht mehr lief.
+- **Vorschau:** Beim Ändern zeigt der Auftrag sofort, wie viele Sicherungen bleiben und welche (mit Grund)
+  gelöscht würden; nach dem Speichern auf Wunsch gleich aufräumen.
+- **Täglich aufräumen:** Die Aufbewahrung läuft nicht mehr nur nach einem erfolgreichen Lauf, sondern zusätzlich
+  einmal am Tag für alle Aufträge und die Sicherungen von RIMPERIO selbst.
+- **Sicherungen am Server einstellbar:** Unter *RIMPERIO-Server → Sicherung → Aufbewahrung* statt nur über
+  `RIMPERIO_KEEP_BACKUPS` in der `.env`. Vorgabe: die letzten n (Wert aus der `.env`), dazu 7 Tage, 4 Wochen,
+  6 Monate je eine – und wird der Platz knapp (unter 10 % frei), gehen die ältesten.
+- Bestehende Aufträge behalten ihre bisherige Regel, bis man sie umstellt.
+
+## v0.44.0 (2026-12-19) – Zusatzdienste: Einstellungen im Browser, Update-Anzeige stimmt
+
+- **Einstellungen auch in der Weboberfläche:** Unter *RIMPERIO-Server → Container* hat jeder fremde Dienst
+  (PostgreSQL, Caddy, n8n, Portainer, Open WebUI, Postfix, guacd) den Knopf *Einstellungen* – derselbe
+  Editor wie in der App: eigene Anpassung als YAML, wirksame Einstellung, prüfen, speichern, anwenden.
+- **„Ein neueres Image liegt bereit“ nach dem Update behoben:** Die Prüfung hat bisher ihr ganzes Ergebnis eine
+  Stunde lang aufbewahrt, auch den lokalen Stand. Lief sie gerade, während ein Update das neue Image holte
+  (etwa der Autopilot oder eine offene Seite), meldete sie danach bis zu einer Stunde ein Update, das längst
+  eingespielt war – ebenso nach einem `docker compose pull` direkt auf dem Server. Jetzt wird nur die Antwort
+  der Registry aufbewahrt, der lokale Stand bei jeder Prüfung frisch gelesen. Trägt das lokale Image den
+  Abdruck des Plattform-Manifests statt des Index, gilt es ebenfalls als aktuell.
+- **PostgreSQL und Caddy zeigen ihre Version** (aus `PG_VERSION` bzw. `CADDY_VERSION` im Image) statt
+  „Version unbekannt“.
+- Release-Notiz 0.39.0: die passende App-Version ist 0.25.0.
+## v0.43.1 (2026-12-19) – FRITZ!Box-Oberfläche auf eigenem Port
+
+- **Eigene Adresse für die Box-Seiten:** Die Oberfläche der FRITZ!Box öffnet RIMPERIO jetzt unter einem eigenen
+  Port (Standard `8444`, `FRITZWEB_PORT`). Skripte der Box laufen damit im Browser getrennt von RIMPERIO und
+  kommen nicht an dessen Anmeldung. Unter dem Port gibt es nur die Box-Seiten, unter der RIMPERIO-Adresse keine
+  Box-Seiten mehr.
+- **Port freigeben:** Installer, Appliance und Cluster (HAProxy auf der VIP) öffnen den Port selbst. Hinter einem
+  externen Proxy den Port weiterleiten oder `FRITZWEB_URL` setzen; `FRITZWEB_PORT=0` schaltet die Box-Oberfläche ab.
+
+## v0.43.0 (2026-12-19) – Analyse-Chat ohne Proxy-Timeout (HTTP 504)
+
+- **Analyse-Chat bricht bei langsamer KI nicht mehr mit „HTTP 504“ ab:** Die App stellt die Frage jetzt als
+  Hintergrund-Auftrag (`POST /api/app/chat/jobs`) und holt die Antwort mit kurzen Anfragen ab
+  (`GET /api/app/chat/jobs/{job}`). Ein Reverse Proxy vor dem Server (Nginx Proxy Manager, Cloudflare & Co.)
+  muss keine Verbindung mehr minutenlang offen halten. Fähigkeit `ai-chat-jobs` für die App.
+- **Feste Obergrenze für die KI-Antwort (5 Minuten):** Die Zeitgrenze je Lesevorgang griff nicht, solange der
+  Anbieter Lebenszeichen schickt – OpenRouter tut das, während ein kostenloses Modell in der Warteschlange
+  steht. Jetzt gibt es nach 5 Minuten eine klare Meldung, bei kostenlosen OpenRouter-Modellen mit Hinweis.
+## v0.42.0 (2026-12-19) – Gemini direkt als KI-Anbieter
+
+- **Gemini (Google) direkt:** Unter *Automatisierung → KI-Auswertung* (und in der App unter *KI verbinden*) lässt
+  sich Gemini jetzt ohne Umweg über OpenRouter anbinden – nur ein API-Schlüssel aus Google AI Studio, keine
+  Adresse. Gilt für alle Bereiche: Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen und
+  den Analyse-Chat.
+- **Modellliste:** *Modelle laden* zeigt die Text-Modelle des Schlüssels (Gemini und Gemma); Vorgabe `gemini-helium`.
+- **Datenschutz-Hinweis:** In der kostenlosen Stufe darf Google die Eingaben zur Verbesserung seiner Produkte
+  nutzen – das steht direkt bei der Auswahl. Mit aktivierter Abrechnung nicht mehr.
+- **Behoben:** Fehlerantworten, die als Liste statt als Objekt kommen (so antwortet Google), führten zu einem
+  unverständlichen Absturz statt zur Meldung des Anbieters.
+
+## v0.41.0 (2026-12-19) – Claude über das eigene Abo, ohne API-Guthaben
+
+- **Neuer KI-Weg „Claude-Abo (Pro/Max)“:** Claude arbeitet jetzt auch ohne Guthaben in der Anthropic Console –
+  so wie in der Claude-App, über das eigene Pro- oder Max-Abo. RIMPERIO startet dafür das offizielle Claude Code
+  im Backend; angemeldet wird es mit einem Token, das man einmal auf dem eigenen Rechner mit
+  `claude setup-token` erzeugt (gilt ein Jahr). Gilt für alles, wofür RIMPERIO die KI fragt: Logs auswerten,
+  Logzeile erklären, Analyse-Chat (App, Telegram, n8n), Updates einschätzen (mit Websuche) und DB-Updates prüfen.
+- **Sicher eingesperrt:** Claude Code bekommt keine Werkzeuge (kein Terminal, keine Dateien, kein MCP) – nur
+  Text, bei der Update-Einschätzung zusätzlich die Websuche. Es läuft mit eigenem, leerem Home-Ordner und ohne die
+  Geheimnisse des Backends.
+- **Was dabei gilt:** Jede Anfrage zählt gegen die Nutzungslimits des Abos. Nur für das eigene Abo und die eigene
+  Nutzung – wer RIMPERIO für andere (z. B. Kunden) betreibt, nimmt einen API-Schlüssel.
+- **Klarere Meldung:** Lehnt die Anthropic-API wegen fehlenden Guthabens ab, weist RIMPERIO jetzt auf den Weg
+  „Claude-Abo“ hin.
+- Claude Code kommt aus Anthropics signiertem apt-Repository mit dem Backend-Image (kein Node nötig).
+- **App (0.26.0):** *Mehr → KI verbinden → Claude-Abo (Pro/Max)* mit Schritt-für-Schritt-Anleitung, Feld
+  „Abo-Token“ und Modellwahl (sonnet, opus, haiku).
 ## v0.40.0 (2026-12-18) – VMware vCenter und ESXi in der Hypervisor-Überwachung
 
 - **VMware vCenter und ESXi überwachen:** Unter *Überwachung → Hypervisoren → VMware verbinden* einen vCenter
@@ -67,7 +147,7 @@ Erster Schritt des Sicherheitsumbaus ([Rechte des Servers](../security/hostd.md)
   `data/compose-overrides/`, jede Änderung steht im Systemtagebuch.
 - Containername, Profil und die `de.rimperio.*`-Labels bleiben geschützt, die RIMPERIO-eigenen Container
   (Backend, Oberfläche, Syslog) sind ausgenommen.
-- **App (0.23.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
+- **App (0.25.0):** *Zusatzdienste → Einstellungen* je Dienst: YAML bearbeiten, prüfen, speichern und anwenden.
 ## v0.38.0 (2026-12-18) – Schwachstellen automatisch beheben
 
 - **Automatische Behebung (Standard: an):** Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst –

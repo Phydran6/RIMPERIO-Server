@@ -15,7 +15,7 @@ Aufgabenteilung:
   Wartungsskript. Es fuehrt selbst *keine* Docker-Befehle aus.
 * Das eigentliche Update macht `scripts/rimperio-update.sh` auf dem Host. Den
   Start uebernimmt der Host-Helfer rimperio-hostd (Aktion update.start); das
-  Backend selbst hat seit 0.41 keinen Zugriff mehr auf den Host.
+  Backend selbst hat seit 0.46 keinen Zugriff mehr auf den Host.
 
 Zustandsfuehrung: Das Skript schreibt fortlaufend nach
 `<install>/data/update-state.json`. Die Oberflaeche fragt diesen Zustand ab.

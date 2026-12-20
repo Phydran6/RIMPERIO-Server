@@ -41,7 +41,7 @@ Die Detailseite hat fünf Reiter und oben den Knopf **Oberfläche der Box öffne
 ### Oberfläche der Box
 
 RIMPERIO meldet sich mit dem hinterlegten Benutzer an und öffnet die Startseite der Box unter
-`/api/fritzbox/web/<sitzung>/`. Alles läuft über die Sonde – es braucht keinen offenen Port, kein MyFRITZ! und
+`https://<server>:8444/api/fritzbox/web/<sitzung>/` – auf einem eigenen Port, nicht unter der Adresse von RIMPERIO. Alles läuft über die Sonde – es braucht keinen offenen Port, kein MyFRITZ! und
 kein VPN. Weil jede Anfrage über den Agent geht, laden Seiten etwas langsamer als im eigenen Netz; Skripte und
 Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
 
@@ -54,9 +54,24 @@ Bilder hält RIMPERIO darum je Box und FRITZ!OS-Stand eine Stunde vor.
   (*System → Update → FRITZ!OS-Datei*) geht darum nicht – dafür *FRITZ!OS-Update einspielen* in RIMPERIO nutzen.
 - Der Browser braucht HTTPS (oder `localhost`) für den Service Worker, der die Anfragen der Box-Seiten umleitet.
   Ohne ihn schreibt RIMPERIO die Verweise selbst um – das deckt die meisten, aber nicht alle Seiten ab.
-- Die Seiten der Box laufen im Browser unter der Adresse von RIMPERIO. Darum nur für Administratoren, nur für
-  Boxen, die das Konto ohnehin sieht (Mandant), jede Sitzung im Systemtagebuch, und Verbindungen der Box-Seiten
-  nur zurück zu RIMPERIO (CSP).
+- Die Seiten der Box laufen im Browser unter einer eigenen Adresse (eigener Port). Skripte der Box kommen damit
+  nicht an die Anmeldung von RIMPERIO im Browser. Unter dem Port gibt es nur die Box-Seiten; die Box-Seiten gibt
+  es nur unter dem Port. Dazu nur für Administratoren, nur für Boxen, die das Konto ohnehin sieht (Mandant), jede
+  Sitzung im Systemtagebuch, und Verbindungen der Box-Seiten nur zurück zu dieser Adresse (CSP).
+
+#### Port der Box-Oberfläche
+
+| Einstellung (`.env`) | Standard | Bedeutung |
+| --- | --- | --- |
+| `FRITZWEB_PORT` | `8444` | Port für die Box-Seiten; `0` schaltet die Box-Oberfläche ab |
+| `FRITZWEB_URL` | leer | feste Adresse, wenn ein vorgeschalteter Proxy den Port umsetzt, z. B. `https://fritz.example.de` |
+
+- Der Port muss von den Browsern der Administratoren erreichbar sein: Firewall öffnen (das Installationsskript
+  und die Appliance tun das selbst, wenn sie auch HTTPS freigeben), im Cluster nimmt HAProxy ihn auf der VIP an.
+- HTTPS-Modi (Let's Encrypt, eigenes oder internes Zertifikat) nutzen auf dem Port dasselbe Zertifikat wie
+  RIMPERIO. Im HTTP-Modus und hinter einem externen Proxy läuft der Port wie RIMPERIO selbst; dort den Port
+  ebenfalls weiterleiten oder `FRITZWEB_URL` setzen.
+- Nach einer Änderung von `FRITZWEB_PORT` den Stack neu starten (`docker compose up -d`).
 
 ### Konfigurationssicherung
 

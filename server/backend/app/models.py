@@ -1164,6 +1164,9 @@ class BackupJob(Base):
     schedule = Column(JSON, default=dict)
     keep_last = Column(Integer, default=14)
     keep_days = Column(Integer, default=0)                   # 0 = nur keep_last
+    # Weitere Aufbewahrung (app/retention.py): daily, weekly, monthly, yearly, max_days, max_gb.
+    # keep_last/keep_days bleiben eigene Spalten (aeltere Apps schicken nur diese beiden).
+    retention = Column(JSON, default=dict)
     max_age_hours = Column(Integer, default=0)               # 0 = aus Zeitplan ableiten; danach "ueberfaellig"
     enabled = Column(Boolean, default=True)
     note = Column(Text, default="")

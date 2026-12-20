@@ -1,6 +1,6 @@
 # Rechte des Servers: Host-Helfer und Socket Proxy
 
-Seit **0.41** läuft das Backend **ohne Sonderrechte**. Früher hatte es
+Seit **0.46** läuft das Backend **ohne Sonderrechte**. Früher hatte es
 `privileged`, `pid: host` und `seccomp=unconfined` – wer im Backend Code
 ausführen konnte (eine Lücke in einer Bibliothek, ein manipuliertes Update),
 hatte damit den ganzen Server. Jetzt gilt:
@@ -146,8 +146,8 @@ der übernächsten Version weg**.
 
 ### Notfall: das alte Verhalten für eine Version
 
-Klappt etwas nicht, gibt es für die 0.41.x noch das Overlay
-`server/deploy/privileged.yml` – das Backend läuft dann wieder wie vor 0.41
+Klappt etwas nicht, gibt es für die 0.46.x noch das Overlay
+`server/deploy/privileged.yml` – das Backend läuft dann wieder wie vor 0.46
 (privileged, pid: host, als root), die alte Konsole ist wieder da:
 
 ```bash

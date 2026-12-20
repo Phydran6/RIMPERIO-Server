@@ -45,7 +45,7 @@
 #   Wer den Docker-Socket (/var/run/docker.sock) erreicht, ist faktisch root
 #   auf diesem Server - auch wenn er mit `:ro` eingehaengt ist: das schuetzt
 #   nur die Datei, nicht die Docker-API dahinter. Deshalb bekommt Portainer
-#   den Socket seit 0.41 gar nicht mehr, sondern spricht ueber den Socket
+#   den Socket seit 0.46 gar nicht mehr, sondern spricht ueber den Socket
 #   Proxy (docker-compose.yml, Dienst docker-proxy): er zeigt alles an und
 #   kann Container starten, stoppen und neu starten - mehr nicht.
 # ==============================================================================

@@ -152,7 +152,7 @@ class CreateManyTest(unittest.TestCase):
             async def refresh(self, obj):
                 pass
 
-        async def apply(db, j, data):
+        async def apply(db, j, data, new=False):
             j.name, j.target_id, j.kind = data.name, data.target_id, data.kind
 
         async def out(db, jobs):
@@ -179,7 +179,7 @@ class CreateManyTest(unittest.TestCase):
             async def refresh(self, obj):
                 pass
 
-        async def apply(db, j, data):
+        async def apply(db, j, data, new=False):
             j.name, j.target_id, j.kind = data.name, data.target_id, data.kind
 
         async def out(db, jobs):

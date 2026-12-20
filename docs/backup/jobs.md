@@ -62,9 +62,41 @@ Art SMB, Server = IP des NAS, Freigabe `Backup`, Unterordner `rimperio`.
 | **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS – **mit Ort** weiter an STRATO HiDrive, S3, NAS …, siehe [unten](#proxmox-vms-in-die-cloud-sichern) | ohne Ort: (Proxmox), mit Ort: ✓ |
 
 **Zeitplan:** täglich zur Uhrzeit, an bestimmten Tagen, alle n Stunden oder nur von Hand (Zeitzone
-Europe/Berlin). **Aufbewahrung:** die letzten *n*, optional „aber mindestens *x* Tage“ – ältere Dateien
-werden am Ort gelöscht. **Überfällig:** ohne erfolgreichen Lauf seit dem 2,5-Fachen des Takts (täglich:
+Europe/Berlin). **Aufbewahrung:** siehe [unten](#aufbewahrung-was-bleibt-was-geht) – Generationen
+(je Tag, Woche, Monat eine), Höchstalter, Speichergrenze; ältere Dateien werden am Ort gelöscht. **Überfällig:** ohne erfolgreichen Lauf seit dem 2,5-Fachen des Takts (täglich:
 30 h, wöchentlich: 8 Tage) oder der eingestellten Stundenzahl gibt es eine Meldung.
+
+### Aufbewahrung: was bleibt, was geht
+
+Damit kein Ort volläuft, löscht RIMPERIO alte Sicherungen selbst – nach jedem erfolgreichen Lauf und
+zusätzlich **einmal am Tag** (ab 5 Uhr). Eingestellt wird das im Auftrag unter *Aufbewahrung*, als Vorlage
+oder mit eigenen Werten:
+
+| Vorlage | behält |
+|---|---|
+| **Smart (Empfehlung)** – Vorgabe für neue Aufträge | die letzten 3, eine Woche täglich, vier Wochen wöchentlich, zwölf Monate monatlich |
+| **Sparsam** | die letzten 2, drei Tage täglich, vier Wochen wöchentlich, drei Monate monatlich |
+| **Langes Archiv** | die letzten 3, 14 Tage täglich, 8 Wochen wöchentlich, 24 Monate monatlich, 5 Jahre jährlich |
+| **Einfach: die letzten 14** | nur die neuesten 14 (das bisherige Verhalten) |
+
+Die Einzelwerte:
+
+| Wert | Wirkung |
+|---|---|
+| Immer die letzten *n* | die neuesten *n* bleiben |
+| Alles aus den letzten *n* Tagen | alles Jüngere bleibt (bei stündlichen Aufträgen vorsichtig wählen) |
+| je Tag / Woche / Monat / Jahr eine, für *n* … | aus jedem Zeitraum bleibt die jeweils neueste – das Großvater-Vater-Sohn-Schema |
+| **Höchstalter** in Tagen | harte Grenze: Älteres geht, auch wenn eine Regel oben es behalten würde |
+| **Speichergrenze** in GB | harte Grenze: zusammen höchstens so viel, die ältesten gehen zuerst |
+
+Mit *Smart* liegen für ein ganzes Jahr täglicher Sicherungen rund 23 Dateien am Ort statt 365 – und der
+Stand von vor drei Monaten ist trotzdem da. **Die neueste erfolgreiche Sicherung wird nie gelöscht**, auch
+nicht durch Höchstalter oder Speichergrenze: Läuft ein Auftrag wochenlang nicht, bleibt die letzte erhalten.
+
+Beim Ändern zeigt der Auftrag sofort, wie viele Sicherungen bleiben und welche gelöscht würden (mit Grund).
+Nach dem Speichern fragt RIMPERIO, ob die überzähligen gleich gelöscht werden sollen – sonst passiert das beim
+nächsten Lauf bzw. nachts. Bestehende Aufträge behalten ihre bisherige Regel, bis man sie umstellt. Bei
+Hyper-Backup-Aufgaben und Proxmox-Sicherungen ohne Ort regelt das Zielsystem die Aufbewahrung.
 
 ### Ein Gerät auf mehrere Orte sichern
 
@@ -209,6 +241,10 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | GET/POST/PUT/DELETE | `/api/backups/jobs[/{id}]` | Aufträge (`?delete_files=true` löscht auch die Dateien) |
 | POST | `/api/backups/jobs` mit `target_ids: [1, 2, 3]` | ein Auftrag je Ort (Name „… → Ort“), Antwort ist dann eine Liste |
 | | | Art `pve` mit `target_id`/`target_ids`: vzdump, dann an den Ort (ohne Ort: bleibt in Proxmox); `source`: `host_id`, `node`, `vmid`, `guest_type`, `storage`, `keep_on_pve`, `insecure` |
+| | | `keep_last`, `keep_days` und `retention`: `daily`, `weekly`, `monthly`, `yearly`, `max_days`, `max_gb` (fehlt `retention` beim Ändern, bleibt sie; beim Anlegen ohne Angabe: *Smart*) |
+| GET | `/api/backups/retention/presets` | Vorlagen der Aufbewahrung |
+| POST | `/api/backups/jobs/{id}/retention/preview` | was eine (geänderte) Aufbewahrung jetzt behält bzw. löscht – ohne zu löschen |
+| POST | `/api/backups/jobs/{id}/retention/apply` | jetzt aufräumen |
 | POST | `/api/backups/jobs/{id}/run` | jetzt sichern |
 | GET | `/api/backups/runs?job_id=` | Verlauf (Status `paused`: Teil-Übertragung wartet auf das nächste Fenster, `detail.parts_done`/`parts_total`) |
 | GET | `/api/backups/runs/{id}/download?decrypt=true` | Kopf `Authorization` oder `?token=` (Ticket `backup-download`) |

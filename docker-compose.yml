@@ -191,7 +191,7 @@ services:
       de.rimperio.component: "backend"
       de.rimperio.role: "API, Oberflaechen-Logik, Patchmanagement, Terminal"
       de.rimperio.critical: "true"
-    # KEINE Sonderrechte (seit 0.41): kein privileged, kein pid:host, kein
+    # KEINE Sonderrechte (seit 0.46): kein privileged, kein pid:host, kein
     # Docker-Socket, kein Host-Ordner ausser den hier genannten (nur lesend).
     # Der Container startet als root nur, um Volumes und Geheimnisse dem
     # eigenen Konto (UID 10020) zu geben - dann wechselt er auf dieses Konto
@@ -234,6 +234,9 @@ services:
       # -> zurueck auf reines HTTP (Port 80), gespeicherte TLS-Config wird verworfen.
       CADDY_FORCE_HTTP: ${CADDY_FORCE_HTTP:-false}
       SITE_URL: ${SITE_URL:-}
+      # Oberflaeche der FRITZ!Box: Port am Host (0 = aus) bzw. feste Adresse
+      FRITZWEB_PORT: ${FRITZWEB_PORT:-8444}
+      FRITZWEB_URL: ${FRITZWEB_URL:-}
       RIMPERIO_AUTO_EXTERNAL_PROXY: ${RIMPERIO_AUTO_EXTERNAL_PROXY:-true}
       # HTTPS gleich bei der Installation (install.sh --domain ...)
       RIMPERIO_DOMAIN: ${RIMPERIO_DOMAIN:-}
@@ -266,7 +269,7 @@ services:
       # viele aufgehoben werden.
       RIMPERIO_BACKUP_DIR: /backups
       RIMPERIO_KEEP_BACKUPS: ${RIMPERIO_KEEP_BACKUPS:-10}
-      # Terminal im Browser (System -> Konsole). Seit 0.41 nur noch im
+      # Terminal im Browser (System -> Konsole). Seit 0.46 nur noch im
       # Notfall-Overlay server/deploy/privileged.yml (Root-Shell auf dem Host);
       # das neue Terminal (SSH als normaler Benutzer) folgt. Abschalten:
       # RIMPERIO_WEBSHELL=false.
@@ -481,6 +484,9 @@ services:
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
+      # Oberflaeche der FRITZ!Box auf eigenem Port (eigene Herkunft im Browser,
+      # siehe server/backend/app/fritzweb_site.py)
+      - "${FRITZWEB_PORT:-8444}:8444"
     volumes:
       - ./server/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

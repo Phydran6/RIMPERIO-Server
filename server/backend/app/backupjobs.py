@@ -77,7 +77,7 @@ from typing import Any, AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import backupcloud, journal, vault
+from . import backupcloud, journal, retention, vault
 from .models import (Agent, BackupJob, BackupRun, BackupTarget, Command, FritzDevice, NasDevice, PveHost,
                      PveLink, Setting, StoredSecret)
 
@@ -1155,6 +1155,8 @@ def public_job(job: BackupJob, target: Optional[BackupTarget] = None, last: Opti
             "target": {"id": target.id, "name": target.name, "kind": target.kind} if target else None,
             "encrypt": job.encrypt, "key_secret_id": job.key_secret_id, "schedule": job.schedule or {},
             "keep_last": job.keep_last, "keep_days": job.keep_days, "max_age_hours": job.max_age_hours,
+            "retention": policy_for(job), "retention_summary": retention.describe(policy_for(job)),
+            "retention_managed": not own_retention(job),
             "enabled": job.enabled, "note": job.note, "last_run_at": _iso(job.last_run_at),
             "last_ok_at": _iso(job.last_ok_at), "last_status": job.last_status, "next_run_at": _iso(job.next_run_at),
             "overdue": overdue, "last_run": public_run(last) if last else None,
@@ -2204,25 +2206,63 @@ async def delete_run_file(db: AsyncSession, run: BackupRun) -> None:
     run.status = "deleted"
 
 
-async def prune(db: AsyncSession, job: BackupJob) -> int:
-    if job.kind == "nas_task" or (job.kind == "pve" and not job.target_id):
-        return 0                                    # Aufbewahrung regelt das Zielsystem
+def policy_for(job: BackupJob) -> dict:
+    """Aufbewahrung des Auftrags: keep_last/keep_days aus den Spalten, der Rest aus ``retention``."""
+    return retention.clean({**(job.retention or {}), "keep_last": job.keep_last or 0,
+                            "keep_days": job.keep_days or 0, "min_free_pct": 0})
+
+
+def own_retention(job: BackupJob) -> bool:
+    """Regelt das Zielsystem die Aufbewahrung selbst (Hyper Backup, vzdump ohne Ort)?"""
+    return job.kind == "nas_task" or (job.kind == "pve" and not job.target_id)
+
+
+async def retention_plan(db: AsyncSession, job: BackupJob, policy: Optional[dict] = None) -> dict:
+    """Was die Aufbewahrung jetzt behalten bzw. loeschen wuerde - ohne zu loeschen."""
     runs = (await db.execute(select(BackupRun).where(BackupRun.job_id == job.id, BackupRun.status == "done")
                              .order_by(desc(BackupRun.started_at)))).scalars().all()
-    keep = max(1, job.keep_last or 1)              # die neueste bleibt immer, auch bei keep_last = 0
-    cutoff = datetime.utcnow() - timedelta(days=job.keep_days) if job.keep_days else None
+    items = [{"id": r.id, "at": r.started_at, "size": r.size_bytes or 0, "file_name": r.file_name,
+              "location": r.location} for r in runs]
+    pol = retention.clean(policy, base=policy_for(job)) if policy is not None else policy_for(job)
+    pol["min_free_pct"] = 0
+    return retention.plan(items, pol, tz=(job.schedule or {}).get("tz") or "Europe/Berlin")
+
+
+async def prune(db: AsyncSession, job: BackupJob) -> int:
+    if own_retention(job):
+        return 0                                    # Aufbewahrung regelt das Zielsystem
+    result = await retention_plan(db, job)
     removed = 0
-    for i, r in enumerate(runs):
-        if i < keep:
-            continue
-        if cutoff and r.started_at and r.started_at > cutoff:
+    for item in result["delete"]:
+        r = await db.get(BackupRun, item["id"])
+        if r is None or r.status != "done":
             continue
         try:
             await delete_run_file(db, r)
             removed += 1
+            _log(r, f"Aufbewahrung: gelöscht ({'; '.join(item['reasons'])})")
         except Exception as exc:                                    # defensiv
             r.error = f"Löschen am Ort: {exc}"
     await db.commit()
+    return removed
+
+
+async def prune_all(db: AsyncSession) -> int:
+    """Taeglich: Aufbewahrung aller Auftraege anwenden - auch ohne neuen Lauf (Hoechstalter, Grenze)."""
+    removed = 0
+    jobs = (await db.execute(select(BackupJob))).scalars().all()
+    for job in jobs:
+        if own_retention(job) or running(job.id):
+            continue
+        try:
+            n = await prune(db, job)
+        except Exception as exc:                                    # defensiv: Ort nicht erreichbar
+            logger.warning("Aufbewahrung „%s“: %s", job.name, exc)
+            await db.rollback()
+            continue
+        if n:
+            removed += n
+            logger.info("Aufbewahrung „%s“: %s alte Sicherung(en) entfernt", job.name, n)
     return removed
 
 
@@ -2354,6 +2394,7 @@ async def ensure_schema() -> None:
             for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
                 await conn.exec_driver_sql(sql)
             await conn.execute(text("ALTER TABLE backup_targets ADD COLUMN IF NOT EXISTS options JSON"))
+            await conn.execute(text("ALTER TABLE backup_jobs ADD COLUMN IF NOT EXISTS retention JSON"))
         logger.info("Backup-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("Backup-Schema nicht angelegt: %s", exc)
@@ -2375,6 +2416,33 @@ async def ensure_schema() -> None:
         pass
 
 
+_pruned_day: Optional[str] = None
+
+
+async def daily_prune(now: Optional[datetime] = None) -> Optional[int]:
+    """Einmal am Tag (ab 5 Uhr Europe/Berlin) die Aufbewahrung aller Auftraege und der
+    Sicherungen von RIMPERIO selbst anwenden. Sonst griffen Hoechstalter und Speichergrenze
+    nur, wenn ein Auftrag gerade erfolgreich lief."""
+    global _pruned_day
+    from zoneinfo import ZoneInfo
+    from . import backup as backup_module
+    from .database import async_session
+    local = (now or datetime.utcnow()).replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("Europe/Berlin"))
+    day = local.date().isoformat()
+    if _pruned_day == day or local.hour < 5:
+        return None
+    _pruned_day = day
+    removed = 0
+    async with async_session() as db:
+        if not await vault.paused(db):              # gesperrter Tresor: keine Zugaenge zu den Orten
+            removed += await prune_all(db)
+        try:
+            removed += await backup_module.prune_auto(db)
+        except Exception as exc:                                    # defensiv
+            logger.warning("Aufbewahrung der Server-Sicherungen: %s", exc)
+    return removed
+
+
 async def loop() -> None:
     await asyncio.sleep(60)
     while True:
@@ -2382,4 +2450,8 @@ async def loop() -> None:
             await tick()
         except Exception as exc:                                    # defensiv
             logger.error("Backup-Takt: %s", exc)
+        try:
+            await daily_prune()
+        except Exception as exc:                                    # defensiv
+            logger.error("Aufbewahrung: %s", exc)
         await asyncio.sleep(60)

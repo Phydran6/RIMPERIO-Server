@@ -8,8 +8,8 @@ Hier liegen die Varianten, die man dazuschaltet.
 | Datei | Wofür |
 |-------|-------|
 | [`external-db.yml`](external-db.yml) | Daten auf einem eigenen Datenbankserver, RIMPERIO läuft nur als Anwendung |
-| [`hardened.yml`](hardened.yml) | Seit 0.41 ohne Wirkung (der Standard ist gehärtet) – bleibt für alte `COMPOSE_FILE`-Einträge |
-| [`privileged.yml`](privileged.yml) | **Nur Notfall, nur 0.41.x:** das Backend wieder mit allen Rechten wie vor 0.41 |
+| [`hardened.yml`](hardened.yml) | Seit 0.46 ohne Wirkung (der Standard ist gehärtet) – bleibt für alte `COMPOSE_FILE`-Einträge |
+| [`privileged.yml`](privileged.yml) | **Nur Notfall, nur 0.46.x:** das Backend wieder mit allen Rechten wie vor 0.46 |
 | [`cluster.yml`](cluster.yml) | Zwei-Knoten-Cluster (legt `rimperio-cluster` an) |
 | [`optional.yml`](optional.yml) | Portainer, n8n, Open WebUI, Postfix — je hinter einem Profil |
 
@@ -53,7 +53,7 @@ psql "postgresql://user:pw@db.example.com:5432/rimperio" -f db/init.sql
 Der mitgelieferte PostgreSQL-Container bleibt dabei stehen, das Volume
 unangetastet — der Rückweg ist offen.
 
-## Rechte (seit 0.41)
+## Rechte (seit 0.46)
 
 Der Standard-Stack ist gehärtet: das Backend läuft als eigenes Konto ohne
 Fähigkeiten, schreibgeschützt, ohne Docker-Socket. Docker erreicht es nur über
@@ -64,7 +64,7 @@ den Host-Helfer `rimperio-hostd` mit festen Aktionen. Einzelheiten:
 `hardened.yml` tut darum nichts mehr und bleibt nur, damit ältere
 `COMPOSE_FILE`-Einträge gültig bleiben.
 
-**Notfall:** `privileged.yml` gibt dem Backend für die 0.41.x die alten Rechte
+**Notfall:** `privileged.yml` gibt dem Backend für die 0.46.x die alten Rechte
 zurück (privileged, pid: host, root, alte Konsole):
 
 ```

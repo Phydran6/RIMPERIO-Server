@@ -2,12 +2,39 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.0 — Rechte des Servers
+## 0.46.0 — Rechte des Servers
 
 ### Changed
 - **Handbuch** (`handbook/index.js`): neue Seite *Rechte des Servers* (`docs/security/hostd.md`) unter *Betrieb & Updates*.
 - Konsole, Update-Seite und Systemcheck zeigen die neuen Meldungen des Backends (Host-Helfer statt Host-Zugriff) – ohne Änderung an der Oberfläche.
 
+## 0.45.0 — Aufbewahrung von Sicherungen
+
+### Added
+- `components/RetentionEditor.vue`: Vorlagen (Smart, Sparsam, Langes Archiv, Einfach, Eigene), Einzelwerte, Höchstalter, Speichergrenze, freier Platz (nur am Server), Kurzfassung mit Obergrenze und Vorschau „bleiben / würden gelöscht (welche?)“.
+- `Backup.vue`: Karte *Aufbewahrung* mit *Speichern* bzw. *Speichern und aufräumen*; *Alte aufräumen* meldet die Anzahl.
+
+### Changed
+- `BackupJobs.vue`: Aufbewahrung über den Editor statt zwei Zahlenfeldern, Vorschau beim Ändern, nach dem Speichern auf Wunsch gleich aufräumen; die Liste zeigt die Kurzfassung (`retention_summary`). Neue Aufträge starten mit *Smart*.
+
+## 0.44.0 — Einstellungen der Zusatzdienste
+
+### Added
+- `Containers.vue`: Knopf *Einstellungen* bei fremden Diensten (`can_configure`). Dialog mit Reitern *Anpassung* (YAML, Tab rückt ein) und *Wirksam*; *Prüfen*, *Nur speichern*, *Speichern und anwenden*, *Anpassungen entfernen*; Rückfrage bei ungespeicherten Änderungen. Anwenden startet einen Auftrag (`kind: config`), der wie ein Update mit Fortschritt erscheint („Einstellung wird angewendet…“ / „übernommen“ / „nicht übernommen“).
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
+
+### Changed
+- **FRITZ!Box-Detail** (`FritzBoxDetail.vue`): *Oberfläche öffnen* öffnet die Box-Seiten unter der eigenen Adresse, ohne Verweis zurück auf das RIMPERIO-Fenster (`opener = null`, Ersatzlink mit `noopener noreferrer`).
+
+## 0.42.0 — Gemini direkt
+
+### Added
+- **KI-Auswertung:** Anbieter *Gemini (Google) — direkt* erscheint über den Katalog des Backends (Schlüssel, Modellliste, Hinweis zur kostenlosen Stufe).
+
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Changed
+- **KI-Auswertung** (`AiSettings.vue`): beim Weg „Claude-Abo (Pro/Max)“ heißt das Feld „Abo-Token (claude setup-token)“; Weg, Hinweise und Modellliste kommen vom Server.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

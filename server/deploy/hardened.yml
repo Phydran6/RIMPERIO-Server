@@ -3,10 +3,10 @@
 # Kontakt:     Phydran6
 # Version:     2026.12.19.10.00.00
 # Changelog:   docs/changelog/database.md
-# Beschreibung: RIMPERIO ohne erweiterte Container-Rechte - seit 0.41 der Standard
+# Beschreibung: RIMPERIO ohne erweiterte Container-Rechte - seit 0.46 der Standard
 # ==============================================================================
 #
-# Seit Version 0.41 laeuft das Backend in docker-compose.yml selbst ohne
+# Seit Version 0.46 laeuft das Backend in docker-compose.yml selbst ohne
 # Sonderrechte (kein privileged, kein pid:host, kein Docker-Socket). Update,
 # Neustart und Zusatzdienste gehen ueber den Host-Helfer rimperio-hostd, Docker
 # nur lesend ueber den Socket Proxy. Siehe docs/security/hostd.md.

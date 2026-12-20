@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.19.23.11
+# Version:     2026.12.18.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -22,6 +22,7 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select, desc, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from . import archiving
+from . import fritzweb_site
 from . import discovery
 from . import diskguard
 from . import logingest
@@ -84,6 +85,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             proxy_detect.observe(request)
         except Exception:
             pass
+        # Eigener Port der FRITZ!Box-Oberflaeche (app/fritzweb_site.py): dort
+        # gibt es nur deren Seiten - nie die API oder die Oberflaeche von RIMPERIO.
+        if ((request.headers.get(fritzweb_site.HEADER, "") or "").strip().lower() == "fritzweb"
+                and not request.url.path.startswith(fritzweb_site.PATH)):
+            return Response("Hier gibt es nur die Oberfläche der FRITZ!Box.", status_code=404,
+                            media_type="text/plain; charset=utf-8",
+                            headers={"Content-Security-Policy": "default-src 'none'"})
         response: Response = await call_next(request)
         # Die Weboberflaeche einer FRITZ!Box (app/fritzweb.py) ist eine Seite mit
         # eigenen Rahmen - sie setzt ihre Kopfzeilen selbst (SAMEORIGIN, CSP).

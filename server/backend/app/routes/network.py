@@ -35,7 +35,7 @@ DNS_SETTING_KEY = "dns_config"
 RESOLV_CONF = Path("/etc/resolv.conf")
 
 # Host-DNS liest der Host-Helfer (rimperio-hostd, net.info) - das Backend
-# sieht seit 0.41 nichts mehr vom Host.
+# sieht seit 0.46 nichts mehr vom Host.
 HOST_RESOLV_CANDIDATES = [
     "/run/systemd/resolve/resolv.conf",  # systemd-resolved: echte Upstreams
     "/etc/resolv.conf",

@@ -49,7 +49,7 @@ entrypoint.sh                Start: Volumes übernehmen, dann als UID 10020 ohne
 Container neu — auch das Backend, das es angestoßen hat. Ein Prozess im
 Container stürbe dabei mitten im Lauf. Darum startet der Host-Helfer
 `rimperio-hostd` (Go, `agent/cmd/rimperio-hostd`) den Lauf über `systemd-run` als
-eigene Unit. Das Backend selbst hat seit 0.41 **keine** Rechte auf dem Host: es
+eigene Unit. Das Backend selbst hat seit 0.46 **keine** Rechte auf dem Host: es
 läuft als UID 10020 ohne Fähigkeiten auf schreibgeschütztem Dateisystem und
 ruft über `app/hostd.py` nur feste Aktionen auf. Docker sieht es nur über den
 Socket Proxy. Einzelheiten: [Rechte des Servers](../../docs/security/hostd.md).

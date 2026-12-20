@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.41.0 — Ohne Rechte auf dem Host
+## 0.46.0 — Ohne Rechte auf dem Host
 
 ### Added
 - `app/hostd.py`: Aufrufe an `rimperio-hostd` über den Unix-Socket (`/run/rimperio-hostd/hostd.sock`, Token aus `/run/rimperio/hostd_token`, Rückfall `/run/rimperio-secrets/hostd_token`); `HostdError`, `available`, `ping`, `cmd_ok`/`cmd_output`.
@@ -18,13 +18,80 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `routes/settings` Neustart: hostd `reboot` (polkit) statt SysRq/nsenter.
 - `routes/network`: Host-DNS über `net.info`; `/etc/resolv.conf` ist schreibgeschützt – manueller DNS-Modus meldet 409 mit Hinweis.
 - `shell`: Terminal nur noch mit `RIMPERIO_LEGACY_PRIVILEGED=true` (Notfall-Overlay).
-- `diagnostics.check_host_access`: Host-Helfer und Docker-Version; Warnung bei aktivem Notfall-Overlay. `check_containers` über den Proxy.
+- `diagnostics.check_host_access`: Host-Helfer und Docker-Version; Warnung bei aktivem Notfall-Overlay. `check_containers` über den Proxy; der Einmal-Dienst `hostd-bootstrap` gilt beendet (Exit 0) nicht als Fehler.
+- `containers.local_digests` und `env_version` lesen das Image über den Proxy (`dockerapi.image_inspect`, `image_digests` mit `Descriptor`).
 - `caddy_admin.SOCKET_LISTEN`: `unix//caddy-admin/admin.sock|0666` (das Backend ist nicht mehr root).
 - `Dockerfile`: Konto `rimperio` (10020), `ENTRYPOINT entrypoint.sh`, Bytecode beim Bauen, ohne `busybox-static`.
 
 ### Removed
 - `hostexec.run_host`, `spawn_host`, `read_host_file`, `write_host_file`, `nsenter_available`; SysRq-Neustart; `updater._install_script`.
 
+## 0.45.0 — Smarte Aufbewahrung von Sicherungen
+
+### Added
+- `retention.py`: Aufbewahrungsregel (`keep_last`, `keep_days`, Generationen `daily`/`weekly`/`monthly`/`yearly`, `max_days`, `max_gb`, `min_free_pct`), `plan()` rechnet ohne Datenbank, was bleibt und was geht (mit Gründen); die neueste bleibt immer. Vorlagen `PRESETS`, Vorgabe `SMART_DEFAULT`.
+- `backup_jobs.retention` (JSON, `ALTER TABLE … ADD COLUMN IF NOT EXISTS`): Generationen und harte Grenzen je Auftrag; `keep_last`/`keep_days` bleiben eigene Spalten.
+- `backupjobs.policy_for`, `retention_plan`, `prune_all`, `daily_prune` (einmal am Tag ab 5 Uhr: alle Aufträge und `/backups`).
+- API: `GET /api/backups/retention/presets`, `POST /api/backups/jobs/{id}/retention/preview|apply`; `GET|PUT /api/backup/retention`, `POST /api/backup/retention/preview`. `JobIn.retention`; Aufträge liefern `retention`, `retention_summary`, `retention_managed`. Fähigkeit `backup-retention` für die App.
+- `backup.get_retention`/`set_retention` (Einstellung `backup.local_retention`), `prune_policy`, `prune_auto`; Vorgabe aus `RIMPERIO_KEEP_BACKUPS` plus 7/4/6 und 10 % freier Platz.
+- Tests: `tests/test_backup_retention.py`.
+
+### Changed
+- `backupjobs.prune` arbeitet mit `retention.plan` und vermerkt im gelöschten Lauf den Grund.
+- Neue Aufträge ohne Angabe zur Aufbewahrung bekommen *Smart*; mit `keep_last`/`keep_days` (ältere Apps) bleibt es bei „letzte n“. Beim Ändern ohne `retention` bleibt die bisherige.
+- Nach einer Sicherung (`/api/backup/create`, Sicherung vor Eingriffen) räumt `prune_auto` nach der gespeicherten Regel auf; ein Fehler dabei stoppt den Eingriff nicht.
+
+## 0.44.0 — Image-Prüfung, Einstellungen im Browser
+
+### Fixed
+- `containers.check_image`: `_check_cache` hält nur noch die Registry-Antwort (Abdruck, Fehler, Plattform-Abdrücke); `local_digests` wird bei jeder Prüfung frisch gelesen. Vorher konnte eine Prüfung, die während `pull_and_recreate` lief, ihr Ergebnis mit dem alten lokalen Abdruck nach dem Leeren des Speichers ablegen („Update verfügbar“ bis zu 1 h nach dem Update). `pull_and_recreate` leert den Speicher nicht mehr.
+- `local_digests`: zusätzlich `.Descriptor.Digest` (containerd-Image-Speicher), Rückfall ohne `.Descriptor` für ältere Docker-Versionen.
+- Aktuell ist auch, wer lokal den Abdruck eines Plattform-Manifests aus dem Index trägt (`remote_platform_digests`, nur bei Abweichung abgefragt und mitgespeichert).
+
+### Added
+- `containers.env_version`, `ENV_VERSIONS`: installierte Version von PostgreSQL (`PG_VERSION`) und Caddy (`CADDY_VERSION`) aus der Image-Umgebung.
+- `containers.CONFIGURABLE`, `can_configure` je Container in `/api/containers` (Weboberfläche); `container_config.EDITABLE` verweist darauf.
+- Tests: `tests/test_image_check.py`.
+
+### Changed
+- `remote_digest` über `_manifest_request` (HEAD/GET mit derselben Token-Logik).
+## 0.43.1 — FRITZ!Box-Oberfläche auf eigenem Port
+
+### Security
+- `fritzweb_site.py`: hängt beim Anwenden jeder Caddy-Konfiguration (`caddy_admin.enforce_admin`, vor dem Cluster-Umbau) einen eigenen Listener an (`FRITZWEB_PORT`, Standard 8444; je HTTPS-Site mit demselben `tls`, sonst `:8444`), der nur `/api/fritzbox/web/*` weiterreicht und `X-Rimperio-Listener: fritzweb` setzt; die normalen Sites setzen `main`. Ein vom Client gesendeter Kopf wird überschrieben.
+- `routes/fritzbox.py`: Start, Sitzung und Proxy der Box-Seiten nur über diesen Listener (sonst 404); `web/open` liefert die absolute Startadresse auf dem eigenen Port (`fritzweb_site.origin`, `FRITZWEB_URL` als feste Adresse), 409 bei `FRITZWEB_PORT=0`.
+- `main.py`: Auf dem eigenen Listener beantwortet die API alles außerhalb von `/api/fritzbox/web/` mit 404.
+
+## 0.43.0 — Analyse-Chat im Hintergrund
+
+### Added
+- `chat.prepare` / `chat.answer` (bisher in `chat.ask`): Lagebericht in der Anfrage (Datenbank, Mandanten), KI-Frage getrennt.
+- `chat.start_job` / `chat.get_job`: Fragen im Hintergrund, nur im Speicher, je Benutzer höchstens 3 gleichzeitig, fertige Antworten 15 min abholbar.
+- Routen `POST /api/app/chat/jobs` (202, `job`) und `GET /api/app/chat/jobs/{job}` (`running` | `done` mit `result` | `error` mit `error`); fremde Aufträge → 404.
+- Fähigkeit `ai-chat-jobs` (`/api/app/bootstrap`).
+
+### Fixed
+- `claude_code.run`: bei Abbruch von aussen (Obergrenze) den Prozess beenden.
+- Analyse-Chat: Gesamtgrenze `ANSWER_DEADLINE` (300 s) um die KI-Anfrage (`asyncio.wait_for`) – die httpx-Grenze gilt je Lesevorgang und griff bei OpenRouter-Lebenszeichen nie; die Anfrage hing, bis ein Proxy davor mit 504 abbrach. Meldung mit Hinweis auf kostenlose OpenRouter-Modelle.
+## 0.42.0 — Gemini direkt
+
+### Added
+- `app/ai.py`: Anbieter `gemini` – Googles OpenAI-kompatible Schnittstelle (`…/v1beta/openai/chat/completions`), Bearer-Schlüssel, Vorgabemodell `gemini-helium`, Schlüssel-Link Google AI Studio; in `ask`, `chat`, `ask_text` und `test_connection`. Modellliste über `…/v1beta/openai/models`, Vorsatz `models/` entfernt, nur Text-Modelle (`_gemini_text_model`: ohne TTS, Bild, Live, Einbettung …). Keine Websuche.
+- Tests: `tests/test_ai_gemini.py`.
+
+### Fixed
+- `_json_or_error`: Fehler als Liste (`[{"error": {...}}]`, so bei Google) warf `AttributeError` statt der Meldung des Anbieters; „API key not valid“ (Google, HTTP 400) bekommt den Hinweis auf den Schlüssel.
+
+## 0.41.0 — KI-Weg „Claude-Abo“
+
+### Added
+- `app/claude_code.py`: Anbieter `claude_code` – startet das offizielle Claude Code kopflos (`claude -p --output-format json`) mit `CLAUDE_CODE_OAUTH_TOKEN` (Token aus `claude setup-token`) statt der API. Ohne Werkzeuge (`--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--permission-mode dontAsk`), nur bei angeforderter Websuche `--tools WebSearch`. Eigenes `HOME` (`/app/data/claude-code/home`), leerer Arbeitsordner je Lauf, schlanke Umgebung ohne Backend-Geheimnisse; höchstens zwei Läufe gleichzeitig. Gespräche mit Verlauf werden zu einer Eingabe zusammengefasst. Fehler (Token falsch/abgelaufen, Abo-Limit, Modell) mit Hinweis.
+- `ai.py`: `claude_code` in `PROVIDERS`, `list_models` (feste Liste: sonnet, opus, haiku, volle Namen), `ask`, `chat`, `ask_text`, `supports_native_web_search`, `test_connection` (mit Version von Claude Code); `save_config` lehnt API-Schlüssel (`sk-ant-api…`) und fremde Schlüssel für diesen Weg ab.
+- `Dockerfile`: Claude Code aus Anthropics signiertem apt-Repository (`downloads.claude.ai`, Kanal stable); ohne Verbindung baut das Image trotzdem.
+- Tests: `tests/test_ai_claude_code.py`.
+
+### Changed
+- `_json_or_error`: Anthropic „credit balance is too low“ → Hinweis auf den Weg „Claude-Abo“.
 ## 0.40.0 — VMware vCenter/ESXi
 
 ### Added

@@ -12,7 +12,7 @@
 #
 #   Das Skript laeuft auf dem HOST, nicht im Container: waehrend des Updates
 #   werden alle Container neu gebaut und ersetzt - inklusive des Backends, das
-#   den Lauf angestossen hat. Gestartet wird es seit 0.41 vom Host-Helfer
+#   den Lauf angestossen hat. Gestartet wird es seit 0.46 vom Host-Helfer
 #   rimperio-hostd (Aktion update.start) ueber systemd-run: der legt es aus
 #   der Installation nach /var/lib/rimperio-hostd/rimperio-update.sh und
 #   startet es als eigene Unit. Nach dem Bauen richtet das Skript den Helfer
@@ -433,7 +433,7 @@ rebuild_stack() {
     return 0
 }
 
-# Host-Helfer (seit 0.41) aus dem eben gebauten Image auffrischen. Laeuft
+# Host-Helfer (seit 0.46) aus dem eben gebauten Image auffrischen. Laeuft
 # dieses Skript gerade selbst ueber den Helfer, stoert das nicht: es ist eine
 # eigene systemd-Unit. Ein Fehler hier bricht das Update nicht ab.
 install_hostd() {

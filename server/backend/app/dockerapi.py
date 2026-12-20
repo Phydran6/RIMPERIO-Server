@@ -6,7 +6,7 @@
 # Beschreibung: RIMPERIO - Docker lesen (und starten/stoppen) ueber den Socket Proxy
 # ==============================================================================
 """
-Docker, so wie das Backend es seit 0.41 sieht: ueber den Docker Socket Proxy
+Docker, so wie das Backend es seit 0.46 sieht: ueber den Docker Socket Proxy
 (Dienst ``docker-proxy``), nie ueber den Socket selbst.
 
 Der Proxy laesst nur lesen zu - Container, Images, Protokolle, Version - und
@@ -122,13 +122,27 @@ async def inspect_container(name: str) -> dict:
     return (await _get(f"/containers/{name}/json")).json()
 
 
-async def image_digests(image: str) -> List[str]:
-    """Die RepoDigests eines lokalen Images (nur der Abdruck hinter '@')."""
+async def image_inspect(image: str) -> dict:
+    """``docker image inspect`` eines lokalen Images - leer, wenn es fehlt."""
     try:
         data = (await _get(f"/images/{image}/json")).json()
-    except DockerError:
-        return []
-    return [str(e).split("@", 1)[-1] for e in (data.get("RepoDigests") or []) if "@" in str(e)]
+    except (DockerError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def image_digests(image: str) -> List[str]:
+    """Welche Abdruecke traegt das lokal vorhandene Image?
+
+    RepoDigests (nur der Abdruck hinter '@') und - beim containerd-Image-Speicher -
+    der Abdruck, unter dem Docker es fuehrt (Descriptor; aeltere Docker kennen ihn nicht).
+    """
+    data = await image_inspect(image)
+    digests = [str(e).split("@", 1)[-1] for e in (data.get("RepoDigests") or []) if "@" in str(e)]
+    descriptor = str((data.get("Descriptor") or {}).get("digest") or (data.get("Descriptor") or {}).get("Digest") or "")
+    if descriptor.startswith("sha256:") and descriptor not in digests:
+        digests.append(descriptor)
+    return digests
 
 
 async def version() -> str:

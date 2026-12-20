@@ -7,7 +7,7 @@
 # ==============================================================================
 """
 Frueher: Befehle per nsenter als root auf dem Host ausfuehren (privileged +
-pid:host). Das gibt es seit 0.41 nicht mehr - wer im Backend Code ausfuehren
+pid:host). Das gibt es seit 0.46 nicht mehr - wer im Backend Code ausfuehren
 konnte, hatte damit den ganzen Server.
 
 Uebrig sind die Angaben, WO die Installation auf dem Host liegt (fuer

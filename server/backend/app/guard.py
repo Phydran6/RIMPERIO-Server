@@ -107,7 +107,10 @@ async def ensure_backup_decision(
                     f"Der Eingriff wurde deshalb nicht gestartet."),
         ) from exc
 
-    backup_module.prune()
+    try:
+        await backup_module.prune_auto(session)
+    except Exception as exc:                                        # Aufraeumen darf den Eingriff nicht stoppen
+        logger.warning("Aufbewahrung nach der Sicherung: %s", exc)
     return {
         "created": True,
         "name": manifest["name"],

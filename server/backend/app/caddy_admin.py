@@ -37,7 +37,7 @@ SOCKET_PATH = os.getenv("CADDY_ADMIN_SOCKET", "/caddy-admin/admin.sock")
 
 # So steht die Admin-Adresse in jeder Caddyfile, die das Backend laedt.
 # Caddy-Schreibweise: "unix/" + absoluter Pfad, "|0666" = Dateirechte. Caddy
-# laeuft als root, das Backend seit 0.41 als eigenes Konto (UID 10020) - ohne
+# laeuft als root, das Backend seit 0.46 als eigenes Konto (UID 10020) - ohne
 # die Rechte kaeme es nicht an den Socket. Das Volume haben nur die beiden.
 SOCKET_LISTEN = f"unix/{SOCKET_PATH}|0666"
 TCP_LISTEN = "0.0.0.0:2019"
@@ -87,6 +87,10 @@ def enforce_admin(caddyfile: str) -> str:
     """Wie _enforce_admin - im Cluster zusaetzlich der Umbau fuer zwei Knoten
     (API zum Leader, Pruefport, PROXY-Protokoll; siehe app/cluster.py)."""
     text = _enforce_admin(caddyfile)
+    # Box-Oberflaeche auf eigenem Port (vor dem Cluster-Umbau, damit auch ihr
+    # Weg zum Leader fuehrt).
+    from . import fritzweb_site
+    text = fritzweb_site.inject(text)
     from . import cluster
     if cluster.ENABLED:
         text = cluster.transform_caddyfile(text)

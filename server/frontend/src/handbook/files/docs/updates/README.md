@@ -505,7 +505,7 @@ nicht wegklicken, sondern nur beantworten.
 
 ## Wenn das Update über die Oberfläche fehlt
 
-Das Backend hat seit 0.41 keinen Zugriff auf den Host. Das Update startet der
+Das Backend hat seit 0.46 keinen Zugriff auf den Host. Das Update startet der
 [Host-Helfer](../security/hostd.md) (`rimperio-hostd`) – fehlt er oder läuft er
 nicht, geht das Update nur über die Kommandozeile. Der Systemcheck sagt das
 ausdrücklich an, und die Update-Seite zeigt statt des Knopfes den Einzeiler zum

@@ -16,8 +16,14 @@ Vier Wege, und keiner davon ist Pflicht:
 * `n8n_local`    - dasselbe, nur laeuft n8n als Container neben RIMPERIO
                    (`server/deploy/optional.yml`, Profil `n8n`). Die Adresse ist dann
                    intern und verlaesst den Server gar nicht.
-* `anthropic` / `openai` - direkt an die KI, ohne Zwischenstation. Ein
-                   API-Schluessel genuegt.
+* `anthropic` / `openai` / `gemini` - direkt an die KI, ohne Zwischenstation.
+                   Ein API-Schluessel genuegt (braucht Guthaben beim Anbieter;
+                   Gemini auch kostenlos). Gemini spricht ueber Googles
+                   OpenAI-kompatible Schnittstelle (`/v1beta/openai/`).
+* `claude_code`  - Claude ueber das eigene Abo (Pro/Max) statt API-Guthaben:
+                   das offizielle Claude Code laeuft kopflos im Backend,
+                   angemeldet mit dem Token aus `claude setup-token`
+                   (siehe `claude_code.py`).
 * `openrouter`   - ein Schluessel fuer viele Modelle (Claude, GPT, Gemini,
                    Llama, Mistral ...) ueber openrouter.ai. OpenAI-Schnittstelle,
                    Modell als `anbieter/modell`. Vorgabe `openrouter/free`: nur
@@ -48,7 +54,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import logparse
+from . import claude_code, logparse
 from .models import Setting
 
 logger = logging.getLogger("rimperio.ai")
@@ -80,6 +86,23 @@ PROVIDERS: Dict[str, dict] = {
         "endpoint": "https://api.anthropic.com/v1/messages",
         "key_url": "https://console.anthropic.com/settings/keys",
     },
+    "claude_code": {
+        "label": "Claude-Abo (Pro/Max) — ohne API-Guthaben",
+        "label_en": "Claude subscription (Pro/Max) — no API credits",
+        "hint": ("Nutzt dein Claude-Abo wie die Claude-App – kein Guthaben in der Anthropic Console nötig. "
+                 "RIMPERIO startet dafür das offizielle Claude Code im Backend (ohne Werkzeuge, nur Text). "
+                 "Jede Anfrage zählt gegen die Nutzungslimits deines Abos. Nur für dein eigenes Abo und "
+                 "deine eigene Nutzung – ein Abo für andere (z. B. Kunden) bereitzustellen, erlaubt "
+                 "Anthropic nicht; dafür einen API-Schlüssel nehmen."),
+        "needs_key": True,
+        "needs_url": False,
+        "default_model": "sonnet",
+        "endpoint": "Claude Code (Abo)",
+        "key_url": "https://code.claude.com/docs/en/authentication#generate-a-long-lived-token",
+        "key_hint": ("Auf einem Rechner mit Claude Code (Terminal) „claude setup-token“ ausführen, im Browser "
+                     "mit dem Claude-Konto anmelden, das das Abo hat, und das angezeigte Token (sk-ant-oat…) "
+                     "hier einfügen. Es gilt ein Jahr."),
+    },
     "openai": {
         "label": "ChatGPT (OpenAI) — direkt",
         "label_en": "ChatGPT (OpenAI) — direct",
@@ -89,6 +112,20 @@ PROVIDERS: Dict[str, dict] = {
         "default_model": "gpt-4o-mini",
         "endpoint": "https://api.openai.com/v1/chat/completions",
         "key_url": "https://platform.openai.com/api-keys",
+    },
+    "gemini": {
+        "label": "Gemini (Google) — direkt",
+        "label_en": "Gemini (Google) — direct",
+        "hint": ("Direkt an die Gemini-API von Google, nur ein API-Schlüssel aus Google AI Studio nötig. "
+                 "Achtung: In der kostenlosen Stufe darf Google die Eingaben – hier also Logzeilen – zur "
+                 "Verbesserung seiner Produkte nutzen. Erst mit aktivierter Abrechnung (bezahlte Stufe) nicht mehr."),
+        "needs_key": True,
+        "needs_url": False,
+        "default_model": "gemini-helium",
+        "endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        "models_endpoint": "https://generativelanguage.googleapis.com/v1beta/openai/models",
+        "key_url": "https://aistudio.google.com/api-keys",
+        "key_hint": "Schlüssel aus Google AI Studio (beginnt meist mit AIza…).",
     },
     "openrouter": {
         "label": "OpenRouter — viele Modelle, ein Schlüssel",
@@ -312,7 +349,13 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
         # Alte Vorgabe, unter der fast nie etwas antwortete.
         raise ValueError("Bitte die Adresse eintragen, unter der Open WebUI erreichbar ist (z. B. https://ki.firma.de).")
     if spec.get("needs_key") and not config["api_key"]:
-        raise ValueError(f"Für '{spec['label']}' fehlt der API-Schlüssel.")
+        raise ValueError(f"Für '{spec['label']}' fehlt der API-Schlüssel."
+                         if provider != "claude_code" else
+                         "Für „Claude-Abo“ fehlt das Token aus „claude setup-token“.")
+    if provider == "claude_code":
+        problem = claude_code.check_token(config["api_key"])
+        if problem:
+            raise ValueError(problem)
     if spec.get("needs_url") and not config["webhook_url"]:
         raise ValueError(f"Für '{spec['label']}' fehlt die Webhook-Adresse.")
     if config["webhook_url"] and not config["webhook_url"].startswith(("http://", "https://")):
@@ -377,7 +420,7 @@ def _chat_endpoint(config: dict) -> str:
     """Wohin die Chat-Anfrage geht (OpenAI-Format)."""
     provider = config.get("provider")
     base = normalize_base(config.get("webhook_url") or "")
-    if provider in ("openai", "openrouter"):
+    if provider in ("openai", "openrouter", "gemini"):
         return PROVIDERS[provider]["endpoint"]
     if not base:
         raise ValueError("Für diesen Anbieter fehlt die Adresse.")
@@ -406,6 +449,10 @@ async def list_models(config: dict) -> Dict[str, Any]:
     key = (config.get("api_key") or "").strip()
     try:
         async with _client(config, 25.0) as c:
+            if provider == "claude_code":
+                # Claude Code kennt die Kurznamen selbst; eine Abfrage braeuchte
+                # eine Anfrage gegen das Abo-Limit.
+                return {"models": [dict(m) for m in claude_code.MODELS], "error": ""}
             if provider == "anthropic":
                 if not key:
                     return {"models": [], "error": "API-Schlüssel fehlt."}
@@ -430,6 +477,19 @@ async def list_models(config: dict) -> Dict[str, Any]:
                          if isinstance(m, dict) and m.get("id")
                          # Musik-/Bildmodelle (z. B. Lyria) liefern keinen Text und kosten je Stueck.
                          and "audio" not in ((m.get("architecture") or {}).get("output_modalities") or [])]
+            elif provider == "gemini":
+                if not key:
+                    return {"models": [], "error": "API-Schlüssel fehlt."}
+                r = await c.get(PROVIDERS["gemini"]["models_endpoint"], headers=_auth_headers(config))
+                data = _json_or_error(r, "Gemini")
+                items = []
+                for m in data.get("data", []) if isinstance(data, dict) else []:
+                    if not isinstance(m, dict) or not m.get("id"):
+                        continue
+                    # Google liefert "models/gemini-…"; im Chat geht der Name ohne Vorsatz.
+                    mid = str(m["id"]).removeprefix("models/")
+                    if _gemini_text_model(mid):
+                        items.append({"id": mid, "label": m.get("display_name") or mid})
             elif provider == "ollama":
                 r = await c.get(f"{normalize_base(config.get('webhook_url') or '')}/api/tags", headers=_auth_headers(config))
                 data = _json_or_error(r, "Ollama")
@@ -455,6 +515,17 @@ async def list_models(config: dict) -> Dict[str, Any]:
     # Kostenlose zuerst (bei OpenRouter: openrouter/free ganz oben), dann nach Name.
     items.sort(key=lambda m: (m["id"] != "openrouter/free", not m.get("free"), m["id"]))
     return {"models": items, "error": "" if items else "Die Gegenstelle meldet keine Modelle."}
+
+
+# Gemini-Modelle, die keinen Chat-Text liefern (Sprache, Bilder, Live, Einbettungen).
+_GEMINI_NOT_TEXT = ("embedding", "tts", "image", "imagen", "veo", "live", "audio", "transcribe",
+                    "translate", "aqa", "robotics", "computer-use", "lyria")
+
+
+def _gemini_text_model(model_id: str) -> bool:
+    """Nur Gemini-/Gemma-Modelle fuer Text - der Rest der Liste waere in der Auswahl nur Ballast."""
+    mid = model_id.lower()
+    return mid.startswith(("gemini", "gemma")) and not any(part in mid for part in _GEMINI_NOT_TEXT)
 
 
 def _openrouter_prices(model: dict) -> Optional[tuple]:
@@ -681,6 +752,15 @@ async def _ask_openwebui(config: dict, payload: dict) -> dict:
             "usage": data.get("usage", {})}
 
 
+async def _ask_claude_code(config: dict, payload: dict) -> dict:
+    """Ueber das Claude-Abo: dieselbe Frage wie bei Anthropic direkt, nur per Claude Code."""
+    question = payload["question"] or "Was fällt an diesen Logs auf?"
+    prompt = f"{question}\n\nHier sind {payload['count']} Logzeilen:\n\n{_as_text(payload)}"
+    return await claude_code.run(config.get("api_key", ""), config.get("model") or "sonnet",
+                                 prompt_for(config, "log_analysis", DEFAULT_SYSTEM_PROMPT), prompt,
+                                 timeout=TEXT_TIMEOUT)
+
+
 async def _ask_n8n(config: dict, payload: dict) -> dict:
     """Schickt die Auswahl an einen n8n-Webhook und nimmt entgegen, was zurueckkommt.
 
@@ -737,12 +817,21 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
         detail = ""
         try:
             body = response.json()
-            detail = ((body.get("error") or {}).get("message")
-                      if isinstance(body.get("error"), dict) else body.get("error")) or ""
+            if isinstance(body, list) and body and isinstance(body[0], dict):
+                body = body[0]                  # Google: [{"error": {...}}]
+            if isinstance(body, dict):
+                detail = ((body.get("error") or {}).get("message")
+                          if isinstance(body.get("error"), dict) else body.get("error")) or ""
+            else:
+                detail = response.text[:300]
         except ValueError:
             detail = response.text[:300]
         hint = ""
-        if response.status_code == 401:
+        if "credit balance" in str(detail).lower():
+            # Anthropic: Konto ohne Guthaben - ein Claude-Abo gilt fuer die API nicht.
+            hint = (" Die Anthropic-API braucht Guthaben in der Console – ein Claude-Abo (Pro/Max) gilt dort "
+                    "nicht. Ohne Guthaben: den Weg „Claude-Abo (Pro/Max)“ wählen.")
+        elif response.status_code == 401 or "API key not valid" in str(detail):
             hint = " Der API-Schlüssel stimmt nicht oder ist abgelaufen."
         elif response.status_code == 402:
             hint = (" Das Guthaben beim Anbieter reicht nicht. Bei OpenRouter: Credits aufladen oder ein "
@@ -771,11 +860,13 @@ async def ask(config: dict, logs: List[Any], question: str = "") -> dict:
 
     handlers = {
         "anthropic": _ask_anthropic,
+        "claude_code": _ask_claude_code,
         "openai": _ask_openai,
         "openwebui": _ask_openwebui,
         "ollama": _ask_openwebui,
         "openai_compatible": _ask_openwebui,
         "openrouter": _ask_openwebui,
+        "gemini": _ask_openwebui,
         "n8n_external": _ask_n8n,
         "n8n_local": _ask_n8n,
     }
@@ -830,13 +921,17 @@ async def test_connection(config: dict) -> dict:
     except Exception as exc:
         return {"ok": False, "message": str(exc), "provider": provider}
 
+    message = "Die Verbindung steht."
+    if provider == "claude_code":
+        ver = await claude_code.version()
+        message = f"Die Verbindung steht – über dein Claude-Abo ({ver or 'Claude Code'})."
     return {
         "ok": True,
         "provider": provider,
         "model": result.get("model"),
         "answer": (result.get("answer") or "")[:500],
         "duration_seconds": result.get("duration_seconds"),
-        "message": "Die Verbindung steht.",
+        "message": message,
     }
 
 
@@ -891,7 +986,10 @@ async def chat(config: dict, system: str, messages: List[dict], max_tokens: int 
                 raise RuntimeError("Das Modell hat die Anfrage abgelehnt.")
             text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
             result = {"answer": text.strip(), "model": data.get("model", model), "usage": data.get("usage", {})}
-        elif provider in ("openai", "openwebui", "ollama", "openai_compatible", "openrouter"):
+        elif provider == "claude_code":
+            result = await claude_code.run(config.get("api_key", ""), config.get("model") or "sonnet",
+                                           system, claude_code.flatten(messages), timeout=TEXT_TIMEOUT)
+        elif provider in ("openai", "openwebui", "ollama", "openai_compatible", "openrouter", "gemini"):
             if provider == "openai":
                 endpoint, model, who = PROVIDERS["openai"]["endpoint"], \
                     config.get("model") or PROVIDERS["openai"]["default_model"], "OpenAI"
@@ -934,7 +1032,7 @@ def supports_native_web_search(config: dict) -> bool:
     # Modellen also nicht, sonst scheitert die ganze Einschaetzung mit 402.
     if config.get("provider") == "openrouter":
         return not is_free_model(config.get("model") or PROVIDERS["openrouter"]["default_model"])
-    return config.get("provider") == "anthropic"
+    return config.get("provider") in ("anthropic", "claude_code")
 
 
 async def _text_anthropic(config: dict, system: str, prompt: str, web_search: bool,
@@ -1018,6 +1116,9 @@ async def ask_text(config: dict, system: str, prompt: str, web_search: bool = Fa
     try:
         if provider == "anthropic":
             result = await _text_anthropic(config, system, prompt, web_search, max_tokens)
+        elif provider == "claude_code":
+            result = await claude_code.run(config.get("api_key", ""), config.get("model") or "sonnet",
+                                           system, prompt, web_search=web_search, timeout=TEXT_TIMEOUT)
         elif provider == "openai":
             result = await _text_openai_like(config, system, prompt, PROVIDERS["openai"]["endpoint"],
                                              PROVIDERS["openai"]["default_model"], "OpenAI")
@@ -1025,6 +1126,9 @@ async def ask_text(config: dict, system: str, prompt: str, web_search: bool = Fa
             result = await _text_openai_like(config, system, prompt, PROVIDERS["openrouter"]["endpoint"],
                                              PROVIDERS["openrouter"]["default_model"], "OpenRouter",
                                              web_search=web_search)
+        elif provider == "gemini":
+            result = await _text_openai_like(config, system, prompt, PROVIDERS["gemini"]["endpoint"],
+                                             PROVIDERS["gemini"]["default_model"], "Gemini")
         elif provider in ("openwebui", "ollama", "openai_compatible"):
             result = await _text_openai_like(config, system, prompt, _chat_endpoint(config), "",
                                              PROVIDERS[provider]["label"].split(" —")[0])

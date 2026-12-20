@@ -54,7 +54,8 @@
 
         <!-- Nur zeigen, was der gewählte Weg braucht. -->
         <div v-if="current?.needs_key || current?.key_optional" class="space-y-1">
-          <label class="label">{{ t('ai.apiKey') }} <span v-if="current?.key_optional" class="hint">({{ t('common.optional') }})</span></label>
+          <!-- Claude-Abo: kein API-Schluessel, sondern das Token aus "claude setup-token". -->
+          <label class="label">{{ config.provider === 'claude_code' ? 'Abo-Token (claude setup-token)' : t('ai.apiKey') }} <span v-if="current?.key_optional" class="hint">({{ t('common.optional') }})</span></label>
           <input
             v-model="apiKey"
             type="password"

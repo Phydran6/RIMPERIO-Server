@@ -39,8 +39,10 @@ Kunde bekommt nur seinen Bericht; das Systemtagebuch sehen nur Betreiber.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import secrets
 import time
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
@@ -58,6 +60,8 @@ MAX_HISTORY = 8                  # so viele Nachrichten (Frage + Antwort) gehen 
 MAX_HISTORY_CHARS = 4000         # je Nachricht
 MAX_QUESTION = 2000
 DEFAULT_HOURS = 24
+# So lange darf die KI fuer eine Antwort brauchen, dann wird abgebrochen.
+ANSWER_DEADLINE = 300
 ERROR_RANK = 4                   # bis "warning"
 
 DEFAULT_CHAT_PROMPT = (
@@ -471,10 +475,14 @@ def summary_line(stats: dict) -> str:
     return "Geprüft: " + " · ".join(parts)
 
 
-async def ask(db: AsyncSession, question: str, *, history: Optional[List[dict]] = None,
-              hours: Optional[int] = None, host: Optional[str] = None, host_like: Optional[str] = None,
-              channel: str = "app", config: Optional[dict] = None) -> dict:
-    """Lagebericht sammeln, KI fragen, Antwort mit Belegen zurueck."""
+async def prepare(db: AsyncSession, question: str, *, history: Optional[List[dict]] = None,
+                  hours: Optional[int] = None, host: Optional[str] = None, host_like: Optional[str] = None,
+                  channel: str = "app", config: Optional[dict] = None) -> dict:
+    """Lagebericht sammeln und die Nachrichten an die KI zusammenstellen.
+
+    Laeuft in der Anfrage (Datenbank, Mandanten-Trennung); die KI selbst fragt
+    `answer` - bei der App auch im Hintergrund (`start_job`).
+    """
     question = (question or "").strip()[:MAX_QUESTION]
     if not question:
         raise ValueError("Bitte eine Frage stellen.")
@@ -488,12 +496,43 @@ async def ask(db: AsyncSession, question: str, *, history: Optional[List[dict]] 
     content = (f"Frage: {question}\n\n"
                f"=== LAGEBERICHT von RIMPERIO ({_iso(datetime.utcnow())} UTC) ===\n{report['text']}")
     messages = _clean_history(history) + [{"role": "user", "content": content}]
-    result = await ai.chat(config, system, messages, extra={
-        "channel": channel, "user_question": question, "report": report["text"],
-        "stats": report["stats"], "logs": report["logs"], "count": len(report["logs"])})
+    return {"config": config, "system": system, "messages": messages, "report": report,
+            "question": question, "channel": channel, "started": started}
 
-    answer = result["answer"]
-    cited = {int(x) for x in re.findall(r"#(\d{1,12})", answer)}
+
+def _timeout_message(config: dict) -> str:
+    msg = (f"Die KI hat nach {ANSWER_DEADLINE // 60} Minuten noch nicht geantwortet – "
+           "die Frage wurde abgebrochen.")
+    model = str(config.get("model") or "")
+    if config.get("provider") == "openrouter" and (model.endswith(":free") or model == "openrouter/free"
+                                                   or not model):
+        msg += (" Kostenlose OpenRouter-Modelle sind oft überlastet und stehen lange in der "
+                "Warteschlange. Später nochmal fragen, ein anderes kostenloses Modell oder ein "
+                "bezahltes Modell wählen (Automatisierung → KI-Auswertung).")
+    else:
+        msg += " Später nochmal fragen oder unter Automatisierung → KI-Auswertung ein schnelleres Modell wählen."
+    return msg
+
+
+async def answer(prepared: dict) -> dict:
+    """Die vorbereitete Frage an die KI - mit fester Obergrenze, damit nichts ewig haengt.
+
+    Die Zeitgrenze von httpx gilt je Lesevorgang: schickt der Anbieter zwischendurch
+    Lebenszeichen (OpenRouter tut das, solange ein kostenloses Modell in der
+    Warteschlange steht), griffe sie nie. Darum hier die Gesamtgrenze.
+    """
+    config, report, question = prepared["config"], prepared["report"], prepared["question"]
+    try:
+        result = await asyncio.wait_for(
+            ai.chat(config, prepared["system"], prepared["messages"], extra={
+                "channel": prepared["channel"], "user_question": question, "report": report["text"],
+                "stats": report["stats"], "logs": report["logs"], "count": len(report["logs"])}),
+            timeout=ANSWER_DEADLINE)
+    except asyncio.TimeoutError as exc:
+        raise RuntimeError(_timeout_message(config)) from exc
+
+    text = result["answer"]
+    cited = {int(x) for x in re.findall(r"#(\d{1,12})", text)}
     evidence = [it for it in report["logs"] if it["id"] in cited]
     result.update({
         "question": question,
@@ -502,13 +541,92 @@ async def ask(db: AsyncSession, question: str, *, history: Optional[List[dict]] 
         "checked": report["stats"],
         "summary": summary_line(report["stats"]),
         "evidence": evidence[:30],
-        "duration_seconds": round(time.time() - started, 1),
+        "duration_seconds": round(time.time() - prepared["started"], 1),
         "asked_at": datetime.utcnow().isoformat(timespec="seconds") + "Z",
     })
     result.pop("usage", None)
-    logger.info("Analyse-Chat (%s): %s Logzeilen, %s Belege, %.1fs", channel,
+    logger.info("Analyse-Chat (%s): %s Logzeilen, %s Belege, %.1fs", prepared["channel"],
                 report["stats"].get("logs_sent"), len(evidence), result["duration_seconds"])
     return result
+
+
+async def ask(db: AsyncSession, question: str, *, history: Optional[List[dict]] = None,
+              hours: Optional[int] = None, host: Optional[str] = None, host_like: Optional[str] = None,
+              channel: str = "app", config: Optional[dict] = None) -> dict:
+    """Lagebericht sammeln, KI fragen, Antwort mit Belegen zurueck - in einem Zug."""
+    prepared = await prepare(db, question, history=history, hours=hours, host=host,
+                             host_like=host_like, channel=channel, config=config)
+    return await answer(prepared)
+
+
+# =============================================================================
+# Fragen im Hintergrund (App): sofort annehmen, Antwort abholen
+# =============================================================================
+# Eine KI - vor allem ein kostenloses Modell - braucht schon mal einige Minuten.
+# So lange haelt kaum ein Proxy vor dem Server eine Anfrage offen (Nginx Proxy
+# Manager 60 s, Cloudflare 100 s ...) und antwortet dann mit 504. Darum nimmt
+# der Server die Frage an, fragt die KI im Hintergrund, und die App holt die
+# Antwort mit kurzen Anfragen ab. Nur im Speicher: die API laeuft immer auf
+# einem Prozess (im Cluster auf dem Leader).
+JOB_KEEP_SECONDS = 15 * 60       # fertige Antworten so lange abholbar
+JOB_MAX_RUNNING = 3              # je Benutzer gleichzeitig
+_jobs: Dict[str, dict] = {}
+_tasks: set = set()
+
+
+def _prune_jobs() -> None:
+    now = time.time()
+    for key in [k for k, j in _jobs.items()
+                if j["status"] != "running" and now - (j.get("finished_at") or now) > JOB_KEEP_SECONDS]:
+        _jobs.pop(key, None)
+
+
+def start_job(prepared: dict, owner: str) -> dict:
+    """Die vorbereitete Frage im Hintergrund an die KI geben; kehrt sofort zurueck."""
+    _prune_jobs()
+    running = sum(1 for j in _jobs.values() if j["owner"] == owner and j["status"] == "running")
+    if running >= JOB_MAX_RUNNING:
+        raise ValueError("Es laufen schon mehrere Fragen – bitte die Antworten abwarten.")
+    job_id = secrets.token_urlsafe(16)
+    state = {"id": job_id, "owner": owner, "status": "running", "started_at": time.time(),
+             "finished_at": None, "result": None, "error": None,
+             "summary": summary_line(prepared["report"]["stats"])}
+    _jobs[job_id] = state
+
+    async def run() -> None:
+        try:
+            state["result"] = await answer(prepared)
+            state["status"] = "done"
+        except Exception as exc:                    # Auftrag darf nie haengen bleiben
+            state["error"] = str(exc)[:2000] or exc.__class__.__name__
+            state["status"] = "error"
+            logger.info("Analyse-Chat (Hintergrund) fehlgeschlagen: %s", state["error"])
+        finally:
+            state["finished_at"] = time.time()
+
+    task = asyncio.get_running_loop().create_task(run())
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return job_view(state)
+
+
+def job_view(state: dict) -> dict:
+    out = {"job": state["id"], "status": state["status"], "summary": state["summary"],
+           "elapsed_seconds": round((state["finished_at"] or time.time()) - state["started_at"], 1),
+           "deadline_seconds": ANSWER_DEADLINE}
+    if state["status"] == "done":
+        out["result"] = state["result"]
+    elif state["status"] == "error":
+        out["error"] = state["error"]
+    return out
+
+
+def get_job(job_id: str, owner: str) -> Optional[dict]:
+    _prune_jobs()
+    state = _jobs.get(job_id)
+    if not state or state["owner"] != owner:
+        return None
+    return job_view(state)
 
 
 # =============================================================================

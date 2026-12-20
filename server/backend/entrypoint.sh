@@ -13,7 +13,7 @@
 #               auf dem Host.
 #
 #               Notfall-Overlay server/deploy/privileged.yml
-#               (RIMPERIO_LEGACY_PRIVILEGED=true): bleibt root wie vor 0.41.
+#               (RIMPERIO_LEGACY_PRIVILEGED=true): bleibt root wie vor 0.46.
 # ==============================================================================
 set -eu
 

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.07.12.00.00
+# Version:     2026.12.18.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Weboberflaeche einer FRITZ!Box im Browser, ueber
 #               RIMPERIO und die Sonde (jede Einstellung, die die Box kennt)
@@ -34,10 +34,12 @@ an der Box ab. Statische Dateien (Skripte, Bilder, Schriften) haelt RIMPERIO je
 Box und FRITZ!OS-Stand kurz vor - der Weg ueber die Sonde kostet je Anfrage
 einen Umlauf.
 
-Sicherheit: Die Seiten der Box laufen im Browser unter der Adresse von RIMPERIO.
-Deshalb nur fuer Administratoren, nur fuer Boxen, die sie ohnehin sehen
+Sicherheit: Die Seiten der Box laufen im Browser auf einer **eigenen Adresse**
+(eigener Port, siehe ``app/fritzweb_site.py``) - nicht unter der von RIMPERIO.
+Eine manipulierte Box kommt so nicht an die Anmeldung von RIMPERIO im Browser.
+Dazu: nur fuer Administratoren, nur fuer Boxen, die sie ohnehin sehen
 (Mandant), jede Sitzung im Systemtagebuch, und eine CSP, die Verbindungen nur
-zurueck zu RIMPERIO zulaesst.
+zurueck zur eigenen Adresse zulaesst.
 """
 
 from __future__ import annotations

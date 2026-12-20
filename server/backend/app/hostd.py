@@ -6,7 +6,7 @@
 # Beschreibung: RIMPERIO - Client fuer den Host-Helfer rimperio-hostd
 # ==============================================================================
 """
-Der einzige Weg des Backends auf den Host (seit 0.41).
+Der einzige Weg des Backends auf den Host (seit 0.46).
 
 Frueher lief das Backend mit privileged + pid:host und fuehrte per nsenter
 beliebige Befehle als root auf dem Host aus. Jetzt gibt es dafuer den

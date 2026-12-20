@@ -19,7 +19,7 @@ Befehle auf dem System. Genau das gibt es hier, unter *RIMPERIO-Server -> Konsol
 den Server. Deshalb:
 
 * nur Administratoren, und der Token wird bei jedem Verbindungsaufbau geprueft;
-* nur, wenn der Zugriff auf den Host ueberhaupt offensteht - seit 0.41 nur
+* nur, wenn der Zugriff auf den Host ueberhaupt offensteht - seit 0.46 nur
   noch im Notfall-Overlay server/deploy/privileged.yml; im Standardbetrieb
   laeuft das Backend ohne Rechte auf dem Host, und das Terminal kommt dort
   kuenftig ueber SSH als normaler Benutzer (sudo mit Passwort);
@@ -132,7 +132,7 @@ def availability() -> dict:
     if not _host_shell_possible():
         return {
             "available": False,
-            "reason": ("Seit 0.41 läuft das Backend ohne Root-Rechte auf dem Host - eine "
+            "reason": ("Seit 0.46 läuft das Backend ohne Root-Rechte auf dem Host - eine "
                        "Root-Shell aus dem Container gibt es deshalb nicht mehr. Das neue "
                        "Terminal (SSH als normaler Benutzer, sudo mit Passwort) folgt. Bis "
                        "dahin: per SSH auf den Server. Nur im Notfall-Overlay "
