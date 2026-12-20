@@ -3,6 +3,8 @@
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Backup -> Auftraege: WAS gesichert wird, WANN und WOHIN.
+                   Ein Auftrag je System mit beliebig vielen Orten (Stand je Ort),
+                   Zusammenfuehren aelterer Auftraege je Ort.
                    RIMPERIO selbst, Ordner auf Rechnern (auch Raspberry Pi),
                    NAS-Konfiguration, Hyper Backup, Proxmox-VMs (auch weiter an einen Ort,
                    z. B. STRATO HiDrive), FRITZ!Box-Konfiguration. Aufbewahrung mit
@@ -31,6 +33,11 @@
     <p v-if="localJobs.length" class="rmm-note is-error">{{ localJobs.length }} Auftrag/Aufträge sichern noch in einen Ordner auf dem
       RIMPERIO-Server ({{ localJobs.map(j => j.name).join(', ') }}). Das ist nicht mehr erlaubt – bitte auf einen Ort außerhalb umstellen,
       sonst laufen sie nicht mehr.</p>
+    <p v-for="g in duplicates" :key="g.key" class="rmm-note is-info bj-dup">
+      <span><strong>{{ g.jobs[0].source_label || g.jobs[0].name }}</strong>: {{ g.jobs.length }} Aufträge für dasselbe System
+        ({{ g.jobs.map(j => '„' + j.name + '“').join(', ') }}). Ein Auftrag mit mehreren Orten reicht.</span>
+      <button v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :disabled="busy" @click="merge(g)">Zu einem Auftrag zusammenführen</button>
+    </p>
     <p v-if="auth.isAdmin && !ov.vault_active" class="rmm-note is-info">Tipp: Mit <router-link to="/integrations/vault">Vaultwarden</router-link>
       liegen Backup-Passwort und alle Zugänge zentral in deinem Tresor statt nur auf diesem Server.</p>
 
@@ -54,17 +61,26 @@
                   <span v-if="j.encrypt" class="badge badge-success" title="AES-256-GCM">verschlüsselt</span>
                   <span v-if="j.overdue" class="badge badge-warning">überfällig</span></div></td>
               <td class="bj-src">{{ j.source_label }}</td>
-              <td>{{ j.target ? j.target.name : (j.kind === 'nas_task' ? 'Ziel der Hyper-Backup-Aufgabe' : j.kind === 'pve' ? 'Proxmox-Speicher' : '–') }}
-                <div v-if="j.kind === 'pve' && j.target" class="rmm-muted">über Proxmox{{ j.source?.keep_on_pve ? ', Kopie bleibt dort' : '' }}</div></td>
+              <td>
+                <template v-if="(j.targets || []).length">
+                  <div v-for="t in j.targets" :key="t.id" class="bj-target" :title="t.last_run?.error || ''">
+                    <span class="bj-dot" :class="DOT[t.last_run?.status] || 'is-none'"></span>
+                    <span>{{ t.name }}</span>
+                    <span v-if="t.last_run?.status === 'paused'" class="rmm-muted">{{ partsText(t.last_run) }}</span>
+                    <span v-else-if="t.last_run?.status === 'error'" class="bj-err-short">Fehler</span>
+                  </div>
+                </template>
+                <span v-else>{{ j.kind === 'nas_task' ? 'Ziel der Hyper-Backup-Aufgabe' : j.kind === 'pve' ? 'Proxmox-Speicher' : '–' }}</span>
+                <div v-if="j.kind === 'pve' && (j.targets || []).length" class="rmm-muted">über Proxmox{{ j.source?.keep_on_pve ? ', Kopie bleibt dort' : '' }}</div></td>
               <td>{{ fmtSchedule(j.schedule) }}<div class="rmm-muted">nächster: {{ j.next_run_at ? fmtTime(j.next_run_at) : '–' }}</div>
                 <div v-if="!ownStorage(j)" class="rmm-muted" :title="'Aufbewahrung: ' + (j.retention_summary || '')">behalten: {{ j.retention_summary || j.keep_last }}</div></td>
               <td>
                 <template v-if="j.last_run">
-                  <span class="badge" :class="RUN[j.last_run.status]?.[0]">{{ RUN[j.last_run.status]?.[1] || j.last_run.status }}</span>
+                  <span class="badge" :class="RUN[lastStatus(j)]?.[0]">{{ RUN[lastStatus(j)]?.[1] || lastStatus(j) }}</span>
                   {{ fmtAgo(j.last_run.started_at) }}
-                  <div class="rmm-muted">{{ fmtBytes(j.last_run.size_bytes) }}</div>
+                  <div class="rmm-muted">{{ fmtBytes(j.last_run.size_bytes) }}{{ okCount(j) }}</div>
                   <div v-if="j.last_run.status === 'running' && j.last_run.detail?.confirm" class="bj-confirm">{{ j.last_run.detail.confirm }}</div>
-                  <div v-if="j.last_run.error" class="rmm-muted bj-err">{{ j.last_run.error }}</div>
+                  <div v-for="e in lastErrors(j)" :key="e" class="rmm-muted bj-err">{{ e }}</div>
                 </template>
                 <span v-else class="rmm-muted">noch nie</span>
               </td>
@@ -72,8 +88,7 @@
                 <template v-if="auth.isAdmin">
                   <button class="btn btn-primary btn-sm" :disabled="busy || j.running" @click="run(j)">{{ j.running ? 'läuft …' : 'Jetzt sichern' }}</button>
                   <router-link class="btn btn-ghost btn-sm" :to="{ path: '/backups/runs', query: { job: j.id } }">Verlauf</router-link>
-                  <button class="btn btn-ghost btn-sm" @click="openForm(j)">Bearbeiten</button>
-                  <button v-if="j.kind !== 'nas_task'" class="btn btn-ghost btn-sm" title="Gleiche Quelle und gleicher Zeitplan, anderer Ort" @click="copyJob(j)">Kopieren</button>
+                  <button class="btn btn-ghost btn-sm" title="Einstellungen und Orte (weitere Orte hier anhaken)" @click="openForm(j)">Bearbeiten</button>
                   <button class="btn btn-ghost btn-sm" @click="remove(j)">Entfernen</button>
                 </template>
               </td>
@@ -165,24 +180,26 @@
             </template>
           </template>
 
-          <!-- Ziel: beim Anlegen beliebig viele Orte (je Ort ein Auftrag) -->
-          <fieldset v-if="!form.id && form.kind !== 'nas_task' && usableTargets.length" class="is-wide bj-targets">
+          <p v-if="existing" class="is-wide rmm-note is-info bj-dup">
+            <span>Für dieses System gibt es schon den Auftrag „{{ existing.name }}“. Weitere Orte am besten dort anhaken –
+              ein Auftrag je System reicht.</span>
+            <button class="btn btn-secondary btn-sm" @click="openForm(existing)">„{{ existing.name }}“ bearbeiten</button>
+          </p>
+
+          <!-- Ziel: beliebig viele Orte in einem Auftrag -->
+          <fieldset v-if="form.kind !== 'nas_task' && formTargets.length" class="is-wide bj-targets">
             <legend>Wohin – ein oder mehrere Orte{{ form.kind === 'pve' ? ' (keiner = nur Proxmox-Speicher)' : '' }}</legend>
-            <label v-for="t in usableTargets" :key="t.id" class="pol-check"><input v-model="form.target_ids" type="checkbox" :value="t.id" />
+            <label v-for="t in formTargets" :key="t.id" class="pol-check"><input v-model="form.target_ids" type="checkbox" :value="t.id" :disabled="!t.usable && !form.target_ids.includes(t.id)" />
               {{ t.name }} <span class="rmm-muted">– {{ t.kind_label }}</span>
-              <span v-if="usedFor(t.id)" class="badge badge-neutral" title="Für diese Quelle gibt es schon einen Auftrag auf diesem Ort">schon vorhanden</span></label>
-            <p class="rmm-muted">Mehrere Orte = ein Auftrag je Ort, mit gleicher Quelle und gleichem Zeitplan. Jeder Ort hat seinen
-              eigenen Verlauf und seine eigene Aufbewahrung; ist ein Ort einmal nicht erreichbar, laufen die anderen trotzdem.
-              Geräte wie die FRITZ!Box oder das NAS werden dabei zur selben Uhrzeit nur einmal abgefragt.</p>
+              <span v-if="t.transfer" class="badge badge-neutral" title="Große Sicherungen gehen in Teilen, auf Wunsch nur im Zeitfenster">in Teilen{{ t.transfer.window ? ', ' + t.transfer.window.start + '–' + t.transfer.window.end : '' }}</span>
+              <span v-if="!t.usable" class="badge badge-warning">{{ t.kind === 'local' ? 'nicht mehr erlaubt' : 'abgeschaltet' }}</span></label>
+            <p class="rmm-muted">RIMPERIO holt die Daten einmal (die FRITZ!Box bzw. das NAS wird nur einmal gefragt) und legt dieselbe
+              Datei an jedem angehakten Ort ab. Jeder Ort hat seinen eigenen Verlauf, die Aufbewahrung gilt je Ort; ist ein Ort einmal
+              nicht erreichbar oder wartet HiDrive aufs Nachtfenster, sind die anderen trotzdem fertig.
+              <template v-if="form.id">Abgewählte Orte: die Dateien dort bleiben.</template></p>
           </fieldset>
-          <label v-else-if="form.kind !== 'nas_task'" class="is-wide">Wohin
-            <select v-model.number="form.target_id" class="select">
-              <option :value="null">{{ form.kind === 'pve' ? '— nur Proxmox-Speicher —' : '— Ort wählen —' }}</option>
-              <option v-for="t in usableTargets" :key="t.id" :value="t.id">{{ t.name }} – {{ t.kind_label }}</option>
-            </select>
-            <span v-if="!usableTargets.length" class="rmm-note" :class="form.kind === 'pve' ? '' : 'is-error'">Kein Ort vorhanden. Bitte zuerst unter
-              <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</span>
-            <span v-if="form.id" class="rmm-muted">Weitere Orte für dieselbe Quelle: in der Liste „Kopieren“.</span></label>
+          <p v-else-if="form.kind !== 'nas_task'" class="is-wide rmm-note" :class="form.kind === 'pve' ? '' : 'is-error'">Kein Ort vorhanden. Bitte zuerst unter
+            <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</p>
           <template v-if="!ownStorage(form)">
             <label class="pol-check"><input v-model="form.encrypt" type="checkbox" :disabled="needsEncrypt && form.encrypt" /> verschlüsseln (empfohlen)</label>
             <span v-if="needsEncrypt" class="rmm-note is-wide">Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.</span>
@@ -237,7 +254,29 @@ const needsEncrypt = computed(() => {
   const list = picked.length ? scopes.value.filter(s => picked.includes(s.id)) : scopes.value.filter(s => s.default)
   return list.some(s => s.sensitive)
 })
-const localJobs = computed(() => jobs.value.filter(j => j.target && j.target.kind === 'local'))
+const localJobs = computed(() => jobs.value.filter(j => (j.targets || []).some(t => t.kind === 'local')))
+// Im Formular: alle nutzbaren Orte plus die schon gewaehlten (auch abgeschaltete), damit man sie abwaehlen kann.
+const formTargets = computed(() => {
+  const picked = form.value?.target_ids || []
+  return targets.value.filter(t => (t.enabled && t.kind !== 'local') || picked.includes(t.id))
+    .map(t => ({ ...t, usable: t.enabled && t.kind !== 'local' }))
+})
+// Mehrere Auftraege fuer dasselbe System (aus der Zeit „je Ort ein Auftrag“)
+const duplicates = computed(() => {
+  const groups = {}
+  for (const j of jobs.value) {
+    if (!j.system_key || !(j.targets || []).length) continue
+    ;(groups[j.system_key] ||= []).push(j)
+  }
+  return Object.entries(groups).filter(([, g]) => g.length > 1)
+    .map(([key, g]) => ({ key, jobs: [...g].sort((a, b) => a.id - b.id) }))
+})
+// Beim Anlegen: gibt es fuer diese Quelle schon einen Auftrag?
+const existing = computed(() => {
+  const f = form.value
+  if (!f || f.id || f.kind === 'nas_task') return null
+  return jobs.value.find(j => sameSource(j, f)) || null
+})
 const ov = ref({})
 const agents = ref([])
 const nasList = ref([])
@@ -258,16 +297,48 @@ let timer = null
 const KINDS = { rimperio: 'RIMPERIO-Server (Datenbank, Einstellungen)', files: 'Ordner auf einem Rechner (Linux, Windows, Raspberry Pi)',
   nas_config: 'NAS-Konfiguration (Synology .dss)', nas_task: 'Hyper Backup auf dem NAS anstoßen und überwachen', pve: 'Proxmox-VM/-Container (vzdump)',
   fritz_config: 'FRITZ!Box-Konfiguration (.export)' }
-const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], running: ['badge-primary', 'läuft'],
+const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], partial: ['badge-warning', 'teilweise'], running: ['badge-primary', 'läuft'],
   waiting: ['badge-primary', 'wartet auf Rechner'], paused: ['badge-warning', 'pausiert – nächstes Fenster'], deleted: ['badge-neutral', 'entfernt'] }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+const DOT = { done: 'is-ok', error: 'is-bad', paused: 'is-warn', running: 'is-run', waiting: 'is-run', deleted: 'is-none' }
+
+function partsText(r) {
+  const d = r?.detail || {}
+  return d.parts_total ? `${(d.parts_done || []).length}/${d.parts_total} Teile` : 'wartet aufs Fenster'
+}
+// Laeufe der letzten Ausfuehrung (je Ort einer)
+function lastBatch(j) {
+  const b = j.last_run?.batch_id || j.last_run?.id || 0
+  return (j.targets || []).map(t => t.last_run).filter(r => r && r.id >= b)
+}
+// Gesamtstand der letzten Ausfuehrung (alle Orte)
+function lastStatus(j) {
+  const st = lastBatch(j).map(r => r.status)
+  if (!st.length) return j.last_run?.status
+  if (st.includes('running')) return 'running'
+  if (st.includes('waiting')) return 'waiting'
+  if (st.includes('paused')) return 'paused'
+  if (st.includes('error')) return st.includes('done') ? 'partial' : 'error'
+  return st[0]
+}
+function okCount(j) {
+  const n = (j.targets || []).length
+  if (n < 2) return ''
+  const ok = j.targets.filter(t => t.last_run?.status === 'done').length
+  return ` · ${ok}/${n} Orte ok`
+}
+function lastErrors(j) {
+  const list = (j.targets || []).filter(t => t.last_run?.status === 'error' && t.last_run.error)
+  if (!list.length) return j.last_run?.error ? [j.last_run.error] : []
+  return list.map(t => (j.targets.length > 1 ? t.name + ': ' : '') + t.last_run.error)
+}
 
 // NAS-Aufgabe und Proxmox ohne Ort sichern auf ihr eigenes Ziel – ohne Verschlüsselung und Aufbewahrung hier.
 function ownStorage(f) {
   if (!f) return false
   if (f.kind === 'nas_task') return true
   if (f.kind !== 'pve') return false
-  return !(f.id ? f.target_id : (f.target_ids || []).length)
+  return !(f.target_ids || []).length
 }
 const selectedAgent = computed(() => agents.value.find(a => a.agent_uid === form.value?.source?.agent_uid))
 const guests = computed(() => {
@@ -365,6 +436,7 @@ async function openForm(j, preset) {
     form.value.ret = { ...SMART_RET, ...(j.retention || {}), keep_last: j.keep_last ?? 0, keep_days: j.keep_days ?? 0 }
     form.value.source = { ...blank(j.kind).source, ...j.source }
     form.value.schedule = { ...blank().schedule, ...j.schedule }
+    form.value.target_ids = [...(j.target_ids || (j.target_id ? [j.target_id] : []))]
   } else {
     form.value = blank(preset?.kind)
     if (preset?.nas) form.value.source.nas_id = Number(preset.nas)
@@ -372,9 +444,10 @@ async function openForm(j, preset) {
     if (preset?.agent) form.value.source.agent_uid = String(preset.agent)
     if (preset?.task) { form.value.source.task_id = isNaN(Number(preset.task)) ? preset.task : Number(preset.task); form.value.source.task_name = preset.task_name || '' }
     if (['nas_config', 'fritz_config'].includes(preset?.kind)) form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '02:00' }
-    // Vorschlag: der erste Ort, auf den diese Quelle noch nicht gesichert wird
-    const free = usableTargets.value.find(t => !usedFor(t.id))
-    form.value.target_ids = free ? [free.id] : []
+    // Gibt es fuer das Geraet schon einen Auftrag (Link „Weiteres Ziel“ von der Geraeteseite): den oeffnen.
+    const have = preset?.kind && preset.kind !== 'files' && jobs.value.find(x => sameSource(x, form.value))
+    if (have) return openForm(have)
+    form.value.target_ids = usableTargets.value[0] ? [usableTargets.value[0].id] : []
   }
   pathsText.value = (form.value.source.paths || []).join('\n')
   excludesText.value = (form.value.source.excludes || []).join('\n')
@@ -392,29 +465,27 @@ function sameSource(j, f) {
   if (f.kind === 'pve') return a.host_id === b.host_id && Number(a.vmid) === Number(b.vmid)
   return f.kind === 'rimperio'
 }
-function usedFor(targetId) {
-  return jobs.value.some(j => j.target_id === targetId && sameSource(j, form.value))
-}
-async function copyJob(j) {
-  await openForm(j)
-  const f = form.value
-  delete f.id
-  f.name = j.name.replace(/\s+→\s+[^→]+$/, '')
-  f.last_run = null
-  f.own_key = false
-  const free = usableTargets.value.find(t => !usedFor(t.id))
-  f.target_ids = free ? [free.id] : []
+async function merge(g) {
+  const [keep, ...rest] = g.jobs
+  const names = rest.map(j => '„' + j.name + '“').join(', ')
+  const all = [...new Set(g.jobs.flatMap(j => (j.targets || []).map(t => t.name)))].join(', ')
+  if (!confirm(`${names} in „${keep.name}“ zusammenführen?\n\nDer Auftrag sichert dann an alle Orte (${all}). `
+      + `Zeitplan, Aufbewahrung und Schlüssel bleiben die von „${keep.name}“; Verlauf und Dateien an den Orten bleiben erhalten.`)) return
+  busy.value = true
+  try {
+    const res = await auth.api(`/api/backups/jobs/${keep.id}/merge`, { method: 'POST', body: { job_ids: rest.map(j => j.id) } })
+    notice.value = `Zusammengeführt: „${res.name}“ sichert jetzt an ${(res.targets || []).length} Orte.`
+    await load()
+  } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function save() {
   formError.value = ''
   const f = form.value
   const body = { ...f, name: (f.name || '').trim() || suggestName.value, source: { ...f.source } }
-  delete body.id; delete body.target; delete body.last_run; delete body.running
-  delete body.ret; delete body.retention_summary; delete body.retention_managed; delete body.retention
-  if (!f.id && f.kind !== 'nas_task') {
-    body.target_ids = (f.target_ids || []).filter(id => usableTargets.value.some(t => t.id === id))
-    body.target_id = body.target_ids[0] ?? null
-  } else delete body.target_ids
+  delete body.id; delete body.target; delete body.targets; delete body.last_run; delete body.running
+  delete body.ret; delete body.retention_summary; delete body.retention_managed; delete body.retention; delete body.system_key
+  body.target_ids = f.kind === 'nas_task' ? [] : (f.target_ids || []).filter(id => usableTargets.value.some(t => t.id === id))
+  body.target_id = body.target_ids[0] ?? null
   if (f.kind === 'files') {
     body.source.paths = pathsText.value.split('\n').map(s => s.trim()).filter(Boolean)
     body.source.excludes = excludesText.value.split('\n').map(s => s.trim()).filter(Boolean)
@@ -423,11 +494,11 @@ async function save() {
   body.schedule = { ...f.schedule }
   if (body.schedule.type !== 'weekly') delete body.schedule.days
   if (needsEncrypt.value) body.encrypt = true
-  const own = f.kind === 'nas_task' || (f.kind === 'pve' && !body.target_id)
-  if (own) { body.target_id = null; body.encrypt = false }
-  else if (!body.target_id || !usableTargets.value.some(t => t.id === body.target_id)) {
+  const own = f.kind === 'nas_task' || (f.kind === 'pve' && !body.target_ids.length)
+  if (own) { body.target_id = null; body.target_ids = []; body.encrypt = false }
+  else if (!body.target_ids.length) {
     formError.value = usableTargets.value.length
-      ? 'Bitte einen Ort wählen, wohin gesichert wird.'
+      ? 'Bitte mindestens einen Ort wählen, wohin gesichert wird.'
       : 'Es gibt noch keinen Ort außerhalb des Servers – bitte zuerst unter Backup → Orte einen anlegen.'
     return
   }
@@ -445,7 +516,8 @@ async function save() {
   try {
     const res = await auth.api(f.id ? `/api/backups/jobs/${f.id}` : '/api/backups/jobs', { method: f.id ? 'PUT' : 'POST', body })
     form.value = null
-    notice.value = Array.isArray(res) ? `${res.length} Aufträge angelegt – je Ort einer: ${res.map(r => r.name).join(', ')}.` : 'Gespeichert.'
+    notice.value = res?.merged ? `Für dieses System gab es schon „${res.name}“ mit denselben Einstellungen – die Orte sind dort ergänzt.`
+      : (f.id ? 'Gespeichert.' : `„${res.name}“ angelegt – sichert an ${(res.targets || []).length || 'keinen'} Ort(e).`)
     if (pending && confirm(`Nach der neuen Aufbewahrung sind ${pending.delete_count} ältere Sicherung(en) überzählig.\n\n`
         + 'OK = jetzt am Ort löschen, Abbrechen = beim nächsten Lauf bzw. beim nächtlichen Aufräumen')) {
       try {
@@ -470,7 +542,10 @@ function onKey(e) { if (e.key === 'Escape' && form.value) form.value = null }
 onMounted(async () => {
   window.addEventListener('keydown', onKey)
   await load()
-  if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz })
+  if (route.query.edit && auth.isAdmin) {
+    const j = jobs.value.find(x => x.id === Number(route.query.edit))
+    if (j) openForm(j)
+  } else if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz })
 })
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(timer); clearTimeout(previewTimer) })
 </script>
@@ -483,12 +558,20 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeo
 .bj-tile .is-ok { color: var(--color-success); }
 .bj-tile .is-bad { color: var(--color-danger); }
 .bj-tile .is-warn { color: var(--color-warning); }
-.bj-src { max-width: 22rem; overflow-wrap: anywhere; }
+.bj-src { min-width: 7rem; max-width: 22rem; overflow-wrap: anywhere; }
 .bj-err { color: var(--color-danger); max-width: 18rem; overflow-wrap: anywhere; }
 .bj-confirm { color: var(--color-warning); font-weight: 600; max-width: 18rem; overflow-wrap: anywhere; }
 .bj-targets { display: flex; flex-direction: column; gap: .35rem; border: 1px solid var(--color-border); border-radius: 8px; padding: .75rem; }
 .bj-targets legend { padding: 0 .35rem; font-size: .8rem; color: var(--color-text-muted); }
 .bj-targets p { margin: .25rem 0 0; font-size: .8rem; }
+.bj-target { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.bj-dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--color-border); flex: none; }
+.bj-dot.is-ok { background: var(--color-success); }
+.bj-dot.is-bad { background: var(--color-danger); }
+.bj-dot.is-warn { background: var(--color-warning); }
+.bj-dot.is-run { background: var(--color-primary); }
+.bj-err-short { color: var(--color-danger); font-size: .8rem; }
+.bj-dup { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
 .bj-scopes, .bj-days { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
 td .badge + .badge { margin-left: .25rem; }
 </style>

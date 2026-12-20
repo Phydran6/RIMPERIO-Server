@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.48.0 (2026-12-20) – Backup: ein Auftrag je System, mehrere Orte
+
+Statt „je Ort ein Auftrag“ (FRITZ!Box → NAS, FRITZ!Box → HiDrive …) hat jetzt **jedes System einen Auftrag mit
+beliebig vielen Orten** ([Ein System auf mehrere Orte sichern](../backup/jobs.md#ein-system-auf-mehrere-orte-sichern)).
+
+- **Unter *Wohin* mehrere Orte anhaken** – beim Anlegen und beim Bearbeiten. RIMPERIO holt die Daten einmal
+  (Box, NAS, Rechner, Proxmox), verschlüsselt einmal und legt dieselbe Datei an jedem Ort ab.
+- **Je Ort ein Lauf:** eigener Verlauf, eigene Prüfsumme, Aufbewahrung je Ort. Fällt ein Ort aus, sind die anderen
+  trotzdem fertig; Orte mit Teil-Übertragung (HiDrive) laufen im Hintergrund bzw. im Nachtfenster weiter. Die
+  Liste zeigt den Stand je Ort, *Letzter Lauf* den Gesamtstand („teilweise“).
+- **Bestehende Aufträge:** gleiche Aufträge eines Systems fasst das Update von selbst zusammen; unterschiedliche
+  zeigt die Liste mit *Zu einem Auftrag zusammenführen*. Verlauf und Dateien an den Orten bleiben.
+- Knopf *Kopieren* entfällt – weitere Orte im Auftrag anhaken. Ältere Apps, die je Ort einen Auftrag anlegen,
+  ergänzen den vorhandenen Auftrag.
+- API: `target_ids` auch beim Ändern, `targets` je Auftrag, `target_id`/`batch_id` je Lauf,
+  `POST /api/backups/jobs/{id}/merge`; Fähigkeit `backup-multi-target` für die App.
+
 ## v0.47.0 (2026-12-20) – Container-Isolation: userns-remap im ISO und Installer
 
 Zweiter Schritt des Sicherheitsumbaus ([Container-Isolation](../security/userns.md)).

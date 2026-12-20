@@ -1157,7 +1157,10 @@ class BackupJob(Base):
     # pve        = Proxmox-VM/-Container per vzdump
     kind = Column(String(16), nullable=False)
     source = Column(JSON, default=dict)                      # je Art: scopes | agent_id+paths | nas_id | task_id | host_id+vmid
+    # Erster Ort - fuer aeltere Apps; massgeblich ist target_ids (ab 0.48.0: ein Auftrag je System,
+    # beliebig viele Orte; RIMPERIO holt die Daten einmal und legt sie an allen Orten ab).
     target_id = Column(Integer, ForeignKey("backup_targets.id", ondelete="SET NULL"), nullable=True)
+    target_ids = Column(JSON, default=list)
     key_secret_id = Column(Integer, ForeignKey("stored_secrets.id", ondelete="SET NULL"), nullable=True)
     encrypt = Column(Boolean, default=True)
     # {"type": "daily|weekly|hourly|manual", "time": "02:30", "days": [0..6], "every_hours": 6, "tz": "Europe/Berlin"}
@@ -1183,7 +1186,11 @@ class BackupRun(Base):
     __tablename__ = "backup_runs"
     id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("backup_jobs.id", ondelete="CASCADE"), index=True, nullable=False)
-    status = Column(String(16), default="running", index=True)  # running | waiting | done | error | deleted
+    # Ort dieses Laufs (je Ort eines Auftrags ein Lauf) und die Gruppe: Id des ersten Laufs derselben
+    # Ausfuehrung - der holt die Daten, die anderen legen dieselbe Datei an ihrem Ort ab.
+    target_id = Column(Integer, nullable=True, index=True)
+    batch_id = Column(Integer, nullable=True, index=True)
+    status = Column(String(16), default="running", index=True)  # running | waiting | paused | done | error | deleted
     trigger = Column(String(16), default="schedule")         # schedule | manual
     started_at = Column(DateTime, default=datetime.utcnow, index=True)
     finished_at = Column(DateTime, nullable=True)
