@@ -2,6 +2,16 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.48.0 — Terminal über SSH
+
+### Added
+- **`internal/hostd/terminal.go`:** Terminal-Konto (`TERMINAL_USER` in `hostd.conf`, mit Prüfung gegen root-gleiche Konten), SSH-Zertifizierungsstelle (root 0600), sshd-Drop-in (`TrustedUserCAKeys`, `AuthorizedPrincipalsFile`), Aktionen `terminal.status`, `terminal.cert` (3 Minuten, Principal `rimperio-terminal`, `-O clear -O permit-pty`, `source-address` der Docker-Netze), `terminal.harden` (Drop-in `09-rimperio-hardening.conf`, `sshd -t`, Rückfall), `totp.setup|confirm|disable` (pam_oath nur für das Terminal-Konto, RFC 6238).
+- Kommandozeile: `rimperio-hostd ssh-setup`, `terminal-user <konto>`, `ssh-keys`.
+- Tests in `terminal_test.go` (echtes `ssh-keygen`, RFC-6238-Vektoren, PAM-Zeilen, Kontoprüfung).
+
+### Changed
+- **`hostd/install-hostd.sh`:** behält bzw. findet das Terminal-Konto (`--terminal-user`), richtet SSH ein; die Unit darf `sshd_config.d`, `pam.d` und den Einstellungsordner schreiben (nur der root-Teil kann es).
+
 ## 0.47.0 — Host-Helfer mit userns-remap
 
 ### Changed

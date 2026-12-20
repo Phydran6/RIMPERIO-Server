@@ -11,6 +11,27 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.48.0 (2026-12-20) – Konsole zurück: SSH als normaler Benutzer, sudo mit zweitem Faktor
+
+Dritter Schritt des Sicherheitsumbaus ([Terminal im Browser](../security/terminal.md)).
+
+- **Die Konsole ist wieder da – ohne root:** *RIMPERIO-Server → Konsole* meldet sich per SSH als normaler
+  Benutzer an (ISO: `rimperio`; `install.sh`: das Konto hinter `sudo` oder `--terminal-user`). root gibt es nur
+  über `sudo` mit dem Passwort des Kontos. Wer das Backend übernimmt, bekommt höchstens eine Shell ohne Rechte.
+- **Kein Schlüssel auf Platte:** je Sitzung ein neues Schlüsselpaar im Speicher; der Host-Helfer unterschreibt
+  es als SSH-Zertifikat – drei Minuten gültig, nur für das Terminal-Konto (nie root), ohne Weiterleitungen, nur
+  aus den Docker-Netzen. Der Schlüssel des Servers wird geprüft.
+- **Kein root-gleiches Konto:** Konten in der Gruppe `docker`/`lxd`/`disk`…, mit `sudo NOPASSWD` oder ohne
+  Passwort lehnt der Host-Helfer ab.
+- **Zweiter Faktor für sudo:** auf Wunsch fragt sudo nach Passwort *und* Code aus einer Authenticator-App
+  (pam_oath, QR-Code in der Oberfläche). Andere Konten bleiben unberührt; abschalten geht nur mit gültigem
+  Code.
+- **SSH-Härtung auf Knopfdruck:** keine Passwort-Anmeldung, kein root-Login – mit Anmeldeprobe vorher und
+  nachher und sofortigem Rückfall, wenn die zweite Probe scheitert. Offene SSH-Sitzungen bleiben.
+- Warum nicht über guacd: dessen SSH kennt keine OpenSSH-Zertifikate; das Backend spricht SSH direkt.
+- **CI:** der Smoke-Test meldet sich über den echten WebSocket an, prüft sudo mit Passwort und mit Code, dass
+  andere Konten unberührt bleiben, und härtet und entschärft sshd.
+
 ## v0.47.0 (2026-12-20) – Container-Isolation: userns-remap im ISO und Installer
 
 Zweiter Schritt des Sicherheitsumbaus ([Container-Isolation](../security/userns.md)).

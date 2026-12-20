@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.20.12.00.00
+// Version:     2026.12.20.16.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Inhalt des Handbuchs (Hilfe -> Handbuch).
 //
@@ -45,7 +45,7 @@ const GROUPS = [
 ]
 
 // Reihenfolge innerhalb eines Bereichs: README (Ueberblick) zuerst, dann nach Titel
-const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'rmm', 'agent',
+const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'security/terminal', 'rmm', 'agent',
   'backup', 'backup/jobs', 'backup/hidrive', 'backup/cloud', 'integrations', 'api', 'license', 'licensing', 'changelog', 'changelog/releases']
 
 function titleOf(text, slug) {

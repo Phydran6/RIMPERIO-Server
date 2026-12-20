@@ -306,9 +306,9 @@ export default {
   terminal: {
     title: 'Konsole',
     intro: 'Eine echte Shell auf dem Server, direkt im Browser — wie die Konsole in '
-         + 'Proxmox VE. Befehle laufen auf dem Host, nicht im Container.',
-    warning: 'Diese Konsole läuft als root auf dem Server. Jede Sitzung steht mit '
-           + 'Benutzer, Uhrzeit und Dauer im Systemtagebuch.',
+         + 'Proxmox VE. Befehle laufen auf dem Host als normaler Benutzer (SSH), root nur über sudo.',
+    warning: 'Die Konsole meldet sich per SSH als normaler Benutzer an; root nur über sudo. '
+           + 'Jede Sitzung steht mit Benutzer, Uhrzeit und Dauer im Systemtagebuch.',
     connect: 'Verbinden',
     disconnect: 'Trennen',
     connected: 'Verbunden',

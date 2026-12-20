@@ -152,16 +152,16 @@ Zwischenspeicher vorbei).
 
 *RIMPERIO-Server → Konsole* — nur für Administratoren.
 
-> **Seit 0.46 vorübergehend nicht verfügbar.** Die Konsole öffnete eine Shell
-> **als root** auf dem Server, aus dem Backend-Container heraus. Dafür brauchte
-> das Backend volle Rechte auf dem Server – und wer im Backend Code ausführen
-> konnte, hatte damit den Server. Das Backend läuft jetzt ohne diese Rechte
-> (siehe [Rechte des Servers](../security/hostd.md)).
->
-> Das neue Terminal kommt über SSH als **normaler Benutzer** (`sudo` mit
-> Passwort, auf Wunsch mit Einmalcode). Bis dahin: per SSH auf den Server.
-> Nur im Notfall-Overlay `server/deploy/privileged.yml` gibt es die alte
-> Konsole für die 0.46.x noch.
+Seit 0.48 meldet sich die Konsole per **SSH als normaler Benutzer** an (auf dem
+ISO: `rimperio`) – mit einem Zertifikat, das nur wenige Minuten gilt und
+nirgends gespeichert wird. root gibt es nur über `sudo` mit dem Passwort des
+Kontos, auf Wunsch zusätzlich mit einem Code aus einer Authenticator-App.
+Darunter, unter *Anmeldung und Absicherung*: SSH des Servers härten (keine
+Passwörter, kein root-Login) und den zweiten Faktor für sudo einrichten.
+Einzelheiten: [Terminal im Browser](../security/terminal.md).
+
+(0.46 und 0.47 hatten keine Konsole: die alte öffnete eine Shell als root aus
+dem Backend heraus – wer im Backend Code ausführen konnte, hatte den Server.)
 
 Abschalten lässt sie sich weiterhin ganz (`RIMPERIO_WEBSHELL=false` in der
 `.env`, danach `docker compose up -d backend`); jede Sitzung steht mit Benutzer,
