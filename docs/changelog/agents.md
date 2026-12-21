@@ -11,6 +11,7 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 
 ### Changed
 - Richtlinien: Backend darf `database/creds/backend|syslog` lesen und Leases verlängern/widerrufen; der Helfer verwaltet die Engine, bekommt selbst aber keine Konten.
+- Dateien, die der Helfer ersetzt (etwa die `.env`), behalten ihren Besitzer – vorher gehörten sie danach root.
 - `install-hostd.sh` ruft `bao-setup --no-db` (die Datenbank stellen install.sh bzw. das Update nach dem Start um).
 
 ## 0.52.0 — OpenBao über den Host-Helfer

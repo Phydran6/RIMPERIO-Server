@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.10.00
+# Version:      2026.12.21.23.40.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -184,6 +184,11 @@ jobs:
           check "Anmeldung gilt weiter (JWT aus OpenBao)" 'api -f http://localhost/api/auth/me >/dev/null'
           check "Besitzerrolle ohne Passwort"         '[ "$(pq "select rolpassword is null from pg_authid where rolname = '"'"'rimperio'"'"'")" = t ]'
           check "Backend mit kurzlebigem Konto"       '[ "$(pq "select count(*) from pg_stat_activity where usename like '"'"'v-%backend%'"'"'")" -ge 1 ]'
+          # Der Empfänger wartet auf sein Konto vom Backend (wenige Sekunden).
+          for i in $(seq 1 30); do
+            [ "$(pq "select count(*) from pg_stat_activity where usename like 'v-%syslog%'")" -ge 1 ] && break
+            sleep 2
+          done
           check "Syslog mit eigenem Konto"            '[ "$(pq "select count(*) from pg_stat_activity where usename like '"'"'v-%syslog%'"'"'")" -ge 1 ]'
           SU="$(pq "select usename from pg_stat_activity where usename like 'v-%syslog%' limit 1")"
           check "Syslog-Konto liest keine Benutzer"   '[ "$(pq "select has_table_privilege('"'"'$SU'"'"', '"'"'users'"'"', '"'"'SELECT'"'"')")" = f ]'

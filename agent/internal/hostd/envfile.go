@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.21.23.40.00
 //
 // Beschreibung: Die .env der Installation lesen und ändern - aber nur die
 //               Schlüssel, die die Oberfläche wirklich braucht. Über die .env
@@ -208,6 +208,13 @@ func writeFileAtomic(path string, content []byte, mode os.FileMode) error {
 		return err
 	}
 	if err := os.Chmod(tmp, mode); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	// Besitzer einer vorhandenen Datei behalten: sonst gehoert etwa die .env
+	// danach root, und wer docker compose bisher als ihr Besitzer aufrief,
+	// kann sie nicht mehr lesen.
+	if err := keepOwner(tmp, path); err != nil {
 		os.Remove(tmp)
 		return err
 	}
