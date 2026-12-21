@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.21.23.10.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -2882,6 +2882,10 @@ check_rimperio_installed() {
     [ -f "$INSTALL_DIR/docker-compose.yml" ] && [ -f "$INSTALL_DIR/.env" ] \
         || die "In $INSTALL_DIR ist kein RIMPERIO installiert. Zuerst installieren (setup.sh -> 1)."
     local pw; pw="$(env_get DB_PASSWORD)"
+    # Kurzlebige Konten aus OpenBao (seit 0.53) gibt es im Cluster noch nicht.
+    if [ -z "$pw" ] && [ "$(env_get RIMPERIO_DB_SOURCE)" = openbao ]; then
+        die "Die Datenbank nutzt kurzlebige Konten aus OpenBao - im Cluster noch nicht möglich. Zuerst: sudo /usr/local/lib/rimperio/rimperio-hostd db-static"
+    fi
     [[ "$pw" =~ ^[A-Za-z0-9]+$ ]] || die "DB_PASSWORD in $INSTALL_DIR/.env enthaelt Sonderzeichen - im Cluster nur Buchstaben und Ziffern (Verbindungs-URL)."
     [ "${#pw}" -ge "$MIN_SECRET_LEN" ] || die "DB_PASSWORD ist kuerzer als $MIN_SECRET_LEN Zeichen - bitte zuerst ersetzen."
 }

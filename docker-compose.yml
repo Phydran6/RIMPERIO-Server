@@ -72,7 +72,10 @@ services:
       de.rimperio.critical: "true"
     environment:
       POSTGRES_USER: ${DB_USER:-rimperio}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD muss gesetzt sein}
+      # Nur beim allerersten Start (leeres Volume). Mit kurzlebigen Konten aus
+      # OpenBao (RIMPERIO_DB_SOURCE=openbao) steht hier nichts mehr - die
+      # Datenbank gibt es dann schon (siehe docs/security/openbao.md).
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
       POSTGRES_DB: ${DB_NAME:-rimperio}
     volumes:
       - postgres_data:/var/lib/postgresql/data
@@ -93,6 +96,10 @@ services:
         aliases:
           - postgres
           - rimperio-postgres                 # alter Name, damit nichts bricht
+      # OpenBao vergibt von hier aus die kurzlebigen Datenbank-Konten.
+      vault:
+        aliases:
+          - postgres
 
   # ============================================================================
   # EIGEN: Syslog-Empfaenger. Aus ./server/syslog gebaut.
@@ -124,13 +131,17 @@ services:
       DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: ${DB_PORT:-5432}
       DB_USER: ${DB_USER:-rimperio}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:-}
       DB_NAME: ${DB_NAME:-rimperio}
       DATABASE_URL: ${DATABASE_URL:-}
       DB_SSLMODE: ${DB_SSLMODE:-}
+      # openbao: kurzlebiges Konto vom Backend (Volume dbcreds, nur im RAM)
+      RIMPERIO_DB_SOURCE: ${RIMPERIO_DB_SOURCE:-}
       # Ab dieser Plattenbelegung (%) wird Syslog verworfen statt gespeichert -
       # damit die Datenbank nicht an voller Platte stirbt. Gleicher Wert wie im Backend.
       DISK_INGEST_STOP: ${DISK_INGEST_STOP:-95}
+    volumes:
+      - dbcreds:/run/rimperio-db:ro
     ports:
       - "${SYSLOG_PORT:-514}:514/udp"
       - "${SYSLOG_PORT:-514}:514/tcp"
@@ -224,12 +235,17 @@ services:
       DB_HOST: ${DB_HOST:-postgres}
       DB_PORT: ${DB_PORT:-5432}
       DB_USER: ${DB_USER:-rimperio}
-      DB_PASSWORD: ${DB_PASSWORD}
+      DB_PASSWORD: ${DB_PASSWORD:-}
       DB_NAME: ${DB_NAME:-rimperio}
       # Externe Datenbank: setzt die Einzelwerte oben ausser Kraft.
       DATABASE_URL: ${DATABASE_URL:-}
       DB_SSLMODE: ${DB_SSLMODE:-}
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET muss gesetzt sein}
+      # openbao: Datenbank-Konten und JWT-Geheimnis aus OpenBao, beides nicht
+      # mehr in der .env (setzt der Host-Helfer, app/dbcreds.py).
+      RIMPERIO_DB_SOURCE: ${RIMPERIO_DB_SOURCE:-}
+      # Leer, sobald es in OpenBao liegt. Ohne OpenBao muss es gesetzt sein
+      # (das Backend startet sonst nicht).
+      JWT_SECRET: ${JWT_SECRET:-}
       # Startpasswort fuer das Konto 'admin' (von install.sh erzeugt). Ersetzt
       # nur das bekannte Standardpasswort 'admin' - ein geaendertes bleibt.
       RIMPERIO_ADMIN_INITIAL_PASSWORD: ${RIMPERIO_ADMIN_INITIAL_PASSWORD:-}
@@ -363,6 +379,8 @@ services:
       - ${RIMPERIO_SECRETS_DIR:-./secrets}:/run/rimperio-secrets:ro
       # Socket des Host-Helfers (rimperio-hostd). Nur der Ordner, nichts sonst.
       - /run/rimperio-hostd:/run/rimperio-hostd
+      # Konto des Syslog-Empfaengers (nur im Arbeitsspeicher).
+      - dbcreds:/run/rimperio-db
       # Agent-Installer und Dockerfiles - frueher ueber den Host gelesen.
       - ./agent:/srv/rimperio/agent:ro
       - ./server:/srv/rimperio/server:ro
@@ -590,6 +608,14 @@ volumes:
   app_data:
   # OpenBao (Raft). Ohne den Entsperrschluessel des Hosts nicht lesbar.
   bao_data:
+  # Kurzlebiges Datenbank-Konto des Syslog-Empfaengers - tmpfs, nie auf Platte.
+  # Nur Backend (schreibt) und Syslog (liest) haengen es ein.
+  dbcreds:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,mode=1777"
 
 networks:
   rimperio:
@@ -599,7 +625,8 @@ networks:
   docker:
     driver: bridge
     internal: true
-  # Nur Backend und OpenBao. Nicht internal: OpenBao veroeffentlicht seinen
-  # Port auf 127.0.0.1 fuer den Host-Helfer.
+  # Nur Backend, OpenBao und PostgreSQL (OpenBao legt dort die kurzlebigen
+  # Konten an). Nicht internal: OpenBao veroeffentlicht seinen Port auf
+  # 127.0.0.1 fuer den Host-Helfer.
   vault:
     driver: bridge

@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.21.23.55.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.52.1"
+RIMPERIO_VERSION="0.53.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -811,6 +811,23 @@ ensure_fritzweb_port() {
     return 0
 }
 
+# Kurzlebige Konten aus OpenBao: in der .env steht kein Datenbank-Passwort
+# mehr. Ist die Datenbank selbst weg (Volume gelöscht), braucht der erste
+# Start von PostgreSQL aber eines - dann ein neues, und die Umstellung auf
+# OpenBao läuft nach dem Start von vorn (setup_openbao).
+ensure_db_bootstrap_password() {
+    local env_file="$1" pw
+    pw="$(sed -n 's/^DB_PASSWORD=//p' "$env_file" | tail -n1)"
+    [[ -z "$pw" ]] || return 0
+    grep -q '^DATABASE_URL=..*' "$env_file" && return 0
+    if docker volume ls -q --filter label=com.docker.compose.volume=postgres_data 2>/dev/null | grep -q .; then
+        return 0
+    fi
+    log_info "Keine Datenbank vorhanden - neues Start-Passwort für PostgreSQL"
+    set_env_value "$env_file" DB_PASSWORD "$(generate_password)"
+    set_env_value "$env_file" RIMPERIO_DB_SOURCE ""
+}
+
 ensure_env() {
     local env_file="$INSTALL_DIR/.env"
 
@@ -818,6 +835,7 @@ ensure_env() {
 
     if [[ -f "$env_file" ]]; then
         log_info "Bestehende .env bleibt unverändert (Datenbank-Passwort bleibt gültig)"
+        ensure_db_bootstrap_password "$env_file"
         apply_addon_config
         apply_https_config
         apply_instance_config

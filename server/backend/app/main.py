@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.21.23.55.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -254,6 +254,16 @@ app.include_router(cluster_router)
 # =============================================================================
 # Startup Events
 # =============================================================================
+@app.on_event("startup")
+async def prepare_db_credentials():
+    # Ganz zuerst: mit RIMPERIO_DB_SOURCE=openbao gibt es ohne Konto aus
+    # OpenBao keine Verbindung und ohne JWT-Geheimnis keine Anmeldung.
+    from . import dbcreds
+    await dbcreds.prepare()
+    if dbcreds.active():
+        background.spawn(dbcreds.loop())
+
+
 @app.on_event("startup")
 async def ensure_tenant_schema():
     # Als Erstes: die Modelle kennen tenant_id schon - jede Abfrage davor

@@ -3,10 +3,11 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.21.23.40.00
 //
-// Beschreibung: Linux-Teile: freier Plattenplatz und die UID am anderen Ende
-//               des Unix-Sockets (SO_PEERCRED).
+// Beschreibung: Linux-Teile: freier Plattenplatz, die UID am anderen Ende
+//               des Unix-Sockets (SO_PEERCRED) und der Besitzer beim
+//               Ersetzen einer Datei (keepOwner).
 // ---------------------------------------------------------------------------
 
 //go:build linux
@@ -15,6 +16,7 @@ package hostd
 
 import (
 	"net"
+	"os"
 	"syscall"
 )
 
@@ -51,4 +53,17 @@ func listenUnix(path string) (net.Listener, error) {
 	old := syscall.Umask(0o111)
 	defer syscall.Umask(old)
 	return net.Listen("unix", path)
+}
+
+// keepOwner: tmp bekommt Besitzer und Gruppe von path (falls es path gibt).
+func keepOwner(tmp, path string) error {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || (int(st.Uid) == os.Geteuid() && int(st.Gid) == os.Getegid()) {
+		return nil
+	}
+	return os.Lchown(tmp, int(st.Uid), int(st.Gid))
 }

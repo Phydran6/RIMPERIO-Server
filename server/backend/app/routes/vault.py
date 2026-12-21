@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.17.20.00.00
+# Version:     2026.12.21.23.10.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
 #               Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) jederzeit aendern oder
@@ -240,8 +240,11 @@ async def openbao_status(db: AsyncSession = Depends(get_db), _: User = Depends(g
         try:
             host = await hostd.call("bao.status", timeout=20.0) or {}
             out["host"] = {k: host.get(k) for k in ("key_on_host", "setup", "created", "shares")}
+            out["db_host"] = host.get("db") or {}
         except hostd.HostdError as exc:
             out["host"] = {"error": str(exc)}
+    from .. import dbcreds
+    out["db"] = dbcreds.status()
     counts: dict = {}
     for row in (await db.execute(select(StoredSecret))).scalars():
         counts[row.backend] = counts.get(row.backend, 0) + 1
@@ -260,6 +263,23 @@ async def openbao_migrate(db: AsyncSession = Depends(get_db), user: User = Depen
     journal.fire(category="security", event="openbao.migrated", actor=user.username,
                  message=f"Nach OpenBao umgezogen: {moved} Zugänge, Einstellungen: {', '.join(settings) or 'keine'}.")
     return {"moved": moved, "settings": settings}
+
+
+@router.post("/openbao/db")
+async def openbao_db(user: User = Depends(get_current_admin)) -> dict:
+    """Datenbank auf kurzlebige Konten aus OpenBao umstellen.
+
+    Der Host-Helfer startet dafuer einen eigenen Lauf (bao-setup): er richtet
+    die Datenbank-Engine ein, startet Backend und Syslog neu und nimmt alles
+    zurueck, wenn sich das neue Backend nicht anmeldet.
+    """
+    try:
+        res = await hostd.call("bao.db", timeout=40.0) or {}
+    except hostd.HostdError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    journal.fire(category="security", event="openbao.db", actor=user.username,
+                 message="Umstellung der Datenbank auf kurzlebige Konten aus OpenBao gestartet.")
+    return res
 
 
 @router.get("/key")

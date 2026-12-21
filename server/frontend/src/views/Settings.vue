@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.11.07.23.00.00
+     Version:     2026.12.21.23.10.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Einstellungsseite. /settings/<abschnitt> zeigt
                    genau EINEN Abschnitt; welcher, waehlt das linke Menue
@@ -485,7 +485,14 @@
           <p :style="{ color: 'var(--color-text-primary)' }">{{ dbSettings?.name || '-' }}</p>
         </div>
       </div>
-      <div>
+      <div v-if="dbSettings?.source === 'openbao'" class="rounded p-3 text-sm" :style="{ background: 'var(--color-bg-secondary)', color: 'var(--color-text-secondary)' }">
+        <strong>Kein festes Passwort:</strong> RIMPERIO meldet sich mit kurzlebigen Konten aus OpenBao an
+        (je Konto eine Stunde, wird laufend verlängert; der Syslog-Empfänger hat ein eigenes Konto mit
+        weniger Rechten). Ein Passwort, das man kopieren könnte, gibt es darum nicht mehr – siehe
+        Handbuch → OpenBao.
+        <p v-if="dbCopyMessage" class="text-xs mt-1" :style="{ color: 'var(--color-text-muted)' }">{{ dbCopyMessage }}</p>
+      </div>
+      <div v-else>
         <label class="block text-sm font-medium mb-1" :style="{ color: 'var(--color-text-secondary)' }">Passwort</label>
         <div class="flex items-center gap-2">
           <input

@@ -3,6 +3,18 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.53.0 — Kurzlebige Datenbank-Konten
+
+### Added
+- **`docker-compose.yml`:** Volume `dbcreds` (tmpfs, nur Backend und – lesend – Syslog); `RIMPERIO_DB_SOURCE` für Backend und Syslog; PostgreSQL im Netz `vault` (OpenBao legt dort die Konten an).
+- **`install.sh`:** fehlt die Datenbank, aber nicht die `.env` ohne Passwort, bekommt PostgreSQL ein neues Startpasswort.
+- **Update-Skript:** stellt nach einem gesunden Update auf kurzlebige Konten um (`rimperio-hostd bao-setup`); beim Rückfall auf eine Sicherung bekommt `rimperio` das Passwort aus deren `.env` zurück.
+- **`rimperio-userns.sh`:** übernimmt Volume-Optionen (tmpfs bleibt tmpfs), kopiert tmpfs-Volumes nicht.
+
+### Changed
+- `DB_PASSWORD` und `JWT_SECRET` sind in Compose nicht mehr Pflicht; nach der Umstellung stehen sie nicht mehr in der `.env`, die Rolle `rimperio` hat kein Passwort mehr.
+- **Cluster:** verlangt vorher `rimperio-hostd db-static` (kurzlebige Konten erst mit 4d).
+
 ## 0.52.0 — OpenBao
 
 ### Added

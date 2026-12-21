@@ -3,7 +3,7 @@
 # Datei:        scripts/security-check.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.21.23.55.00
 # Beschreibung: Sicherheitsregeln der Compose-Dateien (CI-Job "security",
 #               scripts/check.sh security). Liest die von docker compose
 #               zusammengesetzte Konfiguration - Grundeinstellung mit jedem
@@ -18,8 +18,11 @@
 #                 * das Backend: read_only, cap_drop ALL, no-new-privileges,
 #                 * das Docker-Netz des Proxys: intern (ohne Ausgang),
 #                 * OpenBao: read_only, cap_drop ALL, no-new-privileges,
-#                   Port nur auf 127.0.0.1, im Netz "vault" nur mit dem
-#                   Backend.
+#                   Port nur auf 127.0.0.1, im Netz "vault" nur mit
+#                   Backend und PostgreSQL,
+#                 * das Volume dbcreds (Datenbank-Konto des Syslog-
+#                   Empfängers): tmpfs, nur bei Backend und Syslog (dort
+#                   nur lesend).
 #               Das Notfall-Overlay server/deploy/privileged.yml MUSS dabei
 #               durchfallen - sonst prüft die Prüfung nichts.
 #
@@ -171,8 +174,20 @@ def check(cfg: dict, workdir: str) -> list:
         if set(bao.get("networks") or {}) != {"vault"}:
             problems.append(f"openbao: Netze {sorted(bao.get('networks') or {})} statt nur vault")
         members = sorted(n for n, svc in services.items() if "vault" in (svc.get("networks") or {}))
-        if members != ["backend", "openbao"]:
-            problems.append(f"Netz vault: {members} statt nur backend und openbao")
+        if members != ["backend", "openbao", "postgres"]:
+            problems.append(f"Netz vault: {members} statt nur backend, openbao und postgres")
+
+    vol = (cfg.get("volumes") or {}).get("dbcreds")
+    if vol is not None:
+        if (vol.get("driver_opts") or {}).get("type") != "tmpfs":
+            problems.append("Volume dbcreds: muss tmpfs sein (Datenbank-Konto nie auf Platte)")
+        for name, svc in services.items():
+            for v in svc.get("volumes") or []:
+                if isinstance(v, dict) and v.get("source") == "dbcreds":
+                    if name not in ("backend", "syslog"):
+                        problems.append(f"{name}: darf das Volume dbcreds nicht einhängen")
+                    elif name == "syslog" and not v.get("read_only"):
+                        problems.append("syslog: dbcreds nur lesend")
 
     boot = services.get(BOOTSTRAP)
     if boot is not None:

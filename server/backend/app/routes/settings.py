@@ -88,6 +88,13 @@ async def get_settings(db: AsyncSession = Depends(get_db), user=Depends(get_curr
 
 @router.get("/database", response_model=DatabaseSettingsResponse)
 async def get_database_settings(_=Depends(get_current_admin)):
+    from .. import dbcreds
+    if dbcreds.active():
+        # Kurzlebige Konten aus OpenBao: es gibt kein festes Passwort.
+        st = dbcreds.status()
+        return DatabaseSettingsResponse(
+            host=app_settings.db_host, port=app_settings.db_port, user=st["user"] or "",
+            name=app_settings.db_name, password="", source="openbao", valid_until=st["valid_until"])
     return DatabaseSettingsResponse(
         host=app_settings.db_host,
         port=app_settings.db_port,

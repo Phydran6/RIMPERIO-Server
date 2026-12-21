@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.53.0 — Kurzlebige Datenbank-Konten aus OpenBao
+
+### Added
+- `app/dbcreds.py`: mit `RIMPERIO_DB_SOURCE=openbao` holt das Backend sein Datenbank-Konto aus OpenBao (`database/creds/backend`, 1 h, alle 20 Min verlängert, sonst neues Konto) und wechselt beim Verbinden in die Besitzerrolle (`SET ROLE`). Das `JWT_SECRET` liegt in OpenBao (`config/jwt`; der Wert aus der `.env` wird übernommen).
+- Konto des Syslog-Empfängers (`database/creds/syslog`, 24 h) als Datei im tmpfs-Volume `dbcreds`; Rechte der Gruppe `rimperio_syslog` nur auf `agents`, `logs`, `settings`, `log_rules`.
+- Nebenprozesse im Container (Wartungsskripte) nutzen das Konto des laufenden Backends (`/tmp/.rimperio-db/backend.json`, 0600).
+- Endpunkt `POST /api/vault/openbao/db` (Host-Aktion `bao.db`, Systemtagebuch `openbao.db`); `GET /api/vault/openbao` mit Stand der Datenbank-Konten.
+- Tests in `tests/test_dbcreds.py`.
+
+### Changed
+- `GET /api/settings/database`: mit kurzlebigen Konten `source: "openbao"`, ohne Passwort.
+
 ## 0.52.1 — Wartung
 
 ### Fixed

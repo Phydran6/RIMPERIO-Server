@@ -2,7 +2,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.21.23.55.00
 # Changelog:   docs/changelog/syslog.md
 # Beschreibung: RIMPERIO - Syslog Server mit erweitertem Parsing
 #               Unterstützt: RFC 5424, RFC 3164 (BSD), UniFi Netconsole,
@@ -34,6 +34,10 @@ SYSLOG_PORT  = int(os.getenv('SYSLOG_PORT', '514'))
 # Docker-Netzes steht - sonst laufen Zugangsdaten und Logs im Klartext.
 DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
 DB_SSL       = os.getenv('DB_SSLMODE',   '').strip()
+# Kurzlebiges Konto aus OpenBao (Sicherheitsumbau Stufe 4b): das Backend legt
+# es in ein Volume im Arbeitsspeicher und stellt rechtzeitig ein neues aus.
+DB_SOURCE    = os.getenv('RIMPERIO_DB_SOURCE', '').strip().lower()
+DB_CREDS_FILE = os.getenv('RIMPERIO_DB_CREDS_FILE', '/run/rimperio-db/syslog.json')
 
 BATCH_SIZE       = 100
 BATCH_INTERVAL   = 2.0
@@ -515,7 +519,28 @@ class DatabaseManager:
         self._recent: "OrderedDict[tuple, list]" = OrderedDict()
         self.blocked = 0
 
+    def _file_creds(self) -> Optional[dict]:
+        """Konto aus OpenBao (vom Backend in syslog.json gelegt)."""
+        try:
+            with open(DB_CREDS_FILE) as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            return None
+        if not data.get('user') or not data.get('password'):
+            return None
+        return data
+
+    async def _create_pool(self, user: str, password: str):
+        return await asyncpg.create_pool(
+            host=DB_HOST, port=DB_PORT, user=user,
+            password=password, database=DB_NAME,
+            min_size=2, max_size=10, ssl=DB_SSL or None,
+        )
+
     async def connect(self):
+        if DB_SOURCE == 'openbao' and not DATABASE_URL:
+            await self._connect_openbao()
+            return
         for i in range(30):
             try:
                 if DATABASE_URL:
@@ -525,17 +550,52 @@ class DatabaseManager:
                     )
                     logger.info("DB verbunden ueber DATABASE_URL")
                     return
-                self.pool = await asyncpg.create_pool(
-                    host=DB_HOST, port=DB_PORT, user=DB_USER,
-                    password=DB_PASSWORD, database=DB_NAME,
-                    min_size=2, max_size=10, ssl=DB_SSL or None,
-                )
+                self.pool = await self._create_pool(DB_USER, DB_PASSWORD)
                 logger.info("DB verbunden: %s:%s/%s", DB_HOST, DB_PORT, DB_NAME)
                 return
             except Exception as e:
                 logger.warning("DB Verbindung fehlgeschlagen (%s/30): %s", i + 1, e)
                 await asyncio.sleep(2)
         raise RuntimeError("DB Verbindung dauerhaft fehlgeschlagen")
+
+    async def _connect_openbao(self):
+        """Wartet auf das Konto vom Backend und verbindet sich damit."""
+        waited = 0
+        while True:
+            creds = self._file_creds()
+            if creds:
+                try:
+                    self.pool = await self._create_pool(creds['user'], creds['password'])
+                    self._creds_written = creds.get('written')
+                    logger.info("DB verbunden mit kurzlebigem Konto %s", creds['user'])
+                    return
+                except Exception as e:
+                    logger.warning("DB Verbindung mit Konto aus OpenBao fehlgeschlagen: %s", e)
+            elif waited % 30 == 0:
+                logger.info("Warte auf das Datenbank-Konto vom Backend (%s) ...", DB_CREDS_FILE)
+            await asyncio.sleep(3)
+            waited += 3
+
+    async def creds_watch(self):
+        """Neues Konto vom Backend: neue Verbindungen damit, alte schliessen."""
+        while True:
+            await asyncio.sleep(15)
+            creds = self._file_creds()
+            if not creds or creds.get('written') == getattr(self, '_creds_written', None):
+                continue
+            try:
+                pool = await self._create_pool(creds['user'], creds['password'])
+            except Exception as e:
+                logger.warning("Neues Datenbank-Konto %s nicht nutzbar: %s", creds['user'], e)
+                continue
+            old, self.pool = self.pool, pool
+            self._creds_written = creds.get('written')
+            logger.info("DB: neues kurzlebiges Konto %s", creds['user'])
+            if old:
+                try:
+                    await asyncio.wait_for(old.close(), timeout=30)
+                except Exception:
+                    old.terminate()
 
     async def close(self):
         if self.pool:
@@ -848,6 +908,10 @@ async def main():
     # Referenz halten: ohne sie duerfte der Garbage Collector die Schleife
     # einsammeln - dann kaeme keine Meldung mehr in der Datenbank an.
     flush_task = asyncio.create_task(db.flush_loop())
+    # Ebenso: neues Datenbank-Konto vom Backend uebernehmen (OpenBao).
+    creds_task = None
+    if DB_SOURCE == 'openbao' and not DATABASE_URL:
+        creds_task = asyncio.create_task(db.creds_watch())
 
     loop = asyncio.get_event_loop()
 
@@ -866,6 +930,8 @@ async def main():
         await tcp_server.serve_forever()
     finally:
         flush_task.cancel()
+        if creds_task:
+            creds_task.cancel()
         transport.close()
         tcp_server.close()
         await db.close()

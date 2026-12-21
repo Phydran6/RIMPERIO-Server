@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.21.23.55.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -486,6 +486,7 @@ restore_backup() {
         log "Bauen des alten Standes fehlgeschlagen."
         return 1
     fi
+    sync_db_password
     if ! compose up -d --remove-orphans >>"$LOG_FILE" 2>&1; then
         log "Start des alten Standes fehlgeschlagen."
         return 1
@@ -494,6 +495,45 @@ restore_backup() {
     if [[ -f "$source/database.sql.gz" ]]; then
         restore_database "$source/database.sql.gz"
     fi
+    return 0
+}
+
+# Die zurueckgespielte .env hat ein Datenbank-Passwort (Stand vor den
+# kurzlebigen Konten aus OpenBao)? Dann bekommt die Besitzerrolle genau
+# dieses wieder - sonst kaeme der alte Stand nicht an die Datenbank.
+# Das Passwort geht ueber stdin, nie ueber die Kommandozeile.
+sync_db_password() {
+    local pw user
+    pw="$(sed -n 's/^DB_PASSWORD=//p' "$DIR/.env" 2>/dev/null | tail -n1)"
+    user="$(sed -n 's/^DB_USER=//p' "$DIR/.env" 2>/dev/null | tail -n1)"
+    user="${user:-rimperio}"
+    [[ -n "$pw" ]] || return 0
+    grep -q '^RIMPERIO_DB_SOURCE=openbao' "$DIR/.env" 2>/dev/null && return 0
+    [[ "$user" =~ ^[a-z_][a-z0-9_]{0,40}$ ]] || return 0
+    compose up -d postgres >>"$LOG_FILE" 2>&1 || true
+    local _
+    for _ in $(seq 1 30); do
+        compose exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1 && break
+        sleep 2
+    done
+    # SQL samt Passwort ueber stdin ('' fuer ein ' im Passwort).
+    # shellcheck disable=SC2016 # $POSTGRES_* wertet die Shell im Container aus
+    if printf "ALTER ROLE \"%s\" WITH LOGIN PASSWORD '%s';\n" "$user" "${pw//\'/\'\'}" \
+        | compose exec -T postgres sh -c 'psql -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >>"$LOG_FILE" 2>&1; then
+        log "Datenbank-Passwort der Sicherung wieder gesetzt."
+    else
+        log "WARNUNG: Datenbank-Passwort der Sicherung nicht gesetzt - siehe $LOG_FILE."
+    fi
+}
+
+# Nach einem gelungenen Update: Datenbank auf kurzlebige Konten aus OpenBao
+# (macht nichts, wenn das schon so ist oder nicht geht). Erst hier - vorher
+# koennte das Update noch auf die alte .env zurueckrollen.
+bao_db_setup() {
+    local bin=/usr/local/lib/rimperio/rimperio-hostd
+    [[ -x "$bin" ]] || return 0
+    "$bin" bao-setup >>"$LOG_FILE" 2>&1 \
+        || log "WARNUNG: OpenBao/Datenbank-Konten nicht eingerichtet - siehe $LOG_FILE (RIMPERIO laeuft weiter mit dem Passwort aus der .env)."
     return 0
 }
 
@@ -568,6 +608,7 @@ do_apply() {
     fi
 
     prune_backups
+    bao_db_setup
     finish_ok "Update erfolgreich. Installiert ist jetzt ${VERSION_AFTER:-$COMMIT_AFTER}."
 }
 

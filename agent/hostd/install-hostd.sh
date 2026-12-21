@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.21.19.00.00
+# Version:      2026.12.21.23.10.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -415,5 +415,7 @@ fi
 # Backend, wenn es sich das erste Mal anmeldet.
 if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null --max-time 3 \
         "http://127.0.0.1:$bao_port/v1/sys/health?sealedcode=200&uninitcode=200" 2>/dev/null; then
-    "$BIN" bao-setup || say "WARNUNG: OpenBao nicht eingerichtet (siehe oben)."
+    # --no-db: die Datenbank stellt erst install.sh bzw. das Update nach einem
+    # gesunden Start um (ein Update kann vorher noch zurückrollen).
+    "$BIN" bao-setup --no-db || say "WARNUNG: OpenBao nicht eingerichtet (siehe oben)."
 fi
