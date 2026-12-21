@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.52.0 — OpenBao
+
+### Added
+- `views/VaultSettings.vue`: Karte *OpenBao (Tresor des Servers)* mit Stand, Zählern und *Jetzt nach OpenBao umziehen*; Ablage der Zugänge als *OpenBao* / *lokal (verschlüsselt)*.
+- **Handbuch:** neue Seite *OpenBao* (`docs/security/openbao.md`).
+
 ## 0.51.0 — Mehrere KIs, KI je Bereich
 
 ### Added

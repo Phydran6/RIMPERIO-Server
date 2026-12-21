@@ -1243,6 +1243,37 @@ def _spawn(coro) -> None:
     task.add_done_callback(_background_tasks.discard)
 
 
+async def _secrets_to_bao() -> None:
+    """Zugaenge und Einstellungs-Geheimnisse nach OpenBao ziehen.
+
+    OpenBao ist nach jedem Neustart versiegelt; der Host-Helfer oeffnet es,
+    sobald das Backend sich anmeldet. Bis das klappt, neu versuchen (erst
+    nach 15 s, spaeter alle 5 Minuten: alter Host-Helfer, OpenBao noch nicht
+    gestartet ...). Danach
+    das Token alle 20 Minuten verlaengern.
+    """
+    from . import bao, secretstore, vault
+    from .database import async_session
+    log = logging.getLogger("rimperio.bao")
+    if not bao.enabled():
+        return
+    await asyncio.sleep(5)
+    # Erst oft (der Host-Helfer kommt bei einer Neuinstallation evtl. erst
+    # nach dem Backend), dann alle 5 Minuten.
+    delays = [15, 30, 60, 120]
+    while True:
+        try:
+            if await bao.usable():
+                async with async_session() as db:
+                    await vault.migrate_to_bao(db)
+                    await secretstore.migrate(db)
+                break
+        except Exception as exc:                                    # defensiv
+            log.warning("Umzug nach OpenBao: %s", exc)
+        await asyncio.sleep(delays.pop(0) if delays else 300)
+    await bao.renew_loop()
+
+
 @app.on_event("startup")
 async def start_background_tasks():
     """Ohne Cluster sofort; im Cluster nur auf dem Leader (app/cluster.py).
@@ -1303,6 +1334,12 @@ async def _start_background_tasks_now():
         from . import vault as _vault_module
         async with _vault_session() as db:
             await _vault_module.reencrypt_all(db)
+        # Geheimnisse in Einstellungen: nie mehr im Klartext (secretstore).
+        from . import secretstore as _secretstore
+        async with _vault_session() as db:
+            await _secretstore.migrate(db)
+        # Und nach OpenBao, sobald der Host-Helfer es geoeffnet hat (app/bao.py).
+        _spawn(_secrets_to_bao())
         # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
         _spawn(_vault_module.locked_notice())
         # Proxmox-Logins (Altbestand in pve_hosts.secret) in den Tresor; gesperrt: nach dem Entsperren.

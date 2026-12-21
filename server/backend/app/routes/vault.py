@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, secretbox, vault
+from .. import bao, hostd, journal, secretbox, secretstore, vault
 from ..auth import clear_mfa_failures, get_current_admin, is_user_mfa_locked, register_mfa_failure
 from ..limiter import limiter
 from ..database import get_db
@@ -111,7 +111,7 @@ def _vault_error(exc: Exception) -> HTTPException:
 @router.get("/config")
 async def get_config(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> dict:
     cfg = await vault.load_config(db)
-    counts = {"local": 0, "vaultwarden": 0}
+    counts = {"local": 0, "openbao": 0, "vaultwarden": 0}
     for row in (await db.execute(select(StoredSecret))).scalars():
         counts[row.backend] = counts.get(row.backend, 0) + 1
     return {**vault.public_config(cfg), "counts": counts}
@@ -230,6 +230,36 @@ async def migrate(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
     journal.fire(category="security", event="vault.migrated", actor=user.username,
                  message=f"{res['moved']} lokale Zugänge nach Vaultwarden verschoben, {len(res['failed'])} fehlgeschlagen.")
     return res
+
+
+@router.get("/openbao")
+async def openbao_status(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> dict:
+    """Zustand des Tresors OpenBao - ohne Token, ohne Inhalt."""
+    out = await bao.status()
+    if bao.enabled():
+        try:
+            host = await hostd.call("bao.status", timeout=20.0) or {}
+            out["host"] = {k: host.get(k) for k in ("key_on_host", "setup", "created", "shares")}
+        except hostd.HostdError as exc:
+            out["host"] = {"error": str(exc)}
+    counts: dict = {}
+    for row in (await db.execute(select(StoredSecret))).scalars():
+        counts[row.backend] = counts.get(row.backend, 0) + 1
+    out["secrets"] = counts
+    out["settings"] = await secretstore.report(db)
+    return out
+
+
+@router.post("/openbao/migrate")
+async def openbao_migrate(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Jetzt nach OpenBao umziehen (sonst beim Start bzw. alle 5 Minuten)."""
+    if not await bao.usable():
+        raise HTTPException(status_code=409, detail=bao.status_error() or "OpenBao ist nicht erreichbar.")
+    moved = await vault.migrate_to_bao(db)
+    settings = await secretstore.migrate(db)
+    journal.fire(category="security", event="openbao.migrated", actor=user.username,
+                 message=f"Nach OpenBao umgezogen: {moved} Zugänge, Einstellungen: {', '.join(settings) or 'keine'}.")
+    return {"moved": moved, "settings": settings}
 
 
 @router.get("/key")

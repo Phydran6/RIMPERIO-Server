@@ -11,6 +11,25 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.52.0 (2026-12-21) – OpenBao: Zugangsdaten nicht mehr in der Datenbank
+
+Vierter Schritt des Sicherheitsumbaus, erster Teil ([OpenBao](../security/openbao.md)).
+
+- **Alle Zugangsdaten in OpenBao:** gespeicherte Zugänge und die Geheimnisse der Einstellungen (Mail, SSO,
+  KI-Schlüssel aller KIs, LDAP, Telegram, Webhook, Archivierung, Websuche, Vaultwarden-Anbindung). Die Datenbank – und
+  damit jede Sicherung – enthält nur noch Verweise. Umzug beim ersten Start von selbst.
+- **Gefunden und behoben:** bis 0.51 standen die Geheimnisse der Einstellungen im Klartext in der Datenbank.
+- **OpenBao im Stack:** eigener Container, schreibgeschützt, ohne Rechte, eigenes Netz nur mit dem Backend.
+- **Kein Schlüssel im Backend:** der Host-Helfer entsperrt OpenBao (auch nach jedem Neustart) und gibt dem
+  Backend nur eine eingepackte, einmal nutzbare Anmeldung. Das Root-Token wird widerrufen; der Helfer selbst
+  darf keine Geheimnisse lesen.
+- **Ohne OpenBao** (Docker Desktop, zweite Instanz, Cluster bis zum Cluster-Ausbau) verschlüsselt das Backend
+  wie bisher selbst.
+- Noch nicht: Datenbank-Passwort und `JWT_SECRET` in der `.env`, Token des Host-Helfers (mTLS), Entsperren über
+  das TPM – das folgt.
+- **CI:** OpenBao wird gegen den echten Container eingerichtet; der Smoke-Test prüft, dass kein Geheimnis in
+  Datenbank, Dump oder Datenordner steht und dass OpenBao nach einem Neustart von selbst entsperrt wird.
+
 ## v0.51.0 (2026-12-21) – Mehrere KIs zugleich, KI je Bereich, Ausweichen bei Claude-Limit
 
 - **Mehrere KIs gleichzeitig:** neben der Haupt-KI bis zu zehn *weitere KIs* (jeder Weg: Claude-Abo, Anthropic,

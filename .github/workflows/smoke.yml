@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.18.00.00
+# Version:      2026.12.21.19.55.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -16,7 +16,10 @@
 #               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
 #               Proxy (Neustart ja, exec/create nein), userns-remap (der
 #               ganze Lauf damit, zum Schluss aus und wieder an mit
-#               Datenuebernahme), Terminal ueber SSH als normaler Benutzer
+#               Datenuebernahme, OpenBao-Zugang wandert mit), OpenBao
+#               (Einrichtung durch den Host-Helfer, Zugangsdaten nur als
+#               Verweis in der Datenbank, Entsperren nach Neustart),
+#               Terminal ueber SSH als normaler Benutzer
 #               (Zertifikat vom Host-Helfer, sudo mit Passwort und TOTP,
 #               SSH-Haertung mit Probe); der Autopilot ist im
 #               Test aus (er richtete sonst apt/needrestart auf dem Runner
@@ -138,6 +141,75 @@ jobs:
           check "Systemcheck meldet die Isolation"    'as_app python -c "import asyncio; from app import diagnostics as d; c=asyncio.run(d.check_userns()); assert c.status == \"ok\", c"'
           check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets/hostd_token)" = "$BASE:$((BASE + 10020))" ]'
           if [ "$fail" != 0 ]; then
+            sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
+          fi
+          exit $fail
+
+      - name: OpenBao - Zugangsdaten nicht in der Datenbank, Entsperren nach Neustart
+        run: |
+          set -u
+          fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=OpenBao::$1"; fail=1; fi; }
+          H=/usr/local/lib/rimperio/rimperio-hostd
+          api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
+          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
+          # Wie install.sh nach dem Start des Stacks.
+          check "Host-Helfer richtet OpenBao ein"     'sudo $H bao-setup'
+          bs="$(sudo $H bao-status)"; echo "$bs"
+          check "OpenBao initialisiert und offen"     'echo "$bs" | jq -e ".initialized == true and .sealed == false and .key_on_host == true"'
+          check "Schlüssel nur für root (0600)"       '[ "$(sudo stat -c "%U %a" /etc/rimperio-hostd/openbao.json)" = "root 600" ]'
+          check "rimperio-ops liest den Schlüssel nicht" '! sudo -u rimperio-ops cat /etc/rimperio-hostd/openbao.json 2>/dev/null'
+          check "Root-Token widerrufen"               '! sudo jq -e ".token_is_root" /etc/rimperio-hostd/openbao.json >/dev/null'
+          BAO="$(docker compose ps -q openbao)"
+          check "OpenBao: read-only, eigenes Konto"   '[ "$(docker inspect -f "{{.HostConfig.ReadonlyRootfs}} {{.Config.User}}" "$BAO")" = "true openbao" ]'
+          check "OpenBao: Port nur auf 127.0.0.1"     '[ "$(docker inspect -f "{{range \$p, \$b := .HostConfig.PortBindings}}{{range \$b}}{{.HostIP}}{{end}}{{end}}" "$BAO")" = 127.0.0.1 ]'
+          check "Kein Schlüssel im Backend"           '! as_app sh -c "grep -rl openbao.json /run /app 2>/dev/null | grep -q ."'
+
+          # Das Backend meldet sich an (Host-Helfer, verpackte secret_id) und zieht um.
+          ok=0
+          for i in $(seq 1 30); do
+            [ "$(api -o /tmp/m.json -w "%{http_code}" -X POST http://localhost/api/vault/openbao/migrate)" = 200 ] && { ok=1; break; }
+            sleep 2
+          done
+          cat /tmp/m.json; echo
+          check "Backend angemeldet"                  '[ "$ok" = 1 ] && api http://localhost/api/vault/openbao | jq -e ".logged_in and .sealed == false"'
+
+          # Ein Passwort in einer Einstellung und ein Zugang: in der Datenbank nur der Verweis.
+          check "Mail-Einstellung mit Passwort gespeichert" 'api -f -X PUT http://localhost/api/mail/config -d "{\"mode\":\"relay\",\"smtp_host\":\"smtp.example.invalid\",\"smtp_port\":587,\"smtp_user\":\"u\",\"smtp_password\":\"Smoke-SMTP-Geheim\",\"from_address\":\"rimperio@example.com\"}" >/dev/null'
+          sid="$(as_app python -c "import asyncio
+          from app import vault
+          from app.database import async_session
+          async def m():
+              async with async_session() as db:
+                  r = await vault.put(db, secret_id=None, kind='other', name='Smoke-Zugang', username='u', password='Smoke-Zugang-Geheim')
+                  print(r.id, r.backend)
+          asyncio.run(m())" | tail -n1)"
+          echo "Zugang: $sid"
+          check "Zugang liegt in OpenBao"             'echo "$sid" | grep -q " openbao$"'
+          psql() { docker compose exec -T postgres psql -U rimperio -d rimperio -tAc "$1"; }
+          check "Einstellung: nur der Verweis"        '[ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
+          check "Kein Geheimnis im Datenbank-Abzug"   '! docker compose exec -T postgres pg_dump -U rimperio rimperio | grep -q "Smoke-SMTP-Geheim\|Smoke-Zugang-Geheim"'
+          check "Kein Geheimnis im Volume app_data"   '! docker compose exec -T backend grep -rq "Smoke-SMTP-Geheim" /app/data'
+          check "Backend liest es zurück"             'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true"'
+
+          # Neustart von OpenBao: versiegelt - der nächste Zugriff lässt den Host-Helfer entsperren.
+          docker compose restart openbao
+          sleep 3
+          got="$(as_app python -c "import asyncio
+          from app import vault
+          from app.database import async_session
+          async def m():
+              async with async_session() as db:
+                  print((await vault.get(db, int('${sid%% *}')))['password'])
+          asyncio.run(m())" | tail -n1)"
+          check "Zugang nach Neustart lesbar"         '[ "$got" = Smoke-Zugang-Geheim ]'
+          check "Wieder entsperrt"                    'curl -s http://127.0.0.1:18200/v1/sys/seal-status | jq -e ".sealed == false"'
+          check "Backend kommt nicht an sys/"         'as_app python -c "import asyncio
+          from app import bao
+          r = asyncio.run(bao.request(\"GET\", \"sys/mounts\")); assert r.status_code == 403, r.status_code"'
+          if [ "$fail" != 0 ]; then
+            docker compose logs --no-color --tail 40 openbao backend || true
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
           fi
           exit $fail
@@ -576,6 +648,17 @@ jobs:
           as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
           ping_hostd() { as_app python -c "import asyncio; from app import hostd; assert asyncio.run(hostd.ping())"; }
           backend_uid() { ps -o uid= -p "$(pgrep -f "uvicorn app.main" | head -n1)" | tr -d " "; }
+          # Zugang aus dem OpenBao-Schritt: liegt im Volume bao_data und muss mitwandern.
+          bao_secret() { as_app python -c "import asyncio
+          from sqlalchemy import select
+          from app import vault
+          from app.database import async_session
+          from app.models import StoredSecret
+          async def m():
+              async with async_session() as db:
+                  row = (await db.execute(select(StoredSecret).where(StoredSecret.name == 'Smoke-Zugang'))).scalar_one()
+                  print((await vault.get(db, row.id))['password'])
+          asyncio.run(m())" 2>/dev/null | tail -n1; }
           logs="$(q 'select count(*) from logs')"; tokens="$(q 'select count(*) from agent_tokens')"
           BASE="$($U base)"
           echo "Vorher: $logs Logs, $tokens Schlüssel, Versatz $BASE"
@@ -586,6 +669,7 @@ jobs:
           check "aus: Schlüssel übernommen"           '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
           check "aus: Backend als 10020"              '[ "$(backend_uid)" = 10020 ]'
           check "aus: Host-Helfer erreichbar"         'ping_hostd'
+          check "aus: Zugang in OpenBao lesbar"       '[ "$(bao_secret)" = Smoke-Zugang-Geheim ]'
 
           $U enable "$PWD" -y
           check "an: Versatz wieder da"               '[ "$($U base)" = "$BASE" ]'
@@ -593,6 +677,7 @@ jobs:
           check "an: Schlüssel übernommen"            '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
           check "an: Backend als Versatz+10020"       '[ "$(backend_uid)" = "$((BASE + 10020))" ]'
           check "an: Host-Helfer erreichbar"          'ping_hostd'
+          check "an: Zugang in OpenBao lesbar"        '[ "$(bao_secret)" = Smoke-Zugang-Geheim ]'
           check "an: Weboberfläche"                   'curl -fsS http://localhost/api/health | grep -q healthy'
           $U cleanup "$PWD" -y
           check "Aufräumen lässt die laufenden Volumes" '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'

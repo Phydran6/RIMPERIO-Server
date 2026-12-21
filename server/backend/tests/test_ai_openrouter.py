@@ -11,12 +11,28 @@ Ohne Netz: die Gegenstelle ist ein httpx.MockTransport.
 
 import asyncio
 import json
+import os
 import unittest
 from unittest import mock
 
 import httpx
 
-from app import ai
+from app import ai, secretbox
+
+
+# Ohne OpenBao verschluesselt secretbox - mit einem festen Testschluessel,
+# damit der Test nicht vom Datenordner des Rechners abhaengt.
+_KEY_ENV = mock.patch.dict(os.environ, {"RIMPERIO_SECRET_KEY": "test-" * 8, "RIMPERIO_SECRET_KEY_FILE": ""})
+
+
+def setUpModule():
+    _KEY_ENV.start()
+    secretbox.reset_cache()
+
+
+def tearDownModule():
+    _KEY_ENV.stop()
+    secretbox.reset_cache()
 
 CFG = {**ai.DEFAULT_CONFIG, "provider": "openrouter", "api_key": "sk-or-test",
        "model": "anthropic/claude-sonnet-4.5"}
@@ -162,7 +178,8 @@ class Save(unittest.TestCase):
     def test_default_model(self):
         v = self._save({}, {"provider": "openrouter", "api_key": "sk-or-x"})
         self.assertEqual(v["model"], "openrouter/free")
-        self.assertEqual(v["api_key"], "sk-or-x")
+        self.assertEqual(secretbox.decrypt(v["api_key"]), "sk-or-x")
+        self.assertNotIn("sk-or-x", str(v))
 
     def test_needs_key(self):
         with self.assertRaises(ValueError):

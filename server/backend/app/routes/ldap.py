@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import secretstore
 from ..auth import get_current_admin
 from ..database import get_db
 from ..ldap_auth import (
@@ -82,11 +83,12 @@ async def update_ldap_config(
         if "{username}" not in new_config["user_filter"]:
             raise HTTPException(400, "Der Suchfilter muss den Platzhalter {username} enthalten")
 
+    stored = await secretstore.hide(SETTING_KEY, new_config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = new_config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=new_config, description="LDAP-/AD-Anmeldung"))
+        db.add(Setting(key=SETTING_KEY, value=stored, description="LDAP-/AD-Anmeldung"))
     await db.commit()
 
     return public_config(new_config)

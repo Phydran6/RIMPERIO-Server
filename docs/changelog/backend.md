@@ -2,6 +2,22 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.52.0 — Zugangsdaten in OpenBao
+
+### Added
+- `app/bao.py`: OpenBao-Client – Anmeldung per AppRole mit einer eingepackten, einmal nutzbaren Secret-ID vom Host-Helfer (`bao.login`), Token nur im Speicher, Verlängerung alle 20 Minuten, neue Anmeldung bei 403/503.
+- `app/secretstore.py`: Geheimnisse der Einstellungen (Mail, SSO, KI samt weiterer KIs und Webhook-Header, LDAP, Alarme, Archivierung, Websuche, Vaultwarden-Anbindung) liegen in OpenBao (`rimperio/config/<Schlüssel>`), in der Datenbank nur `@openbao`; ohne OpenBao verschlüsselt (`sb1:`). Ist OpenBao kurz weg, bleibt das Geheimnis beim Speichern erhalten.
+- Endpunkte `GET /api/vault/openbao`, `POST /api/vault/openbao/migrate` (Systemtagebuch `openbao.migrated`).
+- Tests in `tests/test_openbao_store.py`.
+
+### Changed
+- `vault.py`: gespeicherte Zugänge ohne Vaultwarden liegen in OpenBao (`rimperio/secrets/<id>`, Backend `openbao`); vorhandene ziehen beim Start von selbst um.
+- `secretstore`: Listeneinträge über ihre `id` (`connections[*].api_key`).
+- `mail.py`, `sso.py`, `ai.py` (auch `_write` der weiteren KIs), `ldap_auth.py`, `routes/ldap.py`, `alerts.py`, `archiving.py`, `advisories.py`: lesen und schreiben Geheimnisse über `secretstore`.
+
+### Security
+- Bis 0.51 standen SMTP-/Relay-Passwort, SSO-Client-Secret, KI-API-Schlüssel (auch der weiteren KIs), Webhook-Header der KI, LDAP-Bind-Passwort, Telegram-Token, Webhook-Geheimnis, Archiv-Passwort und Websuche-Schlüssel **im Klartext** in `settings`. Sie werden beim Start umgezogen.
+
 ## 0.51.0 — Mehrere KIs, Zuordnung je Bereich, Ausweichen
 
 ### Added

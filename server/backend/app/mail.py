@@ -36,6 +36,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from . import hostd, hostexec
 from .models import Setting
 
@@ -131,7 +132,8 @@ async def load_config(db: AsyncSession) -> dict:
                 config[key] = value
     if config["mode"] not in MODES:
         config["mode"] = "off"
-    return config
+    # Passwoerter liegen in OpenBao (sonst verschluesselt) - siehe secretstore.
+    return await secretstore.reveal(SETTING_KEY, config)
 
 
 def _deep_default() -> dict:
@@ -238,11 +240,12 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     config = merge_config(await load_config(db), incoming)
     mode = config["mode"]
 
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config, description="Mailversand"))
+        db.add(Setting(key=SETTING_KEY, value=stored, description="Mailversand"))
     await db.commit()
 
     written = None

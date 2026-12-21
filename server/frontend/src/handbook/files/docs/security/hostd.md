@@ -79,6 +79,7 @@ Mit root (über sudo, zweite Prüfung):
 | `terminal.status`, `terminal.cert` | Terminal im Browser: Stand, kurzlebiges SSH-Zertifikat für einen Sitzungsschlüssel | nur `ssh-ed25519`; Konto nur aus `hostd.conf` (`TERMINAL_USER`), nie root, nie ein root-gleiches Konto; 3 Minuten, ohne Weiterleitungen – siehe [Terminal im Browser](terminal.md) |
 | `terminal.harden` | SSH härten / zurücknehmen | feste Datei, `sshd -t` vorher, Rückfall |
 | `totp.setup`, `totp.confirm`, `totp.disable` | zweiter Faktor für sudo (pam_oath) | einschalten erst mit gültigem Code, abschalten nur mit gültigem Code |
+| `bao.status`, `bao.login` | OpenBao: Stand; entsperren und eine eingepackte, einmal nutzbare Secret-ID für das Backend | keine Parameter; Adresse nur aus `hostd.conf` (`BAO_ADDR`, nur 127.0.0.1); nie Schlüssel oder Token in der Antwort – siehe [OpenBao](openbao.md) |
 
 ### Was die Compose-Einstellungen nicht dürfen
 
@@ -133,6 +134,7 @@ Entfernen: `sudo sh agent/hostd/install-hostd.sh --uninstall`.
 | polkit | `/etc/polkit-1/rules.d/60-rimperio-hostd.rules` |
 | Dienst | `rimperio-hostd.service` |
 | Arbeitsordner | `/var/lib/rimperio-hostd` (root, 0700) |
+| OpenBao | `/etc/rimperio-hostd/openbao.json` – Schlüssel zum Entsperren und Token des Helfers (root, 0600) |
 
 **Eine Installation je Server.** Laufen zwei Instanzen auf einem Server
 (`install.sh --instance`), gehört der Helfer der ersten; die zweite läuft ohne
@@ -192,10 +194,11 @@ Der Host-Helfer ist der erste von fünf Schritten:
 
 1. **Socket Proxy und Host-Helfer, Backend ohne Rechte** – 0.46
 2. userns-remap im ISO und Installer – 0.47 ([Container-Isolation](userns.md))
-3. Terminal über SSH als normaler Benutzer, kurzlebige SSH-Zertifikate – 0.48
+3. Terminal über SSH als normaler Benutzer, kurzlebige SSH-Zertifikate – 0.50
    ([Terminal im Browser](terminal.md))
-4. OpenBao: keine Zugangsdaten mehr in Dateien (das Token oben wird durch mTLS
-   ersetzt, Datenbank-Konten werden kurzlebig)
+4. OpenBao: keine Zugangsdaten mehr in Datenbank und Dateien – 0.52 alle
+   Zugangsdaten in OpenBao ([OpenBao](openbao.md)); danach kurzlebige
+   Datenbank-Konten, mTLS statt des Tokens oben, Cluster
 5. Entsperren über das TPM, Wiederherstellungsschlüssel mit Assistent
 
 ## Geprüft wird das in der CI

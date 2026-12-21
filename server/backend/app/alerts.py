@@ -49,6 +49,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from . import mail
 from .config import settings
 from .models import Setting
@@ -318,7 +319,11 @@ def _apply_env(config: dict) -> dict:
 
 def _read_file() -> Optional[dict]:
     try:
-        return json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+        data = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            data["config"] = secretstore.open_local(SETTING_KEY, data.get("config"))
+            data["mail"] = secretstore.open_local(mail.SETTING_KEY, data.get("mail"))
+        return data
     except FileNotFoundError:
         return None
     except Exception as exc:                                        # defensiv
@@ -331,7 +336,9 @@ def _write_file(payload: dict) -> None:
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = CACHE_FILE.with_suffix(".tmp")
-        # 0600 schon beim Anlegen: da stehen Bot-Token und Mail-Passwort drin.
+        # Bot-Token und Mail-Passwort nur verschluesselt (secretbox), Datei 0600.
+        payload = {**payload, "config": secretstore.seal_local(SETTING_KEY, payload.get("config")),
+                   "mail": secretstore.seal_local(mail.SETTING_KEY, payload.get("mail"))}
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, default=str)
@@ -346,7 +353,7 @@ async def load_config(db: AsyncSession) -> dict:
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     config = _defaults()
     if row and isinstance(row.value, dict):
-        return _merge(config, row.value)
+        return await secretstore.reveal(SETTING_KEY, _merge(config, row.value))
 
     # Erster Start: die alten Haken unter "Mail" hatten nie eine Wirkung (es
     # gab keinen Aufrufer). Wer sie gesetzt hat, wollte aber genau das hier.
@@ -465,11 +472,12 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     if webhook["enabled"] and not webhook["url"].startswith(("http://", "https://")):
         raise ValueError("Die Webhook-Adresse muss mit http:// oder https:// beginnen.")
 
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config, description="Meldungen nach aussen"))
+        db.add(Setting(key=SETTING_KEY, value=stored, description="Meldungen nach aussen"))
     await db.commit()
     await refresh(db)
     logger.warning("Meldungs-Einstellung gespeichert")

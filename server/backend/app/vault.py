@@ -2,13 +2,14 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.17.20.00.00
+# Version:     2026.12.21.19.00.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
 #               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
 #               Vaultwarden-Eintraege lassen sich einem System zuordnen; TOTP
 #               eines Geraets auch in einem anderen Eintrag finden; bei jedem
 #               Gebrauch live gelesen (kein Zwischenspeicher), in RIMPERIO nur
 #               eine verschluesselte Referenz; Eintraege mit eigenem Schluessel
+#               Ersatzspeicher seit 0.51: OpenBao (sonst secretbox)
 # ==============================================================================
 """
 Alle Zugaenge, die RIMPERIO braucht - NAS-Anmeldungen samt TOTP, Passwoerter
@@ -21,8 +22,12 @@ der Sicherungen, Zugaenge zu Sicherungszielen -, liegen an EINER Stelle:
   Eintraege landen im Ordner "RIMPERIO" (oder in einer Sammlung einer
   Organisation) und sind dort wie jeder andere Eintrag sichtbar und
   bearbeitbar. Geaendert in Vaultwarden = geaendert fuer RIMPERIO.
-* **Lokal** (Ersatz, solange kein Tresor angebunden ist): AES-256-GCM mit dem
-  Schluessel aus ``secretbox``. Ein Knopf zieht spaeter alles nach Vaultwarden.
+* **OpenBao** (Ersatz, solange kein Vaultwarden angebunden ist; seit 0.51):
+  der Zugang liegt unter ``rimperio/secrets/<id>`` im OpenBao des Stacks, in
+  der Datenbank nur der Verweis (``backend = "openbao"``). Ist OpenBao nicht
+  erreichbar (oder im Cluster bis Stufe 4d): AES-256-GCM mit dem Schluessel
+  aus ``secretbox`` (``backend = "local"``); beim naechsten Start zieht das
+  nach OpenBao um. Ein Knopf zieht spaeter alles nach Vaultwarden.
 
 Anmeldung am Tresor
 -------------------
@@ -102,7 +107,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import secretbox
+from . import bao, secretbox, secretstore
 from .models import Setting, StoredSecret
 
 logger = logging.getLogger("rimperio.vault")
@@ -283,11 +288,8 @@ async def load_config(db: AsyncSession) -> dict:
     cfg = dict(DEFAULT_CONFIG)
     if row and isinstance(row.value, dict):
         cfg.update({k: v for k, v in row.value.items() if k in DEFAULT_CONFIG})
-    for k in SECRET_FIELDS:
-        try:
-            cfg[k] = secretbox.decrypt(cfg.get(k) or "")
-        except secretbox.SecretBoxError:
-            cfg[k] = ""
+    # Zugang zum Tresor: in OpenBao (sonst secretbox) - siehe secretstore.
+    cfg = await secretstore.reveal(CONFIG_KEY, cfg, SECRET_FIELDS)
     return apply_ram(cfg)
 
 
@@ -340,9 +342,7 @@ async def save_config(db: AsyncSession, cfg: dict) -> dict:
             _RAM["master_password"] = cfg["master_password"]
     else:
         _RAM.clear()
-    stored = storable(cfg)
-    for k in SECRET_FIELDS:
-        stored[k] = secretbox.encrypt(stored.get(k) or "")
+    stored = await secretstore.hide(CONFIG_KEY, storable(cfg), SECRET_FIELDS)
     row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
     if row:
         row.value = stored
@@ -437,6 +437,9 @@ async def _login(cfg: dict, totp: str = "") -> dict:
     base = normalize_url(cfg.get("url", ""), bool(cfg.get("allow_http")))
     email = (cfg.get("email") or "").strip().lower()
     password = cfg.get("master_password") or ""
+    if secretstore.UNREADABLE in (password, cfg.get("client_secret"), cfg.get("remember_token")):
+        # Nicht mit einem Platzhalter anmelden (Fehlversuche zaehlen in Vaultwarden).
+        raise VaultError("Der Zugang zu Vaultwarden liegt in OpenBao, und OpenBao antwortet gerade nicht.")
     if not password and cfg.get("unlock_on_boot"):
         raise VaultLocked(LOCKED_MESSAGE)
     if not email or not password:
@@ -934,7 +937,8 @@ async def put(db: AsyncSession, *, secret_id: Optional[int], kind: str, name: st
         row.username, row.uri = "", ""
     elif use_vault:
         # Neu - oder bisher lokal: dann mit dem bisherigen Inhalt nach Vaultwarden.
-        cur = _local(row) if row.data else {}
+        cur = await _content(row) if (row.data or row.backend == "openbao") else {}
+        was_bao = row.backend == "openbao"
         new = {**item, "username": username if username is not None else cur.get("username", ""),
                "password": password if password is not None else cur.get("password", ""),
                "totp": totp if totp is not None else cur.get("totp", ""),
@@ -942,8 +946,10 @@ async def put(db: AsyncSession, *, secret_id: Optional[int], kind: str, name: st
         _set_ref(row, await vault_create(cfg, new))
         row.backend, row.data, row.username, row.uri = "vaultwarden", "", "", ""
         await _save_cfg_tokens(db, cfg)
+        if was_bao:
+            await _bao_forget(row)
     else:
-        current = _local(row)
+        current = await _content(row)
         for k in ("username", "uri", "notes"):
             if item[k] is not None:                 # None = unveraendert
                 current[k] = item[k]
@@ -953,13 +959,72 @@ async def put(db: AsyncSession, *, secret_id: Optional[int], kind: str, name: st
         if totp is not None:
             current["totp"] = totp
         current["fields"] = {**current.get("fields", {}), **(fields or {})}
-        row.data = secretbox.encrypt(json.dumps(current))
-        row.backend = "local"
+        await _store(db, row, current)
     row.last_error = None
     row.updated_at = datetime.utcnow()
     await db.commit()
     await db.refresh(row)
     return row
+
+
+BAO_PREFIX = "secrets/"
+
+
+async def _content(row: StoredSecret) -> dict:
+    """Inhalt eines nicht-Vaultwarden-Zugangs: aus OpenBao oder secretbox."""
+    if row.backend == "openbao":
+        try:
+            data = await bao.kv_get(f"{BAO_PREFIX}{row.id}")
+        except bao.BaoError as exc:
+            raise VaultError(f"Der Zugang liegt in OpenBao, und OpenBao antwortet gerade nicht ({exc}).") from exc
+        if data is None:
+            raise VaultError(f"Zugang #{row.id} fehlt in OpenBao.")
+        return {"username": "", "password": "", "totp": "", "uri": "", "notes": "", "fields": {}, **data}
+    return _local(row)
+
+
+async def _store(db: AsyncSession, row: StoredSecret, current: dict) -> None:
+    """Ablegen: OpenBao, wenn erreichbar - sonst verschluesselt in der Datenbank."""
+    if await bao.usable():
+        if row.id is None:
+            await db.flush()
+        try:
+            await bao.kv_put(f"{BAO_PREFIX}{row.id}", current)
+            row.backend, row.data, row.username, row.uri = "openbao", "", "", ""
+            return
+        except bao.BaoError as exc:
+            logger.warning("Zugang #%s: OpenBao nimmt nichts an (%s) - vorerst verschlüsselt in der Datenbank",
+                           row.id, exc)
+    row.data = secretbox.encrypt(json.dumps(current))
+    row.username, row.uri = current.get("username") or "", current.get("uri") or ""
+    row.backend = "local"
+
+
+async def _bao_forget(row: StoredSecret) -> None:
+    try:
+        await bao.kv_delete(f"{BAO_PREFIX}{row.id}")
+    except bao.BaoError as exc:
+        logger.warning("Zugang #%s: Eintrag in OpenBao nicht gelöscht: %s", row.id, exc)
+
+
+async def migrate_to_bao(db: AsyncSession) -> int:
+    """Beim Start: lokale (secretbox) Zugaenge nach OpenBao, sobald es geht."""
+    if not await bao.usable():
+        return 0
+    moved = 0
+    rows = (await db.execute(select(StoredSecret).where(StoredSecret.backend == "local"))).scalars().all()
+    for row in rows:
+        try:
+            await _store(db, row, _local(row))
+        except (secretbox.SecretBoxError, ValueError) as exc:
+            logger.error("Zugang #%s %s nicht nach OpenBao umgezogen: %s", row.id, row.name, exc)
+            continue
+        if row.backend == "openbao":
+            moved += 1
+    if moved:
+        await db.commit()
+        logger.warning("%s Zugänge nach OpenBao umgezogen (in der Datenbank steht nur noch der Verweis).", moved)
+    return moved
 
 
 def _local(row: StoredSecret) -> dict:
@@ -1037,7 +1102,7 @@ async def get(db: AsyncSession, secret_id: Optional[int], fresh: bool = False) -
             raise
         await _save_cfg_tokens(db, cfg)
         return item
-    return {"name": row.name, **_local(row)}
+    return {"name": row.name, **(await _content(row))}
 
 
 async def find_totp(db: AsyncSession, secret_id: Optional[int], username: str, hosts: list,
@@ -1070,9 +1135,9 @@ async def set_field(db: AsyncSession, secret_id: int, name: str, value: str) -> 
         cfg = await load_config(db)
         await vault_update(cfg, ref(row), {"fields": {name: value}})
         return
-    current = _local(row)
+    current = await _content(row)
     current.setdefault("fields", {})[name] = value
-    row.data = secretbox.encrypt(json.dumps(current))
+    await _store(db, row, current)
     await db.commit()
 
 
@@ -1087,6 +1152,8 @@ async def remove(db: AsyncSession, secret_id: Optional[int]) -> None:
             await vault_delete(await load_config(db), ref(row))
         except VaultError as exc:
             logger.warning("Vaultwarden-Eintrag von Zugang #%s nicht gelöscht: %s", row.id, exc)
+    if row.backend == "openbao":
+        await _bao_forget(row)
     await db.delete(row)
     await db.commit()
 
@@ -1097,15 +1164,18 @@ async def migrate_local(db: AsyncSession) -> dict:
     if not (cfg.get("enabled") and cfg.get("url")):
         raise VaultError("Vaultwarden ist nicht eingerichtet.")
     moved, failed = 0, []
-    rows = (await db.execute(select(StoredSecret).where(StoredSecret.backend == "local"))).scalars().all()
+    rows = (await db.execute(select(StoredSecret).where(StoredSecret.backend.in_(("local", "openbao"))))).scalars().all()
     for row in rows:
         try:
-            data = _local(row)
+            was_bao = row.backend == "openbao"
+            data = await _content(row)
             _set_ref(row, await vault_create(cfg, {
                 "name": f"RIMPERIO · {row.name}", "username": data.get("username", ""),
                 "password": data.get("password", ""), "totp": data.get("totp", ""), "uri": data.get("uri", ""),
                 "notes": data.get("notes", ""), "fields": data.get("fields", {})}))
             row.backend, row.data, row.last_error, row.username, row.uri = "vaultwarden", "", None, "", ""
+            if was_bao:
+                await _bao_forget(row)
             moved += 1
         except (VaultError, secretbox.SecretBoxError, ValueError) as exc:
             row.last_error = str(exc)
@@ -1167,6 +1237,8 @@ async def reencrypt_all(db: AsyncSession) -> dict:
     if row and isinstance(row.value, dict):
         val, changed = dict(row.value), False
         for k in SECRET_FIELDS:
+            if secretstore.kind(val.get(k)) == "openbao":
+                continue
             try:
                 if secretbox.needs_rewrap(val.get(k) or ""):
                     val[k] = secretbox.rewrap(val[k])
@@ -1201,6 +1273,8 @@ async def unreadable(db: AsyncSession) -> list:
     row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
     if row and isinstance(row.value, dict):
         for k in SECRET_FIELDS:
+            if secretstore.kind(row.value.get(k)) == "openbao":
+                continue
             try:
                 secretbox.decrypt(row.value.get(k) or "")
             except secretbox.SecretBoxError:
@@ -1218,9 +1292,11 @@ async def _save_cfg_tokens(db: AsyncSession, cfg: dict) -> None:
     if cfg.get("device_id") and val.get("device_id") != cfg["device_id"]:
         val["device_id"] = cfg["device_id"]
         changed = True
-    enc = secretbox.decrypt(val.get("remember_token") or "") if val.get("remember_token") else ""
-    if (cfg.get("remember_token") or "") != enc:
-        val["remember_token"] = secretbox.encrypt(cfg.get("remember_token") or "")
+    clear = await secretstore.reveal(CONFIG_KEY, val, SECRET_FIELDS)
+    if (cfg.get("remember_token") or "") != (clear.get("remember_token") or "") \
+            and clear.get("remember_token") != secretstore.UNREADABLE:
+        clear["remember_token"] = cfg.get("remember_token") or ""
+        val = await secretstore.hide(CONFIG_KEY, clear, SECRET_FIELDS)
         changed = True
     if changed:
         row.value = val

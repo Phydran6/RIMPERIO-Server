@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.20.16.00.00
+// Version:      2026.12.21.19.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -17,6 +17,9 @@
 //                              Konto für das Terminal im Browser setzen (root)
 //                 ssh-keys     Konten mit SSH-Schlüsseln als JSON (root; vom
 //                              root-Teil außerhalb der Sandbox gerufen)
+//                 bao-setup    OpenBao initialisieren, entsperren und einrichten
+//                              (root; install.sh und Update)
+//                 bao-status   Zustand von OpenBao als JSON (ohne Geheimnisse)
 //
 //               Der Host-Helfer ersetzt den früheren Weg des Backends auf den
 //               Host (privileged, pid:host, nsenter). Das Backend kann nur
@@ -33,6 +36,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"syscall"
 	"time"
 
@@ -69,6 +73,17 @@ func main() {
 		}
 	case "ssh-setup":
 		os.Exit(sshSetup(configFile))
+	case "bao-setup":
+		os.Exit(baoSetup(configFile))
+	case "bao-status":
+		cfg, err := hostd.LoadConfig(configFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		_ = json.NewEncoder(os.Stdout).Encode(hostd.BaoStatus(ctx, cfg))
 	case "terminal-user":
 		if len(os.Args) != 3 {
 			usage()
@@ -106,7 +121,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup|bao-status")
 }
 
 func sshSetup(configFile string) int {
@@ -126,6 +141,37 @@ func sshSetup(configFile string) int {
 		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
 		return 1
 	}
+	return 0
+}
+
+// baoSetup: OpenBao initialisieren, entsperren, einrichten (Installer,
+// Update). Wartet bis zu 90 s, bis der Container antwortet.
+func baoSetup(configFile string) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+		return 1
+	}
+	cfg, err := hostd.LoadConfig(configFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	say := func(s string) { fmt.Println("[rimperio-hostd] " + s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	end := time.Now().Add(90 * time.Second)
+	for {
+		_, err = hostd.BaoEnsure(ctx, cfg, say)
+		if err == nil || !strings.Contains(err.Error(), "nicht erreichbar") || time.Now().After(end) {
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
+		return 1
+	}
+	say("OpenBao bereit")
 	return 0
 }
 

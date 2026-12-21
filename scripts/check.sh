@@ -3,16 +3,17 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.09.00.00
+# Version:      2026.12.21.19.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
 #   scripts/check.sh            alles: Version, Backend, Agent, Sicherheit, Cluster, ISO, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich: version backend
-#   scripts/check.sh backend agent        agent security proxy cluster iso frontend)
+#   scripts/check.sh backend agent        agent security proxy openbao cluster iso frontend)
 #
 # security: Compose-Regeln (scripts/security-check.py), die Aktionsliste des
-# Host-Helfers und der Socket Proxy (proxy) gegen den echten Docker.
+# Host-Helfers, der Socket Proxy (proxy) gegen den echten Docker und die
+# Einrichtung von OpenBao durch den Host-Helfer (openbao) gegen ein echtes.
 #
 # cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
@@ -142,7 +143,30 @@ check_security() {
         || { echo "(docker compose nicht da - übersprungen, die CI prüft es)"; return 0; }
     python3 scripts/security-check.py || return 1
     (cd agent && go test -count=1 ./internal/hostd) || return 1
-    check_proxy
+    check_proxy || return 1
+    check_openbao
+}
+
+# OpenBao wie im Stack (read-only, ohne Faehigkeiten, Konfiguration aus
+# server/openbao) - und der Host-Helfer richtet es von Grund auf ein:
+# init, entsperren, AppRole, verpackte secret_id, Root widerrufen
+# (agent/internal/hostd/bao_test.go, TestBaoRealServer).
+check_openbao() {
+    command -v docker >/dev/null || { echo "(docker nicht da - übersprungen)"; return 0; }
+    local name=rimperio-baotest port=28200 rc=0 i
+    docker rm -f "$name" >/dev/null 2>&1
+    docker run -d --name "$name" --user openbao --read-only --cap-drop ALL \
+        --security-opt no-new-privileges:true --tmpfs /openbao/file:uid=100,gid=1000,mode=0700 -p "127.0.0.1:$port:8200" \
+        -v "$ROOT/server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro" \
+        --entrypoint bao openbao/openbao:2 server -config=/openbao/config/rimperio.hcl >/dev/null || return 1
+    for i in $(seq 1 30); do
+        curl -fs -o /dev/null "http://127.0.0.1:$port/v1/sys/health?sealedcode=200&uninitcode=200" && break
+        sleep 1
+    done
+    (cd agent && RIMPERIO_BAO_TEST_ADDR="http://127.0.0.1:$port" go test -count=1 -run 'TestBao' -v ./internal/hostd) \
+        | grep -E '^(--- |ok|FAIL|PASS)' || rc=1
+    docker rm -f "$name" >/dev/null 2>&1
+    return $rc
 }
 
 # Der Socket Proxy mit den eigenen Regeln (server/docker-proxy) gegen den
@@ -209,8 +233,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|security|proxy|cluster|iso|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, cluster, iso, frontend)"; exit 2 ;;
+        version|backend|agent|security|proxy|openbao|cluster|iso|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, openbao, cluster, iso, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")

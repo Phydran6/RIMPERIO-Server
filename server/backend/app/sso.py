@@ -63,6 +63,7 @@ from jwt import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from .models import Setting, User
 
 # Zugelassene Verfahren fuer ID-Tokens: nur asymmetrisch (Anbieter signiert,
@@ -142,7 +143,7 @@ async def load_config(db: AsyncSession) -> dict:
         config.update({k: v for k, v in row.value.items() if k in DEFAULT_CONFIG})
     if config["provider"] not in PROVIDERS:
         config["provider"] = "entra"
-    return config
+    return await secretstore.reveal(SETTING_KEY, config)
 
 
 async def save_config(db: AsyncSession, incoming: dict) -> dict:
@@ -185,11 +186,12 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
             raise ValueError("Für einen anderen Anbieter fehlt die Adresse des "
                              "Discovery-Dokuments.")
 
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config,
+        db.add(Setting(key=SETTING_KEY, value=stored,
                        description="Anmeldung über einen externen Identitätsanbieter"))
     await db.commit()
     logger.warning("Single Sign-on gespeichert: %s, aktiv=%s",
@@ -202,11 +204,12 @@ async def store_raw(db: AsyncSession, values: dict) -> dict:
     automatische Einrichtung, die alles in einem Rutsch setzt."""
     config = await load_config(db)
     config.update({k: v for k, v in values.items() if k in DEFAULT_CONFIG})
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config,
+        db.add(Setting(key=SETTING_KEY, value=stored,
                        description="Anmeldung über einen externen Identitätsanbieter"))
     await db.commit()
     return config

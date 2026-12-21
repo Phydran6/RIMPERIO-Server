@@ -12,11 +12,27 @@ SQLite geprueft, wenn `aiosqlite` installiert ist (sonst uebersprungen).
 
 import asyncio
 import importlib.util
+import os
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from app import ai, chat, telegram_chat
+from app import ai, chat, secretbox, telegram_chat
+
+
+# Ohne OpenBao verschluesselt secretbox - mit einem festen Testschluessel,
+# damit der Test nicht vom Datenordner des Rechners abhaengt.
+_KEY_ENV = mock.patch.dict(os.environ, {"RIMPERIO_SECRET_KEY": "test-" * 8, "RIMPERIO_SECRET_KEY_FILE": ""})
+
+
+def setUpModule():
+    _KEY_ENV.start()
+    secretbox.reset_cache()
+
+
+def tearDownModule():
+    _KEY_ENV.stop()
+    secretbox.reset_cache()
 
 
 class Helpers(unittest.TestCase):
@@ -308,7 +324,8 @@ class ProviderSwitchKeepsNoForeignKey(unittest.TestCase):
 
     def test_same_provider_keeps_key(self):
         v = self._save({"provider": "anthropic", "api_key": "sk-ant-x"}, {"provider": "anthropic", "model": "m"})
-        self.assertEqual(v["api_key"], "sk-ant-x")
+        self.assertEqual(secretbox.decrypt(v["api_key"]), "sk-ant-x")
+        self.assertNotIn("sk-ant-x", str(v))
 
     def test_switch_needs_new_key(self):
         with self.assertRaises(ValueError):

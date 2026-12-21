@@ -37,6 +37,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from .models import Log, Setting
 
 logger = logging.getLogger("rimperio.archiving")
@@ -83,15 +84,16 @@ async def load_config(db: AsyncSession) -> dict:
     config = dict(DEFAULT_CONFIG)
     if row and isinstance(row.value, dict):
         config.update(row.value)
-    return config
+    return await secretstore.reveal(SETTING_KEY, config)
 
 
 async def save_config(db: AsyncSession, config: dict) -> None:
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config, description="Archivierung alter Logs"))
+        db.add(Setting(key=SETTING_KEY, value=stored, description="Archivierung alter Logs"))
     await db.commit()
 
 

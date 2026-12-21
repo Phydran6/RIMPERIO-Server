@@ -3,7 +3,7 @@
 # Datei:        scripts/security-check.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.21.19.00.00
 # Beschreibung: Sicherheitsregeln der Compose-Dateien (CI-Job "security",
 #               scripts/check.sh security). Liest die von docker compose
 #               zusammengesetzte Konfiguration - Grundeinstellung mit jedem
@@ -16,7 +16,10 @@
 #                 * keine Host-Ordner wie /, /etc, /proc, /var/lib/docker,
 #                 * zusätzliche Fähigkeiten nur beim Backend (feste Liste),
 #                 * das Backend: read_only, cap_drop ALL, no-new-privileges,
-#                 * das Docker-Netz des Proxys: intern (ohne Ausgang).
+#                 * das Docker-Netz des Proxys: intern (ohne Ausgang),
+#                 * OpenBao: read_only, cap_drop ALL, no-new-privileges,
+#                   Port nur auf 127.0.0.1, im Netz "vault" nur mit dem
+#                   Backend.
 #               Das Notfall-Overlay server/deploy/privileged.yml MUSS dabei
 #               durchfallen - sonst prüft die Prüfung nichts.
 #
@@ -147,6 +150,25 @@ def check(cfg: dict, workdir: str) -> list:
                 problems.append(f"docker-proxy: Netz {net} ist nicht intern")
         if proxy.get("ports"):
             problems.append("docker-proxy: veröffentlichte Ports")
+
+    bao = services.get("openbao")
+    if bao is None:
+        problems.append("openbao fehlt")
+    else:
+        if not bao.get("read_only"):
+            problems.append("openbao: read_only fehlt")
+        if "ALL" not in (bao.get("cap_drop") or []):
+            problems.append("openbao: cap_drop ALL fehlt")
+        if not any("no-new-privileges" in str(o) for o in bao.get("security_opt") or []):
+            problems.append("openbao: no-new-privileges fehlt")
+        for port in bao.get("ports") or []:
+            if str(port.get("host_ip") or "") != "127.0.0.1":
+                problems.append(f"openbao: Port {port.get('published')} nicht nur auf 127.0.0.1")
+        if set(bao.get("networks") or {}) != {"vault"}:
+            problems.append(f"openbao: Netze {sorted(bao.get('networks') or {})} statt nur vault")
+        members = sorted(n for n, svc in services.items() if "vault" in (svc.get("networks") or {}))
+        if members != ["backend", "openbao"]:
+            problems.append(f"Netz vault: {members} statt nur backend und openbao")
 
     boot = services.get(BOOTSTRAP)
     if boot is not None:

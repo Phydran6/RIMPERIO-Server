@@ -42,6 +42,7 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from .database import async_session
 from .models import Advisory, Setting, UpdateSource
 
@@ -116,7 +117,7 @@ async def load_config(db: AsyncSession) -> dict:
                                  if k in cfg["websearch"]})
         if "github_auto" in row.value:
             cfg["github_auto"] = bool(row.value["github_auto"])
-    return cfg
+    return await secretstore.reveal(SETTING_KEY, cfg)
 
 
 def public_config(cfg: dict) -> dict:
@@ -150,11 +151,12 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
         raise ValueError("Für SearXNG fehlt die Adresse.")
     if p["provider"] == "brave" and not p["api_key"]:
         raise ValueError("Für Brave Search fehlt der API-Schlüssel.")
+    stored = await secretstore.hide(SETTING_KEY, cfg)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = cfg
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=cfg, description="Update-Quellen und Websuche"))
+        db.add(Setting(key=SETTING_KEY, value=stored, description="Update-Quellen und Websuche"))
     await db.commit()
     return public_config(cfg)
 

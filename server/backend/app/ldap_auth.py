@@ -30,6 +30,7 @@ from typing import Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from .models import Setting
 
 logger = logging.getLogger("rimperio.ldap")
@@ -71,7 +72,7 @@ async def load_config(db: AsyncSession) -> dict:
     config = dict(DEFAULT_CONFIG)
     if row and isinstance(row.value, dict):
         config.update(row.value)
-    return config
+    return await secretstore.reveal(SETTING_KEY, config)
 
 
 def public_config(config: dict) -> dict:
