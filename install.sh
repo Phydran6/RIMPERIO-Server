@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.20.16.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.49.1"
+RIMPERIO_VERSION="0.50.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -210,6 +210,10 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
   --no-userns        Docker ohne userns-remap einrichten (sonst bei leerem
                      Docker ab Werk an: root im Container ist dann auf dem
                      Host ein gewöhnliches Konto)
+  --terminal-user <konto>
+                     Konto für das Terminal im Browser (SSH, root nur über
+                     sudo mit Passwort). Sonst: das Konto hinter sudo bzw. das
+                     einzige persönliche Konto der Gruppe sudo
   --yes, -y          Keine Rückfragen (unattended)
   --timeout <sek>    Wartezeit des Start-Gates  (RIMPERIO_TIMEOUT) [${PROMPT_TIMEOUT}]
   --help, -h         Diese Hilfe
@@ -272,6 +276,8 @@ parse_args() {
             --skip-preflight)       SKIP_PREFLIGHT="true" ;;
             --no-build)             NO_BUILD="true" ;;
             --no-userns)            USERNS="off" ;;
+            --terminal-user)        export RIMPERIO_TERMINAL_USER="${2:-}"; shift ;;
+            --terminal-user=*)      export RIMPERIO_TERMINAL_USER="${1#*=}" ;;
             --yes|-y|--unattended)  ASSUME_YES="true" ;;
             --help|-h)              show_help; exit 0 ;;
             *)                      log_warn "Unbekannter Parameter: $1" ;;

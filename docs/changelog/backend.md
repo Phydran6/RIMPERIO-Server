@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.50.0 — Terminal über SSH
+
+### Added
+- `app/hostterm.py`: Ed25519-Schlüssel je Sitzung (nur im Speicher), Zertifikat vom Host-Helfer (`terminal.cert`), SSH per paramiko mit Prüfung des Server-Schlüssels, Probe-Anmeldung, Härtung mit Probe vorher/nachher und Rückfall, TOTP für sudo.
+- Endpunkte `GET /api/shell/ssh`, `POST /api/shell/ssh/harden`, `POST /api/shell/totp/setup|confirm|disable` (Systemtagebuch, QR-Code).
+- Tests in `tests/test_hostterm.py`.
+
+### Changed
+- `shell.py`: Sitzungen per SSH als Terminal-Konto; die Root-Shell (nsenter) nur noch im Notfall-Overlay. `availability()` und `open_session()` sind asynchron und nennen Konto und Grund.
+- `docker-compose.yml`: Backend mit `extra_hosts: host.docker.internal:host-gateway`.
+- FAQ (*Was ist die Konsole?*) beschreibt das neue Terminal.
 ## 0.49.0 — Claude-Abo: Assistent, Token-Ablauf, Nutzungslimit
 
 ### Added

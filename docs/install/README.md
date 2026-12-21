@@ -234,7 +234,7 @@ Was genau bleibt und was weg ist, dazu die Reste danach:
 
 **Optionen:** `--dir` · `--repo` · `--branch` · `--ref` · `--with` · `--no-addons` ·
 `--multi-tenant` · `--single-tenant` · `--instance` · `--http-port` · `--https-port` ·
-`--syslog-port` · `--db-port` · `--skip-preflight` · `--no-build` · `--no-userns` · `--yes` · `--timeout`
+`--syslog-port` · `--db-port` · `--skip-preflight` · `--no-build` · `--no-userns` · `--terminal-user` · `--yes` · `--timeout`
 (alle auch als `RIMPERIO_*`-Umgebungsvariable).
 
 Eine vorhandene `.env` wird **nie** überschrieben — sonst passte das

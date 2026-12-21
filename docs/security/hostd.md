@@ -76,6 +76,9 @@ Mit root (über sudo, zweite Prüfung):
 | `update.start`, `update.state`, `update.backups` | Update, Rückfall, Basis-Images auffrischen | Repository und Zweig nur aus `hostd.conf` |
 | `dbswitch.start`, `dbswitch.state` | eingebaute ↔ externe Datenbank | Adresse über eine Datei (0600), nicht über die Kommandozeile |
 | `host.security` | Sicherheitsupdates des Hosts einrichten (unattended-upgrades/dnf-automatic) | Neustart ja/nein und Uhrzeit |
+| `terminal.status`, `terminal.cert` | Terminal im Browser: Stand, kurzlebiges SSH-Zertifikat für einen Sitzungsschlüssel | nur `ssh-ed25519`; Konto nur aus `hostd.conf` (`TERMINAL_USER`), nie root, nie ein root-gleiches Konto; 3 Minuten, ohne Weiterleitungen – siehe [Terminal im Browser](terminal.md) |
+| `terminal.harden` | SSH härten / zurücknehmen | feste Datei, `sshd -t` vorher, Rückfall |
+| `totp.setup`, `totp.confirm`, `totp.disable` | zweiter Faktor für sudo (pam_oath) | einschalten erst mit gültigem Code, abschalten nur mit gültigem Code |
 
 ### Was die Compose-Einstellungen nicht dürfen
 
@@ -187,9 +190,10 @@ das Overlay entfällt mit der nächsten Version.
 
 Der Host-Helfer ist der erste von fünf Schritten:
 
-1. **Socket Proxy und Host-Helfer, Backend ohne Rechte** – *diese Version*
-2. Rootless Docker (bzw. userns-remap) im ISO und Installer
-3. Terminal über SSH als normaler Benutzer, kurzlebige SSH-Zertifikate
+1. **Socket Proxy und Host-Helfer, Backend ohne Rechte** – 0.46
+2. userns-remap im ISO und Installer – 0.47 ([Container-Isolation](userns.md))
+3. Terminal über SSH als normaler Benutzer, kurzlebige SSH-Zertifikate – 0.48
+   ([Terminal im Browser](terminal.md))
 4. OpenBao: keine Zugangsdaten mehr in Dateien (das Token oben wird durch mTLS
    ersetzt, Datenbank-Konten werden kurzlebig)
 5. Entsperren über das TPM, Wiederherstellungsschlüssel mit Assistent

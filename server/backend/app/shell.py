@@ -2,27 +2,27 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Terminal im Browser (Root-Shell auf dem Host)
+# Beschreibung: RIMPERIO - Terminal im Browser (SSH als normaler Benutzer)
 # ==============================================================================
 """
 Eine echte Shell im Browser.
 
-Was hier passiert, in klaren Worten: ueber `nsenter` wird eine Login-Shell in
-den Namensraeumen des Host-Init gestartet - also **root auf dem Server**, nicht
-im Container. Ein Pseudo-Terminal haengt daran, und die Bytes gehen ueber einen
-WebSocket in den Browser.
+Seit 0.48 meldet sich das Terminal **per SSH als normaler Benutzer** auf dem
+Server an (``hostterm.py``): ein Schluessel nur im Speicher, ein Zertifikat
+vom Host-Helfer, wenige Minuten gueltig, nur fuer das Terminal-Konto. root
+gibt es danach nur ueber ``sudo`` mit dem Passwort des Kontos (auf Wunsch
+zusaetzlich mit einem Code). Wer das Backend uebernimmt, bekommt also
+hoechstens eine Shell ohne Rechte.
+
+Nur im Notfall-Overlay ``server/deploy/privileged.yml`` gibt es noch die alte
+Root-Shell ueber ``nsenter`` (Pseudo-Terminal im Backend).
 
 Das Vorbild ist die Konsole in Proxmox VE: man klickt auf "Konsole" und tippt
 Befehle auf dem System. Genau das gibt es hier, unter *RIMPERIO-Server -> Konsole*.
 
-**Das ist der weitreichendste Knopf im ganzen Programm.** Wer ihn erreicht, hat
-den Server. Deshalb:
+Die Regeln:
 
 * nur Administratoren, und der Token wird bei jedem Verbindungsaufbau geprueft;
-* nur, wenn der Zugriff auf den Host ueberhaupt offensteht - seit 0.46 nur
-  noch im Notfall-Overlay server/deploy/privileged.yml; im Standardbetrieb
-  laeuft das Backend ohne Rechte auf dem Host, und das Terminal kommt dort
-  kuenftig ueber SSH als normaler Benutzer (sudo mit Passwort);
 * jede Sitzung steht im Systemtagebuch: wer, wann, wie lange, von welcher IP;
 * Sitzungen mit einer Obergrenze, damit nicht hundert vergessene Browser-Tabs
   hundert Shells offen halten;
@@ -52,9 +52,9 @@ import termios
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
-from . import hostexec
+from . import hostexec, hostterm
 
 logger = logging.getLogger("rimperio.shell")
 
@@ -79,6 +79,9 @@ class ShellSession:
     username: str
     pid: int
     fd: int
+    # SSH-Sitzung (hostterm.SshChannel); None = Pseudo-Terminal (Notfall-Overlay)
+    conn: Any = None
+    account: str = "root"
     started_at: float = field(default_factory=time.time)
     last_activity: float = field(default_factory=time.time)
     rows: int = 24
@@ -102,6 +105,8 @@ class ShellSession:
             "age_seconds": round(self.age_seconds),
             "idle_seconds": round(self.idle_seconds),
             "source_ip": self.source_ip,
+            "account": self.account,
+            "mode": "ssh" if self.conn is not None else "root",
             "size": {"rows": self.rows, "cols": self.cols},
         }
 
@@ -118,34 +123,32 @@ def _host_shell_possible() -> bool:
             and shutil.which("nsenter") is not None)
 
 
-def availability() -> dict:
+async def availability() -> dict:
     """Gibt es die Shell hier - und wenn nein, warum nicht?"""
     if not ENABLED:
         return {
             "available": False,
             "reason": ("Die Konsole ist abgeschaltet (RIMPERIO_WEBSHELL=false in der .env). "
                        "Zum Einschalten den Wert entfernen oder auf true setzen und das "
-                       "Backend neu starten. Sie öffnet eine Root-Shell auf dem Server — "
-                       "wer sie erreicht, hat den Server."),
+                       "Backend neu starten."),
             "enable_hint": "RIMPERIO_WEBSHELL=true",
         }
-    if not _host_shell_possible():
-        return {
-            "available": False,
-            "reason": ("Seit 0.46 läuft das Backend ohne Root-Rechte auf dem Host - eine "
-                       "Root-Shell aus dem Container gibt es deshalb nicht mehr. Das neue "
-                       "Terminal (SSH als normaler Benutzer, sudo mit Passwort) folgt. Bis "
-                       "dahin: per SSH auf den Server. Nur im Notfall-Overlay "
-                       "server/deploy/privileged.yml steht die alte Konsole noch bereit."),
-        }
-    return {
-        "available": True,
-        "max_sessions": MAX_SESSIONS,
-        "idle_timeout_seconds": IDLE_TIMEOUT,
-        "open_sessions": len(_sessions),
-        "warning": ("Dieses Terminal läuft als root auf dem Server. Jede Sitzung wird "
-                    "protokolliert."),
-    }
+    base = {"max_sessions": MAX_SESSIONS, "idle_timeout_seconds": IDLE_TIMEOUT,
+            "open_sessions": len(_sessions)}
+    if _host_shell_possible():
+        return {**base, "available": True, "mode": "root",
+                "warning": ("Notfall-Overlay: dieses Terminal läuft als root auf dem Server. "
+                            "Jede Sitzung wird protokolliert.")}
+    info = await hostterm.status()
+    terminal = hostterm.public_status(info)
+    if not info.get("available"):
+        return {**base, "available": False, "mode": "ssh", "terminal": terminal,
+                "reason": ("Terminal nicht verfügbar: " + (info.get("problem") or "unbekannter Grund")
+                           + " - siehe Handbuch, Terminal im Browser (docs/security/terminal.md).")}
+    second = " und einem Code aus der Authenticator-App" if terminal["totp"]["enabled"] else ""
+    return {**base, "available": True, "mode": "ssh", "terminal": terminal,
+            "warning": (f"Angemeldet als {terminal['user']} (SSH). root nur über sudo mit dem "
+                        f"Passwort des Kontos{second}. Jede Sitzung wird protokolliert.")}
 
 
 def sessions() -> list:
@@ -156,13 +159,11 @@ def sessions() -> list:
 # =============================================================================
 # Sitzung starten und beenden
 # =============================================================================
-def open_session(username: str, rows: int = 24, cols: int = 80,
-                 source_ip: str = "") -> ShellSession:
-    """Startet eine Root-Shell auf dem Host mit angehaengtem Terminal."""
+async def open_session(username: str, rows: int = 24, cols: int = 80,
+                       source_ip: str = "") -> ShellSession:
+    """Startet eine Shell auf dem Host - per SSH (Standard) oder als Root-PTY (Notfall)."""
     if not ENABLED:
         raise PermissionError("Die Konsole ist abgeschaltet (RIMPERIO_WEBSHELL=false).")
-    if not _host_shell_possible():
-        raise PermissionError("Kein Zugriff auf den Host — das Terminal ist hier nicht möglich.")
 
     _reap_idle()
     if len(_sessions) >= MAX_SESSIONS:
@@ -171,7 +172,26 @@ def open_session(username: str, rows: int = 24, cols: int = 80,
             f"(Grenze: {MAX_SESSIONS}). Erst eine davon schließen.")
 
     rows, cols = _sane_size(rows, cols)
+    if not _host_shell_possible():
+        try:
+            conn = await hostterm.SshChannel.open(username, rows, cols)
+        except hostterm.TerminalError as exc:
+            raise RuntimeError(str(exc)) from exc
+        session = ShellSession(id=uuid.uuid4().hex[:12], username=username, pid=0, fd=-1,
+                               conn=conn, account=conn.user, rows=rows, cols=cols)
+        session.source_ip = source_ip
+        _sessions[session.id] = session
+        logger.warning("TERMINAL GEÖFFNET: Benutzer '%s', Sitzung %s - SSH als %s",
+                       username, session.id, conn.user)
+        _journal(category="shell", event="shell.opened", level="warning",
+                 message=f"Konsole geöffnet - SSH als {conn.user} (root nur über sudo).",
+                 actor=username, source_ip=source_ip, target=conn.user)
+        return session
+    return _open_pty(username, rows, cols, source_ip)
 
+
+def _open_pty(username: str, rows: int, cols: int, source_ip: str) -> ShellSession:
+    """Notfall-Overlay: Root-Shell ueber nsenter mit Pseudo-Terminal."""
     # `-l` macht daraus eine Login-Shell: /etc/profile laeuft, PATH und Umgebung
     # sehen so aus wie bei einer Anmeldung ueber SSH. Ohne das fehlen auf vielen
     # Systemen die halben Befehle.
@@ -227,6 +247,16 @@ def close_session(session_id: str, reason: str = "beendet") -> bool:
     session = _sessions.pop(session_id, None)
     if not session:
         return False
+
+    if session.conn is not None:
+        session.conn.close()
+        logger.warning("Terminal geschlossen: Sitzung %s von '%s' nach %.0fs (%s)",
+                       session.id, session.username, session.age_seconds, reason)
+        _journal(category="shell", event="shell.closed",
+                 message=f"Konsole geschlossen nach {session.age_seconds:.0f}s ({reason}).",
+                 actor=session.username, source_ip=getattr(session, "source_ip", ""),
+                 duration_ms=int(session.age_seconds * 1000))
+        return True
 
     try:
         os.close(session.fd)
@@ -298,7 +328,10 @@ def resize(session_id: str, rows: int, cols: int) -> bool:
     if not session:
         return False
     session.rows, session.cols = _sane_size(rows, cols)
-    _set_size(session.fd, session.rows, session.cols)
+    if session.conn is not None:
+        session.conn.resize(session.rows, session.cols)
+    else:
+        _set_size(session.fd, session.rows, session.cols)
     return True
 
 
@@ -309,9 +342,12 @@ def write(session_id: str, data: str) -> bool:
         return False
     session.last_activity = time.time()
     try:
-        os.write(session.fd, data.encode("utf-8", "replace"))
+        if session.conn is not None:
+            session.conn.write(data.encode("utf-8", "replace"))
+        else:
+            os.write(session.fd, data.encode("utf-8", "replace"))
         return True
-    except OSError:
+    except Exception:
         close_session(session_id, reason="Schreiben fehlgeschlagen")
         return False
 
@@ -331,8 +367,11 @@ async def read_stream(session_id: str):
     loop = asyncio.get_running_loop()
     while session_id in _sessions:
         try:
-            chunk = await loop.run_in_executor(None, _read_nonblocking, session.fd)
-        except OSError:
+            if session.conn is not None:
+                chunk = await loop.run_in_executor(None, session.conn.read, READ_SIZE)
+            else:
+                chunk = await loop.run_in_executor(None, _read_nonblocking, session.fd)
+        except Exception:
             break
 
         if chunk is None:                    # Shell beendet

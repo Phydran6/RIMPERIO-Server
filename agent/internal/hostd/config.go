@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.20.16.00.00
 //
 // Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
 //               /etc/rimperio-hostd/hostd.conf (root, vom Installer
@@ -48,6 +48,9 @@ type Config struct {
 	StateDir    string // eigener Arbeitsordner
 	Binary      string // eigener Pfad (für sudo)
 	AllowedUIDs []int  // leer = jede UID mit gültigem Token
+	// TerminalUser: Konto für das Terminal im Browser (SSH, sudo mit
+	// Passwort). Leer = kein Terminal. Siehe terminal.go.
+	TerminalUser string
 }
 
 var (
@@ -109,6 +112,8 @@ func LoadConfig(path string) (Config, error) {
 			cfg.StateDir = value
 		case "BINARY":
 			cfg.Binary = value
+		case "TERMINAL_USER":
+			cfg.TerminalUser = value
 		case "ALLOWED_UIDS":
 			cfg.AllowedUIDs = nil
 			for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -146,6 +151,9 @@ func (c Config) Validate() error {
 	}
 	if !reBranch.MatchString(c.Branch) || strings.Contains(c.Branch, "..") {
 		return fmt.Errorf("BRANCH %q ist ungültig", c.Branch)
+	}
+	if c.TerminalUser != "" && (!reTermUser.MatchString(c.TerminalUser) || c.TerminalUser == "root") {
+		return fmt.Errorf("TERMINAL_USER %q ist ungültig", c.TerminalUser)
 	}
 	return nil
 }

@@ -2,7 +2,10 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - RIMPERIO-Server -> Konsole: Root-Shell auf dem Server im Browser.
+     Beschreibung: RIMPERIO - RIMPERIO-Server -> Konsole: Shell auf dem Server im Browser
+                   (seit 0.48 per SSH als normaler Benutzer, root nur über sudo).
+                   Darunter: Terminal-Konto, SSH-Härtung und zweiter Faktor für sudo
+                   (components/TerminalSecurity.vue).
 
      Bewusst ohne xterm.js: das waere eine weitere Abhaengigkeit (rund 300 kB)
      plus Build-Schritt, nur damit hier ein Terminal steht. Stattdessen ein
@@ -35,7 +38,7 @@
     </p>
 
     <template v-else-if="status">
-      <p v-if="!pve" class="alert alert-warning">{{ t('terminal.warning') }}</p>
+      <p v-if="!pve" class="alert alert-warning">{{ status.warning || t('terminal.warning') }}</p>
 
       <section class="card">
         <div class="card-header">
@@ -115,6 +118,12 @@
         </div>
       </section>
     </template>
+
+    <TerminalSecurity
+      v-if="!pve && status && status.mode === 'ssh' && status.terminal && status.terminal.user"
+      class="mt-4"
+      @changed="loadStatus"
+    />
   </div>
 </template>
 
@@ -124,6 +133,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
+import TerminalSecurity from '../components/TerminalSecurity.vue'
 
 const auth = useAuthStore()
 const { t } = useI18n()

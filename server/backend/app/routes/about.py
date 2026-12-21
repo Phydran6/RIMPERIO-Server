@@ -217,12 +217,16 @@ FAQ: List[dict] = [
         "question": "Was ist die Konsole unter System, und ist das gefährlich?",
         "answer": (
             "Eine echte Shell auf dem Server, im Browser — wie die Konsole in Proxmox "
-            "VE. Sie läuft als root auf dem *Host*, nicht im Container.\n\n"
-            "Das ist der weitreichendste Knopf im ganzen Programm, und er ist "
-            "entsprechend abgesichert: nur Administratoren, der Token wird bei jedem "
-            "Verbindungsaufbau geprüft, die Zahl gleichzeitiger Sitzungen ist "
-            "begrenzt, Leerlauf beendet die Sitzung von selbst, und jede Sitzung "
-            "steht mit Benutzer, Uhrzeit und Dauer im Systemtagebuch.\n\n"
+            "VE. Seit 0.48 meldet sie sich per SSH als normaler Benutzer an (das "
+            "Terminal-Konto, z. B. rimperio aus dem ISO): mit einem Zertifikat, das "
+            "nur wenige Minuten gilt und nirgends gespeichert wird. root gibt es nur "
+            "über sudo mit dem Passwort des Kontos, auf Wunsch zusätzlich mit einem "
+            "Code aus einer Authenticator-App. Wer das Backend übernimmt, bekommt so "
+            "höchstens eine Shell ohne Rechte.\n\n"
+            "Dazu: nur Administratoren, der Token wird bei jedem Verbindungsaufbau "
+            "geprüft, die Zahl gleichzeitiger Sitzungen ist begrenzt, Leerlauf beendet "
+            "die Sitzung von selbst, und jede Sitzung steht mit Benutzer, Konto, "
+            "Uhrzeit und Dauer im Systemtagebuch.\n\n"
             "Wer sie nicht haben will, setzt `RIMPERIO_WEBSHELL=false` in der .env. "
             "Dann gibt es sie schlicht nicht."
         ),

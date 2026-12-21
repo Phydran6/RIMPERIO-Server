@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.50.0 — Konsole über SSH
+
+### Added
+- `components/TerminalSecurity.vue`: Terminal-Konto, SSH-Härtung (mit Rückfrage ohne persönliche Schlüssel), zweiter Faktor für sudo (QR-Code, Bestätigen, Abschalten mit Code).
+
+### Changed
+- `views/Terminal.vue`: Hinweis vom Server (Konto, sudo), Bereich *Anmeldung und Absicherung*.
+- **Handbuch:** neue Seite *Terminal im Browser* (`docs/security/terminal.md`).
 ## 0.49.0 — Claude-Abo-Assistent, KI-Chat
 
 ### Added
