@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.19.00.00
+// Version:      2026.12.21.21.00.00
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
@@ -36,6 +36,10 @@ type fakeBao struct {
 	policies    map[string]string
 	calls       []string
 	inits       int
+	dbConfig    map[string]any
+	dbRoles     map[string]map[string]any
+	rotated     int
+	jwt         bool
 }
 
 func newFakeBao() *fakeBao {
@@ -128,6 +132,30 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reply(204, nil)
 	case path == "auth/approle/role/backend":
 		reply(204, nil)
+	case path == "database/config/rimperio" && r.Method == http.MethodGet:
+		if f.dbConfig == nil {
+			fail(404, "keine Verbindung")
+			return
+		}
+		reply(200, map[string]any{"data": map[string]any{"plugin_name": f.dbConfig["plugin_name"]}})
+	case path == "database/config/rimperio":
+		f.dbConfig = body
+		reply(204, nil)
+	case path == "database/rotate-root/rimperio":
+		f.rotated++
+		reply(204, nil)
+	case strings.HasPrefix(path, "database/roles/"):
+		if f.dbRoles == nil {
+			f.dbRoles = map[string]map[string]any{}
+		}
+		f.dbRoles[strings.TrimPrefix(path, "database/roles/")] = body
+		reply(204, nil)
+	case path == "rimperio/metadata/config/jwt":
+		if !f.jwt {
+			fail(404, "fehlt")
+			return
+		}
+		reply(200, map[string]any{"data": map[string]any{"current_version": 1}})
 	case path == "auth/token/create-orphan":
 		f.tokens["s.hostd"] = "rimperio-hostd"
 		reply(200, map[string]any{"auth": map[string]any{"client_token": "s.hostd"}})
@@ -188,8 +216,14 @@ func TestBaoFirstLoginInitialisesAndRevokesRoot(t *testing.T) {
 	if !strings.Contains(f.policies["rimperio-hostd"], `path "rimperio/data/*"         { capabilities = ["deny"] }`) {
 		t.Fatal("hostd-Policy verbietet die Geheimnisse des Backends nicht")
 	}
-	if strings.Contains(f.policies["rimperio-backend"], "sys/") {
-		t.Fatal("Backend-Policy darf nichts unter sys/")
+	// Unter sys/ nur das Verlängern und Widerrufen der eigenen Konten.
+	for _, line := range strings.Split(f.policies["rimperio-backend"], "\n") {
+		if strings.Contains(line, `"sys/`) && !strings.Contains(line, `"sys/leases/renew"`) && !strings.Contains(line, `"sys/leases/revoke"`) {
+			t.Fatalf("Backend-Policy darf nichts weiter unter sys/: %s", line)
+		}
+	}
+	if strings.Contains(f.policies["rimperio-hostd"], "database/creds") {
+		t.Fatal("Host-Helfer darf keine Datenbank-Konten holen")
 	}
 
 	// Neustart des Containers: versiegelt. Zweiter Login entsperrt nur.
@@ -228,7 +262,7 @@ func TestBaoEmptyVolumeMovesOldKeyAside(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	cfg := baoTestConfig(t, srv.URL)
-	if err := saveBaoState(cfg.baoFile(), &baoState{Keys: []string{"QUxU"}, Token: "s.alt", Setup: 1}); err != nil {
+	if err := saveBaoState(cfg.baoFile(), &BaoState{Keys: []string{"QUxU"}, Token: "s.alt", Setup: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := BaoLogin(context.Background(), cfg); err != nil {

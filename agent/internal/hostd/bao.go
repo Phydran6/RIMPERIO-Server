@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.19.00.00
+// Version:      2026.12.21.21.00.00
 //
 // Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
 //               einen Zugang geben - ohne dass irgendwo ein Passwort oder
@@ -30,6 +30,9 @@
 //               verpackte, einmal verwendbare secret_id (120 s). Das Backend
 //               packt sie aus und meldet sich per AppRole an; sein Token lebt
 //               nur im Speicher.
+//
+//               Stufe 2 (4b): Datenbank-Engine und kurzlebige Datenbank-Konten
+//               (bao_db.go); bao.db stellt um (losgelöster Lauf von bao-setup).
 // ---------------------------------------------------------------------------
 
 package hostd
@@ -49,7 +52,7 @@ import (
 )
 
 // BaoSetupLevel: Stand der Einrichtung. Höher = bei bao.login nachziehen.
-const BaoSetupLevel = 1
+const BaoSetupLevel = 2
 
 // BaoMount: KV v2 des Backends.
 const BaoMount = "rimperio"
@@ -61,6 +64,10 @@ const BaoRole = "backend"
 const baoBackendPolicy = `# RIMPERIO-Backend (rimperio-hostd legt das an)
 path "rimperio/data/*"     { capabilities = ["create", "read", "update", "delete"] }
 path "rimperio/metadata/*" { capabilities = ["read", "list", "delete"] }
+path "database/creds/backend" { capabilities = ["read"] }
+path "database/creds/syslog"  { capabilities = ["read"] }
+path "sys/leases/renew"       { capabilities = ["update"] }
+path "sys/leases/revoke"      { capabilities = ["update"] }
 `
 
 // Policy des Host-Helfers: einrichten und warten, aber keine Geheimnisse
@@ -75,34 +82,42 @@ path "sys/storage/raft/*"      { capabilities = ["create", "read", "update", "su
 path "auth/approle/role/*"     { capabilities = ["create", "read", "update", "delete", "list"] }
 path "auth/token/lookup-self"  { capabilities = ["read"] }
 path "auth/token/renew-self"   { capabilities = ["update"] }
+path "database/config/*"       { capabilities = ["create", "read", "update"] }
+path "database/roles/*"        { capabilities = ["create", "read", "update", "delete", "list"] }
+path "database/rotate-root/*"  { capabilities = ["update"] }
 path "rimperio/data/*"         { capabilities = ["deny"] }
 path "rimperio/metadata/*"     { capabilities = ["deny"] }
+# Nur: liegt das JWT-Geheimnis schon in OpenBao? (Metadaten, kein Inhalt)
+path "rimperio/metadata/config/jwt" { capabilities = ["read"] }
 `
 
-// baoState: was der Host über OpenBao weiß (openbao.json).
-type baoState struct {
+// BaoState: was der Host über OpenBao weiß (openbao.json).
+type BaoState struct {
 	Keys    []string `json:"unseal_keys_b64"`
 	Token   string   `json:"token"`
 	Root    bool     `json:"token_is_root,omitempty"`
 	Created string   `json:"created"`
 	Setup   int      `json:"setup"`
+	// DB: "dynamic", sobald Backend und Syslog kurzlebige Konten nutzen.
+	DB      string `json:"db,omitempty"`
+	DBSince string `json:"db_since,omitempty"`
 }
 
 func (c Config) baoFile() string { return filepath.Join(filepath.Dir(c.TokenFile), "openbao.json") }
 
-func loadBaoState(path string) (*baoState, error) {
+func loadBaoState(path string) (*BaoState, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var st baoState
+	var st BaoState
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, fmt.Errorf("%s ist kaputt: %w", path, err)
 	}
 	return &st, nil
 }
 
-func saveBaoState(path string, st *baoState) error {
+func saveBaoState(path string, st *BaoState) error {
 	raw, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -221,7 +236,7 @@ func (b *baoClient) waitActive(ctx context.Context, max time.Duration) error {
 
 // BaoEnsure: initialisiert, entsperrt und richtet OpenBao ein - jeder Schritt
 // nur, wenn er fehlt. Gibt den Zustand mit gültigem Host-Helfer-Token zurück.
-func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*baoState, error) {
+func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, error) {
 	if say == nil {
 		say = func(string) {}
 	}
@@ -258,7 +273,7 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*baoState, er
 		if len(keys) == 0 || root == "" {
 			return nil, errors.New("OpenBao hat bei der Initialisierung keinen Schlüssel geliefert")
 		}
-		st = &baoState{Keys: keys, Token: root, Root: true, Created: time.Now().UTC().Format(time.RFC3339)}
+		st = &BaoState{Keys: keys, Token: root, Root: true, Created: time.Now().UTC().Format(time.RFC3339)}
 		// Zuerst sichern - ohne den Schlüssel ist OpenBao nach dem nächsten
 		// Neustart nicht mehr zu öffnen.
 		if err := saveBaoState(path, st); err != nil {
@@ -296,7 +311,7 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*baoState, er
 	return st, nil
 }
 
-func baoConfigure(ctx context.Context, cfg Config, st *baoState, say func(string)) error {
+func baoConfigure(ctx context.Context, cfg Config, st *BaoState, say func(string)) error {
 	b := newBao(cfg.BaoAddr, st.Token)
 	mounts, err := b.do(ctx, http.MethodGet, "sys/mounts", nil, nil)
 	if err != nil {
@@ -410,9 +425,11 @@ func BaoStatus(ctx context.Context, cfg Config) map[string]any {
 	initialized, sealed, version, err := newBao(cfg.BaoAddr, "").SealStatus(ctx)
 	if err != nil {
 		res["error"] = err.Error()
+		res["db"] = dbStatus(cfg, st)
 		return res
 	}
 	res["reachable"], res["initialized"], res["sealed"], res["version"] = true, initialized, sealed, version
+	res["db"] = dbStatus(cfg, st)
 	return res
 }
 
@@ -421,4 +438,23 @@ func init() {
 		Run: func(ctx context.Context, h *Host, p Params) (any, error) { return BaoStatus(ctx, h.Cfg), nil }}
 	Actions["bao.login"] = Action{Privileged: true, Timeout: 90 * time.Second,
 		Run: func(ctx context.Context, h *Host, p Params) (any, error) { return BaoLogin(ctx, h.Cfg) }}
+	// bao.db: Datenbank auf kurzlebige Konten umstellen. Startet Backend und
+	// Syslog neu - darum als eigene Unit, losgelöst von der Anfrage.
+	Actions["bao.db"] = Action{Privileged: true, Timeout: 30 * time.Second,
+		Run: func(ctx context.Context, h *Host, p Params) (any, error) {
+			env, _, err := h.readEnv()
+			if err != nil {
+				return nil, err
+			}
+			if reason := DBStaticReason(env); reason != "" {
+				return nil, errors.New("Umstellung nicht möglich: " + reason)
+			}
+			unit := fmt.Sprintf("rimperio-bao-db-%d", h.Now().Unix())
+			logFile := h.Cfg.StateDir + "/bao-db.log"
+			r := h.Runner.Run(ctx, "/", "", systemdRunArgs(unit, h.Cfg.InstallDir, logFile, h.Cfg.Binary, "bao-setup")...)
+			if !r.OK {
+				return nil, fmt.Errorf("Umstellung nicht gestartet: %s", firstLine(r.Output()))
+			}
+			return map[string]any{"unit": unit, "log": logFile}, nil
+		}}
 }

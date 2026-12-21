@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.21.19.00.00
+// Version:      2026.12.21.21.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -17,8 +17,10 @@
 //                              Konto für das Terminal im Browser setzen (root)
 //                 ssh-keys     Konten mit SSH-Schlüsseln als JSON (root; vom
 //                              root-Teil außerhalb der Sandbox gerufen)
-//                 bao-setup    OpenBao initialisieren, entsperren und einrichten
-//                              (root; install.sh und Update)
+//                 bao-setup    OpenBao initialisieren, entsperren und einrichten,
+//                              Datenbank auf kurzlebige Konten umstellen
+//                              (root; install.sh und Update; --no-db: ohne)
+//                 db-static    Notweg: Datenbank wieder mit Passwort in der .env
 //                 bao-status   Zustand von OpenBao als JSON (ohne Geheimnisse)
 //
 //               Der Host-Helfer ersetzt den früheren Weg des Backends auf den
@@ -74,7 +76,9 @@ func main() {
 	case "ssh-setup":
 		os.Exit(sshSetup(configFile))
 	case "bao-setup":
-		os.Exit(baoSetup(configFile))
+		os.Exit(baoSetup(configFile, len(os.Args) > 2 && os.Args[2] == "--no-db"))
+	case "db-static":
+		os.Exit(dbStatic(configFile))
 	case "bao-status":
 		cfg, err := hostd.LoadConfig(configFile)
 		if err != nil {
@@ -121,7 +125,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup|bao-status")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|db-static")
 }
 
 func sshSetup(configFile string) int {
@@ -145,8 +149,10 @@ func sshSetup(configFile string) int {
 }
 
 // baoSetup: OpenBao initialisieren, entsperren, einrichten (Installer,
-// Update). Wartet bis zu 90 s, bis der Container antwortet.
-func baoSetup(configFile string) int {
+// Update). Wartet bis zu 90 s, bis der Container antwortet. Danach (ohne
+// --no-db) die Datenbank auf kurzlebige Konten - install-hostd.sh nimmt
+// --no-db, weil ein Update dort noch zurückrollen kann.
+func baoSetup(configFile string, noDB bool) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
 		return 1
@@ -157,11 +163,12 @@ func baoSetup(configFile string) int {
 		return 1
 	}
 	say := func(s string) { fmt.Println("[rimperio-hostd] " + s) }
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	end := time.Now().Add(90 * time.Second)
+	var st *hostd.BaoState
 	for {
-		_, err = hostd.BaoEnsure(ctx, cfg, say)
+		st, err = hostd.BaoEnsure(ctx, cfg, say)
 		if err == nil || !strings.Contains(err.Error(), "nicht erreichbar") || time.Now().After(end) {
 			break
 		}
@@ -172,6 +179,35 @@ func baoSetup(configFile string) int {
 		return 1
 	}
 	say("OpenBao bereit")
+	if noDB {
+		return 0
+	}
+	h := &hostd.Host{Cfg: cfg, Runner: hostd.ExecRunner{}, Now: time.Now}
+	if err := hostd.BaoDBSetup(ctx, h, st, say); err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] Datenbank: "+err.Error())
+		return 5
+	}
+	return 0
+}
+
+func dbStatic(configFile string) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+		return 1
+	}
+	cfg, err := hostd.LoadConfig(configFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	say := func(s string) { fmt.Println("[rimperio-hostd] " + s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	h := &hostd.Host{Cfg: cfg, Runner: hostd.ExecRunner{}, Now: time.Now}
+	if err := hostd.DBStatic(ctx, h, say); err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
+		return 1
+	}
 	return 0
 }
 
