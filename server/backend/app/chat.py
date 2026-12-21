@@ -477,7 +477,7 @@ def summary_line(stats: dict) -> str:
 
 async def prepare(db: AsyncSession, question: str, *, history: Optional[List[dict]] = None,
                   hours: Optional[int] = None, host: Optional[str] = None, host_like: Optional[str] = None,
-                  channel: str = "app", config: Optional[dict] = None) -> dict:
+                  channel: str = "app", config: Optional[dict] = None, connection: str = "") -> dict:
     """Lagebericht sammeln und die Nachrichten an die KI zusammenstellen.
 
     Laeuft in der Anfrage (Datenbank, Mandanten-Trennung); die KI selbst fragt
@@ -487,10 +487,8 @@ async def prepare(db: AsyncSession, question: str, *, history: Optional[List[dic
     if not question:
         raise ValueError("Bitte eine Frage stellen.")
     config = config or await ai.load_config(db)
-    if config.get("provider") == "claude_code":
-        limit = claude_code.blocked()      # Abo-Limit erreicht: gar nicht erst sammeln
-        if limit:
-            raise limit
+    # Keine KI, oder alle am Claude-Abo-Limit (ohne Ausweich-KI): gar nicht erst sammeln.
+    ai.precheck(config, "chat", connection)
     started = time.time()
     report = await gather(db, question, hours=hours, host=host, host_like=host_like,
                           max_logs=int(config.get("max_logs") or ai.DEFAULT_LOGS))
@@ -501,10 +499,11 @@ async def prepare(db: AsyncSession, question: str, *, history: Optional[List[dic
                f"=== LAGEBERICHT von RIMPERIO ({_iso(datetime.utcnow())} UTC) ===\n{report['text']}")
     messages = _clean_history(history) + [{"role": "user", "content": content}]
     return {"config": config, "system": system, "messages": messages, "report": report,
-            "question": question, "channel": channel, "started": started}
+            "question": question, "channel": channel, "started": started, "connection": connection}
 
 
 def _timeout_message(config: dict) -> str:
+    config = ai.primary(config, "chat")
     msg = (f"Die KI hat nach {ANSWER_DEADLINE // 60} Minuten noch nicht geantwortet – "
            "die Frage wurde abgebrochen.")
     model = str(config.get("model") or "")
@@ -530,7 +529,8 @@ async def answer(prepared: dict) -> dict:
         result = await asyncio.wait_for(
             ai.chat(config, prepared["system"], prepared["messages"], extra={
                 "channel": prepared["channel"], "user_question": question, "report": report["text"],
-                "stats": report["stats"], "logs": report["logs"], "count": len(report["logs"])}),
+                "stats": report["stats"], "logs": report["logs"], "count": len(report["logs"])},
+                connection=prepared.get("connection") or ""),
             timeout=ANSWER_DEADLINE)
     except asyncio.TimeoutError as exc:
         raise RuntimeError(_timeout_message(config)) from exc
@@ -556,10 +556,10 @@ async def answer(prepared: dict) -> dict:
 
 async def ask(db: AsyncSession, question: str, *, history: Optional[List[dict]] = None,
               hours: Optional[int] = None, host: Optional[str] = None, host_like: Optional[str] = None,
-              channel: str = "app", config: Optional[dict] = None) -> dict:
+              channel: str = "app", config: Optional[dict] = None, connection: str = "") -> dict:
     """Lagebericht sammeln, KI fragen, Antwort mit Belegen zurueck - in einem Zug."""
     prepared = await prepare(db, question, history=history, hours=hours, host=host,
-                             host_like=host_like, channel=channel, config=config)
+                             host_like=host_like, channel=channel, config=config, connection=connection)
     return await answer(prepared)
 
 

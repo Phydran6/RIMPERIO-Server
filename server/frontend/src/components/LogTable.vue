@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.07.31.22.10.00
+     Version:     2026.12.21.10.00.00
      Beschreibung: RIMPERIO - Wiederverwendbare Log-Liste (Filter, Tabelle, Detail,
                    Export). Wird von der allgemeinen Log-Ansicht und von der
                    Geraete-Ansicht (auf einen Host fixiert) genutzt.
@@ -409,6 +409,7 @@
             <p v-if="aiAnswer.bedeutung"><strong>Bedeutung:</strong> {{ aiAnswer.bedeutung }}</p>
             <p v-if="aiAnswer.tun"><strong>Tun:</strong> {{ aiAnswer.tun }}</p>
             <p v-if="aiAnswer.rauschen" class="text-xs">Die KI hält das für Grundrauschen – „Diese Meldung sperren“ spart Platz.</p>
+            <p v-if="aiAnswer._via" class="text-xs" :style="{ color: 'var(--color-text-muted)' }">{{ aiAnswer._via }}</p>
           </div>
           <!-- Meta-Grid -->
           <div class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
@@ -840,7 +841,7 @@ async function explainSelected() {
   aiAnswer.value = null
   try {
     const r = await authStore.api(`/api/log-handling/explain/${log.id}`, { method: 'POST' })
-    if (r.available) aiAnswer.value = r.answer
+    if (r.available) aiAnswer.value = { ...r.answer, _via: [r.connection_name && `Über: ${r.connection_name}`, r.fallback_note].filter(Boolean).join(' · ') }
     else handlingMsg.value = r.message
   } catch (e) {
     handlingMsg.value = e.message

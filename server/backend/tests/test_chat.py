@@ -187,7 +187,7 @@ class Report(unittest.TestCase):
         self._seed()
         seen = {}
 
-        async def fake_chat(config, system, messages, max_tokens=2500, extra=None):
+        async def fake_chat(config, system, messages, max_tokens=2500, extra=None, **kw):
             seen["messages"] = messages
             seen["extra"] = extra
             return {"answer": "Das hier könnte es sein: Platte voll [#10].", "model": "fake", "usage": {},
@@ -223,7 +223,7 @@ class Jobs(unittest.TestCase):
         chat._jobs.clear()
 
     def test_job_runs_and_result_is_fetched_by_owner_only(self):
-        async def fake_chat(config, system, messages, max_tokens=2500, extra=None):
+        async def fake_chat(config, system, messages, max_tokens=2500, extra=None, **kw):
             await asyncio.sleep(0.05)
             return {"answer": "Platte voll [#7]", "model": "m", "provider": "openrouter"}
 
@@ -239,7 +239,7 @@ class Jobs(unittest.TestCase):
         self.assertEqual([e["id"] for e in res["result"]["evidence"]], [7])
 
     def test_deadline_gives_clear_message(self):
-        async def slow_chat(config, system, messages, max_tokens=2500, extra=None):
+        async def slow_chat(config, system, messages, max_tokens=2500, extra=None, **kw):
             await asyncio.sleep(5)
 
         async def run():
@@ -253,7 +253,7 @@ class Jobs(unittest.TestCase):
         self.assertIn("OpenRouter", res["error"])
 
     def test_error_is_reported(self):
-        async def bad_chat(config, system, messages, max_tokens=2500, extra=None):
+        async def bad_chat(config, system, messages, max_tokens=2500, extra=None, **kw):
             raise RuntimeError("OpenRouter hat mit HTTP 429 geantwortet")
 
         async def run():
@@ -266,7 +266,7 @@ class Jobs(unittest.TestCase):
         self.assertIn("429", res["error"])
 
     def test_limit_per_user(self):
-        async def slow_chat(config, system, messages, max_tokens=2500, extra=None):
+        async def slow_chat(config, system, messages, max_tokens=2500, extra=None, **kw):
             await asyncio.sleep(5)
 
         async def run():
