@@ -80,7 +80,7 @@ FIELD_LABELS = {
     # Netfilter/iptables schreibt in Grossbuchstaben und ohne "ip" im Namen.
     "in": "Eingang", "out": "Ausgang", "spt": "Quell-Port", "dpt": "Ziel-Port",
     "len": "Länge", "ttl": "TTL", "app": "Programm", "model": "Modell",
-    "devname": "Gerät", "policyid": "Regel",
+    "devname": "Gerät",
 }
 
 # Diese Felder kommen in der App als Abzeichen nach oben - in dieser Reihenfolge.

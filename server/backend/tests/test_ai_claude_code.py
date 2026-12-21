@@ -334,7 +334,7 @@ class Reminder(unittest.TestCase):
         asyncio.run(self.engine.dispose())
 
     def test_save_sets_date_and_reminds_once(self):
-        from sqlalchemy import func, select
+        from sqlalchemy import select
         from app.models import Notification, Setting
 
         async def flow():

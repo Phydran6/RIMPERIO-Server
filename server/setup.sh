@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.12.14.00.00
+# Version:      2026.12.21.23.30.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
@@ -61,8 +61,6 @@ legacy_agent_dir() {
     return 1
 }
 AGENT_SYSLOG_CONF="/etc/rsyslog.d/99-rimperio.conf"
-# Watchtower und Tugtainer sind raus - Image-Updates macht der Autopilot.
-ALL_ADDONS="portainer n8n openwebui postfix"
 
 TMP_DIR=""
 

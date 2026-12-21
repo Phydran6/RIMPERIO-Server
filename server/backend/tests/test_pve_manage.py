@@ -8,7 +8,6 @@
 """python -m unittest discover -s tests (in server/backend)."""
 
 import asyncio
-import json
 import unittest
 from urllib.parse import parse_qs, unquote
 

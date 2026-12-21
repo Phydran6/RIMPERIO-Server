@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.30.17.22.26
+# Version:     2026.12.21.23.30.00
 # Beschreibung: RIMPERIO - Users API Endpoints (inkl. Admin-MFA-Reset)
 # ==============================================================================
 
@@ -33,6 +33,27 @@ async def _pick_tenant(db: AsyncSession, wanted: Optional[int]) -> Optional[int]
     if await db.get(Tenant, int(wanted)) is None:
         raise HTTPException(status_code=400, detail="Unbekannter Mandant.")
     return int(wanted)
+
+
+async def _keep_one_admin(db: AsyncSession, user: User, role: Optional[str],
+                          is_active: Optional[bool]) -> None:
+    """Der letzte aktive Administrator des Betreibers behaelt seine Rechte.
+
+    Sonst kommt niemand mehr an Updates, Benutzer und Einstellungen - zurueck
+    ginge es nur noch direkt ueber die Datenbank.
+    """
+    if user.role != "admin" or not user.is_active or user.tenant_id is not None:
+        return
+    if role in (None, "admin") and is_active is not False:
+        return
+    other = (await db.execute(
+        select(User.id).where(User.role == "admin", User.is_active.is_(True),
+                              User.tenant_id.is_(None), User.id != user.id)
+        .limit(1).execution_options(**tenancy.ALL_TENANTS))).first()
+    if other is None:
+        raise HTTPException(status_code=400,
+                            detail="Das ist der letzte aktive Administrator – bitte zuerst einen anderen einrichten.")
+
 
 @router.get("", response_model=List[UserResponse])
 async def list_users(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
@@ -99,6 +120,7 @@ async def update_user(user_id: int, data: UserUpdate, request: Request,
     if data.is_active is not None and not is_admin:
         raise HTTPException(status_code=403,
                             detail="Den Aktiv-Zustand setzt nur ein Administrator.")
+    await _keep_one_admin(db, user, data.role, data.is_active)
 
     if data.password and is_self:
         if (user.auth_source or "local") != "local":

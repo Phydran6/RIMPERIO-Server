@@ -23,7 +23,9 @@ func dsmTestSetup(t *testing.T, auth func(*http.Request) (*DSMSession, error)) (
 	return &n
 }
 
-func admin(*http.Request) (*DSMSession, error) { return &DSMSession{User: "phil", Token: "tok123"}, nil }
+func admin(*http.Request) (*DSMSession, error) {
+	return &DSMSession{User: "phil", Token: "tok123"}, nil
+}
 
 func post(values url.Values) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/webman/3rdparty/RIMPERIOAgent/index.cgi", strings.NewReader(values.Encode()))

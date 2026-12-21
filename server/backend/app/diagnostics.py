@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.20.12.00.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -528,7 +528,6 @@ async def check_admin_password() -> Check:
 
 async def check_https() -> Check:
     from . import caddy_admin
-    admin_url = caddy_admin.describe()
     try:
         async with caddy_admin.client(timeout=5.0) as client:
             response = await client.get("/config/")

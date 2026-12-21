@@ -1853,7 +1853,7 @@ async def _confirm_delete(db: AsyncSession, run: PatchRun, now: datetime) -> Non
                           title=f"{agent.hostname if agent else 'Rechner'}: Sicherung von Lauf #{run.id} "
                                 f"lässt sich nicht löschen",
                           body=f"Proxmox: {reason}. RIMPERIO versucht es stündlich weiter.",
-                          link=f"/rmm/proxmox?tab=snapshots", event="patch_failed",
+                          link="/rmm/proxmox?tab=snapshots", event="patch_failed",
                           data={"run_id": run.id}, key=f"patch:snapdelete:{run.id}", commit=False)
 
 

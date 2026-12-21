@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/dependabot-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.08.22.30.00
+# Version:      2026.12.21.23.30.00
 # Beschreibung: Dependabot-PRs ohne Handarbeit bis auf die Server bringen.
 #
 # Ablauf: Dependabot oeffnet einen PR (.github/dependabot.yml) -> CI und Smoke
@@ -133,6 +133,10 @@ jobs:
           E="$entry" awk '!done && /^## v/ { print ENVIRON["E"]; print ""; done=1 } { print }' \
               docs/changelog/releases.md > releases.tmp && mv releases.tmp docs/changelog/releases.md
           bash scripts/version.sh check
+          # Das Handbuch enthaelt releases.md - ohne Abgleich ist die CI jedes
+          # folgenden PRs rot ("Handbuch veraltet").
+          bash scripts/handbook.sh sync
+          git add server/frontend/src/handbook/files
           git commit -am "$title ($v)"
           git push origin HEAD:main
           # Ein Push mit dem GITHUB_TOKEN startet keine Workflows - Release darum ausdruecklich.

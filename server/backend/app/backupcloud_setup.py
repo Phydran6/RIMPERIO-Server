@@ -75,6 +75,7 @@ from urllib.parse import quote, urlencode, urlparse
 
 import httpx
 
+from . import background
 from . import backupcloud as bc
 from .mail_m365 import (CLI_CLIENT_ID, GRAPH_APP_ID, LOGIN, GraphError, _graph, _json, _retry, set_app_logo,
                         unverified_claims)
@@ -175,9 +176,10 @@ def _expire() -> None:
 def _spawn_abandon(flow: dict) -> None:
     if flow.get("_app") and not flow.get("_saved"):
         try:
-            asyncio.get_running_loop().create_task(_abandon(flow))
+            asyncio.get_running_loop()
         except RuntimeError:                                        # keine Schleife (Tests)
-            pass
+            return
+        background.spawn(_abandon(flow))
 
 
 async def _abandon(flow: dict) -> None:

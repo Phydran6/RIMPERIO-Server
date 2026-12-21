@@ -7,7 +7,7 @@
 """Ohne Datenbank: python -m unittest discover -s tests (in server/backend)."""
 
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
 from types import SimpleNamespace
 
 from app import agentupdate as au

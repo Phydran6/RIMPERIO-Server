@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.10.00
+# Version:     2026.12.21.23.55.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -21,7 +21,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import select, desc, delete
 from sqlalchemy.ext.asyncio import AsyncSession
-from . import archiving
+from . import archiving, background
 from . import fritzweb_site
 from . import discovery
 from . import diskguard
@@ -261,7 +261,7 @@ async def prepare_db_credentials():
     from . import dbcreds
     await dbcreds.prepare()
     if dbcreds.active():
-        _spawn(dbcreds.loop())
+        background.spawn(dbcreds.loop())
 
 
 @app.on_event("startup")
@@ -1241,18 +1241,6 @@ async def housekeeping_task():
         await asyncio.sleep(24 * 3600)
 
 
-# Hintergrundaufgaben werden hier festgehalten. Ohne eine Referenz kann der
-# Garbage Collector eine laufende Aufgabe einsammeln - ein Fehler, der sich
-# erst Wochen spaeter als "der Waechter laeuft nicht mehr" zeigt.
-_background_tasks: set = set()
-
-
-def _spawn(coro) -> None:
-    task = asyncio.create_task(coro)
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
-
-
 async def _secrets_to_bao() -> None:
     """Zugaenge und Einstellungs-Geheimnisse nach OpenBao ziehen.
 
@@ -1293,22 +1281,22 @@ async def start_background_tasks():
     if not cluster.ENABLED:
         await _start_background_tasks_now()
         return
-    _spawn(cluster.leader_watch(_start_background_tasks_now))
+    background.spawn(cluster.leader_watch(_start_background_tasks_now))
     # Caddy auf der gespeicherten Config halten - im Cluster haengt sie auch an
     # den Adressen der Knoten (PROXY-Protokoll) und muss nachgezogen werden.
-    _spawn(caddy_router.watch_caddy())
+    background.spawn(caddy_router.watch_caddy())
 
 
 async def _start_background_tasks_now():
     # RMM: Tabellen/Spalten anlegen, dann Offline-Waechter starten (app/rmm.py).
     await rmm.ensure_schema()
-    _spawn(rmm.sweep_loop())
+    background.spawn(rmm.sweep_loop())
     # Log-Handling: Sperrregeln, Dubletten, Aufbewahrung nach Stufen.
     await loghandling.ensure_schema()
-    _spawn(loghandling.housekeeping_loop())
+    background.spawn(loghandling.housekeeping_loop())
     # Datenbank-Updates mit Sicherung, Probelauf und Rueckweg (app/dbmigrate.py).
     await dbmigrate.ensure_schema()
-    _spawn(dbmigrate.loop())
+    background.spawn(dbmigrate.loop())
     # Patchmanagement, Update-Quellen und SNMP-Ueberwachung (app/patchmgmt.py,
     # app/advisories.py, app/snmpmon.py).
     await patchmgmt.ensure_schema()
@@ -1319,20 +1307,20 @@ async def _start_background_tasks_now():
             await tenancy.load_state(db)
     except Exception as exc:                                        # defensiv
         logging.getLogger("rimperio.startup").warning("Mandanten-Schalter nicht geladen: %s", exc)
-    _spawn(patchmgmt.loop())
-    _spawn(advisories.loop())
+    background.spawn(patchmgmt.loop())
+    background.spawn(advisories.loop())
     # Schwachstellen: CVE-Abgleich der Pakete mit OSV (app/vulns.py).
     await vulns.ensure_schema()
-    _spawn(vulns.loop())
+    background.spawn(vulns.loop())
     # … und automatisch beheben, was ohne Menschen geht (app/vulnfix.py).
-    _spawn(vulnfix.loop())
-    _spawn(snmpmon.loop())
+    background.spawn(vulnfix.loop())
+    background.spawn(snmpmon.loop())
     # Proxmox-Knoten im Wartungsfenster patchen (app/pvepatch.py).
-    _spawn(pvepatch.loop())
+    background.spawn(pvepatch.loop())
     # Hypervisor-Ueberwachung: Proxmox alle 5 min abfragen, Hyper-V kommt mit
     # dem Check-in des Agents (app/hypervisor.py, app/hvpve.py).
     await hypervisor.ensure_schema()
-    _spawn(hypervisor.loop())
+    background.spawn(hypervisor.loop())
     # NAS per HTTPS (Synology DSM, TrueNAS): Zustand, Updates im Wartungsfenster,
     # und der Backup-Bereich mit Zeitplan (app/nas.py, app/backupjobs.py).
     await nas.ensure_schema()
@@ -1349,57 +1337,57 @@ async def _start_background_tasks_now():
         async with _vault_session() as db:
             await _secretstore.migrate(db)
         # Und nach OpenBao, sobald der Host-Helfer es geoeffnet hat (app/bao.py).
-        _spawn(_secrets_to_bao())
+        background.spawn(_secrets_to_bao())
         # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
-        _spawn(_vault_module.locked_notice())
+        background.spawn(_vault_module.locked_notice())
         # Proxmox-Logins (Altbestand in pve_hosts.secret) in den Tresor; gesperrt: nach dem Entsperren.
         from . import pve as _pve_module
-        _spawn(_pve_module.move_logins_to_vault())
+        background.spawn(_pve_module.move_logins_to_vault())
     except Exception as exc:                                        # defensiv
         logging.getLogger("rimperio.startup").error("Lokale Geheimnisse nicht umgeschlüsselt: %s", exc)
-    _spawn(nas.loop())
-    _spawn(backupjobs.loop())
+    background.spawn(nas.loop())
+    background.spawn(backupjobs.loop())
     # FRITZ!Box ueber einen Agent im selben Netz als Sonde (app/fritzprobe.py):
     # Zustand per TR-064, Ereignisprotokoll in die Logs.
     await fritzprobe.ensure_schema()
-    _spawn(fritzprobe.loop())
+    background.spawn(fritzprobe.loop())
     # Provider-Check: Leitung je Modem alle 30 min messen, Stoerung nach 4 h melden
     # (app/linecheck.py) - braucht fritz_devices und snmp_devices.
     await linecheck.ensure_schema()
-    _spawn(linecheck.loop())
+    background.spawn(linecheck.loop())
     # Lizenz: Geraete zaehlen und lizenzieren, Lizenz pruefen, Monatsabrechnung
     # festschreiben (app/licensing.py, app/billing.py). Ohne Lizenz: Community.
     await licensing.ensure_schema()
-    _spawn(licensing.loop())
+    background.spawn(licensing.loop())
     # Raeumt auf, BEVOR die Platte voll ist (app/diskguard.py).
-    _spawn(diskguard.watch_task())
+    background.spawn(diskguard.watch_task())
     # Merkt, wenn RIMPERIO selbst nicht mehr sammelt, und meldet es nach aussen
     # (app/watchdog.py + app/alerts.py).
-    _spawn(watchdog.watch_task())
+    background.spawn(watchdog.watch_task())
     # Analyse-Chat per Telegram: derselbe Bot wie fuer die Meldungen beantwortet
     # Fragen, wenn eingeschaltet (app/telegram_chat.py, app/chat.py).
     from . import telegram_chat
-    _spawn(telegram_chat.loop())
+    background.spawn(telegram_chat.loop())
     # Claude-Abo: Token-Ablauf beobachten und rechtzeitig erinnern (app/ai.py).
     from . import ai as _ai_module
-    _spawn(_ai_module.claude_loop())
-    _spawn(agent_retention_task())
-    _spawn(archiving_task())
-    _spawn(housekeeping_task())
+    background.spawn(_ai_module.claude_loop())
+    background.spawn(agent_retention_task())
+    background.spawn(archiving_task())
+    background.spawn(housekeeping_task())
     # Haelt Ausschau nach einem neuen Stand auf GitHub und meldet ihn sofort an
     # alle offenen Oberflaechen (siehe app/updater.py -> watch_task).
-    _spawn(updater.watch_task())
+    background.spawn(updater.watch_task())
     # Autopilot: Releases, fremde Images und Host-Sicherheitsupdates von selbst
     # (app/selfupdate.py); kritische Updates warten auf Freigabe (auch per App).
     from . import selfupdate
-    _spawn(selfupdate.loop())
+    background.spawn(selfupdate.loop())
     # Agents auf die Version des Servers bringen - von Hand oder automatisch
     # (app/agentupdate.py, in Web und App einstellbar).
     from . import agentupdate
-    _spawn(agentupdate.loop())
+    background.spawn(agentupdate.loop())
     # Sucht das Netz nach Systemen ab: kurz nach dem ersten Start, danach im
     # eingestellten Takt (app/discovery.py, abschaltbar in der Oberflaeche).
-    _spawn(discovery.watch_task())
+    background.spawn(discovery.watch_task())
 
     await journal.write(
         category="system", event="server.started",

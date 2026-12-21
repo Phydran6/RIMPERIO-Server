@@ -26,6 +26,21 @@ Vierter Schritt des Sicherheitsumbaus, zweiter Teil ([OpenBao](../security/openb
 - **CI:** Smoke prüft leere `.env`-Einträge, Konten aus OpenBao, die Rechte des Syslog-Kontos, Neustarts und die
   Umstellung von userns-remap.
 
+## v0.52.1 (2026-12-21) – Wartung: Stabilität und Aufräumen
+
+- **Hintergrundaufgaben gehen nicht mehr verloren:** Proxmox-Upgrades, Patch-Läufe, Snapshot-Löschungen,
+  Leitungsmessungen und Einträge im Systemtagebuch werden festgehalten, bis sie fertig sind.
+- **Update-Skript:** der Datenbank-Abzug vor dem Update wird nicht mehr in seltenen Fällen übersprungen.
+- **Benutzer:** der letzte aktive Administrator lässt sich nicht mehr herabstufen oder deaktivieren; als Rolle
+  gelten nur noch `user` und `admin`.
+- **Single Sign-on:** ein eigener Anbieter ohne Discovery-Adresse wird beim Speichern abgelehnt statt erst bei
+  der Anmeldung zu scheitern.
+- **Syslog-Container:** Dateisystem nur lesbar, alle Fähigkeiten bis auf den Port entzogen.
+- **Bau:** die Oberfläche wird genau mit den geprüften Paketständen gebaut (`npm ci`), fremde GitHub-Actions sind
+  auf einen festen Stand genagelt. Automatische Releases gleichen das Handbuch mit ab – vorher war danach die CI
+  aller folgenden PRs rot.
+- Toter Code entfernt (Backend, Agent, Installer).
+
 ## v0.52.0 (2026-12-21) – OpenBao: Zugangsdaten nicht mehr in der Datenbank
 
 Vierter Schritt des Sicherheitsumbaus, erster Teil ([OpenBao](../security/openbao.md)).

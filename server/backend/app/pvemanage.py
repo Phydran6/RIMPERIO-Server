@@ -30,7 +30,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
-from . import pve
+from . import background, pve
 from .models import PveHost
 
 PveError = pve.PveError
@@ -409,7 +409,7 @@ def start_snapshot_bulk_delete(host: PveHost, node: str, guest_type: str, vmid: 
            "started_at": datetime.utcnow().isoformat(timespec="seconds") + "Z", "finished_at": None,
            "items": [{"name": n, "status": "pending", "upid": None, "error": None} for n in clean]}
     SNAPSHOT_JOBS[job["id"]] = job
-    asyncio.create_task(_run_bulk_delete(host, job))
+    background.spawn(_run_bulk_delete(host, job))
     return _job_view(job)
 
 
@@ -490,11 +490,6 @@ async def backup_delete(host: PveHost, node: str, volid: str) -> str:
     async with pve.PveClient(host, timeout=30.0) as client:
         return str(await client.delete(f"/nodes/{node}/storage/{check_storage(storage)}/content/"
                                        f"{quote(volid, safe='')}") or "")
-
-
-async def next_vmid(host: PveHost) -> int:
-    async with pve.PveClient(host, timeout=15.0) as client:
-        return int(await client.get("/cluster/nextid") or 0)
 
 
 async def restore(host: PveHost, node: str, guest_type: str, volid: str, vmid: Optional[int] = None,

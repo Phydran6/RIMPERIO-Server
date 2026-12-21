@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.19.10.00.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Docker lesen (und starten/stoppen) ueber den Socket Proxy
 # ==============================================================================
@@ -114,12 +114,6 @@ async def ps(all_containers: bool = True) -> List[dict]:
             "Ports": ports,
         })
     return rows
-
-
-async def inspect_container(name: str) -> dict:
-    if not _NAME.match(name or ""):
-        raise DockerError("Unzulässiger Containername.")
-    return (await _get(f"/containers/{name}/json")).json()
 
 
 async def image_inspect(image: str) -> dict:

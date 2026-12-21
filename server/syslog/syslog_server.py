@@ -2,7 +2,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.10.00
+# Version:     2026.12.21.23.55.00
 # Changelog:   docs/changelog/syslog.md
 # Beschreibung: RIMPERIO - Syslog Server mit erweitertem Parsing
 #               Unterstützt: RFC 5424, RFC 3164 (BSD), UniFi Netconsole,
@@ -905,9 +905,13 @@ async def main():
     db     = DatabaseManager()
     await db.connect()
     await LOG_RULES.refresh(db.pool)
-    asyncio.create_task(db.flush_loop())
+    # Referenz halten: ohne sie duerfte der Garbage Collector die Schleife
+    # einsammeln - dann kaeme keine Meldung mehr in der Datenbank an.
+    flush_task = asyncio.create_task(db.flush_loop())
+    # Ebenso: neues Datenbank-Konto vom Backend uebernehmen (OpenBao).
+    creds_task = None
     if DB_SOURCE == 'openbao' and not DATABASE_URL:
-        asyncio.create_task(db.creds_watch())
+        creds_task = asyncio.create_task(db.creds_watch())
 
     loop = asyncio.get_event_loop()
 
@@ -925,6 +929,9 @@ async def main():
     try:
         await tcp_server.serve_forever()
     finally:
+        flush_task.cancel()
+        if creds_task:
+            creds_task.cancel()
         transport.close()
         tcp_server.close()
         await db.close()

@@ -14,6 +14,18 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - `GET /api/settings/database`: mit kurzlebigen Konten `source: "openbao"`, ohne Passwort.
 
+## 0.52.1 — Wartung
+
+### Fixed
+- `app/background.py` (`spawn`): hält nebenher gestartete Aufgaben fest (`journal.fire`, `pvemanage`, `pvepatch`, `pveterm`, `linecheck`, `selfupdate`, `claude_code`, `backupcloud_setup`, `POST /api/rmm/vulns/scan`); ohne Referenz durfte der Garbage Collector sie mitten im Lauf einsammeln.
+- `sso.save_config`: die Prüfung auf `discovery_url` beim Anbieter `generic` stand hinter einem `raise` und lief nie.
+- `PUT /api/users/{id}`: der letzte aktive Administrator des Betreibers behält Rolle und Zugang (400); `role` nur `user` oder `admin`.
+- `scripts/rimperio-update.sh`: Suche nach dem PostgreSQL-Dienst ohne `compose | grep -q` (SIGPIPE mit `pipefail`).
+- Tests in `tests/test_maintenance.py`.
+
+### Removed
+- Ungenutzt: `backupcloud._file_chunks`, `dockerapi.inspect_container`, `hostexec.split_lines`, `pvemanage.next_vmid`, `stacks._env_path`, Schemas `TokenData`, `AgentTokenCreate`, `AgentTokenResponse`.
+
 ## 0.52.0 — Zugangsdaten in OpenBao
 
 ### Added
