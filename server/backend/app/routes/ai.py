@@ -47,6 +47,31 @@ class ConfigRequest(BaseModel):
     verify_tls: Optional[bool] = None
     prompts: Optional[Dict[str, str]] = None
     prompt_templates: Optional[Dict[str, str]] = None
+    name: Optional[str] = Field(default=None, max_length=60, description="Anzeigename der Haupt-KI")
+
+
+class ConnectionRequest(BaseModel):
+    """Eine weitere KI (neben der Haupt-KI) - z. B. Ollama als Ausweich fuer das Claude-Abo."""
+    name: Optional[str] = Field(default=None, max_length=60)
+    provider: Optional[str] = None
+    model: Optional[str] = None
+    webhook_url: Optional[str] = None
+    webhook_header: Optional[str] = None
+    api_key: Optional[str] = Field(default=None, description="Leer lassen = bestehenden Schlüssel behalten")
+    clear_api_key: bool = False
+    verify_tls: Optional[bool] = None
+
+
+class RouteEntry(BaseModel):
+    primary: str = Field(default="", description="KI, die zuerst fragt (leer = Haupt-KI)")
+    fallback: Optional[List[str]] = Field(default=None,
+                                          description="Ausweichen in dieser Reihenfolge; null = allgemeine Reihenfolge")
+
+
+class RoutingRequest(BaseModel):
+    """Welche KI je Bereich fragt, und auf welche ausgewichen wird."""
+    routing: Optional[Dict[str, RouteEntry]] = None
+    fallback: Optional[List[str]] = Field(default=None, description="Allgemeine Ausweich-Reihenfolge")
 
 
 class ClaudeLoginFinish(BaseModel):
@@ -63,6 +88,7 @@ class ModelsRequest(BaseModel):
     webhook_url: str = ""
     api_key: str = Field(default="", description="Leer = gespeicherten Schlüssel nehmen")
     verify_tls: bool = True
+    connection: str = Field(default="main", description="Wessen gespeicherten Schlüssel nehmen")
 
 
 class AskRequest(BaseModel):
@@ -76,6 +102,8 @@ class AskRequest(BaseModel):
     search: Optional[str] = None
     hours: int = Field(default=24, ge=1, le=720)
     limit: int = Field(default=ai.DEFAULT_LOGS, ge=1, le=ai.MAX_LOGS)
+    connection: Optional[str] = Field(default=None, max_length=32,
+                                      description="Ausdrücklich diese KI (id); leer = Zuordnung mit Ausweichen")
 
 
 async def _collect_logs(db: AsyncSession, data: AskRequest, limit: int) -> List[Log]:
@@ -105,10 +133,10 @@ async def _collect_logs(db: AsyncSession, data: AskRequest, limit: int) -> List[
     return list(rows)
 
 
-async def _require_usage_permission(db: AsyncSession, user) -> dict:
+async def _require_usage_permission(db: AsyncSession, user, area: str = "log_analysis") -> dict:
     """Darf dieser Benutzer die KI überhaupt fragen?"""
     config = await ai.load_config(db)
-    if config["provider"] == "off":
+    if not ai.available(config, area):
         raise HTTPException(
             status_code=409,
             detail=("Die KI-Auswertung ist nicht eingerichtet. "
@@ -134,6 +162,7 @@ async def get_config(db: AsyncSession = Depends(get_db), _=Depends(get_current_a
         "default_system_prompt": ai.DEFAULT_SYSTEM_PROMPT,
         "areas": [{"id": k, **v} for k, v in ai.AREAS.items()],
         "templates": ai.PROMPT_TEMPLATES,
+        "max_connections": ai.MAX_CONNECTIONS,
     }
 
 
@@ -150,9 +179,60 @@ async def put_config(data: ConfigRequest, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/test")
-async def test(db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
-    """Probelauf mit einer erfundenen Logzeile — es gehen keine echten Daten raus."""
-    return await ai.test_connection(await ai.load_config(db))
+async def test(connection: str = ai.MAIN_ID, db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
+    """Probelauf mit einer erfundenen Logzeile an eine KI (`connection`, Vorgabe Haupt-KI) —
+    es gehen keine echten Daten raus."""
+    return await ai.test_connection(await ai.load_config(db), connection)
+
+
+# =============================================================================
+# Mehrere KIs: weitere Verbindungen und Zuordnung je Bereich (nur Admins)
+# =============================================================================
+@router.post("/connections")
+async def connection_add(data: ConnectionRequest, db: AsyncSession = Depends(get_db),
+                         admin=Depends(get_current_admin)):
+    """Legt eine weitere KI an (z. B. Ollama als Ausweich, wenn das Claude-Limit erreicht ist)."""
+    try:
+        conn = await ai.save_connection(db, None, data.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    logger.warning("Weitere KI angelegt von %s: %s", admin.username, conn["name"])
+    return {"connection": conn, "config": ai.public_config(await ai.load_config(db))}
+
+
+@router.put("/connections/{conn_id}")
+async def connection_put(conn_id: str, data: ConnectionRequest, db: AsyncSession = Depends(get_db),
+                         admin=Depends(get_current_admin)):
+    """Ändert eine weitere KI. Leerer Schlüssel = behalten."""
+    try:
+        conn = await ai.save_connection(db, conn_id, data.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    logger.warning("Weitere KI geändert von %s: %s", admin.username, conn["name"])
+    return {"connection": conn, "config": ai.public_config(await ai.load_config(db))}
+
+
+@router.delete("/connections/{conn_id}")
+async def connection_delete(conn_id: str, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Entfernt eine weitere KI samt ihren Verweisen in der Zuordnung."""
+    try:
+        await ai.delete_connection(db, conn_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    logger.warning("Weitere KI entfernt von %s: %s", admin.username, conn_id)
+    return {"config": ai.public_config(await ai.load_config(db))}
+
+
+@router.put("/routing")
+async def routing_put(data: RoutingRequest, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Welche KI fragt je Bereich, und worauf wird ausgewichen (z. B. Claude-Limit → Ollama)?"""
+    routing = {k: v.model_dump() for k, v in data.routing.items()} if data.routing is not None else None
+    try:
+        config = await ai.save_routing(db, routing, data.fallback)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    logger.warning("KI-Zuordnung geändert von %s", admin.username)
+    return {"config": config}
 
 
 # =============================================================================
@@ -163,7 +243,8 @@ async def claude_info(db: AsyncSession = Depends(get_db), _=Depends(get_current_
     """Token-Ablauf und Nutzungslimit des Claude-Abos (auch fuer Nicht-Admins: Limit-Anzeige)."""
     config = await ai.load_config(db)
     await ai.sync_claude_state(db)
-    return {"active": config.get("provider") == "claude_code", **ai.claude_status(config)}
+    claude = ai.claude_connection(config)
+    return {"active": bool(claude), **ai.claude_status(claude or config)}
 
 
 @router.post("/claude-login/start")
@@ -189,16 +270,23 @@ async def claude_login_finish(data: ClaudeLoginFinish, db: AsyncSession = Depend
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     current = await ai.load_config(db)
     known = {m["id"] for m in claude_code.MODELS}
+    claude = ai.claude_connection(current)
     model = (data.model or "").strip() or (
-        current.get("model") if current.get("provider") == "claude_code" and current.get("model") in known
+        claude.get("model") if claude and claude.get("model") in known
         else ai.PROVIDERS["claude_code"]["default_model"])
     try:
-        config = await ai.save_config(db, {"provider": "claude_code", "api_key": token, "model": model})
+        if claude and claude["connection"] != ai.MAIN_ID:
+            # Das Abo ist als weitere KI eingerichtet: dort erneuern, die Haupt-KI bleibt.
+            await ai.save_connection(db, claude["connection"], {"api_key": token, "model": model})
+            config = ai.public_config(await ai.load_config(db))
+        else:
+            config = await ai.save_config(db, {"provider": "claude_code", "api_key": token, "model": model})
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     claude_code.restore_state({"auth_error": ""})
     logger.warning("Claude-Abo per Assistent angemeldet von %s", admin.username)
-    test = await ai.test_connection(await ai.load_config(db))
+    test = await ai.test_connection(await ai.load_config(db),
+                                    claude["connection"] if claude else ai.MAIN_ID)
     return {"config": ai.public_config(await ai.load_config(db)) if test.get("ok") else config,
             "providers": ai.catalog(), "test": test}
 
@@ -213,7 +301,7 @@ async def claude_login_cancel(data: Dict[str, str], _=Depends(get_current_admin)
 @router.post("/models")
 async def models_for(data: ModelsRequest, db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
     """Modellliste fuer die Angaben im Formular (auch ungespeichert) - fuer alle Anbieter."""
-    saved = await ai.load_config(db)
+    saved = next((c for c in ai.connections(await ai.load_config(db)) if c["id"] == data.connection), {})
     cfg = {"provider": data.provider, "webhook_url": data.webhook_url.strip(), "verify_tls": data.verify_tls,
            # Den gespeicherten Schluessel nur fuer denselben Anbieter nehmen.
            "api_key": data.api_key.strip() or (saved.get("api_key", "") if saved.get("provider") == data.provider else "")}
@@ -249,16 +337,22 @@ async def models(db: AsyncSession = Depends(get_db), _=Depends(get_current_admin
 async def status(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Kann *dieser* Benutzer die KI-Auswertung nutzen? (Für App und UI.)"""
     config = await ai.load_config(db)
-    available = config["provider"] != "off"
+    available = ai.available(config, "log_analysis")
     allowed = available and (user.role == "admin" or config.get("enabled_for_users"))
+    first = ai.primary(config, "log_analysis")
     return {
         "available": available,
         "allowed": allowed,
-        "provider": config["provider"] if available else "off",
-        "provider_label": ai.PROVIDERS.get(config["provider"], {}).get("label", ""),
+        "provider": first["provider"] if available else "off",
+        "provider_label": ai.PROVIDERS.get(first["provider"], {}).get("label", ""),
+        "connection_name": first.get("connection_name", "") if available else "",
         "max_logs": config.get("max_logs", ai.DEFAULT_LOGS),
-        # Claude-Abo: Nutzungslimit, damit App und Oberflaeche es vor dem Fragen zeigen.
-        "limit": claude_code.public_state() if config["provider"] == "claude_code" else None,
+        # Claude-Abo: Nutzungslimit, damit App und Oberflaeche es vor dem Fragen zeigen
+        # (mit Ausweich-KI: limited=false, claude_limited/fallback_to).
+        "limit": ai.limit_view(config, "log_analysis"),
+        # Mehrere KIs: Auswahl je Anfrage (`connection`) und die Reihenfolge des Bereichs.
+        "connections": ai.connection_list(config),
+        "areas": {a: ai.area_view(config, a) for a in ai.AREAS},
     }
 
 
@@ -271,7 +365,11 @@ async def preview(data: AskRequest, db: AsyncSession = Depends(get_db),
     logs = await _collect_logs(db, data, limit)
     if not logs:
         raise HTTPException(status_code=404, detail="Zu dieser Auswahl gibt es keine Logzeilen.")
-    return ai.preview_payload(logs, data.question, config)
+    try:
+        target = ai.chain(config, "log_analysis", data.connection or "")[0]
+    except (ValueError, IndexError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc) or "Keine KI eingerichtet.") from exc
+    return ai.preview_payload(logs, data.question, target)
 
 
 @router.post("/analyze")
@@ -286,7 +384,7 @@ async def analyze(data: AskRequest, db: AsyncSession = Depends(get_db),
         raise HTTPException(status_code=404, detail="Zu dieser Auswahl gibt es keine Logzeilen.")
 
     try:
-        result = await ai.ask(config, logs, data.question)
+        result = await ai.ask(config, logs, data.question, connection=data.connection or "")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except claude_code.LimitReached as exc:

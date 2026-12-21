@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.50.0 (2026-12-21) – Mehrere KIs zugleich, KI je Bereich, Ausweichen bei Claude-Limit
+
+- **Mehrere KIs gleichzeitig:** neben der Haupt-KI bis zu zehn *weitere KIs* (jeder Weg: Claude-Abo, Anthropic,
+  OpenAI, Gemini, OpenRouter, Ollama, Open WebUI, OpenAI-kompatibel, n8n) – je mit eigenem Modell und Schlüssel
+  ([Mehrere KIs zugleich](../integrations/README.md#mehrere-kis-zugleich-und-ausweichen)).
+- **KI je Bereich:** für Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen und den
+  Analyse-Chat jeweils wählen, welche KI fragt und worauf ausgewichen wird.
+- **Ausweichen:** ist das Claude-Limit erreicht (oder eine KI nicht erreichbar), antwortet automatisch die nächste,
+  z. B. Ollama – mit Hinweis, wer geantwortet hat. Chat und App fragen dann weiter statt zu warten.
+- **Auswahl je Anfrage:** im KI-Chat und bei *Fragen* „automatisch“ oder genau eine bestimmte KI.
+
+## v0.49.1 (2026-12-21) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#120)
+
 ## v0.49.0 (2026-12-20) – Claude-Abo per Assistent, Token-Ablauf, Nutzungslimit, KI-Chat im Browser
 
 - **Claude-Abo ohne Kommandozeile:** „Mit Claude-Konto anmelden“ in den KI-Einstellungen (Browser und App):

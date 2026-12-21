@@ -1134,13 +1134,14 @@ async def assess_batch(db: AsyncSession, agent: Agent, items: List[PatchItem], s
             todo.append(it)
     if not todo:
         return
-    if ai_cfg.get("provider", "off") == "off":
+    if not ai.available(ai_cfg, "patch_assess"):
         for it in todo:
             it.ai = {"error": "KI nicht eingerichtet"}
             apply_assessment(it, settings, failed)
         return
     provider = adv_cfg["websearch"].get("provider", "off")
-    use_native = bool(settings["ai"].get("web_search")) and provider == "ai" and ai.supports_native_web_search(ai_cfg)
+    use_native = bool(settings["ai"].get("web_search")) and provider == "ai" \
+        and ai.supports_native_web_search(ai.primary(ai_cfg, "patch_assess"))
     blocks = []
     for n, it in enumerate(todo, start=1):
         extra: List[dict] = []
@@ -1160,7 +1161,8 @@ async def assess_batch(db: AsyncSession, agent: Agent, items: List[PatchItem], s
         prompt += ("\n\nSuche bei Bedarf im Web nach bekannten Problemen zu diesen Updates "
                    "(höchstens ein paar Suchen) und nenne die Quellen.")
     try:
-        result = await ai.ask_text(ai_cfg, ai.prompt_for(ai_cfg, "patch_assess", ASSESS_SYSTEM), prompt, web_search=use_native)
+        result = await ai.ask_text(ai_cfg, ai.prompt_for(ai_cfg, "patch_assess", ASSESS_SYSTEM), prompt,
+                                   web_search=use_native, area="patch_assess")
         parsed = ai.parse_json_answer(result.get("answer", "")) or {}
         by_ref = {str(x.get("ref")): x for x in (parsed.get("items") or []) if isinstance(x, dict)}
         for n, it in enumerate(todo, start=1):

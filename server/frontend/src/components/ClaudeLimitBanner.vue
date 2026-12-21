@@ -1,16 +1,20 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.20.12.00.00
+     Version:     2026.12.21.10.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Claude-Abo: Nutzungslimit wie in der Claude-App
                    (erreicht -> Hinweis mit Zeitpunkt; fast erreicht -> Warnung;
-                   sonst optional die Auslastung als Balken).
+                   sonst optional die Auslastung als Balken; springt eine andere KI ein,
+                   nur ein Hinweis, wer bis dahin antwortet).
      ============================================================================== -->
 
 <template>
-  <div v-if="usage && (usage.limited || usage.warning || showBar)" class="claude-limit">
-    <p v-if="usage.limited" class="alert alert-warning">
+  <div v-if="usage && (usage.limited || usage.claude_limited || usage.warning || showBar)" class="claude-limit">
+    <p v-if="usage.claude_limited && !usage.limited" class="alert alert-info">
+      <strong>Claude-Limit erreicht.</strong> {{ usage.message }}
+    </p>
+    <p v-else-if="usage.limited" class="alert alert-warning">
       <strong>Limit erreicht.</strong>
       {{ usage.message || 'Dein Claude-Nutzungslimit ist erreicht.' }}
     </p>

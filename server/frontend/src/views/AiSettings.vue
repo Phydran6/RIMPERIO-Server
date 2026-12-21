@@ -1,10 +1,11 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.20.12.00.00
+     Version:     2026.12.21.10.00.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Automatisierung -> KI-Auswertung: Weg waehlen, testen, fragen;
-                   Claude-Abo per Anmelde-Assistent (ClaudeAboCard) mit Token-Ablauf und Limit.
+     Beschreibung: RIMPERIO - Automatisierung -> KI-Auswertung: Haupt-KI waehlen, testen, fragen;
+                   Claude-Abo per Anmelde-Assistent (ClaudeAboCard) mit Token-Ablauf und Limit;
+                   weitere KIs (AiConnectionEditor), je Bereich KI + Ausweichen + Anweisung.
      ============================================================================== -->
 
 <template>
@@ -22,9 +23,17 @@
     <!-- ========================================================== Weg waehlen -->
     <section class="card">
       <div class="card-header">
-        <h2 class="card-title">{{ t('ai.provider') }}</h2>
+        <h2 class="card-title">Haupt-KI</h2>
       </div>
       <div class="card-body space-y-4">
+        <p class="hint">Die KI, die alle Bereiche fragt, solange unten nichts anderes zugeordnet ist. Weitere KIs
+          (z. B. Ollama als Ausweich, wenn das Claude-Limit erreicht ist) richtest du weiter unten ein.</p>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="label">Name <span class="hint">(optional)</span></label>
+            <input v-model="config.name" type="text" class="input" maxlength="60" :placeholder="(current?.label || '').split(' —')[0]">
+          </div>
+        </div>
         <div class="provider-grid">
           <label
             v-for="option in providers"
@@ -133,25 +142,6 @@
           </div>
         </div>
 
-        <div v-if="config.provider !== 'off'" class="space-y-3">
-          <h3 class="label">Anweisungen (Prompts) je Bereich</h3>
-          <p class="hint">Je Bereich eine Vorlage wählen und nach Bedarf anpassen. Leer = RIMPERIO-Vorgabe.
-            Bei Bereichen mit fester Antwortform (Updates, DB-Updates, Logzeile erklären) wird dein Text als
-            zusätzlicher Hinweis angehängt – das Antwortformat bleibt, damit RIMPERIO die Antwort lesen kann.</p>
-          <div v-for="area in areas" :key="area.id" class="area-box">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong>{{ area.label }}</strong><span class="hint">{{ area.hint }}</span>
-              <span class="grow" />
-              <select class="select area-select" :value="(config.prompt_templates || {})[area.id] || ''" @change="pickTemplate(area.id, $event.target.value)">
-                <option value="">Vorlage …</option>
-                <option v-for="tpl in templates[area.id] || []" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
-              </select>
-            </div>
-            <textarea v-model="prompts[area.id]" class="textarea" rows="3"
-                      :placeholder="area.id === 'log_analysis' ? defaultPrompt : 'Vorgabe von RIMPERIO – hier optional eigene Hinweise ergänzen'"></textarea>
-          </div>
-        </div>
-
         <div v-if="config.provider !== 'off'" class="space-y-2">
           <label class="toggle">
             <input v-model="config.include_raw" type="checkbox">
@@ -183,8 +173,82 @@
       </div>
     </section>
 
+    <!-- ======================================================== Weitere KIs -->
+    <section class="card">
+      <div class="card-header">
+        <h2 class="card-title">Weitere KIs</h2>
+      </div>
+      <div class="card-body space-y-3">
+        <p class="hint">Mehrere KIs gleichzeitig: z. B. das Claude-Abo als Haupt-KI und Ollama im eigenen Netz als
+          Ausweich. Ist das Claude-Limit erreicht oder eine KI nicht erreichbar, fragt RIMPERIO die nächste.
+          Welche KI wofür, legst du unten je Bereich fest.</p>
+        <AiConnectionEditor v-for="conn in extraConnections" :key="conn.id || conn._new" :connection="conn"
+                            :providers="providers" @saved="connectionSaved" @removed="connectionRemoved(conn, $event)" />
+        <button type="button" class="btn btn-secondary btn-sm"
+                :disabled="extraConnections.length >= maxConnections || extraConnections.some(c => !c.id)"
+                @click="addConnection">+ KI hinzufügen</button>
+      </div>
+    </section>
+
+    <!-- ================================================= KI und Anweisung je Bereich -->
+    <section v-if="available.length" class="card">
+      <div class="card-header">
+        <h2 class="card-title">KI je Bereich</h2>
+      </div>
+      <div class="card-body space-y-3">
+        <div class="area-box">
+          <strong>Ausweichen (allgemein)</strong>
+          <p class="hint">Scheitert die erste KI eines Bereichs (Claude-Limit erreicht, Gegenstelle aus, Fehler),
+            fragt RIMPERIO diese KIs der Reihe nach. Gilt für alle Bereiche mit „Ausweichen: wie allgemein“.</p>
+          <div class="flex flex-wrap gap-3">
+            <label v-for="c in available" :key="c.id" class="toggle">
+              <input type="checkbox" :checked="fallback.includes(c.id)" @change="toggleFallback(c.id, $event.target.checked)">
+              <span>{{ c.name }}<span v-if="fallback.includes(c.id)" class="hint"> ({{ fallback.indexOf(c.id) + 1 }}.)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <p class="hint">Je Bereich: welche KI fragt, worauf ausgewichen wird, und eine Vorlage für die Anweisung
+          (Prompt), nach Bedarf anpassbar. Leer = RIMPERIO-Vorgabe. Bei Bereichen mit fester Antwortform (Updates,
+          DB-Updates, Logzeile erklären) wird dein Text als zusätzlicher Hinweis angehängt – das Antwortformat
+          bleibt, damit RIMPERIO die Antwort lesen kann.</p>
+        <div v-for="area in areas" :key="area.id" class="area-box">
+          <div class="flex flex-wrap items-center gap-2">
+            <strong>{{ area.label }}</strong><span class="hint">{{ area.hint }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="hint">KI</label>
+            <select class="select area-select" :value="route(area.id).primary" @change="setPrimary(area.id, $event.target.value)">
+              <option value="">Haupt-KI ({{ config.main_name || '–' }})</option>
+              <option v-for="c in available.filter(c => c.id !== 'main')" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+            <label class="hint">Ausweichen</label>
+            <select class="select area-select" :value="fallbackChoice(area.id)" @change="setFallback(area.id, $event.target.value)">
+              <option value="default">wie allgemein ({{ fallbackNames || 'keine' }})</option>
+              <option value="none">nicht ausweichen</option>
+              <option v-for="c in available" :key="c.id" :value="c.id">auf {{ c.name }}</option>
+            </select>
+            <span class="grow" />
+            <select class="select area-select" :value="(config.prompt_templates || {})[area.id] || ''" @change="pickTemplate(area.id, $event.target.value)">
+              <option value="">Vorlage …</option>
+              <option v-for="tpl in templates[area.id] || []" :key="tpl.id" :value="tpl.id">{{ tpl.label }}</option>
+            </select>
+          </div>
+          <p class="hint">Fragt: {{ chainText(area.id) }}</p>
+          <textarea v-model="prompts[area.id]" class="textarea" rows="3"
+                    :placeholder="area.id === 'log_analysis' ? defaultPrompt : 'Vorgabe von RIMPERIO – hier optional eigene Hinweise ergänzen'"></textarea>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button class="btn btn-primary" :disabled="savingAreas" @click="saveAreas">
+            {{ savingAreas ? t('common.saving') : t('common.save') }}
+          </button>
+        </div>
+        <p v-if="areasMessage" class="alert" :class="areasError ? 'alert-danger' : 'alert-success'">{{ areasMessage }}</p>
+      </div>
+    </section>
+
     <!-- ============================================================== Fragen -->
-    <section v-if="config.provider !== 'off'" class="card">
+    <section v-if="available.length" class="card">
       <div class="card-header">
         <h2 class="card-title">{{ t('ai.ask') }}</h2>
       </div>
@@ -195,7 +259,14 @@
                  placeholder="Was ist heute Nacht auf srv01 schiefgelaufen?">
         </div>
 
-        <div class="grid gap-3 sm:grid-cols-3">
+        <div class="grid gap-3 sm:grid-cols-4">
+          <div>
+            <label class="label">KI</label>
+            <select v-model="ask.connection" class="select">
+              <option value="">Automatisch ({{ chainText('log_analysis') }})</option>
+              <option v-for="c in available" :key="c.id" :value="c.id">nur {{ c.name }}</option>
+            </select>
+          </div>
           <div>
             <label class="label">Host</label>
             <input v-model="ask.hostname" type="text" class="input">
@@ -232,9 +303,10 @@
 
         <div v-if="answer" class="answer-box">
           <p class="hint">
-            {{ answer.provider }} · {{ answer.model }} · {{ answer.logs_sent }} Zeilen ·
+            {{ answer.connection_name || answer.provider }} · {{ answer.model }} · {{ answer.logs_sent }} Zeilen ·
             {{ answer.duration_seconds }}s
           </p>
+          <p v-if="answer.fallback_note" class="hint">↪ {{ answer.fallback_note }}</p>
           <p class="answer-text">{{ answer.answer }}</p>
         </div>
       </div>
@@ -247,6 +319,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import ClaudeAboCard from '../components/ClaudeAboCard.vue'
+import AiConnectionEditor from '../components/AiConnectionEditor.vue'
 
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -265,9 +338,95 @@ const prompts = ref({})
 const manualModel = ref(false)
 const claudeKey = ref(0)
 
+// ------------------------------------------------------------ mehrere KIs
+const extraConnections = ref([])
+const maxConnections = ref(10)
+const routing = ref({})
+const fallback = ref([])
+const savingAreas = ref(false)
+const areasMessage = ref('')
+const areasError = ref(false)
+let newCounter = 0
+
+const available = computed(() => config.value.available || [])
+const nameOf = (id) => (available.value.find(c => c.id === id) || {}).name || ''
+const fallbackNames = computed(() => fallback.value.map(nameOf).filter(Boolean).join(' → '))
+
+function applyConfig(cfg) {
+  config.value = { ...config.value, ...cfg }
+  const pending = extraConnections.value.filter(c => !c.id)
+  extraConnections.value = [...(cfg.connections || []), ...pending]
+  routing.value = JSON.parse(JSON.stringify(cfg.routing || {}))
+  fallback.value = [...(cfg.fallback || [])]
+}
+
+function addConnection() {
+  extraConnections.value.push({ _new: ++newCounter, id: '', name: '', provider: 'ollama', model: '',
+    webhook_url: '', webhook_header: '', verify_tls: true })
+}
+function connectionSaved(data) {
+  extraConnections.value = extraConnections.value.filter(c => c.id)
+  applyConfig(data.config)
+}
+function connectionRemoved(conn, data) {
+  extraConnections.value = extraConnections.value.filter(c => c !== conn)
+  if (data?.config) applyConfig(data.config)
+}
+
+function route(area) {
+  return routing.value[area] || { primary: '', fallback: null }
+}
+function setPrimary(area, id) {
+  routing.value = { ...routing.value, [area]: { ...route(area), primary: id } }
+}
+function fallbackChoice(area) {
+  const fb = route(area).fallback
+  if (fb == null) return 'default'
+  return fb.length ? fb[0] : 'none'
+}
+function setFallback(area, choice) {
+  const fb = choice === 'default' ? null : choice === 'none' ? [] : [choice]
+  routing.value = { ...routing.value, [area]: { ...route(area), fallback: fb } }
+}
+function toggleFallback(id, on) {
+  fallback.value = on ? [...fallback.value.filter(x => x !== id), id] : fallback.value.filter(x => x !== id)
+}
+// Wie der Server: erste KI des Bereichs (ausgeschaltete fallen weg), dann Ausweichen.
+function chainText(area) {
+  const r = route(area)
+  const ids = [r.primary || 'main', ...(r.fallback == null ? fallback.value : r.fallback)]
+  const names = []
+  for (const id of ids) {
+    const n = nameOf(id)
+    if (n && !names.includes(n)) names.push(n)
+  }
+  if (!names.length && available.value.length) names.push(available.value[0].name)
+  return names.join(' → ') || 'keine KI'
+}
+
+async function saveAreas() {
+  savingAreas.value = true
+  areasMessage.value = ''
+  areasError.value = false
+  try {
+    await auth.api('/api/ai/config', { method: 'PUT', body: {
+      prompts: { ...prompts.value }, prompt_templates: config.value.prompt_templates || {},
+      system_prompt: prompts.value.log_analysis || '' } })
+    const data = await auth.api('/api/ai/routing', { method: 'PUT', body: {
+      routing: routing.value, fallback: fallback.value } })
+    applyConfig(data.config)
+    areasMessage.value = t('common.success')
+  } catch (err) {
+    areasError.value = true
+    areasMessage.value = err.message
+  } finally {
+    savingAreas.value = false
+  }
+}
+
 // Assistent fertig: Server hat Weg, Token und Modell schon gespeichert.
 function claudeSaved(data) {
-  if (data?.config) config.value = { ...config.value, ...data.config }
+  if (data?.config) applyConfig(data.config)
   if (data?.test) testResult.value = data.test
   apiKey.value = ''
 }
@@ -288,7 +447,7 @@ const message = ref('')
 const testResult = ref(null)
 
 const question = ref('')
-const ask = ref({ hostname: '', min_severity: '', hours: 24 })
+const ask = ref({ hostname: '', min_severity: '', hours: 24, connection: '' })
 const previewData = ref(null)
 const answer = ref(null)
 
@@ -298,6 +457,8 @@ async function load() {
   try {
     const data = await auth.api('/api/ai/config')
     config.value = data.config
+    applyConfig(data.config)
+    maxConnections.value = data.max_connections || 10
     providers.value = data.providers
     limits.value = data.limits
     defaultPrompt.value = data.default_system_prompt
@@ -321,12 +482,12 @@ async function save() {
     // Leeres Feld heißt "Schlüssel behalten" - deshalb nur mitschicken, wenn
     // wirklich etwas eingetippt wurde.
     if (apiKey.value) body.api_key = apiKey.value
-    delete body.api_key_set
-    delete body.provider_label
+    for (const key of ['api_key_set', 'provider_label', 'connections', 'available', 'routing', 'fallback', 'main_name', 'claude']) delete body[key]
     body.prompts = { ...prompts.value }
     body.system_prompt = prompts.value.log_analysis || ''
     const data = await auth.api('/api/ai/config', { method: 'PUT', body })
     config.value = data.config
+    applyConfig(data.config)
     apiKey.value = ''
     claudeKey.value++
     message.value = t('common.success')
@@ -381,6 +542,7 @@ function askBody() {
     hostname: ask.value.hostname || null,
     min_severity: ask.value.min_severity || null,
     hours: ask.value.hours,
+    connection: ask.value.connection || null,
   }
 }
 

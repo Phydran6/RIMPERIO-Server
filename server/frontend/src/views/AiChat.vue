@@ -1,11 +1,12 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.20.12.00.00
+     Version:     2026.12.21.10.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - KI-Chat im Browser: der Analyse-Chat aus App und Telegram
                    (Lagebericht + Frage an die eingestellte KI, Belege), mit Nutzungs-
-                   limit des Claude-Abos wie in der Claude-App.
+                   limit des Claude-Abos wie in der Claude-App; Auswahl der KI je Frage
+                   (automatisch mit Ausweichen, z. B. Claude-Limit -> Ollama, oder eine bestimmte).
      ============================================================================== -->
 
 <template>
@@ -16,10 +17,15 @@
         <p class="page-subtitle">
           Frag RIMPERIO, was los ist. Die KI bekommt einen Lagebericht (Logs, Alarme, Checks, Updates)
           und antwortet mit Belegen.
-          <span v-if="status?.provider_label" class="hint">Über: {{ status.provider_label }}</span>
+          <span v-if="chainNames" class="hint">Über: {{ chainNames }}</span>
+          <span v-else-if="status?.provider_label" class="hint">Über: {{ status.provider_label }}</span>
         </p>
       </div>
       <div class="flex gap-2">
+        <select v-if="(status?.connections || []).length > 1" v-model="connection" class="select" title="Welche KI">
+          <option value="">KI: automatisch</option>
+          <option v-for="c in status.connections" :key="c.id" :value="c.id">nur {{ c.name }}</option>
+        </select>
         <select v-model.number="hours" class="select" title="Zeitraum">
           <option :value="0">Zeitraum aus der Frage</option>
           <option :value="1">letzte Stunde</option>
@@ -51,7 +57,9 @@
           <div class="bubble-text">{{ turn.content }}</div>
           <div v-if="turn.meta" class="bubble-meta">
             {{ turn.meta.summary }}<span v-if="turn.meta.duration_seconds"> · {{ turn.meta.duration_seconds }} s</span>
+            <span v-if="turn.meta.connection_name"> · {{ turn.meta.connection_name }}</span>
             <span v-if="turn.meta.model"> · {{ turn.meta.model }}</span>
+            <div v-if="turn.meta.fallback_note">↪ {{ turn.meta.fallback_note }}</div>
           </div>
           <details v-if="turn.meta?.evidence?.length" class="evidence">
             <summary>Belege ({{ turn.meta.evidence.length }})</summary>
@@ -95,6 +103,8 @@ const limit = ref(null)
 const turns = ref([])
 const question = ref('')
 const hours = ref(0)
+const connection = ref('')
+const chainNames = computed(() => (status.value?.chain || []).map(c => c.name).join(' → '))
 const waiting = ref(false)
 const error = ref('')
 const jobSummary = ref('')
@@ -103,8 +113,11 @@ const scroller = ref(null)
 let timer = null
 let alive = true
 
-// Limit erreicht: wie in der Claude-App erst nach dem Zuruecksetzen wieder fragen.
-const limited = computed(() => !!limit.value?.limited
+// Limit erreicht: wie in der Claude-App erst nach dem Zuruecksetzen wieder fragen -
+// es sei denn, eine andere KI springt ein (Server: limited=false) oder ist gewaehlt.
+const pickedClaude = computed(() => !connection.value
+  || (status.value?.connections || []).find(c => c.id === connection.value)?.provider === 'claude_code')
+const limited = computed(() => pickedClaude.value && !!(limit.value?.limited || (connection.value && limit.value?.claude_limited))
   && (!limit.value.resets_at || new Date(limit.value.resets_at) > new Date()))
 const canAsk = computed(() => !!status.value?.allowed && !limited.value)
 
@@ -139,6 +152,7 @@ async function send(text) {
   try {
     const body = { question: q, history }
     if (hours.value) body.hours = hours.value
+    if (connection.value) body.connection = connection.value
     let job = await auth.api('/api/app/chat/jobs', { method: 'POST', body })
     jobSummary.value = job.summary || ''
     while (alive && job.status === 'running') {
