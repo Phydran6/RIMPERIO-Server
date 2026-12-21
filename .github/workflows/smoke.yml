@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.16.00.00
+# Version:      2026.12.21.18.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -197,7 +197,8 @@ jobs:
               if wait and not until(wait, start):
                   print("FEHLT", repr(wait))
           # Ohne Farben, Titel und CR - die Prüfungen vergleichen ganze Zeilen.
-          print(re.sub(r"\x1b\][^\x07]*\x07|\x1b\[[0-9;?]*[A-Za-z]|\r", "", buf))
+          # OSC endet mit BEL oder ESC \ (Ubuntu 26.04: OSC 3008 je Befehl).
+          print(re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|\r", "", buf))
           ws.close()
           PY
           term() {
@@ -206,12 +207,14 @@ jobs:
           }
           show() { echo "::group::Terminal-Ausgabe ($1)"; echo "$out" | tail -n 40; echo "::endgroup::"; }
           # Marken mit "" dazwischen: die getippte Zeile (Echo) enthält sie so nicht.
-          out="$(term '[["id -un; echo ENDE\"\"-A\r","ENDE-A\r\n"],["sudo -n true 2>/dev/null || echo OHNE\"\"-PASSWORT\r","OHNE-PASSWORT\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-B\r","password for rimterm"],["Smoke-Terminal-1\r","ENDE-B\r\n"]]')"
+          # "assword"/"try again": passt auf sudo ("password for ...", "Sorry, try
+          # again") und sudo-rs ("Password:", "Authentication failed, try again").
+          out="$(term '[["id -un; echo ENDE\"\"-A\r","ENDE-A\r\n"],["sudo -n true 2>/dev/null || echo OHNE\"\"-PASSWORT\r","OHNE-PASSWORT\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-B\r","assword"],["Smoke-Terminal-1\r","ENDE-B\r\n"]]')"
           show 1
           check "Sitzung als rimterm"                 'echo "$out" | grep -q "^READY ready rimterm"'
           check "Shell läuft als rimterm"             'echo "$out" | grep -qx "rimterm"'
           check "sudo ohne Passwort geht nicht"       'echo "$out" | grep -q "^OHNE-PASSWORT"'
-          check "sudo mit Passwort wird root"         'echo "$out" | grep -A2 "password for rimterm" | grep -qx "0"'
+          check "sudo mit Passwort wird root"         'echo "$out" | grep -A2 "assword" | grep -qx "0"'
           check "Sitzung im Systemtagebuch"           'docker compose exec -T postgres psql -U rimperio -d rimperio -tAc "select count(*) from system_events where event = '"'"'shell.opened'"'"' and target = '"'"'rimterm'"'"'" | grep -qv "^0$"'
 
           # Zweiter Faktor für sudo.
@@ -221,11 +224,11 @@ jobs:
           check "TOTP: bestätigt"                     'api -X POST http://localhost/api/shell/totp/confirm -d "{\"code\":\"$(oathtool --totp -b "$sec")\"}" | jq -e ".totp.enabled"'
           sleep 31   # pam_oath nimmt jeden Code nur einmal
           code="$(oathtool --totp -b "$sec")"
-          out="$(term '[["sudo -k; sudo id -u; echo ENDE\"\"-C\r","password for rimterm"],["Smoke-Terminal-1\r","One-time password"],["'"$code"'\r","ENDE-C\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-D\r","password for rimterm"],["Smoke-Terminal-1\r","One-time password"],["000000\r","Sorry"]]')"
+          out="$(term '[["sudo -k; sudo id -u; echo ENDE\"\"-C\r","assword"],["Smoke-Terminal-1\r","One-time password"],["'"$code"'\r","ENDE-C\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-D\r","assword"],["Smoke-Terminal-1\r","One-time password"],["000000\r","try again"]]')"
           show 2
           check "sudo fragt nach dem Code"            'echo "$out" | grep -q "One-time password"'
           check "sudo mit Passwort und Code wird root" 'echo "$out" | sed -n "/^ENDE-C/q;p" | grep -qx "0"'
-          check "sudo mit falschem Code nicht"        'echo "$out" | sed -n "/^ENDE-C/,\$p" | grep -q "Sorry, try again"'
+          check "sudo mit falschem Code nicht"        'echo "$out" | sed -n "/^ENDE-C/,\$p" | grep -q "try again"'
           # Andere Konten fragt sudo weiter nur nach dem Passwort.
           sudo useradd -m -s /bin/bash -G sudo rimother && echo 'rimother:Smoke-Other-1' | sudo chpasswd
           check "Andere Konten ohne Code"             '[ "$(sudo -u rimother bash -c "printf \"Smoke-Other-1\n\" | sudo -S -k id -u 2>/dev/null")" = 0 ]'
