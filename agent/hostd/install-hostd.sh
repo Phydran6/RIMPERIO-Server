@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.20.16.00.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -19,9 +19,14 @@
 #     polkit       Neustart des Servers für rimperio-ops
 #     Dienst       rimperio-hostd.service (systemd, gehärtet)
 #     Socket       /run/rimperio-hostd/hostd.sock
+#     Terminal     SSH-Zertifizierungsstelle /etc/rimperio-hostd/ssh_user_ca (root 0600),
+#                  sshd_config.d/10-rimperio.conf (TrustedUserCAKeys,
+#                  AuthorizedPrincipalsFile), Konto TERMINAL_USER in hostd.conf
+#                  (bleibt erhalten; sonst: rimperio aus dem ISO, das Konto hinter
+#                  sudo, oder das einzige persönliche Konto der Gruppe sudo/wheel)
 #
 #   Aufruf:
-#     install-hostd.sh --binary <pfad> --install-dir /opt/rimperio
+#     install-hostd.sh --binary <pfad> --install-dir /opt/rimperio [--terminal-user <konto>]
 #     install-hostd.sh --uninstall
 #
 #   Gerufen von install.sh, vom Wartungsskript (nach jedem Update) und beim
@@ -52,6 +57,7 @@ BACKEND_GID=10020           # Konto des Backends im Container (server/backend/en
 BINARY=""
 INSTALL_DIR="/opt/rimperio"
 ACTION="install"
+TERMINAL_USER="${RIMPERIO_TERMINAL_USER:-}"
 
 say()  { echo "[rimperio-hostd] $*"; }
 die()  { echo "[rimperio-hostd] FEHLER: $*" >&2; exit 1; }
@@ -61,6 +67,7 @@ while [ $# -gt 0 ]; do
         --binary)      BINARY="${2:-}"; shift ;;
         --install-dir) INSTALL_DIR="${2:-}"; shift ;;
         --uninstall)   ACTION="uninstall" ;;
+        --terminal-user) TERMINAL_USER="${2:-}"; shift ;;
         *)             die "Unbekannter Parameter: $1" ;;
     esac
     shift
@@ -72,6 +79,11 @@ INSTALL_DIR="${INSTALL_DIR%/}"
 uninstall() {
     systemctl disable --now rimperio-hostd.service >/dev/null 2>&1 || true
     rm -f "$UNIT" "$SUDOERS" "$POLKIT_RULE" "$POLKIT_PKLA" "$BIN" "$BIN.sha256"
+    # Terminal: sshd vertraut der Zertifizierungsstelle nicht mehr. Die
+    # Härtung (09-rimperio-hardening.conf) und sudo mit zweitem Faktor bleiben
+    # - sie sind Einstellungen des Servers, kein Teil des Helfers.
+    rm -rf /etc/ssh/sshd_config.d/10-rimperio.conf /etc/ssh/rimperio_user_ca.pub /etc/ssh/rimperio_principals
+    systemctl reload ssh.service >/dev/null 2>&1 || systemctl reload sshd.service >/dev/null 2>&1 || true
     systemctl daemon-reload >/dev/null 2>&1 || true
     rm -rf "$CONF_DIR" "$STATE_DIR" /run/rimperio-hostd
     if getent passwd "$SVC_USER" >/dev/null 2>&1; then
@@ -149,6 +161,37 @@ install -d -m 0700 -o root -g root "$STATE_DIR"
 install -d -m 0700 -o root -g root "$STATE_DIR/docker"
 install -d -m 0750 -o root -g "$SVC_USER" "$CONF_DIR"
 
+# --- Terminal-Konto -----------------------------------------------------------
+# Wer im Terminal im Browser angemeldet wird (SSH, root nur über sudo mit
+# Passwort). Ein vorhandener Wert bleibt; ändern: rimperio-hostd terminal-user.
+human() {  # persönliches Konto (UID >= 1000) mit Anmelde-Shell?
+    entry="$(getent passwd "$1" 2>/dev/null)" || return 1
+    uid="$(echo "$entry" | cut -d: -f3)"; shell="$(echo "$entry" | cut -d: -f7)"
+    [ "$uid" -ge 1000 ] && [ "$uid" != 65534 ] || return 1
+    case "$shell" in *nologin|*/false|"") return 1 ;; esac
+}
+if [ -z "$TERMINAL_USER" ] && [ -f "$CONF" ]; then
+    TERMINAL_USER="$(sed -n 's/^TERMINAL_USER=//p' "$CONF" | tail -n1)"
+fi
+if [ -z "$TERMINAL_USER" ]; then
+    if human rimperio && [ -d /etc/rimperio-appliance ]; then
+        TERMINAL_USER="rimperio"                       # ISO
+    elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && human "$SUDO_USER"; then
+        TERMINAL_USER="$SUDO_USER"
+    else
+        found=""
+        for g in sudo wheel; do
+            for u in $(getent group "$g" 2>/dev/null | cut -d: -f4 | tr ',' ' '); do
+                human "$u" && found="$found $u"
+            done
+        done
+        # shellcheck disable=SC2086  # bewusst an Leerzeichen trennen
+        set -- $found
+        [ $# -eq 1 ] && TERMINAL_USER="$1"
+    fi
+fi
+case "$TERMINAL_USER" in root|*[!a-z0-9_.-]*) TERMINAL_USER="" ;; esac
+
 # --- Einstellungen ------------------------------------------------------------
 slug="$(env_value RIMPERIO_REPO_SLUG)"; slug="${slug:-Phydran6/RIMPERIO-Server}"
 branch="$(env_value RIMPERIO_BRANCH)"; branch="${branch:-main}"
@@ -169,6 +212,8 @@ BINARY=$BIN
 # und root (docker compose exec, Notfall-Overlay). Dazu immer das Token. Mit
 # userns-remap gilt 10020 auch als Versatz+10020 (hostd liest daemon.json).
 ALLOWED_UIDS=0,10020
+# Konto für das Terminal im Browser (SSH, sudo mit Passwort). Leer = kein Terminal.
+TERMINAL_USER=$TERMINAL_USER
 EOF
 install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
 rm -f "$tmp"
@@ -286,7 +331,9 @@ UMask=0022
 # Datenbank-Umzug, Paketpflege) startet der root-Teil über systemd-run als
 # eigene Unit außerhalb dieser Sandbox.
 ProtectSystem=strict
-ReadWritePaths=$INSTALL_DIR $STATE_DIR -$backups -/run/sudo -/var/lib/sudo -/var/log
+# Terminal: Härtung (sshd_config.d), zweiter Faktor für sudo (pam.d,
+# users.oath im Einstellungsordner) - schreiben kann dort nur der root-Teil.
+ReadWritePaths=$INSTALL_DIR $STATE_DIR $CONF_DIR -$backups -/run/sudo -/var/lib/sudo -/var/log -/etc/ssh/sshd_config.d -/etc/pam.d
 ProtectHome=$protect_home
 PrivateTmp=yes
 PrivateDevices=yes
@@ -338,3 +385,11 @@ if command -v sudo >/dev/null 2>&1; then
     fi
 fi
 say "Host-Helfer $("$BIN" version | cut -d' ' -f2) läuft (Installation $INSTALL_DIR)."
+
+# --- Terminal im Browser (SSH) -----------------------------------------------
+# Zertifizierungsstelle, sshd-Einstellung, Principals. Fehler hier halten die
+# Installation nicht auf - ohne Terminal läuft alles andere weiter.
+if [ -z "$TERMINAL_USER" ]; then
+    say "Terminal im Browser: kein Konto gefunden. Später: sudo $BIN terminal-user <konto>"
+fi
+"$BIN" ssh-setup || say "WARNUNG: SSH für das Terminal nicht eingerichtet (siehe oben)."

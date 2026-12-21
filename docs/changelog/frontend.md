@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.50.0 — Mehrere KIs, KI je Bereich
+## 0.51.0 — Mehrere KIs, KI je Bereich
 
 ### Added
 - `components/AiConnectionEditor.vue`: weitere KI anlegen, bearbeiten, testen, entfernen (Weg, Adresse, Schlüssel, Modelle laden).
@@ -14,6 +14,14 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 - `LogTable.vue`: „KI erklärt“ zeigt, welche KI geantwortet hat.
 - Anweisungen je Bereich aus der Karte der Haupt-KI in *KI je Bereich* verschoben.
 
+## 0.50.0 — Konsole über SSH
+
+### Added
+- `components/TerminalSecurity.vue`: Terminal-Konto, SSH-Härtung (mit Rückfrage ohne persönliche Schlüssel), zweiter Faktor für sudo (QR-Code, Bestätigen, Abschalten mit Code).
+
+### Changed
+- `views/Terminal.vue`: Hinweis vom Server (Konto, sudo), Bereich *Anmeldung und Absicherung*.
+- **Handbuch:** neue Seite *Terminal im Browser* (`docs/security/terminal.md`).
 ## 0.49.0 — Claude-Abo-Assistent, KI-Chat
 
 ### Added

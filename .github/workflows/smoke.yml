@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.21.18.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -16,7 +16,9 @@
 #               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
 #               Proxy (Neustart ja, exec/create nein), userns-remap (der
 #               ganze Lauf damit, zum Schluss aus und wieder an mit
-#               Datenuebernahme); der Autopilot ist im
+#               Datenuebernahme), Terminal ueber SSH als normaler Benutzer
+#               (Zertifikat vom Host-Helfer, sudo mit Passwort und TOTP,
+#               SSH-Haertung mit Probe); der Autopilot ist im
 #               Test aus (er richtete sonst apt/needrestart auf dem Runner
 #               ein). Fehler stehen als
 #               Annotation am Lauf (ohne Anmeldung lesbar).
@@ -137,6 +139,120 @@ jobs:
           check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets/hostd_token)" = "$BASE:$((BASE + 10020))" ]'
           if [ "$fail" != 0 ]; then
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
+          fi
+          exit $fail
+
+      - name: Terminal - SSH als normaler Benutzer, sudo mit Passwort und Code, Härtung
+        run: |
+          set -u
+          fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=Terminal::$1"; fail=1; fi; }
+          H=/usr/local/lib/rimperio/rimperio-hostd
+          command -v sshd >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq openssh-server; }
+          command -v oathtool >/dev/null || sudo apt-get install -y -qq oathtool || { sudo apt-get update -qq; sudo apt-get install -y -qq oathtool; }
+          sudo systemctl start ssh.socket ssh.service 2>/dev/null || sudo systemctl start ssh 2>/dev/null || true
+          # Ein Konto wie auf einem echten Server: sudo nur mit Passwort.
+          sudo useradd -m -s /bin/bash -G sudo rimterm
+          echo 'rimterm:Smoke-Terminal-1' | sudo chpasswd
+          check "Konto mit root-Weg wird abgelehnt (runner)" 'sudo $H terminal-user runner 2>&1 | tee /dev/stderr | grep -q "Nicht übernommen"'
+          check "Terminal-Konto setzen"               'sudo $H terminal-user rimterm'
+          check "Zertifikate nur für rimterm"         '[ "$(ls /etc/ssh/rimperio_principals)" = rimterm ]'
+          check "sshd vertraut der RIMPERIO-CA"       'sudo sshd -T | grep -qx "trustedusercakeys /etc/ssh/rimperio_user_ca.pub"'
+          check "CA-Schlüssel nur für root"           '! sudo -u rimperio-ops cat /etc/rimperio-hostd/ssh_user_ca >/dev/null 2>&1'
+
+          api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
+          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          st="$(api http://localhost/api/shell/status)"; echo "$st" | jq -c '{available, mode, reason, terminal}'
+          check "Terminal verfügbar (SSH)"            '[ "$(echo "$st" | jq -r ".available,.mode" | tr "\n" " ")" = "true ssh " ]'
+
+          # Eine Sitzung über den echten WebSocket (im Backend-Container).
+          cat > /tmp/term.py <<'PY'
+          import json, re, sys, time
+          from websockets.sync.client import connect
+          ticket, steps = sys.argv[1], json.loads(sys.argv[2])
+          ws = connect(f"ws://127.0.0.1:8000/api/shell/ws?token={ticket}&rows=30&cols=120", open_timeout=30)
+          ready = json.loads(ws.recv(timeout=30))
+          print("READY", ready.get("type"), ready.get("account"), ready.get("message", ""))
+          buf = ""
+          def until(text, start, timeout=20):
+              # Nur in der Ausgabe seit dem letzten Schritt suchen.
+              global buf
+              end = time.time() + timeout
+              while time.time() < end and text not in buf[start:]:
+                  try:
+                      m = json.loads(ws.recv(timeout=max(0.1, end - time.time())))
+                  except TimeoutError:
+                      break
+                  if m.get("type") == "output":
+                      buf += m["data"]
+              return text in buf[start:]
+          # Erst die Eingabeaufforderung abwarten: was vorher getippt wird, kann
+          # beim Anmelden (profile.d, MOTD) verloren gehen.
+          if not until("$ ", 0, timeout=30):
+              print("FEHLT Eingabeaufforderung")
+          time.sleep(0.5)
+          for send, wait in steps:
+              start = len(buf)
+              ws.send(json.dumps({"type": "input", "data": send}))
+              if wait and not until(wait, start):
+                  print("FEHLT", repr(wait))
+          # Ohne Farben, Titel und CR - die Prüfungen vergleichen ganze Zeilen.
+          # OSC endet mit BEL oder ESC \ (Ubuntu 26.04: OSC 3008 je Befehl).
+          print(re.sub(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]|\r", "", buf))
+          ws.close()
+          PY
+          term() {
+            local t; t=$(api -X POST http://localhost/api/auth/ticket -d '{"purpose":"shell"}' | jq -r .ticket)
+            docker compose exec -T backend python - "$t" "$1" < /tmp/term.py 2>&1 | tee -a /tmp/term.log
+          }
+          show() { echo "::group::Terminal-Ausgabe ($1)"; echo "$out" | tail -n 40; echo "::endgroup::"; }
+          # Marken mit "" dazwischen: die getippte Zeile (Echo) enthält sie so nicht.
+          # "assword"/"try again": passt auf sudo ("password for ...", "Sorry, try
+          # again") und sudo-rs ("Password:", "Authentication failed, try again").
+          out="$(term '[["id -un; echo ENDE\"\"-A\r","ENDE-A\r\n"],["sudo -n true 2>/dev/null || echo OHNE\"\"-PASSWORT\r","OHNE-PASSWORT\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-B\r","assword"],["Smoke-Terminal-1\r","ENDE-B\r\n"]]')"
+          show 1
+          check "Sitzung als rimterm"                 'echo "$out" | grep -q "^READY ready rimterm"'
+          check "Shell läuft als rimterm"             'echo "$out" | grep -qx "rimterm"'
+          check "sudo ohne Passwort geht nicht"       'echo "$out" | grep -q "^OHNE-PASSWORT"'
+          check "sudo mit Passwort wird root"         'echo "$out" | grep -A2 "assword" | grep -qx "0"'
+          check "Sitzung im Systemtagebuch"           'docker compose exec -T postgres psql -U rimperio -d rimperio -tAc "select count(*) from system_events where event = '"'"'shell.opened'"'"' and target = '"'"'rimterm'"'"'" | grep -qv "^0$"'
+
+          # Zweiter Faktor für sudo.
+          sec="$(api -X POST http://localhost/api/shell/totp/setup | jq -r .secret)"
+          check "TOTP: Schlüssel angelegt"            '[ -n "$sec" ] && [ "$sec" != null ]'
+          check "TOTP: falscher Code abgelehnt"       '[ "$(api -o /dev/null -w "%{http_code}" -X POST http://localhost/api/shell/totp/confirm -d "{\"code\":\"000000\"}")" = 400 ]'
+          check "TOTP: bestätigt"                     'api -X POST http://localhost/api/shell/totp/confirm -d "{\"code\":\"$(oathtool --totp -b "$sec")\"}" | jq -e ".totp.enabled"'
+          sleep 31   # pam_oath nimmt jeden Code nur einmal
+          code="$(oathtool --totp -b "$sec")"
+          out="$(term '[["sudo -k; sudo id -u; echo ENDE\"\"-C\r","assword"],["Smoke-Terminal-1\r","One-time password"],["'"$code"'\r","ENDE-C\r\n"],["sudo -k; sudo id -u; echo ENDE\"\"-D\r","assword"],["Smoke-Terminal-1\r","One-time password"],["000000\r","try again"]]')"
+          show 2
+          check "sudo fragt nach dem Code"            'echo "$out" | grep -q "One-time password"'
+          check "sudo mit Passwort und Code wird root" 'echo "$out" | sed -n "/^ENDE-C/q;p" | grep -qx "0"'
+          check "sudo mit falschem Code nicht"        'echo "$out" | sed -n "/^ENDE-C/,\$p" | grep -q "try again"'
+          # Andere Konten fragt sudo weiter nur nach dem Passwort.
+          sudo useradd -m -s /bin/bash -G sudo rimother && echo 'rimother:Smoke-Other-1' | sudo chpasswd
+          check "Andere Konten ohne Code"             '[ "$(sudo -u rimother bash -c "printf \"Smoke-Other-1\n\" | sudo -S -k id -u 2>/dev/null")" = 0 ]'
+          check "TOTP: abschalten nur mit Code"       '[ "$(api -o /dev/null -w "%{http_code}" -X POST http://localhost/api/shell/totp/disable -d "{\"code\":\"000000\"}")" = 400 ]'
+          check "TOTP: abgeschaltet"                  'api -X POST http://localhost/api/shell/totp/disable -d "{\"code\":\"$(oathtool --totp -b "$sec")\"}" | jq -e ".totp.enabled == false"'
+          check "PAM wieder ohne RIMPERIO-Zeilen"     '! grep -q pam_oath /etc/pam.d/sudo'
+
+          # SSH-Härtung: Probe vorher/nachher, ohne persönliche Schlüssel nur mit Bestätigung.
+          code="$(api -o /tmp/h.json -w "%{http_code}" -X POST http://localhost/api/shell/ssh/harden -d '{"mode":"strict"}')"
+          if [ "$code" = 409 ] && grep -q "confirm setzen" /tmp/h.json; then
+            echo "ohne persönliche Schlüssel: Bestätigung nötig (erwartet)"
+            code="$(api -o /tmp/h.json -w "%{http_code}" -X POST http://localhost/api/shell/ssh/harden -d '{"mode":"strict","confirm":true}')"
+          fi
+          cat /tmp/h.json; echo
+          check "Härtung übernommen"                  '[ "$code" = 200 ] && jq -e ".sshd.strict" /tmp/h.json'
+          check "sshd: keine Passwort-Anmeldung"      'sudo sshd -T | grep -qx "passwordauthentication no"'
+          check "sshd: kein root-Login"               'sudo sshd -T | grep -qx "permitrootlogin no"'
+          out="$(term '[["id -un; echo ENDE\"\"-E\r","ENDE-E\r\n"]]')"
+          show 3
+          check "Terminal geht nach der Härtung"      'echo "$out" | grep -qx "rimterm"'
+          check "Härtung zurückgenommen"              'api -X POST http://localhost/api/shell/ssh/harden -d "{\"mode\":\"default\"}" | jq -e ".sshd.hardened == false"'
+          if [ "$fail" != 0 ]; then
+            sudo journalctl -u rimperio-hostd -u ssh --no-pager -n 60 -o cat || true
+            docker compose logs --no-color --tail 40 backend || true
           fi
           exit $fail
 

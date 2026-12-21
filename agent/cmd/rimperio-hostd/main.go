@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.20.16.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -11,6 +11,12 @@
 //                 privileged   root-Teil, nur über sudo vom Dienst gerufen
 //                 actions      die Aktionsliste ausgeben
 //                 version      Version ausgeben
+//                 ssh-setup    Zertifizierungsstelle und sshd für das Terminal
+//                              einrichten (root; install-hostd.sh)
+//                 terminal-user <konto>
+//                              Konto für das Terminal im Browser setzen (root)
+//                 ssh-keys     Konten mit SSH-Schlüsseln als JSON (root; vom
+//                              root-Teil außerhalb der Sandbox gerufen)
 //
 //               Der Host-Helfer ersetzt den früheren Weg des Backends auf den
 //               Host (privileged, pid:host, nsenter). Das Backend kann nur
@@ -21,6 +27,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -60,6 +67,36 @@ func main() {
 		for _, n := range names {
 			fmt.Println(n)
 		}
+	case "ssh-setup":
+		os.Exit(sshSetup(configFile))
+	case "terminal-user":
+		if len(os.Args) != 3 {
+			usage()
+			os.Exit(2)
+		}
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+			os.Exit(1)
+		}
+		if _, err := hostd.LoadConfig(configFile); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if problem, _ := hostd.TerminalUserProblem(context.Background(), hostd.ExecRunner{}, os.Args[2]); problem != "" {
+			fmt.Fprintln(os.Stderr, "Nicht übernommen: "+problem)
+			os.Exit(1)
+		}
+		if err := hostd.SetTerminalUser(configFile, os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(sshSetup(configFile))
+	case "ssh-keys":
+		if os.Geteuid() != 0 {
+			fmt.Fprintln(os.Stderr, "Bitte als root.")
+			os.Exit(1)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(hostd.SSHKeyAccounts())
 	case "version", "--version", "-v":
 		fmt.Println("rimperio-hostd", hostd.Version)
 	default:
@@ -69,7 +106,27 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys")
+}
+
+func sshSetup(configFile string) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+		return 1
+	}
+	cfg, err := hostd.LoadConfig(configFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	say := func(s string) { fmt.Println("[rimperio-hostd] " + s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := hostd.SetupSSH(ctx, cfg, hostd.ExecRunner{}, say); err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
+		return 1
+	}
+	return 0
 }
 
 func serve(configFile string) int {

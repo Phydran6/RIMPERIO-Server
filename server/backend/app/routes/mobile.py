@@ -62,7 +62,7 @@ CAPABILITIES = [
     "container-config",  # ab 0.39.0: Compose-Anpassung der Zusatzdienste: GET/PUT
                          # /api/app/server/containers/{component}/config, POST .../config/check
     "snmp-status",       # SNMP-Geraete und Probleme
-    "ai-connections",    # ab 0.50.0: mehrere KIs - Auswahl je Anfrage (`connection` in /api/ai/analyze,
+    "ai-connections",    # ab 0.51.0: mehrere KIs - Auswahl je Anfrage (`connection` in /api/ai/analyze,
                          # /api/app/chat[/jobs]), `connections`/`chain` in den Status-Antworten,
                          # Ausweichen (Claude-Limit -> andere KI) mit `connection_name`/`fallback_note`
     "cursor-paging",     # before_id / since_id statt Seitenzahlen

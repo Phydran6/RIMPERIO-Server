@@ -306,9 +306,9 @@ export default {
   terminal: {
     title: 'Console',
     intro: 'A real shell on the server, right in the browser — like the console in '
-         + 'Proxmox VE. Commands run on the host, not inside the container.',
-    warning: 'This console runs as root on the server. Every session is recorded in '
-           + 'the system journal with user, time and duration.',
+         + 'Proxmox VE. Commands run on the host as a regular user (SSH), root only via sudo.',
+    warning: 'The console logs in over SSH as a regular user; root only via sudo. Every '
+           + 'session is recorded in the system journal with user, time and duration.',
     connect: 'Connect',
     disconnect: 'Disconnect',
     connected: 'Connected',
