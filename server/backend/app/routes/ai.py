@@ -80,6 +80,9 @@ class ClaudeLoginFinish(BaseModel):
                       description="Der Code, den claude.ai nach der Anmeldung zeigt")
     model: Optional[str] = Field(default=None, max_length=100,
                                  description="Modell gleich mitspeichern (leer = bisheriges bzw. sonnet)")
+    as_extra: bool = Field(default=False, description=(
+        "Ist noch kein Claude-Abo eingerichtet: als weitere KI anlegen (und ans Ende der allgemeinen "
+        "Ausweich-Reihenfolge setzen) statt die Haupt-KI zu ersetzen"))
 
 
 class ModelsRequest(BaseModel):
@@ -278,6 +281,11 @@ async def claude_login_finish(data: ClaudeLoginFinish, db: AsyncSession = Depend
         if claude and claude["connection"] != ai.MAIN_ID:
             # Das Abo ist als weitere KI eingerichtet: dort erneuern, die Haupt-KI bleibt.
             await ai.save_connection(db, claude["connection"], {"api_key": token, "model": model})
+            config = ai.public_config(await ai.load_config(db))
+        elif not claude and data.as_extra and current.get("provider") != "off":
+            conn = await ai.save_connection(db, None, {"provider": "claude_code", "api_key": token, "model": model})
+            claude = {"connection": conn["id"]}
+            await ai.save_routing(db, None, [*current.get("fallback", []), conn["id"]])
             config = ai.public_config(await ai.load_config(db))
         else:
             config = await ai.save_config(db, {"provider": "claude_code", "api_key": token, "model": model})
