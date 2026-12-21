@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.19.00.00
+# Version:      2026.12.21.19.55.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -191,7 +191,7 @@ jobs:
           check "Einstellung: nur der Verweis"        '[ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
           check "Kein Geheimnis im Datenbank-Abzug"   '! docker compose exec -T postgres pg_dump -U rimperio rimperio | grep -q "Smoke-SMTP-Geheim\|Smoke-Zugang-Geheim"'
           check "Kein Geheimnis im Volume app_data"   '! docker compose exec -T backend grep -rq "Smoke-SMTP-Geheim" /app/data'
-          check "Backend liest es zurück"             'api http://localhost/api/mail/config | jq -e ".smtp_password_set == true"'
+          check "Backend liest es zurück"             'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true"'
 
           # Neustart von OpenBao: versiegelt - der nächste Zugriff lässt den Host-Helfer entsperren.
           docker compose restart openbao
