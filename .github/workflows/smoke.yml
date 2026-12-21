@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.40.00
+# Version:      2026.12.21.23.50.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -45,6 +45,11 @@ jobs:
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      # Das Standardpasswort "admin" ersetzt das Backend beim nächsten Start
+      # durch ein zufälliges (Schutz vor Standardpasswort) - der Test setzt
+      # darum gleich zu Beginn ein eigenes.
+      ADMIN_PW: Smoke-Admin-Passwort-42
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -74,6 +79,9 @@ jobs:
           # Host-Helfer apt/needrestart auf dem Runner ein und zieht Images - das
           # startet mitten im Test Dienste neu. Hier also aus.
           T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          curl -fsS -X POST http://localhost/api/auth/change-password -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
+            -d "{\"current_password\":\"admin\",\"new_password\":\"$ADMIN_PW\"}" >/dev/null
+          T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           curl -fsS -X PUT http://localhost/api/updates/auto -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
             -d '{"enabled":false,"images":false,"images_now":false,"base_images":false,"host_security":false,"host_reboot":false}' >/dev/null
           echo "Autopilot im Test aus"
@@ -152,7 +160,7 @@ jobs:
           check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=OpenBao::$1"; fail=1; fi; }
           H=/usr/local/lib/rimperio/rimperio-hostd
           api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
-          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
           # Wie install.sh nach dem Start des Stacks: OpenBao einrichten und die
           # Datenbank auf kurzlebige Konten umstellen (Backend/Syslog starten neu).
@@ -268,7 +276,7 @@ jobs:
           check "CA-Schlüssel nur für root"           '! sudo -u rimperio-ops cat /etc/rimperio-hostd/ssh_user_ca >/dev/null 2>&1'
 
           api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
-          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           st="$(api http://localhost/api/shell/status)"; echo "$st" | jq -c '{available, mode, reason, terminal}'
           check "Terminal verfügbar (SSH)"            '[ "$(echo "$st" | jq -r ".available,.mode" | tr "\n" " ")" = "true ssh " ]'
 
@@ -464,7 +472,7 @@ jobs:
           H=/opt/RMM/rimperio/lib/rimperio-helper
           A_BIN=/opt/RMM/rimperio/bin/rimperio-agent
 
-          TOKEN=$(curl -sS -X POST "$B/api/auth/login" -d 'username=admin&password=admin' | jq -r .access_token)
+          TOKEN=$(curl -sS -X POST "$B/api/auth/login" --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           check "Anmeldung admin/admin" '[ -n "$TOKEN" ] && [ "$TOKEN" != null ]'
 
           # --- 0. /opt für alle beschreibbar: Die Runner-Images setzen es auf 777
