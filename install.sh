@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.20.16.00.00
+# Version:      2026.12.21.19.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -51,7 +51,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.50.0"
+RIMPERIO_VERSION="0.51.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -93,6 +93,9 @@ HTTP_PORT="${RIMPERIO_HTTP_PORT:-}"
 HTTPS_PORT="${RIMPERIO_HTTPS_PORT:-}"
 SYSLOG_PORT="${RIMPERIO_SYSLOG_PORT:-}"
 DB_HOST_PORT="${RIMPERIO_DB_PORT:-}"
+# OpenBao nur auf 127.0.0.1 (fuer den Host-Helfer); weitere Instanzen bekommen
+# einen eigenen Port.
+OPENBAO_HOST_PORT="${RIMPERIO_OPENBAO_PORT:-}"
 
 # Bekannte Zusatzdienste (muessen zu server/deploy/optional.yml passen).
 # Watchtower und Tugtainer sind raus: Image-Updates macht der Autopilot von
@@ -392,7 +395,7 @@ port_free() {
 # belegt (auch wenn sie gerade nicht laeuft), gelten als vergeben.
 pick_port() {
     local port="$1" taken
-    taken="$(cat /opt/rimperio*/.env 2>/dev/null | grep -E '^(HTTP_PORT|HTTPS_PORT|SYSLOG_PORT|DB_HOST_PORT|FRITZWEB_PORT)=' | cut -d= -f2 | tr '\n' ' ')"
+    taken="$(cat /opt/rimperio*/.env 2>/dev/null | grep -E '^(HTTP_PORT|HTTPS_PORT|SYSLOG_PORT|DB_HOST_PORT|FRITZWEB_PORT|OPENBAO_HOST_PORT)=' | cut -d= -f2 | tr '\n' ' ')"
     while ! port_free "$port" || [[ " $taken " == *" $port "* ]]; do
         port=$((port + 1))
     done
@@ -417,7 +420,7 @@ prepare_instance() {
 choose_instance_ports() {
     [[ -z "$INSTANCE" ]] && return 0
     local env_file="$INSTALL_DIR/.env" existing
-    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT; do
+    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT OPENBAO_HOST_PORT; do
         [[ -n "${!var}" ]] && continue
         existing="$(grep -E "^${var}=" "$env_file" 2>/dev/null | head -n1 | cut -d= -f2)"
         [[ -n "$existing" ]] && printf -v "$var" '%s' "$existing"
@@ -426,6 +429,7 @@ choose_instance_ports() {
     [[ -z "$HTTPS_PORT" ]]   && HTTPS_PORT="$(pick_port 8443)"
     [[ -z "$SYSLOG_PORT" ]]  && SYSLOG_PORT="$(pick_port 1514)"
     [[ -z "$DB_HOST_PORT" ]] && DB_HOST_PORT="$(pick_port 5433)"
+    [[ -z "$OPENBAO_HOST_PORT" ]] && OPENBAO_HOST_PORT="$(pick_port 18201)"
     if [[ "$MANUAL" == "true" ]]; then
         echo ""
         echo "  Ports der Instanz rimperio-${INSTANCE} (Enter = Vorschlag):"
@@ -434,7 +438,7 @@ choose_instance_ports() {
         read -r -p "    HTTPS  [$HTTPS_PORT]: " answer </dev/tty || true;  [[ -n "$answer" ]] && HTTPS_PORT="$answer"
         read -r -p "    Syslog [$SYSLOG_PORT]: " answer </dev/tty || true; [[ -n "$answer" ]] && SYSLOG_PORT="$answer"
     fi
-    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT; do
+    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT OPENBAO_HOST_PORT; do
         valid_port "${!var}" || fail "Ungültiger Port für $var: ${!var}"
     done
     log_info "Ports: HTTP ${HTTP_PORT}, HTTPS ${HTTPS_PORT}, Syslog ${SYSLOG_PORT}, PostgreSQL 127.0.0.1:${DB_HOST_PORT}"
@@ -486,7 +490,7 @@ apply_instance_config() {
         set_env_value "$env_file" "RIMPERIO_INSTALL_DIR" "$INSTALL_DIR"
     fi
     local var
-    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT; do
+    for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT OPENBAO_HOST_PORT; do
         [[ -n "${!var}" ]] && set_env_value "$env_file" "$var" "${!var}"
     done
     return 0
@@ -1078,6 +1082,19 @@ build_and_start() {
         log_error "Einige Container sind nicht gestartet"
         docker compose ps
         exit 1
+    fi
+    setup_openbao
+}
+
+# OpenBao (Tresor fuer Zugangsdaten): der Host-Helfer initialisiert und
+# entsperrt es; der Schluessel liegt nur in /etc/rimperio-hostd (root).
+setup_openbao() {
+    local bin=/usr/local/lib/rimperio/rimperio-hostd
+    [[ -x "$bin" ]] || { log_warn "OpenBao: kein Host-Helfer - Zugangsdaten bleiben verschlüsselt in der Datenbank."; return 0; }
+    if "$bin" bao-setup; then
+        log_success "OpenBao eingerichtet und entsperrt (Zugangsdaten liegen dort, nicht in der Datenbank)"
+    else
+        log_warn "OpenBao ließ sich nicht einrichten - Zugangsdaten bleiben vorerst verschlüsselt in der Datenbank. Siehe docs/security/openbao.md."
     fi
 }
 

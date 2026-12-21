@@ -16,7 +16,7 @@ from unittest import mock
 
 import httpx
 
-from app import ai
+from app import ai, secretbox
 
 CFG = {**ai.DEFAULT_CONFIG, "provider": "openrouter", "api_key": "sk-or-test",
        "model": "anthropic/claude-sonnet-4.5"}
@@ -162,7 +162,8 @@ class Save(unittest.TestCase):
     def test_default_model(self):
         v = self._save({}, {"provider": "openrouter", "api_key": "sk-or-x"})
         self.assertEqual(v["model"], "openrouter/free")
-        self.assertEqual(v["api_key"], "sk-or-x")
+        self.assertEqual(secretbox.decrypt(v["api_key"]), "sk-or-x")
+        self.assertNotIn("sk-or-x", str(v))
 
     def test_needs_key(self):
         with self.assertRaises(ValueError):

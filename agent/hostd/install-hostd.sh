@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.20.16.00.00
+# Version:      2026.12.21.19.00.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -24,6 +24,10 @@
 #                  AuthorizedPrincipalsFile), Konto TERMINAL_USER in hostd.conf
 #                  (bleibt erhalten; sonst: rimperio aus dem ISO, das Konto hinter
 #                  sudo, oder das einzige persönliche Konto der Gruppe sudo/wheel)
+#     OpenBao      BAO_ADDR in hostd.conf (127.0.0.1:OPENBAO_HOST_PORT), Entsperr-
+#                  schlüssel und eigenes Token /etc/rimperio-hostd/openbao.json
+#                  (root 0600, von rimperio-hostd bao-setup angelegt; bleibt
+#                  beim Entfernen in /root erhalten)
 #
 #   Aufruf:
 #     install-hostd.sh --binary <pfad> --install-dir /opt/rimperio [--terminal-user <konto>]
@@ -85,6 +89,13 @@ uninstall() {
     rm -rf /etc/ssh/sshd_config.d/10-rimperio.conf /etc/ssh/rimperio_user_ca.pub /etc/ssh/rimperio_principals
     systemctl reload ssh.service >/dev/null 2>&1 || systemctl reload sshd.service >/dev/null 2>&1 || true
     systemctl daemon-reload >/dev/null 2>&1 || true
+    # Den Entsperrschluessel von OpenBao NIE mit wegwerfen - ohne ihn sind alle
+    # Zugangsdaten im Volume bao_data verloren. Er bleibt neben dem Ordner.
+    if [ -f "$CONF_DIR/openbao.json" ]; then
+        keep="/root/rimperio-openbao-$(date +%Y%m%d-%H%M%S).json"
+        install -m 0600 -o root -g root "$CONF_DIR/openbao.json" "$keep"
+        say "OpenBao-Schlüssel aufgehoben: $keep (root 0600) - gut verwahren oder löschen, wenn das Volume bao_data weg ist."
+    fi
     rm -rf "$CONF_DIR" "$STATE_DIR" /run/rimperio-hostd
     if getent passwd "$SVC_USER" >/dev/null 2>&1; then
         userdel "$SVC_USER" >/dev/null 2>&1 || true
@@ -196,6 +207,8 @@ case "$TERMINAL_USER" in root|*[!a-z0-9_.-]*) TERMINAL_USER="" ;; esac
 slug="$(env_value RIMPERIO_REPO_SLUG)"; slug="${slug:-Phydran6/RIMPERIO-Server}"
 branch="$(env_value RIMPERIO_BRANCH)"; branch="${branch:-main}"
 instance="$(env_value RIMPERIO_NAME)"; instance="${instance:-rimperio}"
+bao_port="$(env_value OPENBAO_HOST_PORT)"; bao_port="${bao_port:-18200}"
+case "$bao_port" in *[!0-9]*|"") bao_port=18200 ;; esac
 tmp="$(mktemp)"
 cat > "$tmp" <<EOF
 # Von install-hostd.sh geschrieben. Der root-Teil liest nur diese Datei -
@@ -214,6 +227,8 @@ BINARY=$BIN
 ALLOWED_UIDS=0,10020
 # Konto für das Terminal im Browser (SSH, sudo mit Passwort). Leer = kein Terminal.
 TERMINAL_USER=$TERMINAL_USER
+# OpenBao des Stacks (nur Loopback). Entsperrschluessel: $CONF_DIR/openbao.json (root 0600).
+BAO_ADDR=http://127.0.0.1:$bao_port
 EOF
 install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
 rm -f "$tmp"
@@ -393,3 +408,12 @@ if [ -z "$TERMINAL_USER" ]; then
     say "Terminal im Browser: kein Konto gefunden. Später: sudo $BIN terminal-user <konto>"
 fi
 "$BIN" ssh-setup || say "WARNUNG: SSH für das Terminal nicht eingerichtet (siehe oben)."
+
+# --- OpenBao -------------------------------------------------------------------
+# Läuft der Container schon (Update), gleich einrichten bzw. entsperren. Sonst
+# übernimmt das install.sh nach dem Start des Stacks - oder spätestens das
+# Backend, wenn es sich das erste Mal anmeldet.
+if command -v curl >/dev/null 2>&1 && curl -fsS -o /dev/null --max-time 3 \
+        "http://127.0.0.1:$bao_port/v1/sys/health?sealedcode=200&uninitcode=200" 2>/dev/null; then
+    "$BIN" bao-setup || say "WARNUNG: OpenBao nicht eingerichtet (siehe oben)."
+fi

@@ -1,12 +1,13 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.08.23.45.00
+     Version:     2026.12.21.19.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Integrationen -> Zugangsdaten -> Vaultwarden. Tresor
                    per HTTPS anbinden; NAS-Anmeldungen, Backup-Passwoerter und
                    Zugaenge zu Backup-Orten liegen dann dort. Vorhandene Eintraege
                    lassen sich einem System zuordnen (FRITZ!Box/NAS -> Zugang).
+                   Ohne Vaultwarden: OpenBao des Servers (Zustand und Umzug).
      ============================================================================== -->
 <template>
   <div class="page">
@@ -98,9 +99,28 @@
           <div><dt>In Vaultwarden</dt><dd>{{ cfg.counts?.vaultwarden || 0 }}</dd></div>
           <div><dt>Lokal verschlüsselt</dt><dd>{{ cfg.counts?.local || 0 }}</dd></div>
         </dl>
-        <div v-if="cfg.enabled && cfg.counts?.local" class="card-body">
-          <p class="rmm-muted">{{ cfg.counts.local }} Zugänge liegen noch lokal. Ein Klick legt sie in Vaultwarden an; lokal bleibt dann nichts Geheimes.</p>
+        <div v-if="cfg.enabled && (cfg.counts?.local || cfg.counts?.openbao)" class="card-body">
+          <p class="rmm-muted">{{ cfg.counts.local + (cfg.counts.openbao || 0) }} Zugänge liegen noch in RIMPERIO (OpenBao bzw. Datenbank). Ein Klick legt sie in Vaultwarden an; lokal bleibt dann nichts Geheimes.</p>
           <button class="btn btn-primary btn-sm" :disabled="busy" @click="migrate">Alle nach Vaultwarden verschieben</button>
+        </div>
+      </section>
+
+      <section v-if="bao.enabled" class="card">
+        <div class="card-header"><h2 class="card-title">OpenBao (Tresor des Servers)</h2>
+          <span class="badge" :class="baoBadge.cls">{{ baoBadge.text }}</span></div>
+        <div class="card-body">
+          <p class="rmm-muted">Ohne Vaultwarden liegen Zugänge und die Geheimnisse der Einstellungen (SMTP-Passwort, API-Schlüssel,
+            Client-Secrets …) in OpenBao. In der Datenbank steht nur ein Verweis. Der Host-Helfer öffnet OpenBao nach jedem Start;
+            RIMPERIO meldet sich ohne gespeichertes Passwort an.</p>
+          <p v-if="bao.error" class="rmm-note is-error">{{ bao.error }}</p>
+          <dl class="vs-facts">
+            <dt>Zugänge</dt><dd>{{ bao.secrets?.openbao || 0 }} in OpenBao<span v-if="bao.secrets?.local">, {{ bao.secrets.local }} noch verschlüsselt in der Datenbank</span><span v-if="bao.secrets?.vaultwarden">, {{ bao.secrets.vaultwarden }} in Vaultwarden</span></dd>
+            <dt>Einstellungen</dt><dd>{{ baoSettings }}</dd>
+            <dt>Entsperrschlüssel</dt><dd>{{ bao.host?.key_on_host ? 'beim Host-Helfer (nur root)' : (bao.host?.error || '–') }}</dd>
+          </dl>
+          <div v-if="bao.secrets?.local || baoPending" class="rmm-actions">
+            <button class="btn btn-secondary btn-sm" :disabled="busy || !bao.logged_in && bao.sealed !== false" @click="baoMigrate">Jetzt nach OpenBao umziehen</button>
+          </div>
         </div>
       </section>
 
@@ -133,7 +153,7 @@
               <td><strong>{{ e.name }}</strong><div v-if="e.last_error" class="rmm-muted vs-err">{{ e.last_error }}</div></td>
               <td>{{ KIND[e.kind] || e.kind }}</td>
               <td>{{ e.username || '–' }}</td>
-              <td><span class="badge" :class="e.backend === 'vaultwarden' ? 'badge-success' : 'badge-neutral'">{{ e.backend === 'vaultwarden' ? (e.linked ? 'Vaultwarden · zugeordnet' : 'Vaultwarden') : 'lokal' }}</span></td>
+              <td><span class="badge" :class="e.backend === 'local' ? 'badge-neutral' : 'badge-success'">{{ e.backend === 'vaultwarden' ? (e.linked ? 'Vaultwarden · zugeordnet' : 'Vaultwarden') : e.backend === 'openbao' ? 'OpenBao' : 'lokal (verschlüsselt)' }}</span></td>
               <td class="rmm-muted">{{ (e.used_by || []).join(', ') || '–' }}</td>
               <td><button class="btn btn-ghost btn-sm" @click="check(e)">{{ checks[e.id] || 'Lesbar?' }}</button></td>
             </tr>
@@ -157,6 +177,21 @@ const auth = useAuthStore()
 const cfg = ref({})
 const info = ref({})
 const key = ref({})
+const bao = ref({})
+const baoBadge = computed(() => {
+  const b = bao.value
+  if (b.reachable === false) return { cls: 'badge-danger', text: 'nicht erreichbar' }
+  if (b.sealed) return { cls: 'badge-warning', text: 'versiegelt' }
+  if (b.logged_in) return { cls: 'badge-success', text: 'aktiv' }
+  return { cls: 'badge-neutral', text: b.initialized === false ? 'nicht eingerichtet' : 'bereit' }
+})
+const baoPending = computed(() => Object.values(bao.value.settings || {}).some(f => Object.values(f).some(k => k !== 'openbao')))
+const baoSettings = computed(() => {
+  const all = Object.values(bao.value.settings || {}).flatMap(f => Object.values(f))
+  if (!all.length) return 'keine Geheimnisse hinterlegt'
+  const inBao = all.filter(k => k === 'openbao').length
+  return inBao === all.length ? `${all.length} Geheimnisse, alle in OpenBao` : `${inBao} von ${all.length} Geheimnissen in OpenBao, Rest verschlüsselt in der Datenbank`
+})
 const entries = ref([])
 const checks = ref({})
 const form = ref({ url: '', email: '', master_password: '', client_id: '', client_secret: '', organization_id: '', collection_id: '',
@@ -176,12 +211,21 @@ async function load() {
     cfg.value = await auth.api('/api/vault/config')
     entries.value = await auth.api('/api/vault/entries')
     key.value = await auth.api('/api/vault/key').catch(() => ({}))
+    bao.value = await auth.api('/api/vault/openbao').catch(() => ({}))
     Object.assign(form.value, { url: cfg.value.url, email: cfg.value.email, client_id: cfg.value.client_id,
       organization_id: cfg.value.organization_id, collection_id: cfg.value.collection_id, folder: cfg.value.folder || 'RIMPERIO',
       verify_tls: cfg.value.verify_tls, allow_http: cfg.value.allow_http, master_password: '', client_secret: '', totp: '',
       unlock_on_boot: !!cfg.value.unlock_on_boot, mfa_code: '' })
     error.value = ''
   } catch (e) { error.value = e.message }
+}
+async function baoMigrate() {
+  busy.value = true
+  try {
+    const r = await auth.api('/api/vault/openbao/migrate', { method: 'POST' })
+    notice.value = `Nach OpenBao umgezogen: ${r.moved} Zugänge, Einstellungen: ${Object.keys(r.settings || {}).join(', ') || 'keine'}.`
+    await load()
+  } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function save() {
   busy.value = true

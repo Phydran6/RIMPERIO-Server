@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from app import ai, chat, telegram_chat
+from app import ai, chat, secretbox, telegram_chat
 
 
 class Helpers(unittest.TestCase):
@@ -308,7 +308,8 @@ class ProviderSwitchKeepsNoForeignKey(unittest.TestCase):
 
     def test_same_provider_keeps_key(self):
         v = self._save({"provider": "anthropic", "api_key": "sk-ant-x"}, {"provider": "anthropic", "model": "m"})
-        self.assertEqual(v["api_key"], "sk-ant-x")
+        self.assertEqual(secretbox.decrypt(v["api_key"]), "sk-ant-x")
+        self.assertNotIn("sk-ant-x", str(v))
 
     def test_switch_needs_new_key(self):
         with self.assertRaises(ValueError):

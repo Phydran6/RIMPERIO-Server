@@ -54,6 +54,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import secretstore
 from . import claude_code, logparse
 from .models import Setting
 
@@ -310,7 +311,7 @@ async def load_config(db: AsyncSession) -> dict:
         config.update({k: v for k, v in row.value.items() if k in DEFAULT_CONFIG})
     if config["provider"] not in PROVIDERS:
         config["provider"] = "off"
-    return config
+    return await secretstore.reveal(SETTING_KEY, config)
 
 
 async def save_config(db: AsyncSession, incoming: dict) -> dict:
@@ -377,11 +378,12 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     if provider in ("openwebui", "ollama", "openai_compatible") and not config["model"]:
         raise ValueError("Bitte ein Modell wählen – „Modelle laden“ zeigt, was die Gegenstelle anbietet.")
 
+    stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
     if row:
-        row.value = config
+        row.value = stored
     else:
-        db.add(Setting(key=SETTING_KEY, value=config,
+        db.add(Setting(key=SETTING_KEY, value=stored,
                        description="Anbindung an eine KI zur Log-Auswertung"))
     await db.commit()
     logger.warning("KI-Anbindung gespeichert: %s", provider)

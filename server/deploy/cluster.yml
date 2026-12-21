@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.18.12.00.00
+# Version:     2026.12.21.19.00.00
 # Changelog:   docs/changelog/releases.md
 # Beschreibung: RIMPERIO im Cluster (zwei Knoten) - Ergaenzung zur docker-compose.yml
 # ==============================================================================
@@ -112,6 +112,10 @@ services:
     environment:
       RIMPERIO_CLUSTER: "true"
       RIMPERIO_CLUSTER_STATE_DIR: /run/rimperio-cluster
+      # OpenBao noch nicht im Cluster (zwei Knoten, Raft braucht drei fuer
+      # eine Mehrheit - kommt mit Stufe 4d). Bis dahin liegen Zugangsdaten
+      # verschluesselt (secretbox) in der Datenbank und wandern mit ihr.
+      RIMPERIO_OPENBAO_ADDR: ""
       # Beide Knoten, genommen wird der, der gerade schreiben darf.
       DATABASE_URL: postgresql+asyncpg://${DB_USER:-rimperio}:${DB_PASSWORD}@/${DB_NAME:-rimperio}?host=postgres:5432&host=cluster-peer:5432&target_session_attrs=read-write
       # Der eigene PostgreSQL - fuer die Frage "bin ich Leader?".

@@ -3,6 +3,16 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.51.0 — OpenBao
+
+### Added
+- **`docker-compose.yml`:** Dienst `openbao` (Raft im Volume `bao_data`, als Benutzer `openbao`, schreibgeschützt, ohne Capabilities, eigenes Netz `vault` nur mit dem Backend, Port nur `127.0.0.1:${OPENBAO_HOST_PORT:-18200}`), Konfiguration `server/openbao/rimperio.hcl`.
+- **`install.sh`:** `OPENBAO_HOST_PORT` je Instanz.
+
+### Changed
+- In der Tabelle `settings` stehen statt Geheimnissen nur noch Verweise (`@openbao`).
+- **`server/deploy/cluster.yml`:** ohne OpenBao bis zum Cluster-Ausbau (eigene Verschlüsselung).
+
 ## 0.50.0 — Terminal über SSH
 
 ### Changed

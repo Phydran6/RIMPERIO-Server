@@ -1,0 +1,424 @@
+// ---------------------------------------------------------------------------
+// Datei:        bao.go
+// Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
+// Paket:        hostd
+// Autor:        Phydran6
+// Version:      2026.12.21.19.00.00
+//
+// Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
+//               einen Zugang geben - ohne dass irgendwo ein Passwort oder
+//               Token für das Backend liegt.
+//
+//               Der root-Teil spricht OpenBao über Loopback an (BAO_ADDR,
+//               Standard http://127.0.0.1:18200 - der Container veröffentlicht
+//               seinen Port nur dort). Beim ersten Mal:
+//
+//                 1. sys/init (vorerst 1 Teil; Stufe 5 macht daraus
+//                    Recovery-Teile und bindet den Schlüssel an den TPM),
+//                 2. entsperren,
+//                 3. einrichten: KV v2 unter rimperio/, AppRole "backend"
+//                    mit Policy rimperio-backend, eigenes Token für den
+//                    Host-Helfer (Policy rimperio-hostd),
+//                 4. das Root-Token widerrufen.
+//
+//               Entsperrschlüssel und Host-Helfer-Token liegen nur in
+//               /etc/rimperio-hostd/openbao.json (root, 0600) - außerhalb
+//               jedes Containers.
+//
+//               bao.login: entsperrt bei Bedarf (nach jedem Neustart des
+//               Containers ist OpenBao versiegelt) und gibt dem Backend eine
+//               verpackte, einmal verwendbare secret_id (120 s). Das Backend
+//               packt sie aus und meldet sich per AppRole an; sein Token lebt
+//               nur im Speicher.
+// ---------------------------------------------------------------------------
+
+package hostd
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// BaoSetupLevel: Stand der Einrichtung. Höher = bei bao.login nachziehen.
+const BaoSetupLevel = 1
+
+// BaoMount: KV v2 des Backends.
+const BaoMount = "rimperio"
+
+// BaoRole: AppRole des Backends.
+const BaoRole = "backend"
+
+// Policy des Backends: nur seine Geheimnisse (KV) lesen und schreiben.
+const baoBackendPolicy = `# RIMPERIO-Backend (rimperio-hostd legt das an)
+path "rimperio/data/*"     { capabilities = ["create", "read", "update", "delete"] }
+path "rimperio/metadata/*" { capabilities = ["read", "list", "delete"] }
+`
+
+// Policy des Host-Helfers: einrichten und warten, aber keine Geheimnisse
+// des Backends lesen (rimperio/data ist ausdrücklich verboten).
+const baoHostdPolicy = `# rimperio-hostd (Einrichtung und Wartung)
+path "sys/mounts"              { capabilities = ["read", "list"] }
+path "sys/mounts/*"            { capabilities = ["create", "read", "update", "delete", "sudo"] }
+path "sys/auth"                { capabilities = ["read", "list", "sudo"] }
+path "sys/auth/*"              { capabilities = ["create", "read", "update", "delete", "sudo"] }
+path "sys/policies/acl/*"      { capabilities = ["create", "read", "update", "delete", "list"] }
+path "sys/storage/raft/*"      { capabilities = ["create", "read", "update", "sudo"] }
+path "auth/approle/role/*"     { capabilities = ["create", "read", "update", "delete", "list"] }
+path "auth/token/lookup-self"  { capabilities = ["read"] }
+path "auth/token/renew-self"   { capabilities = ["update"] }
+path "rimperio/data/*"         { capabilities = ["deny"] }
+path "rimperio/metadata/*"     { capabilities = ["deny"] }
+`
+
+// baoState: was der Host über OpenBao weiß (openbao.json).
+type baoState struct {
+	Keys    []string `json:"unseal_keys_b64"`
+	Token   string   `json:"token"`
+	Root    bool     `json:"token_is_root,omitempty"`
+	Created string   `json:"created"`
+	Setup   int      `json:"setup"`
+}
+
+func (c Config) baoFile() string { return filepath.Join(filepath.Dir(c.TokenFile), "openbao.json") }
+
+func loadBaoState(path string) (*baoState, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var st baoState
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return nil, fmt.Errorf("%s ist kaputt: %w", path, err)
+	}
+	return &st, nil
+}
+
+func saveBaoState(path string, st *baoState) error {
+	raw, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(path, append(raw, '\n'), 0o600)
+}
+
+// ------------------------------------------------------------------ HTTP
+
+type baoClient struct {
+	addr  string
+	token string
+	hc    *http.Client
+}
+
+func newBao(addr, token string) *baoClient {
+	return &baoClient{addr: strings.TrimRight(addr, "/"), token: token, hc: &http.Client{Timeout: 15 * time.Second}}
+}
+
+// BaoError: OpenBao hat geantwortet, aber nicht mit Erfolg.
+type BaoError struct {
+	Status int
+	Msg    string
+}
+
+func (e *BaoError) Error() string { return fmt.Sprintf("OpenBao %d: %s", e.Status, e.Msg) }
+
+func (b *baoClient) do(ctx context.Context, method, path string, body any, hdr map[string]string) (map[string]any, error) {
+	var rd io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, b.addr+"/v1/"+path, rd)
+	if err != nil {
+		return nil, err
+	}
+	if b.token != "" {
+		req.Header.Set("X-Vault-Token", b.token)
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := b.hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("OpenBao nicht erreichbar (%s): %w", b.addr, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	out := map[string]any{}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		_ = json.Unmarshal(raw, &out)
+	}
+	if resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(raw))
+		if errs, ok := out["errors"].([]any); ok && len(errs) > 0 {
+			parts := make([]string, 0, len(errs))
+			for _, e := range errs {
+				parts = append(parts, fmt.Sprint(e))
+			}
+			msg = strings.Join(parts, "; ")
+		}
+		return out, &BaoError{Status: resp.StatusCode, Msg: msg}
+	}
+	return out, nil
+}
+
+func mapOf(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
+// SealStatus: initialisiert, versiegelt (ohne Token).
+func (b *baoClient) SealStatus(ctx context.Context) (initialized, sealed bool, version string, err error) {
+	out, err := b.do(ctx, http.MethodGet, "sys/seal-status", nil, nil)
+	if err != nil {
+		return false, false, "", err
+	}
+	init, _ := out["initialized"].(bool)
+	s, _ := out["sealed"].(bool)
+	v, _ := out["version"].(string)
+	return init, s, v, nil
+}
+
+// waitActive wartet, bis OpenBao nach dem Entsperren Anfragen annimmt
+// (Raft wählt erst einen Leader).
+func (b *baoClient) waitActive(ctx context.Context, max time.Duration) error {
+	end := time.Now().Add(max)
+	for {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, b.addr+"/v1/sys/health", nil)
+		resp, err := b.hc.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+		}
+		if time.Now().After(end) {
+			return errors.New("OpenBao ist entsperrt, aber noch nicht bereit (kein Raft-Leader)")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// ------------------------------------------------------------- Einrichtung
+
+// BaoEnsure: initialisiert, entsperrt und richtet OpenBao ein - jeder Schritt
+// nur, wenn er fehlt. Gibt den Zustand mit gültigem Host-Helfer-Token zurück.
+func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*baoState, error) {
+	if say == nil {
+		say = func(string) {}
+	}
+	b := newBao(cfg.BaoAddr, "")
+	initialized, sealed, _, err := b.SealStatus(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%w - läuft der Container openbao?", err)
+	}
+	path := cfg.baoFile()
+	st, err := loadBaoState(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if !initialized {
+		if st != nil {
+			// Volume leer, alter Schlüssel noch da: OpenBao wurde neu angelegt.
+			old := path + ".alt-" + time.Now().UTC().Format("20060102-150405")
+			if err := os.Rename(path, old); err != nil {
+				return nil, err
+			}
+			say("OpenBao ist leer, der alte Schlüssel liegt jetzt in " + old)
+		}
+		out, err := b.do(ctx, http.MethodPut, "sys/init", map[string]any{"secret_shares": 1, "secret_threshold": 1}, nil)
+		if err != nil {
+			return nil, err
+		}
+		keys := []string{}
+		if arr, ok := out["keys_base64"].([]any); ok {
+			for _, k := range arr {
+				keys = append(keys, fmt.Sprint(k))
+			}
+		}
+		root, _ := out["root_token"].(string)
+		if len(keys) == 0 || root == "" {
+			return nil, errors.New("OpenBao hat bei der Initialisierung keinen Schlüssel geliefert")
+		}
+		st = &baoState{Keys: keys, Token: root, Root: true, Created: time.Now().UTC().Format(time.RFC3339)}
+		// Zuerst sichern - ohne den Schlüssel ist OpenBao nach dem nächsten
+		// Neustart nicht mehr zu öffnen.
+		if err := saveBaoState(path, st); err != nil {
+			return nil, fmt.Errorf("Schlüssel nicht gespeichert: %w", err)
+		}
+		say("OpenBao initialisiert")
+		sealed = true
+	}
+	if st == nil {
+		return nil, fmt.Errorf("OpenBao ist schon initialisiert, aber %s fehlt - ohne den Schlüssel kann der Host-Helfer es nicht öffnen", path)
+	}
+	if sealed {
+		for _, k := range st.Keys {
+			out, err := b.do(ctx, http.MethodPut, "sys/unseal", map[string]any{"key": k}, nil)
+			if err != nil {
+				return nil, fmt.Errorf("entsperren: %w", err)
+			}
+			if s, _ := out["sealed"].(bool); !s {
+				break
+			}
+		}
+		if _, s, _, err := b.SealStatus(ctx); err != nil || s {
+			return nil, errors.New("OpenBao bleibt versiegelt - passt der Schlüssel in " + path + "?")
+		}
+		say("OpenBao entsperrt")
+	}
+	if err := b.waitActive(ctx, 30*time.Second); err != nil {
+		return nil, err
+	}
+	if st.Setup < BaoSetupLevel || st.Root {
+		if err := baoConfigure(ctx, cfg, st, say); err != nil {
+			return nil, err
+		}
+	}
+	return st, nil
+}
+
+func baoConfigure(ctx context.Context, cfg Config, st *baoState, say func(string)) error {
+	b := newBao(cfg.BaoAddr, st.Token)
+	mounts, err := b.do(ctx, http.MethodGet, "sys/mounts", nil, nil)
+	if err != nil {
+		return fmt.Errorf("Einrichtung: %w", err)
+	}
+	if mapOf(mounts[BaoMount+"/"]) == nil && mapOf(mapOf(mounts["data"])[BaoMount+"/"]) == nil {
+		if _, err := b.do(ctx, http.MethodPost, "sys/mounts/"+BaoMount, map[string]any{
+			"type": "kv", "description": "RIMPERIO: Zugangsdaten", "options": map[string]any{"version": "2"},
+		}, nil); err != nil {
+			return fmt.Errorf("KV anlegen: %w", err)
+		}
+	}
+	if _, err := b.do(ctx, http.MethodPost, BaoMount+"/config", map[string]any{"max_versions": 3}, nil); err != nil {
+		// Gleich nach dem Anlegen kann KV v2 noch kurz umbauen - einmal warten.
+		time.Sleep(2 * time.Second)
+		if _, err := b.do(ctx, http.MethodPost, BaoMount+"/config", map[string]any{"max_versions": 3}, nil); err != nil {
+			return fmt.Errorf("KV einstellen: %w", err)
+		}
+	}
+	auths, err := b.do(ctx, http.MethodGet, "sys/auth", nil, nil)
+	if err != nil {
+		return fmt.Errorf("Einrichtung: %w", err)
+	}
+	if mapOf(auths["approle/"]) == nil && mapOf(mapOf(auths["data"])["approle/"]) == nil {
+		if _, err := b.do(ctx, http.MethodPost, "sys/auth/approle", map[string]any{"type": "approle"}, nil); err != nil {
+			return fmt.Errorf("AppRole anlegen: %w", err)
+		}
+	}
+	for name, policy := range map[string]string{"rimperio-backend": baoBackendPolicy, "rimperio-hostd": baoHostdPolicy} {
+		if _, err := b.do(ctx, http.MethodPut, "sys/policies/acl/"+name, map[string]any{"policy": policy}, nil); err != nil {
+			return fmt.Errorf("Policy %s: %w", name, err)
+		}
+	}
+	// secret_id: einmal verwendbar, 10 min gültig. Token: alle 60 min
+	// verlängern, sonst verfällt es (das Backend verlängert alle 20 min).
+	if _, err := b.do(ctx, http.MethodPost, "auth/approle/role/"+BaoRole, map[string]any{
+		"token_policies": []string{"rimperio-backend"}, "token_period": "1h",
+		"secret_id_ttl": "10m", "secret_id_num_uses": 1, "token_no_default_policy": false,
+	}, nil); err != nil {
+		return fmt.Errorf("AppRole backend: %w", err)
+	}
+	if st.Root {
+		// Eigenes Token für den Host-Helfer, dann Root widerrufen.
+		if _, err := b.do(ctx, http.MethodPost, "sys/auth/token/tune", map[string]any{"max_lease_ttl": "876000h"}, nil); err != nil {
+			return fmt.Errorf("Token-Laufzeit: %w", err)
+		}
+		out, err := b.do(ctx, http.MethodPost, "auth/token/create-orphan", map[string]any{
+			"policies": []string{"rimperio-hostd"}, "ttl": "876000h", "display_name": "rimperio-hostd",
+			"no_default_policy": true,
+		}, nil)
+		if err != nil {
+			return fmt.Errorf("Token für den Host-Helfer: %w", err)
+		}
+		tok, _ := mapOf(out["auth"])["client_token"].(string)
+		if tok == "" {
+			return errors.New("OpenBao hat kein Token für den Host-Helfer geliefert")
+		}
+		root := st.Token
+		st.Token, st.Root = tok, false
+		if err := saveBaoState(cfg.baoFile(), st); err != nil {
+			return err
+		}
+		if _, err := newBao(cfg.BaoAddr, root).do(ctx, http.MethodPost, "auth/token/revoke-self", nil, nil); err != nil {
+			say("WARNUNG: Root-Token nicht widerrufen: " + err.Error())
+		} else {
+			say("Root-Token widerrufen")
+		}
+	}
+	st.Setup = BaoSetupLevel
+	if err := saveBaoState(cfg.baoFile(), st); err != nil {
+		return err
+	}
+	say("OpenBao eingerichtet (KV rimperio/, AppRole backend)")
+	return nil
+}
+
+// BaoLogin: entsperrt bei Bedarf und gibt eine verpackte secret_id.
+func BaoLogin(ctx context.Context, cfg Config) (map[string]any, error) {
+	st, err := BaoEnsure(ctx, cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+	b := newBao(cfg.BaoAddr, st.Token)
+	out, err := b.do(ctx, http.MethodGet, "auth/approle/role/"+BaoRole+"/role-id", nil, nil)
+	if err != nil {
+		return nil, fmt.Errorf("role_id: %w", err)
+	}
+	roleID, _ := mapOf(out["data"])["role_id"].(string)
+	out, err = b.do(ctx, http.MethodPost, "auth/approle/role/"+BaoRole+"/secret-id",
+		map[string]any{"metadata": `{"von":"rimperio-hostd"}`}, map[string]string{"X-Vault-Wrap-TTL": "120s"})
+	if err != nil {
+		return nil, fmt.Errorf("secret_id: %w", err)
+	}
+	wrapped, _ := mapOf(out["wrap_info"])["token"].(string)
+	if roleID == "" || wrapped == "" {
+		return nil, errors.New("OpenBao hat keinen Zugang für das Backend geliefert")
+	}
+	return map[string]any{"role_id": roleID, "wrapped_secret_id": wrapped, "wrap_ttl": 120}, nil
+}
+
+// BaoStatus: Zustand ohne Geheimnisse.
+func BaoStatus(ctx context.Context, cfg Config) map[string]any {
+	res := map[string]any{"addr": cfg.BaoAddr, "reachable": false}
+	st, err := loadBaoState(cfg.baoFile())
+	res["key_on_host"] = err == nil && st != nil && len(st.Keys) > 0
+	if st != nil {
+		res["setup"] = st.Setup
+		res["created"] = st.Created
+		res["shares"] = len(st.Keys)
+	}
+	initialized, sealed, version, err := newBao(cfg.BaoAddr, "").SealStatus(ctx)
+	if err != nil {
+		res["error"] = err.Error()
+		return res
+	}
+	res["reachable"], res["initialized"], res["sealed"], res["version"] = true, initialized, sealed, version
+	return res
+}
+
+func init() {
+	Actions["bao.status"] = Action{Privileged: true, Timeout: 20 * time.Second,
+		Run: func(ctx context.Context, h *Host, p Params) (any, error) { return BaoStatus(ctx, h.Cfg), nil }}
+	Actions["bao.login"] = Action{Privileged: true, Timeout: 90 * time.Second,
+		Run: func(ctx context.Context, h *Host, p Params) (any, error) { return BaoLogin(ctx, h.Cfg) }}
+}

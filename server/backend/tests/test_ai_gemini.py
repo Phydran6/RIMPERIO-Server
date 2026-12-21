@@ -16,7 +16,7 @@ from unittest import mock
 
 import httpx
 
-from app import ai
+from app import ai, secretbox
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
 CFG = {**ai.DEFAULT_CONFIG, "provider": "gemini", "api_key": "AIza-test", "model": "gemini-helium"}
@@ -155,7 +155,9 @@ class Save(unittest.TestCase):
     def test_default_model(self):
         v = self._save({}, {"provider": "gemini", "api_key": "AIza-x"})
         self.assertEqual(v["model"], "gemini-helium")
-        self.assertEqual(v["api_key"], "AIza-x")
+        # Gespeichert wird der Schluessel nie im Klartext (secretstore).
+        self.assertEqual(secretbox.decrypt(v["api_key"]), "AIza-x")
+        self.assertNotIn("AIza-x", str(v))
 
     def test_key_of_other_provider_not_reused(self):
         with self.assertRaises(ValueError):

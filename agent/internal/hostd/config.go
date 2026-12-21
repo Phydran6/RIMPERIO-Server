@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.20.16.00.00
+// Version:      2026.12.21.19.00.00
 //
 // Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
 //               /etc/rimperio-hostd/hostd.conf (root, vom Installer
@@ -35,6 +35,7 @@ const (
 	DefaultTokenFile  = "/etc/rimperio-hostd/token"
 	DefaultStateDir   = "/var/lib/rimperio-hostd"
 	DefaultBinary     = "/usr/local/lib/rimperio/rimperio-hostd"
+	DefaultBaoAddr    = "http://127.0.0.1:18200"
 )
 
 // Config sind die festen Einstellungen.
@@ -51,12 +52,15 @@ type Config struct {
 	// TerminalUser: Konto für das Terminal im Browser (SSH, sudo mit
 	// Passwort). Leer = kein Terminal. Siehe terminal.go.
 	TerminalUser string
+	// BaoAddr: OpenBao des Stacks, nur über Loopback (siehe bao.go).
+	BaoAddr string
 }
 
 var (
 	reInstance = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,40}$`)
 	reRepo     = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._/-]+$`)
 	reBranch   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
+	reBaoAddr  = regexp.MustCompile(`^http://(127\.0\.0\.1|\[::1\]|localhost):[0-9]{1,5}$`)
 )
 
 // DefaultConfig: Werte, wenn die Datei etwas nicht nennt.
@@ -70,6 +74,7 @@ func DefaultConfig() Config {
 		TokenFile:  DefaultTokenFile,
 		StateDir:   DefaultStateDir,
 		Binary:     DefaultBinary,
+		BaoAddr:    DefaultBaoAddr,
 	}
 }
 
@@ -114,6 +119,8 @@ func LoadConfig(path string) (Config, error) {
 			cfg.Binary = value
 		case "TERMINAL_USER":
 			cfg.TerminalUser = value
+		case "BAO_ADDR":
+			cfg.BaoAddr = value
 		case "ALLOWED_UIDS":
 			cfg.AllowedUIDs = nil
 			for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -154,6 +161,9 @@ func (c Config) Validate() error {
 	}
 	if c.TerminalUser != "" && (!reTermUser.MatchString(c.TerminalUser) || c.TerminalUser == "root") {
 		return fmt.Errorf("TERMINAL_USER %q ist ungültig", c.TerminalUser)
+	}
+	if !reBaoAddr.MatchString(c.BaoAddr) {
+		return fmt.Errorf("BAO_ADDR %q ist ungültig (nur http://127.0.0.1:PORT)", c.BaoAddr)
 	}
 	return nil
 }

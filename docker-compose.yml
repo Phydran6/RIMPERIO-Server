@@ -328,6 +328,8 @@ services:
       RIMPERIO_HOSTD_SOCKET: /run/rimperio-hostd/hostd.sock
       RIMPERIO_HOSTD_TOKEN_FILE: /run/rimperio/hostd_token
       DOCKER_HOST: tcp://docker-proxy:2375
+      # Tresor fuer Zugangsdaten (Anmeldung ueber den Host-Helfer).
+      RIMPERIO_OPENBAO_ADDR: ${RIMPERIO_OPENBAO_ADDR:-http://openbao:8200}
       # Quellen dieser Installation (Agent-Installer, Dockerfiles) - nur lesend.
       RIMPERIO_SOURCE_DIR: /srv/rimperio
     expose:
@@ -371,6 +373,7 @@ services:
           - backend
           - rimperio-backend
       docker:
+      vault:
 
   # ============================================================================
   # EIGEN: Frontend (Vue, ausgeliefert von nginx). Aus ./server/frontend gebaut.
@@ -442,6 +445,52 @@ services:
       docker:
         aliases:
           - docker-proxy
+
+  # ============================================================================
+  # FREMD: OpenBao. Tresor fuer alle Zugangsdaten - nicht von RIMPERIO.
+  # ============================================================================
+  #   Hier liegen Passwoerter, API-Schluessel und Zugaenge, die RIMPERIO
+  #   braucht (oder nur der Verweis, wenn sie in Vaultwarden liegen). In der
+  #   Datenbank steht davon nichts mehr. Eingerichtet und entsperrt wird
+  #   OpenBao vom Host-Helfer (rimperio-hostd) ueber 127.0.0.1 - das Backend
+  #   bekommt von ihm nur eine einmal verwendbare Anmeldung (AppRole) und
+  #   haelt sein Token im Speicher. Siehe docs/security/openbao.md.
+  openbao:
+    image: openbao/openbao:${OPENBAO_VERSION:-2}
+    container_name: ${RIMPERIO_NAME:-rimperio}-ext-openbao
+    hostname: openbao
+    restart: unless-stopped
+    logging: *default-logging
+    labels:
+      de.rimperio.stack: "core"
+      de.rimperio.origin: "upstream"
+      de.rimperio.update: "image"
+      de.rimperio.component: "openbao"
+      de.rimperio.role: "Tresor fuer Zugangsdaten (KV), spaeter SSH-CA, PKI, DB-Zugaenge"
+      de.rimperio.critical: "true"
+    user: openbao
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    entrypoint: ["bao", "server", "-config=/openbao/config/rimperio.hcl"]
+    volumes:
+      - bao_data:/openbao/file
+      - ./server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro
+    # Nur fuer den Host-Helfer, nur auf Loopback.
+    ports:
+      - "127.0.0.1:${OPENBAO_HOST_PORT:-18200}:8200"
+    healthcheck:
+      # Lebt der Server? (versiegelt ist hier noch kein Fehler)
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      vault:
+        aliases:
+          - openbao
 
   # ============================================================================
   # EIGEN: Uebergang auf den Host-Helfer (laeuft einmal und beendet sich).
@@ -534,6 +583,8 @@ volumes:
   caddy_admin:
   backup_data:
   app_data:
+  # OpenBao (Raft). Ohne den Entsperrschluessel des Hosts nicht lesbar.
+  bao_data:
 
 networks:
   rimperio:
@@ -543,3 +594,7 @@ networks:
   docker:
     driver: bridge
     internal: true
+  # Nur Backend und OpenBao. Nicht internal: OpenBao veroeffentlicht seinen
+  # Port auf 127.0.0.1 fuer den Host-Helfer.
+  vault:
+    driver: bridge
