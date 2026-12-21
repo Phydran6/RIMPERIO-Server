@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.19.10.00.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Pfade der Installation auf dem Host (ohne Host-Zugriff)
 # ==============================================================================
@@ -66,9 +66,3 @@ def read_source_file(relative: str) -> str | None:
             return handle.read()
     except (OSError, ValueError):
         return None
-
-
-def split_lines(text: str, limit: int = 200) -> List[str]:
-    """Ausgabe in Zeilen zerlegen und bei `limit` abschneiden (fuer die Oberflaeche)."""
-    lines = [line.rstrip() for line in (text or "").splitlines() if line.strip()]
-    return lines[-limit:]

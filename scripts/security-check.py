@@ -3,7 +3,7 @@
 # Datei:        scripts/security-check.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.19.00.00
+# Version:      2026.12.21.23.30.00
 # Beschreibung: Sicherheitsregeln der Compose-Dateien (CI-Job "security",
 #               scripts/check.sh security). Liest die von docker compose
 #               zusammengesetzte Konfiguration - Grundeinstellung mit jedem
@@ -50,7 +50,10 @@ OVERLAYS = [
 
 BOOTSTRAP = "hostd-bootstrap"
 PROXY = "docker-proxy"
-BACKEND_CAPS = {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"}
+ALLOWED_CAPS = {
+    "backend": {"CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"},
+    "syslog": {"NET_BIND_SERVICE"},              # Port 514
+}
 FORBIDDEN_SOURCES = ("/", "/etc", "/proc", "/sys", "/dev", "/boot", "/root", "/home",
                      "/var/lib/docker", "/var/run", "/run", "/usr", "/lib")
 # Fest erlaubte Host-Pfade ausserhalb der Installation.
@@ -108,7 +111,7 @@ def check(cfg: dict, workdir: str) -> list:
             if "unconfined" in str(opt):
                 bad(f"security_opt {opt}")
         caps = set(svc.get("cap_add") or [])
-        if caps and not (name == "backend" and caps <= BACKEND_CAPS):
+        if not caps <= ALLOWED_CAPS.get(name, set()):
             bad(f"cap_add {sorted(caps)}")
 
         for vol in svc.get("volumes") or []:
@@ -133,13 +136,14 @@ def check(cfg: dict, workdir: str) -> list:
             else:
                 bad(f"unbekannter Host-Pfad {source}")
 
-    backend = services.get("backend") or {}
-    if not backend.get("read_only"):
-        problems.append("backend: read_only fehlt")
-    if "ALL" not in (backend.get("cap_drop") or []):
-        problems.append("backend: cap_drop ALL fehlt")
-    if not any("no-new-privileges" in str(o) for o in backend.get("security_opt") or []):
-        problems.append("backend: no-new-privileges fehlt")
+    for name in ("backend", "syslog"):
+        svc = services.get(name) or {}
+        if not svc.get("read_only"):
+            problems.append(f"{name}: read_only fehlt")
+        if "ALL" not in (svc.get("cap_drop") or []):
+            problems.append(f"{name}: cap_drop ALL fehlt")
+        if not any("no-new-privileges" in str(o) for o in svc.get("security_opt") or []):
+            problems.append(f"{name}: no-new-privileges fehlt")
 
     proxy = services.get(PROXY)
     if proxy is None:

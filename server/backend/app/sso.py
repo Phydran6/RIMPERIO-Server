@@ -177,14 +177,14 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
             raise ValueError("Ohne Client-Geheimnis geht es nicht.")
         if config["provider"] == "entra" and not config["tenant_id"]:
             raise ValueError("Für Microsoft 365 fehlt die Verzeichnis-ID (Mandant).")
+        if config["provider"] == "generic" and not config["discovery_url"]:
+            raise ValueError("Für einen anderen Anbieter fehlt die Adresse des "
+                             "Discovery-Dokuments.")
     if config["provider"] == "entra" and _entra_tenant(config) in ENTRA_MULTI_TENANT:
         raise ValueError(
             f"'{config['tenant_id']}' ist kein Verzeichnis, sondern lässt Konten aus jedem "
             "Microsoft-Mandanten zu. Bitte die Verzeichnis-ID (Mandanten-ID) des eigenen "
             "Microsoft 365 eintragen.")
-        if config["provider"] == "generic" and not config["discovery_url"]:
-            raise ValueError("Für einen anderen Anbieter fehlt die Adresse des "
-                             "Discovery-Dokuments.")
 
     stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()

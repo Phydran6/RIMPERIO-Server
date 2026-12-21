@@ -1,7 +1,8 @@
 FROM node:24-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+# npm ci statt install: genau die geprueften Staende aus package-lock.json.
+RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 

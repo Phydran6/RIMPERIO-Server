@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.20.12.00.00
+// Version:      2026.12.21.23.30.00
 //
 // Beschreibung: Die feste Aktionsliste. Es gibt keinen Befehl "führe das hier
 //               aus" - nur benannte Aktionen mit geprüften Werten. Eine
@@ -67,7 +67,6 @@ var (
 	reTime     = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 	reDBURL    = regexp.MustCompile(`^postgresql://[^\s'"\\` + "`" + `$]{3,500}$`)
 	reActor    = regexp.MustCompile(`^[A-Za-z0-9 ._@-]{0,80}$`)
-	reService  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 	sslModes   = map[string]bool{"": true, "disable": true, "require": true, "verify-ca": true, "verify-full": true}
 	updateMode = map[string]bool{"apply": true, "rollback": true, "refresh": true}
 )

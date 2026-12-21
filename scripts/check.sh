@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.19.00.00
+# Version:      2026.12.21.23.30.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -226,7 +226,7 @@ check_frontend() {
     bash scripts/handbook.sh check || return 1
     (
         cd server/frontend &&
-        npm install --no-audit --no-fund --silent &&
+        npm ci --no-audit --no-fund --silent &&
         npm run build
     )
 }

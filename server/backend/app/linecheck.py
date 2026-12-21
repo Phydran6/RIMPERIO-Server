@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.12.00.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Provider-Check: misst alle 30 Minuten Download und
 #               Upload der Internetleitung (ueber einen Agent im Netz des
@@ -61,7 +61,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import alerts, journal, relay, vault
+from . import alerts, background, journal, relay, vault
 from .models import Agent, FritzDevice, LineCheck, LineSample, SnmpDevice, SnmpMetric
 
 logger = logging.getLogger("rimperio.linecheck")
@@ -688,7 +688,7 @@ async def tick() -> None:
             _busy[c.id] = True
             if agent is not None:
                 _agents_busy[agent.id] = True
-            asyncio.create_task(_run_one(c.id, agent.id if agent else None))
+            background.spawn(_run_one(c.id, agent.id if agent else None))
 
 
 async def cleanup() -> None:

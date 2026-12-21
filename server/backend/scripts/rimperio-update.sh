@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.21.23.30.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -283,10 +283,13 @@ EOF
 }
 
 backup_database() {
-    local target="$1"
+    local target="$1" services
 
     # Bei externer Datenbank gibt es keinen postgres-Container - dann kein Abzug.
-    if ! compose ps --services 2>/dev/null | grep -qx "postgres"; then
+    # Erst einlesen, dann suchen: mit pipefail kann "compose | grep -q" trotz
+    # Treffer scheitern (SIGPIPE) - dann liefe das Update ohne Abzug.
+    services="$(compose ps --services 2>/dev/null)"
+    if ! grep -qx "postgres" <<< "$services"; then
         log "Kein postgres-Container in diesem Stack (externe Datenbank?) - kein Abzug."
         return 0
     fi

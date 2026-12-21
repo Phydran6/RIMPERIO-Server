@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.08.17.00.00
+// Version:      2026.12.21.23.30.00
 //
 // Beschreibung: Container-Updates auf dem Host — das, was Watchtower und
 //               Tugtainer tun, gesteuert vom Server:
@@ -376,7 +376,7 @@ func dockerScan() (DockerScanResult, error) {
 	}
 	rc := newRegistryClient()
 	type check struct {
-		digest, version, err string
+		digest, err string
 	}
 	cache := map[string]*check{}
 	var mu sync.Mutex

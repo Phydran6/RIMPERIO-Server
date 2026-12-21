@@ -45,10 +45,9 @@ from __future__ import annotations
 
 import json
 import logging
-import posixpath
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 import httpx
@@ -137,18 +136,6 @@ def _err_text(r: httpx.Response) -> str:
         if err:
             return str(err)
     return f"HTTP {r.status_code}"
-
-
-def _file_chunks(path: Path, offset: int, length: int, size: int = 1024 * 1024) -> Iterator[bytes]:
-    with open(path, "rb") as fh:
-        fh.seek(offset)
-        left = length
-        while left > 0:
-            block = fh.read(min(size, left))
-            if not block:
-                raise CloudError("Datei kürzer als erwartet.")
-            left -= len(block)
-            yield block
 
 
 def _read(path: Path, offset: int, length: int) -> bytes:
