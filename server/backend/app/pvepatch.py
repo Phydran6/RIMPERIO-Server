@@ -40,7 +40,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 
-from . import journal, pve, pveterm
+from . import background, journal, pve, pveterm
 from .models import PveHost, Setting
 
 logger = logging.getLogger("rimperio.pvepatch")
@@ -261,7 +261,7 @@ def start_run(host: PveHost, cfg: dict, user: str, trigger: str = "manual",
     for rid in [r["id"] for r in sorted(RUNS.values(), key=lambda r: r["started_at"])[:-30]]:
         if RUNS[rid]["status"] != "running":
             RUNS.pop(rid, None)
-    asyncio.create_task(_execute(host, run))
+    background.spawn(_execute(host, run))
     journal.fire(category="update", event="pve.patch.started", level="warning", actor=user,
                  target=host.name, message=f"Patch-Lauf der Proxmox-Knoten auf {host.name} gestartet "
                  f"({'Zeitplan' if trigger == 'schedule' else 'von Hand'}).")

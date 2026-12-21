@@ -2,7 +2,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.01.10.00.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/syslog.md
 # Beschreibung: RIMPERIO - Syslog Server mit erweitertem Parsing
 #               Unterstützt: RFC 5424, RFC 3164 (BSD), UniFi Netconsole,
@@ -845,7 +845,9 @@ async def main():
     db     = DatabaseManager()
     await db.connect()
     await LOG_RULES.refresh(db.pool)
-    asyncio.create_task(db.flush_loop())
+    # Referenz halten: ohne sie duerfte der Garbage Collector die Schleife
+    # einsammeln - dann kaeme keine Meldung mehr in der Datenbank an.
+    flush_task = asyncio.create_task(db.flush_loop())
 
     loop = asyncio.get_event_loop()
 
@@ -863,6 +865,7 @@ async def main():
     try:
         await tcp_server.serve_forever()
     finally:
+        flush_task.cancel()
         transport.close()
         tcp_server.close()
         await db.close()

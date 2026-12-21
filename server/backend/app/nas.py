@@ -1612,7 +1612,6 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
                     if problems:
                         raise NasError("DSM-Update eingespielt, aber der Dienste-Check ist nicht bestanden: "
                                        + "; ".join(problems[:4]))
-                    ok = True
             job.status = "done"
         except (NasError, vault.VaultError) as exc:
             log(f"Abgebrochen: {exc}")

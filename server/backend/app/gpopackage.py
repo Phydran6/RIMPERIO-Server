@@ -139,7 +139,7 @@ def readme(cfg: dict, with_msi: bool) -> str:
         "Zugangsschlüssel lässt sie sich jederzeit sperren.",
     ]
     if not with_msi:
-        lines += ["", f"Hinweis: Das MSI fehlt im Paket (GitHub nicht erreichbar). Das Skript lädt es",
+        lines += ["", "Hinweis: Das MSI fehlt im Paket (GitHub nicht erreichbar). Das Skript lädt es",
                   f"beim Einrichten selbst: {cfg['msi_url']}"]
     lines += ["", "Anleitung: https://github.com/Phydran6/RIMPERIO-Server/blob/main/docs/rmm/active-directory.md", ""]
     return "\r\n".join(lines)

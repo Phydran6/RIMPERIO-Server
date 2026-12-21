@@ -130,10 +130,6 @@ RETIRED = {
 # =============================================================================
 # .env auf dem Host lesen und schreiben
 # =============================================================================
-def _env_path() -> str:
-    return f"{hostexec.host_paths()['install_dir']}/.env"
-
-
 async def read_env() -> Dict[str, str]:
     """Die Werte der .env, die das Backend sehen darf (Profile, Compose-Dateien,
     Ports, Passwoerter der Zusatzdienste). DB-Passwort & Co. gibt der

@@ -46,7 +46,7 @@ from datetime import datetime
 from typing import Any, AsyncIterator, Dict, List, Optional
 from urllib.parse import quote
 
-from . import pve
+from . import background, pve
 from .models import PveHost
 
 logger = logging.getLogger("rimperio.pveterm")
@@ -261,7 +261,7 @@ async def start_node_upgrade(host: PveHost, node: str, user: str) -> dict:
            "finished_at": None, "reboot_recommended": False, "error": None, "output": ""}
     JOBS[job["id"]] = job
     # Detached ORM-Objekt reicht: open_terminal liest nur Felder.
-    asyncio.create_task(_run_upgrade(host, node, job))
+    background.spawn(_run_upgrade(host, node, job))
     return public_job(job, False)
 
 

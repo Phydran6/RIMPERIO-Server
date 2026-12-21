@@ -58,6 +58,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import select
 
+from . import background
 from .config import settings
 from .versioning import compare_versions, version_key
 
@@ -155,7 +156,7 @@ async def save_config(incoming: dict) -> dict:
     await _put(SETTING_KEY, cfg, "Autopilot: RIMPERIO haelt sich selbst aktuell")
     if cfg.get("host_security") and host_before != (cfg.get("host_security"), cfg.get("host_reboot"),
                                                      cfg["window"].get("start")):
-        asyncio.create_task(_ensure_host_security(cfg))
+        background.spawn(_ensure_host_security(cfg))
     return cfg
 
 
@@ -185,7 +186,7 @@ def classify(installed: str, release: dict) -> dict:
     a, b = version_key(installed), version_key(tag)
     level = "unknown"
     if a and b and a[0] == b[0] == 1:                # SemVer (1, (major, minor, patch), pre)
-        (ma, mi, pa), (mb, mib, pb) = a[1][:3], b[1][:3]
+        (ma, mi), (mb, mib) = a[1][:2], b[1][:2]
         level = "major" if mb != ma else "minor" if mib != mi else "patch"
     elif a and b and a[0] == 0 and b[0] == 1:
         level = "minor"                              # alte Zeitstempel-Version -> SemVer
@@ -306,7 +307,7 @@ async def approve(tag: str, user: str) -> dict:
     st["history"].append({"at": _now(), "event": "approved", "version": tag, "by": user})
     await _save_state(st)
     await _resolve_approval(tag)
-    asyncio.create_task(tick())                       # sofort, nicht erst in 10 Minuten
+    background.spawn(tick())                       # sofort, nicht erst in 10 Minuten
     return {"approved": tag}
 
 

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.08.02.13.30.00
+# Version:     2026.12.21.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Pydantic Schemas
 # ==============================================================================
@@ -64,15 +64,13 @@ class MFAStatusResponse(BaseModel):
     backup_codes_remaining: int = 0
     locked_until: Optional[datetime] = None
 
-class TokenData(BaseModel):
-    username: Optional[str] = None
-
 class UserBase(BaseModel):
     username: str = Field(..., min_length=3, max_length=50)
     email: Optional[str] = None
     role: str = Field(default="user")
 
 class UserCreate(UserBase):
+    role: str = Field(default="user", pattern="^(user|admin)$")
     password: str = Field(..., min_length=8, max_length=128)
     # Mandant (nur Betreiber duerfen ihn waehlen; leer = Betreiber-Konto bzw.
     # beim Mandanten-Admin automatisch dessen Mandant)
@@ -89,7 +87,7 @@ class UserCreate(UserBase):
 
 class UserUpdate(BaseModel):
     email: Optional[str] = None
-    role: Optional[str] = None
+    role: Optional[str] = Field(default=None, pattern="^(user|admin)$")
     is_active: Optional[bool] = None
     # Mandant wechseln: nur der Betreiber. 0 = Betreiber-Konto (kein Mandant).
     tenant_id: Optional[int] = None
@@ -230,21 +228,6 @@ class WebhookResponse(WebhookBase):
     token: str
     call_count: int
     last_called_at: Optional[datetime]
-    created_at: datetime
-    updated_at: datetime
-    class Config:
-        from_attributes = True
-
-class AgentTokenCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
-    device_type: Optional[str] = Field(default=None, pattern="^(linux|windows)$")
-
-class AgentTokenResponse(BaseModel):
-    id: int
-    name: str
-    token: str
-    device_type: Optional[str] = None
-    is_active: bool
     created_at: datetime
     updated_at: datetime
     class Config:

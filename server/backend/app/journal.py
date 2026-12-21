@@ -43,6 +43,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import delete, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from . import background
 from .events import SYSTEM_EVENT, bus
 from .models import SystemEvent
 
@@ -160,10 +161,12 @@ def fire(**kwargs) -> None:
     steht er wenigstens im Anwendungsprotokoll.
     """
     try:
-        asyncio.get_running_loop().create_task(write(**kwargs))
+        asyncio.get_running_loop()
     except RuntimeError:
         logger.info("[%s] %s — %s", kwargs.get("category"), kwargs.get("event"),
                     kwargs.get("message"))
+        return
+    background.spawn(write(**kwargs))
 
 
 # =============================================================================

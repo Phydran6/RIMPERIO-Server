@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -1276,7 +1276,7 @@ async def vulns_scan(agent_uid: Optional[str] = None, user: User = Depends(get_c
     """Abgleich jetzt starten (alle Rechner oder einer) - läuft im Hintergrund."""
     if vulns.status()["running"]:
         return {"status": "running"}
-    asyncio.create_task(vulns.scan_all(force=True, agent_uid=agent_uid))
+    background.spawn(vulns.scan_all(force=True, agent_uid=agent_uid))
     rmm.record("vulns.scan", f"{user.username}: Schwachstellen-Abgleich gestartet", actor=user.username)
     return {"status": "started"}
 

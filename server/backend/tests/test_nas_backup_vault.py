@@ -8,7 +8,6 @@
 """python -m unittest discover -s tests (in server/backend)."""
 
 import io
-import os
 import secrets
 import subprocess
 import sys

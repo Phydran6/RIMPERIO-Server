@@ -226,7 +226,7 @@ echo "@@VALID=1"
 {_write_block("F", "TMP")}echo "@@SAVED=1"
 """
     if deploy:
-        script += f"""
+        script += """
 cd "$DIR" || exit 5
 """
         if pull:

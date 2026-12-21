@@ -566,7 +566,6 @@ def script_rollback(m: DbMigration) -> str:
     rep = m.report or {}
     dd = plan.get("datadir") or "/var/lib/postgresql/data"
     tag = (rep.get("prepare") or {}).get("rollback_image") or ""
-    configured = plan.get("image") or m.image
     project, service = plan.get("project") or "", plan.get("service") or ""
     workdir, files = plan.get("workdir") or "", plan.get("files") or ""
     compose = ""

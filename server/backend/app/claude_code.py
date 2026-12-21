@@ -61,6 +61,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from . import background
+
 logger = logging.getLogger("rimperio.claude_code")
 
 # Wo Claude Code liegen kann: aus dem apt-Paket (Dockerfile), oder eine
@@ -171,7 +173,7 @@ def _set_state(**changes: Any) -> None:
         try:
             result = on_state(dict(STATE))
             if asyncio.iscoroutine(result):
-                asyncio.ensure_future(result)
+                background.spawn(result)
         except Exception as exc:                                    # defensiv
             logger.debug("Abo-Stand nicht gesichert: %s", exc)
 

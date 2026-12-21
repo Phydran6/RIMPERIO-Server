@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.13.20.00.00
+// Version:      2026.12.21.23.30.00
 //
 // Beschreibung: Installierte Software unter Linux — über dpkg bzw. rpm. Nur
 //               wirklich installierte Pakete (dpkg: Zustand "ii"/"hi"); dazu
@@ -14,7 +14,6 @@
 // ---------------------------------------------------------------------------
 
 package core
-
 
 func collectSoftware() []SoftwareItem {
 	switch {
