@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.21.19.00.00
+     Version:     2026.12.21.23.10.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Integrationen -> Zugangsdaten -> Vaultwarden. Tresor
                    per HTTPS anbinden; NAS-Anmeldungen, Backup-Passwoerter und
@@ -117,9 +117,12 @@
             <dt>Zugänge</dt><dd>{{ bao.secrets?.openbao || 0 }} in OpenBao<span v-if="bao.secrets?.local">, {{ bao.secrets.local }} noch verschlüsselt in der Datenbank</span><span v-if="bao.secrets?.vaultwarden">, {{ bao.secrets.vaultwarden }} in Vaultwarden</span></dd>
             <dt>Einstellungen</dt><dd>{{ baoSettings }}</dd>
             <dt>Entsperrschlüssel</dt><dd>{{ bao.host?.key_on_host ? 'beim Host-Helfer (nur root)' : (bao.host?.error || '–') }}</dd>
+            <dt>Datenbank</dt><dd>{{ baoDb }}</dd>
           </dl>
-          <div v-if="bao.secrets?.local || baoPending" class="rmm-actions">
-            <button class="btn btn-secondary btn-sm" :disabled="busy || !bao.logged_in && bao.sealed !== false" @click="baoMigrate">Jetzt nach OpenBao umziehen</button>
+          <div v-if="bao.secrets?.local || baoPending || baoDbPossible" class="rmm-actions">
+            <button v-if="bao.secrets?.local || baoPending" class="btn btn-secondary btn-sm" :disabled="busy || !bao.logged_in && bao.sealed !== false" @click="baoMigrate">Jetzt nach OpenBao umziehen</button>
+            <button v-if="baoDbPossible" class="btn btn-secondary btn-sm" :disabled="busy" @click="baoDbSwitch"
+                    title="Backend und Syslog bekommen kurzlebige Datenbank-Konten aus OpenBao; das Passwort verschwindet aus der .env. Backend und Syslog starten dafür kurz neu.">Datenbank auf kurzlebige Konten umstellen</button>
           </div>
         </div>
       </section>
@@ -218,6 +221,24 @@ async function load() {
       unlock_on_boot: !!cfg.value.unlock_on_boot, mfa_code: '' })
     error.value = ''
   } catch (e) { error.value = e.message }
+}
+const baoDb = computed(() => {
+  const d = bao.value.db || {}, h = bao.value.db_host || {}
+  if (d.source === 'openbao') {
+    const until = d.valid_until ? new Date(d.valid_until * 1000).toLocaleTimeString() : '–'
+    return `kurzlebige Konten aus OpenBao (aktuell ${d.user || '–'}, gültig bis ${until}); kein Passwort in der .env`
+  }
+  if (h.static_reason) return `Passwort in der .env – ${h.static_reason}`
+  return 'Passwort in der .env'
+})
+const baoDbPossible = computed(() => (bao.value.db || {}).source !== 'openbao' && bao.value.db_host && !bao.value.db_host.static_reason && bao.value.logged_in)
+async function baoDbSwitch() {
+  if (!confirm('Datenbank auf kurzlebige Konten aus OpenBao umstellen? Backend und Syslog starten dafür neu (etwa eine Minute). Klappt die Anmeldung nicht, nimmt der Server die Umstellung von selbst zurück.')) return
+  busy.value = true
+  try {
+    await auth.api('/api/vault/openbao/db', { method: 'POST' })
+    notice.value = 'Umstellung läuft – das Backend startet gleich neu. Seite in einer Minute neu laden.'
+  } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function baoMigrate() {
   busy.value = true

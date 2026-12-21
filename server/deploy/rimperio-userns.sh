@@ -3,7 +3,7 @@
 # Datei:        server/deploy/rimperio-userns.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.21.23.10.00
 # Beschreibung: User-Namespace-Remapping von Docker (userns-remap) fuer
 #               RIMPERIO: root in einem Container ist damit auf dem Host ein
 #               gewoehnliches, unbekanntes Konto (z. B. UID 165536).
@@ -251,7 +251,10 @@ migrate() {   # migrate on|off <dir> <yes>
     for v in $vols; do
         mp="$(docker volume inspect -f '{{.Mountpoint}}' "$v")"
         labels="$(docker volume inspect -f '{{range $k, $x := .Labels}}--label {{$k}}={{$x}} {{end}}' "$v")"
-        printf '%s\t%s\t%s\n' "$v" "$mp" "$labels" >> "$work/volumes.list"
+        # Optionen mitnehmen (etwa tmpfs fuer dbcreds) - sonst wuerde aus
+        # einem Volume im Arbeitsspeicher eines auf Platte.
+        opts="$(docker volume inspect -f '{{range $k, $x := .Options}}--opt {{$k}}={{$x}} {{end}}' "$v")"
+        printf '%s\t%s\t%s\t%s\n' "$v" "$mp" "$labels" "$opts" >> "$work/volumes.list"
     done
 
     say "Halte RIMPERIO an ..."
@@ -281,13 +284,15 @@ migrate() {   # migrate on|off <dir> <yes>
     say "Lade Images ..."
     docker load -q -i "$work/images.tar" >/dev/null
     say "Uebernehme Volumes (Besitzer um $delta verschoben) ..."
-    while IFS=$'\t' read -r v mp labels; do
+    while IFS=$'\t' read -r v mp labels opts; do
         [ -n "$v" ] || continue
         # Ein Volume gleichen Namens auf dieser Seite ist ein alter Stand
         # (frueheres Hin und Her) - der aktuelle kommt von der anderen Seite.
         docker volume rm "$v" >/dev/null 2>&1 || true
-        # shellcheck disable=SC2086 # Labels bewusst getrennt
-        docker volume create $labels "$v" >/dev/null
+        # shellcheck disable=SC2086 # Labels und Optionen bewusst getrennt
+        docker volume create $labels $opts "$v" >/dev/null
+        # Im Arbeitsspeicher: nichts zu kopieren (das Backend legt den Inhalt neu an).
+        case " $opts " in *" --opt type=tmpfs "*) continue ;; esac
         local nm; nm="$(docker volume inspect -f '{{.Mountpoint}}' "$v")"
         cp -a --reflink=auto "$mp/." "$nm/"
         shift_tree "$nm" "$delta" "$shiftbase"

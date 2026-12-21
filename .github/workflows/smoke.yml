@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.19.55.00
+# Version:      2026.12.21.23.10.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -145,7 +145,7 @@ jobs:
           fi
           exit $fail
 
-      - name: OpenBao - Zugangsdaten nicht in der Datenbank, Entsperren nach Neustart
+      - name: OpenBao - Zugangsdaten nicht in der Datenbank, kurzlebige DB-Konten, Entsperren nach Neustart
         run: |
           set -u
           fail=0
@@ -154,7 +154,8 @@ jobs:
           api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
           T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
           as_app() { docker compose exec -T -u 10020:10020 backend "$@"; }
-          # Wie install.sh nach dem Start des Stacks.
+          # Wie install.sh nach dem Start des Stacks: OpenBao einrichten und die
+          # Datenbank auf kurzlebige Konten umstellen (Backend/Syslog starten neu).
           check "Host-Helfer richtet OpenBao ein"     'sudo $H bao-setup'
           bs="$(sudo $H bao-status)"; echo "$bs"
           check "OpenBao initialisiert und offen"     'echo "$bs" | jq -e ".initialized == true and .sealed == false and .key_on_host == true"'
@@ -174,6 +175,31 @@ jobs:
           done
           cat /tmp/m.json; echo
           check "Backend angemeldet"                  '[ "$ok" = 1 ] && api http://localhost/api/vault/openbao | jq -e ".logged_in and .sealed == false"'
+
+          # Datenbank: kein Passwort mehr in der .env, Konten aus OpenBao.
+          pq() { docker compose exec -T postgres psql -U rimperio -d rimperio -tAc "$1"; }
+          envv() { sed -n "s/^$1=//p" .env | tail -n1; }
+          check "DB_PASSWORD nicht mehr in der .env"  '[ -z "$(envv DB_PASSWORD)" ] && [ "$(envv RIMPERIO_DB_SOURCE)" = openbao ]'
+          check "JWT_SECRET nicht mehr in der .env"   '[ -z "$(envv JWT_SECRET)" ]'
+          check "Anmeldung gilt weiter (JWT aus OpenBao)" 'api -f http://localhost/api/auth/me >/dev/null'
+          check "Besitzerrolle ohne Passwort"         '[ "$(pq "select rolpassword is null from pg_authid where rolname = '"'"'rimperio'"'"'")" = t ]'
+          check "Backend mit kurzlebigem Konto"       '[ "$(pq "select count(*) from pg_stat_activity where usename like '"'"'v-%backend%'"'"'")" -ge 1 ]'
+          check "Syslog mit eigenem Konto"            '[ "$(pq "select count(*) from pg_stat_activity where usename like '"'"'v-%syslog%'"'"'")" -ge 1 ]'
+          SU="$(pq "select usename from pg_stat_activity where usename like 'v-%syslog%' limit 1")"
+          check "Syslog-Konto liest keine Benutzer"   '[ "$(pq "select has_table_privilege('"'"'$SU'"'"', '"'"'users'"'"', '"'"'SELECT'"'"')")" = f ]'
+          check "Syslog-Konto löscht keine Logs"      '[ "$(pq "select has_table_privilege('"'"'$SU'"'"', '"'"'logs'"'"', '"'"'DELETE'"'"')")" = f ]'
+          check "Syslog-Konto nur im RAM (tmpfs)"     'docker compose exec -T syslog sh -c "grep -q \" /run/rimperio-db tmpfs\" /proc/mounts"'
+          check "Kein Datenbank-Passwort im Backend"  '! docker compose exec -T backend sh -c "env | grep -q ^DB_PASSWORD=."'
+          check "Neue Tabellen gehören rimperio"      '[ "$(pq "select count(*) from pg_tables where schemaname = '"'"'public'"'"' and tableowner <> '"'"'rimperio'"'"'")" = 0 ]'
+          check "Wartungsskript im Container: gleiches Konto" 'as_app python -c "import asyncio
+          from sqlalchemy import text
+          from app.database import engine
+          async def m():
+              async with engine.connect() as c:
+                  u = (await c.execute(text(\"select current_user\"))).scalar(); assert u == \"rimperio\", u
+          asyncio.run(m())"'
+          check "Oberfläche zeigt kein DB-Passwort"   'api http://localhost/api/settings/database | jq -e ".source == \"openbao\" and .password == \"\""'
+          check "Erneut einrichten: unschädlich"      'sudo $H bao-setup'
 
           # Ein Passwort in einer Einstellung und ein Zugang: in der Datenbank nur der Verweis.
           check "Mail-Einstellung mit Passwort gespeichert" 'api -f -X PUT http://localhost/api/mail/config -d "{\"mode\":\"relay\",\"smtp_host\":\"smtp.example.invalid\",\"smtp_port\":587,\"smtp_user\":\"u\",\"smtp_password\":\"Smoke-SMTP-Geheim\",\"from_address\":\"rimperio@example.com\"}" >/dev/null'
@@ -205,6 +231,10 @@ jobs:
           asyncio.run(m())" | tail -n1)"
           check "Zugang nach Neustart lesbar"         '[ "$got" = Smoke-Zugang-Geheim ]'
           check "Wieder entsperrt"                    'curl -s http://127.0.0.1:18200/v1/sys/seal-status | jq -e ".sealed == false"'
+          # Neustart des Backends: holt sich ein neues Konto (OpenBao widerruft das alte).
+          docker compose restart backend
+          ok=0; for i in $(seq 1 60); do curl -fsS http://localhost/api/health >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
+          check "Backend nach Neustart wieder da"     '[ "$ok" = 1 ] && api -f http://localhost/api/auth/me >/dev/null'
           check "Backend kommt nicht an sys/"         'as_app python -c "import asyncio
           from app import bao
           r = asyncio.run(bao.request(\"GET\", \"sys/mounts\")); assert r.status_code == 403, r.status_code"'
@@ -679,6 +709,15 @@ jobs:
           check "an: Host-Helfer erreichbar"          'ping_hostd'
           check "an: Zugang in OpenBao lesbar"        '[ "$(bao_secret)" = Smoke-Zugang-Geheim ]'
           check "an: Weboberfläche"                   'curl -fsS http://localhost/api/health | grep -q healthy'
+          check "an: Backend mit kurzlebigem Konto"   '[ "$(q "select count(*) from pg_stat_activity where usename like '"'"'v-%backend%'"'"'")" -ge 1 ]'
+          # Syslog bekommt sein Konto aus dem neu angelegten tmpfs-Volume.
+          syslog_ok=0
+          for i in $(seq 1 30); do
+            echo "<14>$(date '+%b %d %H:%M:%S') smokehost smoke: syslog-nach-userns" | nc -u -w1 127.0.0.1 514 || true
+            sleep 2
+            [ "$(q "select count(*) from logs where message like '%syslog-nach-userns%'")" -ge 1 ] && { syslog_ok=1; break; }
+          done
+          check "an: Syslog schreibt wieder"          '[ "$syslog_ok" = 1 ]'
           $U cleanup "$PWD" -y
           check "Aufräumen lässt die laufenden Volumes" '[ "$(q "select count(*) from agent_tokens")" = "$tokens" ]'
           $U status

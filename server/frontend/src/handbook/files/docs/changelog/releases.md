@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.53.0 (2026-12-21) – Kein Datenbank-Passwort mehr: kurzlebige Konten aus OpenBao
+
+Vierter Schritt des Sicherheitsumbaus, zweiter Teil ([OpenBao](../security/openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053)).
+
+- **`DB_PASSWORD` und `JWT_SECRET` raus aus der `.env`:** OpenBao legt kurzlebige Datenbank-Konten an (Backend 1 h,
+  Syslog 24 h, laufend verlängert) und hält das JWT-Geheimnis. Die Besitzerrolle `rimperio` hat kein Passwort mehr.
+- **Syslog mit eigenem, kleinem Konto:** schreibt Geräte und Logs, liest keine Benutzer, Zugänge oder Schlüssel und
+  löscht nichts. Sein Konto liegt nur im Arbeitsspeicher.
+- **Sicher umstellen:** install.sh und das Update (nach gesundem Start) stellen um; klappt die Anmeldung mit dem neuen
+  Konto nicht, nimmt der Host-Helfer alles zurück. Zurück zum festen Passwort: `rimperio-hostd db-static`.
+- **Rückfall eines Updates** auf eine ältere Sicherung setzt deren Datenbank-Passwort wieder.
+- Nicht bei externer Datenbank und (bis 4d) nicht im Cluster.
+- **CI:** Smoke prüft leere `.env`-Einträge, Konten aus OpenBao, die Rechte des Syslog-Kontos, Neustarts und die
+  Umstellung von userns-remap.
+
 ## v0.52.0 (2026-12-21) – OpenBao: Zugangsdaten nicht mehr in der Datenbank
 
 Vierter Schritt des Sicherheitsumbaus, erster Teil ([OpenBao](../security/openbao.md)).

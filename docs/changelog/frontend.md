@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.53.0 — Kurzlebige Datenbank-Konten
+
+### Added
+- `views/VaultSettings.vue`: Zeile *Datenbank* in der OpenBao-Karte und Knopf *Datenbank auf kurzlebige Konten umstellen*.
+
+### Changed
+- `views/Settings.vue` (*Datenbank*): mit Konten aus OpenBao kein Passwortfeld mehr, sondern ein Hinweis.
+
 ## 0.52.0 — OpenBao
 
 ### Added

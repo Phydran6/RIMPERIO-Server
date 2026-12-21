@@ -3,6 +3,11 @@
 Syslog-Empfang & Parsing (`syslog/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
 
+## 0.53.0 — Eigenes kurzlebiges Konto
+
+### Security
+- Mit `RIMPERIO_DB_SOURCE=openbao` meldet sich der Empfänger mit einem eigenen, kurzlebigen Konto aus OpenBao an (Datei vom Backend im tmpfs-Volume `dbcreds`), statt mit dem Passwort der Besitzerrolle. Das Konto darf nur Geräte und Logs schreiben, keine Benutzer, Zugänge oder Schlüssel lesen und keine Logs löschen. Ein neues Konto übernimmt er im laufenden Betrieb.
+
 ## 0.11.0 — Grenzen für TCP
 
 ### Security

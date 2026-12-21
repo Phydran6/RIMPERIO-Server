@@ -325,6 +325,9 @@ class DatabaseSettingsResponse(BaseModel):
     user: str
     name: str
     password: str
+    # "env": Passwort aus der .env; "openbao": kurzlebige Konten, kein Passwort
+    source: str = "env"
+    valid_until: Optional[int] = None
 
 class HealthResponse(BaseModel):
     status: str

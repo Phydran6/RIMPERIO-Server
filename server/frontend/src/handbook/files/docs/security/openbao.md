@@ -71,6 +71,55 @@ einem Programm, das sie benutzen muss, nicht vermeiden –, aber nicht an den
 Schlüssel des Tresors und nicht an die Verwaltung. Wer nur die Datenbank oder
 eine Sicherung hat, bekommt nichts.
 
+## Datenbank: kurzlebige Konten statt Passwort (ab 0.53)
+
+Das feste Datenbank-Passwort und das `JWT_SECRET` stehen nicht mehr in der
+`.env`. OpenBao verwaltet stattdessen die Datenbank-Konten selbst
+(*database secrets engine*):
+
+| Konto | gültig | darf | wer bekommt es |
+|---|---|---|---|
+| `v-…-backend-…` | 1 Stunde, wird alle 20 Min verlängert, höchstens 30 Tage | alles (wechselt beim Anmelden in die Besitzerrolle `rimperio`, damit Tabellen ihr gehören) | das Backend, direkt aus OpenBao |
+| `v-…-syslog-…` | 24 Stunden, ebenso verlängert | `agents` und `logs` lesen/schreiben (kein Löschen), `settings` und `log_rules` lesen – **nicht** `users`, Zugänge, Schlüssel | der Syslog-Empfänger, über das Backend (Datei im Volume `dbcreds`, nur im Arbeitsspeicher) |
+| `rimperio_bao` | – | Konten anlegen und widerrufen | nur OpenBao; das Passwort hat OpenBao selbst neu gesetzt (*rotate-root*) und kennt nur es |
+
+- Die Besitzerrolle `rimperio` hat **kein Passwort** mehr; anmelden kann sie
+  sich nur noch über den lokalen Socket im Container `postgres` (Sicherungen,
+  Wartung, Host-Helfer).
+- Läuft ein Konto ab oder wird es widerrufen (etwa nach einem Neustart des
+  Backends), beendet OpenBao dessen Sitzungen und löscht das Konto.
+- Das `JWT_SECRET` liegt in OpenBao (`config/jwt`); beim Umstellen wird der
+  Wert aus der `.env` übernommen, Anmeldungen bleiben gültig.
+- Wartungsskripte im Backend-Container (`docker compose exec backend python …`)
+  nutzen das Konto des laufenden Backends (Datei in dessen `/tmp`, tmpfs, 0600).
+
+**Umstellen** macht `install.sh` nach dem Start des Stacks und jedes Update,
+*nachdem* der neue Stand gesund läuft (vorher könnte das Update noch
+zurückrollen). Von Hand: *Tresor → OpenBao → Datenbank auf kurzlebige Konten
+umstellen* oder als root `rimperio-hostd bao-setup`. Der Helfer stellt Backend
+und Syslog um, wartet, bis sich das Backend mit einem Konto aus OpenBao
+anmeldet, und nimmt sonst **alles zurück** (Passwort und `.env` wie vorher).
+Erst wenn das Backend nachweislich mit einem Konto aus OpenBao angemeldet ist,
+verliert `rimperio` sein Passwort.
+
+**Nicht umgestellt** wird bei einer externen Datenbank (`DATABASE_URL`,
+`DB_HOST`), im Cluster und mit `RIMPERIO_DB_DYNAMIC=off` in der `.env`.
+
+**Zurück zum festen Passwort** (Notfall, vor dem Einrichten eines Clusters,
+Umzug auf eine externe Datenbank):
+
+```bash
+sudo /usr/local/lib/rimperio/rimperio-hostd db-static
+```
+
+setzt ein neues Passwort für `rimperio`, schreibt es mit einem neuen
+`JWT_SECRET` (falls keines da ist) in die `.env`, setzt
+`RIMPERIO_DB_DYNAMIC=off` und startet Backend und Syslog neu.
+
+**Sicherung zurückspielen:** Das Update-Skript setzt beim Rückfall auf einen
+alten Stand das Passwort aus der zurückgespielten `.env` wieder für
+`rimperio`, damit der alte Stand an seine Datenbank kommt.
+
 ## Bedienung
 
 *RIMPERIO-Server → Tresor* zeigt eine Karte **OpenBao (Tresor des Servers)**:
@@ -83,10 +132,13 @@ Auf dem Server, als root:
 
 ```bash
 /usr/local/lib/rimperio/rimperio-hostd bao-status   # Stand, nie Geheimnisse
-/usr/local/lib/rimperio/rimperio-hostd bao-setup    # einrichten / entsperren
+/usr/local/lib/rimperio/rimperio-hostd bao-setup    # einrichten / entsperren / Datenbank umstellen
+/usr/local/lib/rimperio/rimperio-hostd bao-setup --no-db   # ohne die Datenbank
+/usr/local/lib/rimperio/rimperio-hostd db-static    # zurück zum festen Passwort
 ```
 
-`install.sh` und jedes Update führen `bao-setup` von selbst aus.
+`install.sh` und jedes Update führen `bao-setup` von selbst aus
+(`install-hostd.sh` mit `--no-db`).
 
 ## Ausfall und Rückfall
 
@@ -107,16 +159,20 @@ Auf dem Server, als root:
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.52)
+## Grenzen (Stand 0.53)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
   (aufgeteilt, etwa 2 von 3).
-- Datenbank-Passwort und `JWT_SECRET` stehen noch in der `.env` – sie folgen
-  mit 4b (kurzlebige Datenbank-Konten).
+- In der `.env` stehen noch die Startpasswörter der Zusatzdienste
+  (Portainer, n8n, Open WebUI), das Startpasswort des Admins und der erste
+  Sicherungsschlüssel – sie gelten nur bis zur ersten Anmeldung bzw. Änderung.
+- Der Schlüssel der eigenen Verschlüsselung (`<Installation>/secrets/secret_key`)
+  bleibt als Rückfall, solange es Installationen ohne OpenBao gibt.
 - Das Token des Host-Helfers wird mit 4c durch mTLS über die PKI von OpenBao
   ersetzt; dann wandert auch die SSH-CA des Terminals in OpenBao.
-- Im **Cluster** nutzt das Backend bis 4d die eigene Verschlüsselung (zwei
-  Knoten haben für Raft kein Quorum).
+- Im **Cluster** nutzen Backend und Datenbank bis 4d die eigene
+  Verschlüsselung und das feste Passwort (zwei Knoten haben für Raft kein
+  Quorum).
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.

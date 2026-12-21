@@ -2,6 +2,17 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.53.0 — Datenbank-Konten aus OpenBao
+
+### Added
+- **`internal/hostd/bao_db.go`:** Datenbank-Engine in OpenBao (`database/`, Verbindung `rimperio`, Admin-Konto `rimperio_bao` mit von OpenBao neu gesetztem Passwort, Rollen `backend` und `syslog`). Umstellung mit Nachweis: erst wenn sich das Backend mit einem Konto aus OpenBao anmeldet, verliert `rimperio` sein Passwort und `DB_PASSWORD`/`JWT_SECRET` verschwinden aus der `.env` – sonst alles zurück. Nicht bei externer Datenbank, Cluster oder `RIMPERIO_DB_DYNAMIC=off`.
+- Aktion `bao.db` (Umstellung als eigene Unit); Kommandozeile `bao-setup [--no-db]`, `db-static` (zurück zum festen Passwort).
+- Tests in `bao_db_test.go`.
+
+### Changed
+- Richtlinien: Backend darf `database/creds/backend|syslog` lesen und Leases verlängern/widerrufen; der Helfer verwaltet die Engine, bekommt selbst aber keine Konten.
+- `install-hostd.sh` ruft `bao-setup --no-db` (die Datenbank stellen install.sh bzw. das Update nach dem Start um).
+
 ## 0.52.0 — OpenBao über den Host-Helfer
 
 ### Added
