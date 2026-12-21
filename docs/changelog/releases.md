@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.49.1 (2026-12-21) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 4 updates (#120)
+
 ## v0.49.0 (2026-12-20) – Claude-Abo per Assistent, Token-Ablauf, Nutzungslimit, KI-Chat im Browser
 
 - **Claude-Abo ohne Kommandozeile:** „Mit Claude-Konto anmelden“ in den KI-Einstellungen (Browser und App):
