@@ -263,21 +263,25 @@ EXPLAIN_SYSTEM = (
 
 
 @router.post("/explain/{log_id}")
-async def explain_with_ai(log_id: int, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def explain_with_ai(log_id: int, connection: str = "", db: AsyncSession = Depends(get_db),
+                          _=Depends(get_current_user)):
+    """Klartext zu einer Logzeile von der KI des Bereichs „Logzeile erklären“ (oder `connection`)."""
     log = await db.get(Log, log_id)
     if log is None:
         raise HTTPException(status_code=404, detail="Diese Logzeile gibt es nicht.")
     parsed = logparse.parse_log_row(log)
     cfg = await ai.load_config(db)
-    if cfg.get("provider", "off") == "off":
+    if not ai.available(cfg, "log_explain"):
         return {"available": False, "rule_based": parsed.get("explain"),
                 "message": "Keine KI eingerichtet (Automatisierung → KI). Die Regel-Erklärung steht oben."}
     prompt = (f"Gerät: {log.hostname} · Programm: {log.source} · Stufe: {log.level}\n"
               f"Zeile: {(log.raw_message or log.message or '')[:3000]}")
     try:
-        result = await ai.ask_text(cfg, ai.prompt_for(cfg, "log_explain", EXPLAIN_SYSTEM), prompt)
+        result = await ai.ask_text(cfg, ai.prompt_for(cfg, "log_explain", EXPLAIN_SYSTEM), prompt,
+                                   area="log_explain", connection=connection)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"KI nicht erreichbar: {exc}") from exc
     answer = ai.parse_json_answer(result.get("answer", "")) or {"was": result.get("answer", "")[:800]}
     return {"available": True, "model": result.get("model"), "answer": answer,
+            "connection_name": result.get("connection_name"), "fallback_note": result.get("fallback_note"),
             "rule_based": parsed.get("explain")}

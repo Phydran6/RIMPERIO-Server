@@ -205,6 +205,36 @@ Gut zu wissen:
 5. Optional für alle angemeldeten Benutzer freigeben. Standardmäßig dürfen nur
    Administratoren fragen.
 
+### Mehrere KIs zugleich und Ausweichen
+
+Neben der **Haupt-KI** (oben eingerichtet) lassen sich unter *Weitere KIs* bis zu zehn weitere anlegen –
+jede mit eigenem Weg, Modell und Schlüssel, z. B. das Claude-Abo als Haupt-KI und **Ollama** im eigenen Netz
+dazu. Unter *KI je Bereich* legt man fest:
+
+- **Ausweichen (allgemein):** die KIs, die der Reihe nach gefragt werden, wenn die erste scheitert. Typisch:
+  Ollama anhaken.
+- **Je Bereich** (Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen, Analyse-Chat):
+  welche KI zuerst fragt („Haupt-KI“ oder eine weitere) und worauf ausgewichen wird („wie allgemein“,
+  „nicht ausweichen“ oder eine bestimmte KI). Darunter steht, wer in welcher Reihenfolge fragt.
+
+Ausgewichen wird, wenn eine KI nicht antwortet: **Claude-Abo-Limit erreicht** (dann fragt RIMPERIO das Abo bis
+zum Zurücksetzen gar nicht erst und geht gleich zur nächsten KI), Gegenstelle nicht erreichbar, Zeitüberschreitung
+oder ein Fehler des Anbieters. Die Antwort zeigt, welche KI geantwortet hat, und z. B. „„Claude-Abo“ Limit
+erreicht – geantwortet hat „Ollama““. Der Hinweis „Limit erreicht“ in Chat und App wird dann zur Info, gefragt
+werden kann weiter.
+
+**Je Anfrage wählen:** Im KI-Chat und bei *Fragen* (KI-Auswertung) gibt es die Auswahl *KI: automatisch*
+(Zuordnung mit Ausweichen) oder *nur …* – dann fragt genau diese KI, ohne Ausweichen.
+
+Gut zu wissen:
+
+- Anweisungen (Prompts), Höchstzahl der Zeilen und die Freigabe für Benutzer gelten für alle KIs gemeinsam.
+- Das Claude-Abo gibt es nur einmal (ein Abo, ein Limit) – als Haupt-KI oder als weitere KI.
+- Bei den Updates fällt die Websuche über die KI weg, wenn eine KI ohne Websuche einspringt; eingeschätzt wird
+  trotzdem.
+- Lokale KIs (Ollama, Open WebUI mit lokalem Modell) sind meist langsamer und weniger gründlich – als Ausweich
+  aber genau richtig, und die Logzeilen bleiben im Haus.
+
 ### Gemini (Google)
 
 Ein Schlüssel aus Google AI Studio (<https://aistudio.google.com/api-keys>, beginnt meist mit

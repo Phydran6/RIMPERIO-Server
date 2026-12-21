@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.51.0 — OpenBao über den Host-Helfer
+## 0.52.0 — OpenBao über den Host-Helfer
 
 ### Added
 - **`internal/hostd/bao.go`:** OpenBao einrichten (initialisieren, entsperren, KV `rimperio/`, AppRole `backend`, Richtlinien `rimperio-backend`/`rimperio-hostd`), Root-Token widerrufen; Schlüssel und Helfer-Token in `/etc/rimperio-hostd/openbao.json` (root 0600). Aktionen `bao.status` (nie Geheimnisse) und `bao.login` (eingepackte, einmal nutzbare Secret-ID, 2 Minuten). Der Helfer selbst darf keine Geheimnisse lesen.

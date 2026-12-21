@@ -2,7 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Beschreibung: RIMPERIO - Logs von einer KI auswerten lassen (nativ, ueber OpenRouter oder n8n)
+# Beschreibung: RIMPERIO - Logs von einer KI auswerten lassen (nativ, ueber OpenRouter oder n8n);
+#               mehrere KIs zugleich, Auswahl je Bereich und Ausweichen (z. B. Claude-Limit -> Ollama)
 # ==============================================================================
 """
 Logs an eine KI geben - auf dem Weg, den man selbst waehlt.
@@ -40,15 +41,29 @@ und `preview_payload()` zeigt vorher genau, was gesendet wuerde.
 
 Der API-Schluessel wird nie zurueckgegeben - weder in der Konfiguration noch in
 einer Fehlermeldung. Herausgegeben wird nur, ob einer hinterlegt ist.
+
+**Mehrere KIs zugleich:** Die bisherige Einstellung ist die *Haupt-KI*
+(Verbindung `main`, Felder wie gehabt oben in `ai_config`). Dazu kommen beliebig
+viele weitere Verbindungen (`connections`, je mit eigenem Weg, Modell und
+Schluessel). Je Bereich (`AREAS`) legt `routing` fest, welche KI fragt und auf
+welche ausgewichen wird; ohne eigene Angabe gilt die Haupt-KI und danach die
+allgemeine Ausweich-Reihenfolge `fallback`. Scheitert eine KI (Claude-Abo-Limit
+erreicht, Gegenstelle nicht erreichbar, Fehler des Anbieters), fragt RIMPERIO
+die naechste (`run_chain`). Ein Claude-Abo mit erreichtem Limit wird gleich
+uebersprungen. Die Antwort sagt, welche KI geantwortet hat (`connection_name`)
+und welche vorher gescheitert sind (`fallback_from`). Wer bei einer Anfrage
+ausdruecklich eine KI waehlt (`connection`), bekommt genau diese.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import secrets
 import time
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 from sqlalchemy import select
@@ -290,7 +305,20 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "token_created_at": "",
     "token_created_estimated": False,
     "token_reminded": "",           # letzte Erinnerung (30/7/1/abgelaufen) - nicht doppelt melden
+    # Mehrere KIs: die Felder oben sind die Haupt-KI ("main").
+    "name": "",                     # Anzeigename der Haupt-KI (leer = Name des Wegs)
+    "connections": [],              # weitere KIs: [{id, name, provider, model, ...}]
+    "routing": {},                  # {bereich: {"primary": id|"", "fallback": [ids]|None}}
+    "fallback": [],                 # allgemeine Ausweich-Reihenfolge (ids) nach der ersten KI
 }
+
+MAIN_ID = "main"
+MAX_CONNECTIONS = 10
+# Was eine Verbindung ausmacht - der Rest der Einstellung (Prompts, Zeilen,
+# Freigabe) gilt fuer alle KIs gemeinsam.
+CONN_FIELDS = ("provider", "model", "webhook_url", "webhook_header", "verify_tls", "api_key",
+               "token_created_at", "token_created_estimated")
+_URL_PROVIDERS = ("openwebui", "ollama", "openai_compatible")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Du bist ein Assistent für Log-Analyse. Du bekommst Logzeilen eines "
@@ -311,6 +339,15 @@ async def load_config(db: AsyncSession) -> dict:
         config.update({k: v for k, v in row.value.items() if k in DEFAULT_CONFIG})
     if config["provider"] not in PROVIDERS:
         config["provider"] = "off"
+    config["connections"] = [
+        {**{k: c.get(k, DEFAULT_CONFIG.get(k)) for k in CONN_FIELDS}, "id": str(c["id"]),
+         "name": str(c.get("name") or "")}
+        for c in (config.get("connections") or [])
+        if isinstance(c, dict) and c.get("id") and c.get("provider") in PROVIDERS]
+    if not isinstance(config.get("routing"), dict):
+        config["routing"] = {}
+    if not isinstance(config.get("fallback"), list):
+        config["fallback"] = []
     return await secretstore.reveal(SETTING_KEY, config)
 
 
@@ -332,7 +369,7 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
         config["prompts"] = {k: str(v)[:8000] for k, v in incoming["prompts"].items() if k in AREAS and str(v).strip()}
     if isinstance(incoming.get("prompt_templates"), dict):
         config["prompt_templates"] = {k: str(v)[:64] for k, v in incoming["prompt_templates"].items() if k in AREAS}
-    if provider in ("openwebui", "ollama", "openai_compatible") and config.get("webhook_url"):
+    if provider in _URL_PROVIDERS and config.get("webhook_url"):
         config["webhook_url"] = normalize_base(config["webhook_url"])
     if incoming.get("max_logs") is not None:
         config["max_logs"] = max(1, min(int(incoming["max_logs"]), MAX_LOGS))
@@ -357,26 +394,11 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     elif provider != "claude_code" or not config["api_key"]:
         config["token_created_at"], config["token_created_estimated"], config["token_reminded"] = "", False, ""
 
-    spec = PROVIDERS[provider]
-    if config["webhook_url"] == "http://rimperio-openwebui:8080" and provider == "openwebui":
-        # Alte Vorgabe, unter der fast nie etwas antwortete.
-        raise ValueError("Bitte die Adresse eintragen, unter der Open WebUI erreichbar ist (z. B. https://ki.firma.de).")
-    if spec.get("needs_key") and not config["api_key"]:
-        raise ValueError(f"Für '{spec['label']}' fehlt der API-Schlüssel."
-                         if provider != "claude_code" else
-                         "Für „Claude-Abo“ fehlt das Token aus „claude setup-token“.")
-    if provider == "claude_code":
-        problem = claude_code.check_token(config["api_key"])
-        if problem:
-            raise ValueError(problem)
-    if spec.get("needs_url") and not config["webhook_url"]:
-        raise ValueError(f"Für '{spec['label']}' fehlt die Webhook-Adresse.")
-    if config["webhook_url"] and not config["webhook_url"].startswith(("http://", "https://")):
-        raise ValueError("Die Webhook-Adresse muss mit http:// oder https:// beginnen.")
-    if not config["model"] and spec.get("default_model"):
-        config["model"] = spec["default_model"]
-    if provider in ("openwebui", "ollama", "openai_compatible") and not config["model"]:
-        raise ValueError("Bitte ein Modell wählen – „Modelle laden“ zeigt, was die Gegenstelle anbietet.")
+    if "name" in incoming and incoming["name"] is not None:
+        config["name"] = str(incoming["name"]).strip()[:60]
+    _check_connection(config)
+    if provider == "claude_code" and any(c["provider"] == "claude_code" for c in config["connections"]):
+        raise ValueError(_CLAUDE_ONCE)
 
     stored = await secretstore.hide(SETTING_KEY, config)
     row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
@@ -389,14 +411,335 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     logger.warning("KI-Anbindung gespeichert: %s", provider)
     return public_config(config)
 
+_CLAUDE_ONCE = ("Das Claude-Abo ist schon als andere KI eingerichtet – es gibt nur ein Abo-Limit, "
+                "darum nur eine Verbindung „Claude-Abo“.")
+
+
+def _check_connection(conn: dict) -> None:
+    """Prueft eine Verbindung (Haupt-KI oder weitere) und setzt das Vorgabe-Modell."""
+    provider = conn["provider"]
+    spec = PROVIDERS[provider]
+    if conn.get("webhook_url") == "http://rimperio-openwebui:8080" and provider == "openwebui":
+        # Alte Vorgabe, unter der fast nie etwas antwortete.
+        raise ValueError("Bitte die Adresse eintragen, unter der Open WebUI erreichbar ist (z. B. https://ki.firma.de).")
+    if spec.get("needs_key") and not conn.get("api_key"):
+        raise ValueError(f"Für '{spec['label']}' fehlt der API-Schlüssel."
+                         if provider != "claude_code" else
+                         "Für „Claude-Abo“ fehlt das Token aus „claude setup-token“.")
+    if provider == "claude_code":
+        problem = claude_code.check_token(conn["api_key"])
+        if problem:
+            raise ValueError(problem)
+    if spec.get("needs_url") and not conn.get("webhook_url"):
+        raise ValueError(f"Für '{spec['label']}' fehlt die Webhook-Adresse.")
+    if conn.get("webhook_url") and not conn["webhook_url"].startswith(("http://", "https://")):
+        raise ValueError("Die Webhook-Adresse muss mit http:// oder https:// beginnen.")
+    if not conn.get("model") and spec.get("default_model"):
+        conn["model"] = spec["default_model"]
+    if provider in _URL_PROVIDERS and not conn.get("model"):
+        raise ValueError("Bitte ein Modell wählen – „Modelle laden“ zeigt, was die Gegenstelle anbietet.")
+
+
+async def _write(db: AsyncSession, config: dict) -> None:
+    stored = await secretstore.hide(SETTING_KEY, config)     # Schluessel nach OpenBao
+    row = (await db.execute(select(Setting).where(Setting.key == SETTING_KEY))).scalar_one_or_none()
+    if row:
+        row.value = stored
+    else:
+        db.add(Setting(key=SETTING_KEY, value=stored,
+                       description="Anbindung an eine KI zur Log-Auswertung"))
+    await db.commit()
+
+
+async def save_connection(db: AsyncSession, conn_id: Optional[str], incoming: dict) -> dict:
+    """Legt eine weitere KI an (conn_id leer) oder aendert sie. Leerer Schluessel = behalten."""
+    config = await load_config(db)
+    conns = list(config["connections"])
+    current = next((c for c in conns if c["id"] == conn_id), None) if conn_id else None
+    if conn_id and not current:
+        raise ValueError("Diese KI gibt es nicht (mehr).")
+    if not current and len(conns) >= MAX_CONNECTIONS:
+        raise ValueError(f"Höchstens {MAX_CONNECTIONS} weitere KIs.")
+    base = current or {**{k: DEFAULT_CONFIG[k] for k in CONN_FIELDS}, "id": "", "name": ""}
+    provider = str(incoming.get("provider") or base["provider"] or "").strip()
+    if provider not in PROVIDERS or provider == "off":
+        raise ValueError(f"Unbekannter Weg '{provider}'.")
+    conn = dict(base)
+    for key in ("model", "webhook_url", "webhook_header"):
+        if incoming.get(key) is not None:
+            conn[key] = str(incoming[key]).strip()
+    if incoming.get("verify_tls") is not None:
+        conn["verify_tls"] = bool(incoming["verify_tls"])
+    if incoming.get("name") is not None:
+        conn["name"] = str(incoming["name"]).strip()[:60]
+    if provider in _URL_PROVIDERS and conn.get("webhook_url"):
+        conn["webhook_url"] = normalize_base(conn["webhook_url"])
+    key = (incoming.get("api_key") or "").strip()
+    if provider != base["provider"] and not key:
+        conn["api_key"] = ""            # anderer Anbieter: alten Schluessel nicht weitergeben
+    if key:
+        conn["api_key"] = key
+    if incoming.get("clear_api_key"):
+        conn["api_key"] = ""
+    if provider == "claude_code" and key and key != base.get("api_key"):
+        conn["token_created_at"] = datetime.utcnow().isoformat(timespec="seconds") + "Z"
+        conn["token_created_estimated"] = False
+    elif provider != "claude_code" or not conn["api_key"]:
+        conn["token_created_at"], conn["token_created_estimated"] = "", False
+    conn["provider"] = provider
+    _check_connection(conn)
+    if provider == "claude_code" and (config["provider"] == "claude_code" or any(
+            c["provider"] == "claude_code" and c["id"] != conn["id"] for c in conns)):
+        raise ValueError(_CLAUDE_ONCE)
+    if current:
+        conns = [conn if c["id"] == conn["id"] else c for c in conns]
+    else:
+        conn["id"] = "k" + secrets.token_hex(4)
+        conns.append(conn)
+    config["connections"] = conns
+    await _write(db, config)
+    logger.warning("Weitere KI gespeichert: %s (%s)", conn["name"] or conn["id"], provider)
+    return public_connection(config, conn)
+
+
+async def delete_connection(db: AsyncSession, conn_id: str) -> None:
+    """Entfernt eine weitere KI - und alle Verweise darauf in Zuordnung und Ausweich-Reihenfolge."""
+    config = await load_config(db)
+    if not any(c["id"] == conn_id for c in config["connections"]):
+        raise ValueError("Diese KI gibt es nicht (mehr).")
+    config["connections"] = [c for c in config["connections"] if c["id"] != conn_id]
+    config["fallback"] = [i for i in config["fallback"] if i != conn_id]
+    routing = {}
+    for area, route in config["routing"].items():
+        route = dict(route or {})
+        if route.get("primary") == conn_id:
+            route["primary"] = ""
+        if isinstance(route.get("fallback"), list):
+            route["fallback"] = [i for i in route["fallback"] if i != conn_id]
+        routing[area] = route
+    config["routing"] = routing
+    await _write(db, config)
+
+
+async def save_routing(db: AsyncSession, routing: Optional[dict], fallback: Optional[list]) -> dict:
+    """Welche KI fragt je Bereich, und auf welche wird ausgewichen?"""
+    config = await load_config(db)
+    known = {MAIN_ID, *(c["id"] for c in config["connections"])}
+
+    def ids(values: Any) -> List[str]:
+        out: List[str] = []
+        for value in values or []:
+            value = str(value)
+            if value not in known:
+                raise ValueError("Unbekannte KI in der Zuordnung – Seite neu laden.")
+            if value not in out:
+                out.append(value)
+        return out
+
+    if fallback is not None:
+        config["fallback"] = ids(fallback)
+    if routing is not None:
+        clean: Dict[str, dict] = {}
+        for area, route in routing.items():
+            if area not in AREAS or not isinstance(route, dict):
+                continue
+            primary = str(route.get("primary") or "")
+            if primary and primary not in known:
+                raise ValueError("Unbekannte KI in der Zuordnung – Seite neu laden.")
+            fb = route.get("fallback")
+            clean[area] = {"primary": primary, "fallback": None if fb is None else ids(fb)}
+        config["routing"] = clean
+    await _write(db, config)
+    return public_config(config)
+
+
+# =============================================================================
+# Mehrere KIs: Verbindungen, Reihenfolge je Bereich, Ausweichen
+# =============================================================================
+def provider_name(provider: str) -> str:
+    """„Claude-Abo (Pro/Max)“, „Ollama“ ... - der Weg ohne Zusatz."""
+    return PROVIDERS.get(provider, {}).get("label", provider).split(" —")[0]
+
+
+def connections(config: dict) -> List[dict]:
+    """Alle KIs: zuerst die Haupt-KI, dann die weiteren (mit Geheimnissen - nur intern)."""
+    main = {"id": MAIN_ID, "name": str(config.get("name") or "").strip()
+            or provider_name(config.get("provider", "off")),
+            **{k: config.get(k, DEFAULT_CONFIG[k]) for k in CONN_FIELDS}}
+    extra = [{**c, "name": c.get("name") or provider_name(c.get("provider", ""))}
+             for c in config.get("connections") or [] if isinstance(c, dict)]
+    return [main, *extra]
+
+
+def effective(config: dict, conn: dict) -> dict:
+    """Gemeinsame Einstellung (Prompts, Zeilen ...) plus die Felder dieser einen KI."""
+    cfg = {k: v for k, v in config.items() if k not in ("connections", "routing", "fallback")}
+    cfg.update({k: conn.get(k, DEFAULT_CONFIG[k]) for k in CONN_FIELDS})
+    cfg["connection"], cfg["connection_name"] = conn["id"], conn["name"]
+    return cfg
+
+
+def chain(config: dict, area: str = "", connection: str = "") -> List[dict]:
+    """Die KIs, die fuer diesen Bereich nacheinander gefragt werden (ausgeschaltete fallen weg).
+
+    `connection` (ausdruecklich gewaehlt): genau diese eine KI, ohne Ausweichen."""
+    if "connection" in config and "connections" not in config:
+        return [config]                                  # schon aufgeloest
+    conns = {c["id"]: c for c in connections(config)}
+    if connection:
+        conn = conns.get(connection)
+        if not conn:
+            raise ValueError("Diese KI gibt es nicht (mehr) – bitte neu auswählen.")
+        if conn.get("provider", "off") == "off":
+            raise ValueError(f"„{conn['name']}“ ist ausgeschaltet.")
+        return [effective(config, conn)]
+    route = (config.get("routing") or {}).get(area) or {}
+    fallback = route.get("fallback")
+    if fallback is None:
+        fallback = config.get("fallback") or []
+    out: List[dict] = []
+    for conn_id in [route.get("primary") or MAIN_ID, *fallback]:
+        conn = conns.get(conn_id)
+        if conn and conn.get("provider", "off") != "off" and all(c["connection"] != conn_id for c in out):
+            out.append(effective(config, conn))
+    if not out:
+        # Haupt-KI aus und nichts zugeordnet: die erste eingerichtete weitere KI.
+        first = next((c for c in conns.values() if c.get("provider", "off") != "off"), None)
+        if first:
+            out.append(effective(config, first))
+    return out
+
+
+def available(config: dict, area: str = "") -> bool:
+    """Ist fuer diesen Bereich ueberhaupt eine KI eingerichtet?"""
+    return bool(chain(config, area))
+
+
+def primary(config: dict, area: str = "") -> dict:
+    """Die KI, die in diesem Bereich zuerst fragt (Haupt-KI, wenn keine eingerichtet ist)."""
+    entries = chain(config, area)
+    return entries[0] if entries else effective(config, connections(config)[0])
+
+
+def _claude_blocked(cfg: dict) -> Optional[Exception]:
+    return claude_code.blocked() if cfg.get("provider") == "claude_code" else None
+
+
+def precheck(config: dict, area: str = "", connection: str = "") -> List[dict]:
+    """Vor dem Sammeln: gibt es eine KI, und ist nicht jede davon am Claude-Limit?"""
+    entries = chain(config, area, connection)
+    if not entries:
+        raise ValueError("Die KI-Anbindung ist ausgeschaltet. "
+                         "Einzurichten unter Automatisierung → KI-Auswertung.")
+    limits = [_claude_blocked(c) for c in entries]
+    if all(limits):
+        raise limits[0]
+    return entries
+
+
+def limit_view(config: dict, area: str = "", connection: str = "") -> Optional[dict]:
+    """Claude-Abo-Limit fuer Status-Anzeigen - mit Hinweis, wer bei erreichtem Limit antwortet.
+
+    `limited` heisst hier: in diesem Bereich antwortet gerade *keine* KI. Ist das
+    Abo am Limit, aber eine andere KI da, steht `claude_limited` und `fallback_to`."""
+    try:
+        entries = chain(config, area, connection)
+    except ValueError:
+        return None
+    if not any(c.get("provider") == "claude_code" for c in entries):
+        return None
+    state = claude_code.public_state()
+    if state.get("limited"):
+        other = next((c for c in entries if c.get("provider") != "claude_code"), None)
+        if other:
+            state = {**state, "limited": False, "claude_limited": True, "fallback_to": other["connection_name"],
+                     "message": f"{state.get('message') or 'Das Claude-Limit ist erreicht.'} "
+                                f"Bis dahin antwortet „{other['connection_name']}“."}
+    return state
+
+
+async def run_chain(config: dict, area: str, call: Callable[[dict], Awaitable[dict]],
+                    connection: str = "") -> dict:
+    """Fragt die KIs des Bereichs nacheinander, bis eine antwortet."""
+    entries = precheck(config, area, connection)
+    failed: List[tuple] = []
+    for cfg in entries:
+        limit = _claude_blocked(cfg)
+        if limit:
+            failed.append((cfg, limit))
+            continue
+        try:
+            result = await call(cfg)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:                        # naechste KI versuchen
+            failed.append((cfg, exc))
+            logger.info("KI „%s“ (%s) gescheitert: %s", cfg["connection_name"], area or "allgemein", exc)
+            continue
+        result["connection"], result["connection_name"] = cfg["connection"], cfg["connection_name"]
+        if failed:
+            result["fallback_from"] = [{"connection": c["connection"], "name": c["connection_name"],
+                                        "error": str(e)[:300]} for c, e in failed]
+            first, why = failed[0]
+            reason = "Limit erreicht" if isinstance(why, claude_code.LimitReached) else "nicht verfügbar"
+            result["fallback_note"] = (f"„{first['connection_name']}“ {reason} – geantwortet hat "
+                                       f"„{cfg['connection_name']}“.")
+            logger.warning("KI-Ausweichen (%s): %s", area or "allgemein", result["fallback_note"])
+        return result
+    if len(failed) == 1:
+        raise failed[0][1]
+    text = " · ".join(f"{c['connection_name']}: {e}" for c, e in failed)
+    first = failed[0][1]
+    if isinstance(first, claude_code.LimitReached):
+        raise claude_code.LimitReached(text, first.resets_at, first.kind)
+    if all(isinstance(e, ValueError) for _, e in failed):
+        raise ValueError(text)
+    raise RuntimeError(text)
+
+
+def claude_connection(config: dict) -> Optional[dict]:
+    """Die KI ueber das Claude-Abo (Haupt-KI oder weitere) - aufgeloest, oder None."""
+    conn = next((c for c in connections(config) if c.get("provider") == "claude_code"), None)
+    return effective(config, conn) if conn else None
+
+
+def public_connection(config: dict, conn: dict) -> dict:
+    safe = {k: conn.get(k) for k in ("id", "name", "provider", "model", "webhook_url", "webhook_header",
+                                     "verify_tls")}
+    safe["api_key_set"] = bool(conn.get("api_key"))
+    safe["provider_label"] = PROVIDERS.get(conn.get("provider", "off"), {}).get("label", "")
+    safe["local"] = bool(PROVIDERS.get(conn.get("provider", "off"), {}).get("local"))
+    if conn.get("provider") == "claude_code" and conn.get("id") != MAIN_ID:
+        safe["claude"] = claude_status(effective(config, conn))
+    return safe
+
+
+def connection_list(config: dict) -> List[dict]:
+    """Eingerichtete KIs fuer Auswahllisten (App, Chat, Logs) - ohne Geheimnisse."""
+    return [{"id": c["id"], "name": c["name"], "provider": c["provider"],
+             "provider_label": PROVIDERS.get(c["provider"], {}).get("label", ""),
+             "local": bool(PROVIDERS.get(c["provider"], {}).get("local")), "model": c.get("model") or ""}
+            for c in connections(config) if c.get("provider", "off") != "off"]
+
+
+def area_view(config: dict, area: str) -> dict:
+    """Fuer Status-Anzeigen: wer fragt in diesem Bereich, und wohin wird ausgewichen?"""
+    entries = chain(config, area)
+    return {"area": area, "chain": [{"id": c["connection"], "name": c["connection_name"],
+                                     "provider": c["provider"]} for c in entries]}
+
+
 
 def public_config(config: dict) -> dict:
     """Die Konfiguration ohne Geheimnisse — so geht sie an die Oberflaeche."""
-    safe = {k: v for k, v in config.items() if k not in ("api_key", "token_reminded")}
+    safe = {k: v for k, v in config.items() if k not in ("api_key", "token_reminded", "connections")}
     safe["api_key_set"] = bool(config.get("api_key"))
     safe["provider_label"] = PROVIDERS.get(config.get("provider", "off"), {}).get("label", "")
     if config.get("provider") == "claude_code":
         safe["claude"] = claude_status(config)
+    safe["connections"] = [public_connection(config, c) for c in connections(config)[1:]]
+    safe["main_name"] = connections(config)[0]["name"]
+    safe["available"] = connection_list(config)
     return safe
 
 
@@ -488,14 +831,17 @@ async def claude_watch_once(db: AsyncSession) -> Optional[str]:
     """Erinnert vor dem Ablauf des Abo-Tokens (30/7/1 Tage, abgelaufen). Liefert die Stufe."""
     from . import notify
     config = await load_config(db)
-    info = token_expiry(config)
+    claude = claude_connection(config)
+    if not claude:
+        return None
+    info = token_expiry(claude)
     days = info["token_days_left"]
     if days is None:
         return None
     step = 0 if days < 0 else next((d for d in sorted(REMIND_DAYS) if d and days < d), None)
     if step is None:
         return None
-    mark = f"{config.get('token_created_at')}:{step}"
+    mark = f"{claude.get('token_created_at')}:{step}"
     if config.get("token_reminded") == mark:
         return None
     if step == 0:
@@ -1000,16 +1346,20 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
 # =============================================================================
 # Fragen stellen
 # =============================================================================
-async def ask(config: dict, logs: List[Any], question: str = "") -> dict:
-    """Schickt die Logzeilen auf dem eingestellten Weg los."""
-    provider = config.get("provider", "off")
-    if provider == "off":
+async def ask(config: dict, logs: List[Any], question: str = "", connection: str = "") -> dict:
+    """Schickt die Logzeilen an die KI des Bereichs „Logs auswerten“ (mit Ausweichen)."""
+    if not available(config, "log_analysis") and not connection:
         raise ValueError("Die KI-Anbindung ist ausgeschaltet. "
                          "Einzurichten unter Automatisierung → KI-Auswertung.")
     if not logs:
         raise ValueError("Es wurden keine Logzeilen ausgewählt.")
-
     payload = build_payload(logs, question, config)
+    return await run_chain(config, "log_analysis", lambda cfg: _ask_one(cfg, payload), connection)
+
+
+async def _ask_one(config: dict, payload: dict) -> dict:
+    """Die Logzeilen an genau eine KI."""
+    provider = config.get("provider", "off")
     started = time.time()
 
     handlers = {
@@ -1049,12 +1399,16 @@ async def ask(config: dict, logs: List[Any], question: str = "") -> dict:
     return result
 
 
-async def test_connection(config: dict) -> dict:
-    """Ein kurzer Probelauf mit einer erfundenen Logzeile.
+async def test_connection(config: dict, connection: str = MAIN_ID) -> dict:
+    """Ein kurzer Probelauf mit einer erfundenen Logzeile - an genau diese eine KI.
 
     Bewusst mit einer Beispielzeile statt mit echten Daten: der Test soll die
     Verbindung pruefen, nicht schon Logs weitergeben.
     """
+    conn = next((c for c in connections(config) if c["id"] == (connection or MAIN_ID)), None)
+    if not conn:
+        return {"ok": False, "message": "Diese KI gibt es nicht (mehr)."}
+    config = effective(config, conn)
     provider = config.get("provider", "off")
     if provider == "off":
         return {"ok": False, "message": "Die KI-Anbindung ist ausgeschaltet — nichts zu testen."}
@@ -1070,10 +1424,10 @@ async def test_connection(config: dict) -> dict:
         extra_data: dict = {}
 
     try:
-        result = await ask(config, [_Sample()],
-                           "Antworte in einem Satz, dass die Verbindung steht.")
+        result = await _ask_one(config, build_payload(
+            [_Sample()], "Antworte in einem Satz, dass die Verbindung steht.", config))
     except Exception as exc:
-        return {"ok": False, "message": str(exc), "provider": provider}
+        return {"ok": False, "message": str(exc), "provider": provider, "connection": conn["id"]}
 
     message = "Die Verbindung steht."
     if provider == "claude_code":
@@ -1082,6 +1436,8 @@ async def test_connection(config: dict) -> dict:
     return {
         "ok": True,
         "provider": provider,
+        "connection": conn["id"],
+        "connection_name": conn["name"],
         "model": result.get("model"),
         "answer": (result.get("answer") or "")[:500],
         "duration_seconds": result.get("duration_seconds"),
@@ -1106,7 +1462,16 @@ TEXT_TIMEOUT = 240.0
 # Gespraech (Analyse-Chat): mehrere Runden, der Lagebericht steckt in der letzten
 # =============================================================================
 async def chat(config: dict, system: str, messages: List[dict], max_tokens: int = 2500,
-               extra: Optional[dict] = None) -> dict:
+               extra: Optional[dict] = None, connection: str = "", area: str = "chat") -> dict:
+    """Ein Gespraech mit der KI des Bereichs (Vorgabe: Analyse-Chat), mit Ausweichen."""
+    if not messages or messages[-1].get("role") != "user":
+        raise ValueError("Es fehlt die Frage.")
+    return await run_chain(config, area, lambda cfg: _chat_one(cfg, system, messages, max_tokens, extra),
+                           connection)
+
+
+async def _chat_one(config: dict, system: str, messages: List[dict], max_tokens: int = 2500,
+                    extra: Optional[dict] = None) -> dict:
     """Ein Gespraech mit der eingestellten KI.
 
     `messages` ist [{"role": "user"|"assistant", "content": str}, ...] und endet
@@ -1260,9 +1625,19 @@ async def _text_openai_like(config: dict, system: str, prompt: str, endpoint: st
 
 
 async def ask_text(config: dict, system: str, prompt: str, web_search: bool = False,
-                   max_tokens: int = 8000) -> dict:
-    """Eine freie Frage an die eingestellte KI. `web_search` nutzt bei Claude
-    (Anthropic) die eingebaute Websuche des Modells, bei OpenRouter das Plugin `web`."""
+                   max_tokens: int = 8000, area: str = "", connection: str = "") -> dict:
+    """Eine freie Frage an die KI des Bereichs `area` (mit Ausweichen). `web_search`
+    nutzt bei Claude (Anthropic) die eingebaute Websuche des Modells, bei OpenRouter
+    das Plugin `web` - bei einer KI ohne Websuche faellt sie weg."""
+    return await run_chain(
+        config, area,
+        lambda cfg: _text_one(cfg, system, prompt, web_search and supports_native_web_search(cfg), max_tokens),
+        connection)
+
+
+async def _text_one(config: dict, system: str, prompt: str, web_search: bool = False,
+                    max_tokens: int = 8000) -> dict:
+    """Eine freie Frage an genau eine KI."""
     provider = config.get("provider", "off")
     if provider == "off":
         raise ValueError("Die KI-Anbindung ist ausgeschaltet.")

@@ -11,14 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.51.0 (2026-12-21) – OpenBao: Zugangsdaten nicht mehr in der Datenbank
+## v0.52.0 (2026-12-21) – OpenBao: Zugangsdaten nicht mehr in der Datenbank
 
 Vierter Schritt des Sicherheitsumbaus, erster Teil ([OpenBao](../security/openbao.md)).
 
 - **Alle Zugangsdaten in OpenBao:** gespeicherte Zugänge und die Geheimnisse der Einstellungen (Mail, SSO,
-  KI-Schlüssel, LDAP, Telegram, Webhook, Archivierung, Websuche, Vaultwarden-Anbindung). Die Datenbank – und
+  KI-Schlüssel aller KIs, LDAP, Telegram, Webhook, Archivierung, Websuche, Vaultwarden-Anbindung). Die Datenbank – und
   damit jede Sicherung – enthält nur noch Verweise. Umzug beim ersten Start von selbst.
-- **Gefunden und behoben:** bis 0.50 standen die Geheimnisse der Einstellungen im Klartext in der Datenbank.
+- **Gefunden und behoben:** bis 0.51 standen die Geheimnisse der Einstellungen im Klartext in der Datenbank.
 - **OpenBao im Stack:** eigener Container, schreibgeschützt, ohne Rechte, eigenes Netz nur mit dem Backend.
 - **Kein Schlüssel im Backend:** der Host-Helfer entsperrt OpenBao (auch nach jedem Neustart) und gibt dem
   Backend nur eine eingepackte, einmal nutzbare Anmeldung. Das Root-Token wird widerrufen; der Helfer selbst
@@ -29,6 +29,17 @@ Vierter Schritt des Sicherheitsumbaus, erster Teil ([OpenBao](../security/openba
   das TPM – das folgt.
 - **CI:** OpenBao wird gegen den echten Container eingerichtet; der Smoke-Test prüft, dass kein Geheimnis in
   Datenbank, Dump oder Datenordner steht und dass OpenBao nach einem Neustart von selbst entsperrt wird.
+
+## v0.51.0 (2026-12-21) – Mehrere KIs zugleich, KI je Bereich, Ausweichen bei Claude-Limit
+
+- **Mehrere KIs gleichzeitig:** neben der Haupt-KI bis zu zehn *weitere KIs* (jeder Weg: Claude-Abo, Anthropic,
+  OpenAI, Gemini, OpenRouter, Ollama, Open WebUI, OpenAI-kompatibel, n8n) – je mit eigenem Modell und Schlüssel
+  ([Mehrere KIs zugleich](../integrations/README.md#mehrere-kis-zugleich-und-ausweichen)).
+- **KI je Bereich:** für Logs auswerten, Logzeile erklären, Updates einschätzen, DB-Update prüfen und den
+  Analyse-Chat jeweils wählen, welche KI fragt und worauf ausgewichen wird.
+- **Ausweichen:** ist das Claude-Limit erreicht (oder eine KI nicht erreichbar), antwortet automatisch die nächste,
+  z. B. Ollama – mit Hinweis, wer geantwortet hat. Chat und App fragen dann weiter statt zu warten.
+- **Auswahl je Anfrage:** im KI-Chat und bei *Fragen* „automatisch“ oder genau eine bestimmte KI.
 
 ## v0.50.0 (2026-12-20) – Konsole zurück: SSH als normaler Benutzer, sudo mit zweitem Faktor
 

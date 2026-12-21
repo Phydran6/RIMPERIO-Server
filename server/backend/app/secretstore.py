@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.21.19.00.00
+# Version:     2026.12.21.19.45.00
 # Beschreibung: RIMPERIO - Geheimnisse in Einstellungen (SMTP-Passwort,
 #               API-Schluessel, Client-Secrets ...) nicht in der Datenbank:
 #               in OpenBao, sonst verschluesselt (secretbox)
@@ -25,13 +25,16 @@ Start alles nach: Klartext wird verschluesselt, secretbox wandert nach
 OpenBao, sobald es geht.
 
 Felder in verschachtelten Einstellungen werden mit Punkt benannt
-(``channels.telegram.bot_token``).
+(``channels.telegram.bot_token``), Eintraege einer Liste ueber ihre ``id``:
+``connections[*].api_key`` steht fuer ``connections[k1a2b3c4].api_key`` je
+Eintrag (weitere KIs).
 """
 
 from __future__ import annotations
 
 import copy
 import logging
+import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from sqlalchemy import select
@@ -52,7 +55,8 @@ UNREADABLE = "[OpenBao nicht erreichbar]"
 FIELDS: Dict[str, Tuple[str, ...]] = {
     "mail_config": ("smtp_password", "relay_password", "m365_client_secret"),
     "sso_config": ("client_secret",),
-    "ai_config": ("api_key",),
+    "ai_config": ("api_key", "webhook_header",
+                  "connections[*].api_key", "connections[*].webhook_header"),
     "ldap": ("bind_password",),
     "alert_config": ("channels.telegram.bot_token", "channels.webhook.secret"),
     "archiving": ("password",),
@@ -65,9 +69,27 @@ class SecretStoreError(RuntimeError):
     """Ein Geheimnis liegt in OpenBao, aber OpenBao ist gerade nicht lesbar."""
 
 
+_ITEM = re.compile(r"^(?P<list>[A-Za-z0-9_]+)\[(?P<id>[^\]]*)\]$")
+
+
+def _item(cur: Any, part: str) -> Tuple[bool, Any]:
+    """``connections[k1]`` -> (True, Eintrag mit id k1 | None); sonst (False, None)."""
+    m = _ITEM.match(part)
+    if not m:
+        return False, None
+    items = cur.get(m["list"]) if isinstance(cur, dict) else None
+    if not isinstance(items, list):
+        return True, None
+    return True, next((e for e in items if isinstance(e, dict) and str(e.get("id")) == m["id"]), None)
+
+
 def _get(cfg: dict, field: str) -> Any:
     cur: Any = cfg
     for part in field.split("."):
+        is_item, entry = _item(cur, part)
+        if is_item:
+            cur = entry
+            continue
         if not isinstance(cur, dict):
             return None
         cur = cur.get(part)
@@ -78,12 +100,33 @@ def _set(cfg: dict, field: str, value: Any) -> None:
     parts = field.split(".")
     cur = cfg
     for part in parts[:-1]:
+        is_item, entry = _item(cur, part)
+        if is_item:
+            if entry is None:
+                return                      # Eintrag gibt es nicht (mehr) - nichts zu tun
+            cur = entry
+            continue
         nxt = cur.get(part)
         if not isinstance(nxt, dict):
             nxt = {}
             cur[part] = nxt
         cur = nxt
     cur[parts[-1]] = value
+
+
+def names(key: str, cfg: Any) -> Tuple[str, ...]:
+    """Die Felder mit Geheimnissen dieser Einstellung - Listen je Eintrag aufgeloest."""
+    out: List[str] = []
+    for pattern in FIELDS.get(key, ()):
+        if "[*]" not in pattern:
+            out.append(pattern)
+            continue
+        head, tail = pattern.split("[*]", 1)
+        items = _get(cfg, head) if isinstance(cfg, dict) else None
+        for entry in items if isinstance(items, list) else ():
+            if isinstance(entry, dict) and entry.get("id"):
+                out.append(f"{head}[{entry['id']}]{tail}")
+    return tuple(out)
 
 
 def kind(value: Any) -> str:
@@ -104,9 +147,9 @@ async def reveal(key: str, cfg: dict, fields: Optional[Iterable[str]] = None) ->
     Feld leer und es gibt eine Warnung - wie bei gesperrtem Vaultwarden.
     """
     out = copy.deepcopy(cfg)
-    names = tuple(fields or FIELDS.get(key, ()))
+    fields = tuple(fields or names(key, out))
     kv: Optional[Dict[str, Any]] = None
-    for name in names:
+    for name in fields:
         value = _get(out, name)
         k = kind(value)
         if k == "openbao":
@@ -129,10 +172,10 @@ async def reveal(key: str, cfg: dict, fields: Optional[Iterable[str]] = None) ->
 async def hide(key: str, cfg: dict, fields: Optional[Iterable[str]] = None) -> dict:
     """Klartext-Einstellung -> was in die Datenbank darf (Kopie)."""
     out = copy.deepcopy(cfg)
-    names = tuple(fields or FIELDS.get(key, ()))
-    if not names:
+    fields = tuple(fields or names(key, out))
+    if not fields:
         return out
-    values = {n: str(_get(out, n) or "") for n in names}
+    values = {n: str(_get(out, n) or "") for n in fields}
     keep = {n for n, v in values.items() if v == UNREADABLE}
     if keep:
         # Diese Felder nicht anfassen: sie stehen weiter (nur) in OpenBao.
@@ -179,7 +222,7 @@ def seal_local(key: str, cfg: Optional[dict]) -> Optional[dict]:
     if not isinstance(cfg, dict):
         return cfg
     out = copy.deepcopy(cfg)
-    for name in FIELDS.get(key, ()):
+    for name in names(key, out):
         value = _get(out, name)
         if not value or kind(value) != "plain" or value == UNREADABLE:
             if value == UNREADABLE:
@@ -197,7 +240,7 @@ def open_local(key: str, cfg: Optional[dict]) -> Optional[dict]:
     if not isinstance(cfg, dict):
         return cfg
     out = copy.deepcopy(cfg)
-    for name in FIELDS.get(key, ()):
+    for name in names(key, out):
         value = _get(out, name)
         if kind(value) == "secretbox":
             try:
@@ -211,7 +254,7 @@ def open_local(key: str, cfg: Optional[dict]) -> Optional[dict]:
 
 def summary(cfg: dict, key: str) -> Dict[str, str]:
     """Wo liegt welches Feld? (Fuer Anzeige und Tests, ohne Inhalt.)"""
-    return {n: kind(_get(cfg, n)) for n in FIELDS.get(key, ())}
+    return {n: kind(_get(cfg, n)) for n in names(key, cfg)}
 
 
 async def migrate(db: AsyncSession) -> Dict[str, List[str]]:

@@ -196,7 +196,7 @@ Der Host-Helfer ist der erste von fünf Schritten:
 2. userns-remap im ISO und Installer – 0.47 ([Container-Isolation](userns.md))
 3. Terminal über SSH als normaler Benutzer, kurzlebige SSH-Zertifikate – 0.50
    ([Terminal im Browser](terminal.md))
-4. OpenBao: keine Zugangsdaten mehr in Datenbank und Dateien – 0.51 alle
+4. OpenBao: keine Zugangsdaten mehr in Datenbank und Dateien – 0.52 alle
    Zugangsdaten in OpenBao ([OpenBao](openbao.md)); danach kurzlebige
    Datenbank-Konten, mTLS statt des Tokens oben, Cluster
 5. Entsperren über das TPM, Wiederherstellungsschlüssel mit Assistent

@@ -65,6 +65,8 @@ class ChatRequest(BaseModel):
                                  description="Zeitraum; leer = aus der Frage, sonst 24 h")
     host: Optional[str] = Field(default=None, max_length=255,
                                 description="Auf ein Gerät zuspitzen (Hostname)")
+    connection: Optional[str] = Field(default=None, max_length=32,
+                                      description="Ausdrücklich diese KI (id); leer = Zuordnung mit Ausweichen")
 
 
 class HookChatRequest(BaseModel):
@@ -95,8 +97,9 @@ def _http_error(exc: Exception) -> HTTPException:
 async def chat_status(db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Kann *dieser* Benutzer den Analyse-Chat nutzen? Plus Vorschläge für den Start."""
     config = await ai.load_config(db)
-    available = config["provider"] != "off"
+    available = ai.available(config, "chat")
     allowed = available and (user.role == "admin" or bool(config.get("enabled_for_users")))
+    first = ai.primary(config, "chat")
     reason = ""
     if not available:
         reason = ("Die KI-Anbindung ist nicht eingerichtet. Ein Administrator richtet sie in der "
@@ -107,24 +110,30 @@ async def chat_status(db: AsyncSession = Depends(get_db), user=Depends(get_curre
         "available": available,
         "allowed": allowed,
         "reason": reason,
-        "provider": config["provider"] if available else "off",
-        "provider_label": ai.PROVIDERS.get(config["provider"], {}).get("label", ""),
-        "local": bool(ai.PROVIDERS.get(config["provider"], {}).get("local")),
+        "provider": first["provider"] if available else "off",
+        "provider_label": ai.PROVIDERS.get(first["provider"], {}).get("label", ""),
+        "connection_name": first.get("connection_name", "") if available else "",
+        "local": bool(ai.PROVIDERS.get(first["provider"], {}).get("local")),
         "max_logs": config.get("max_logs", ai.DEFAULT_LOGS),
         "default_hours": chat.DEFAULT_HOURS,
         "suggestions": SUGGESTIONS,
-        # Claude-Abo: Stand des Nutzungslimits (limited, resets_text, utilization ...)
-        "limit": claude_code.public_state() if config["provider"] == "claude_code" else None,
+        # Claude-Abo: Stand des Nutzungslimits (limited, resets_text, utilization ...); mit
+        # Ausweich-KI ist limited=false und claude_limited/fallback_to gesetzt.
+        "limit": ai.limit_view(config, "chat"),
+        # Mehrere KIs: Auswahl je Frage (`connection`) und die Reihenfolge des Chats.
+        "connections": ai.connection_list(config),
+        "chain": ai.area_view(config, "chat")["chain"],
     }
 
 
 @router.post("/api/app/chat")
 async def chat_ask(data: ChatRequest, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Eine Frage im Analyse-Chat: Lagebericht sammeln, KI fragen, Antwort mit Belegen."""
-    config = await _require_usage_permission(db, user)
+    config = await _require_usage_permission(db, user, "chat")
     try:
         result = await chat.ask(db, data.question, history=[t.model_dump() for t in data.history],
-                                hours=data.hours, host=data.host, channel="app", config=config)
+                                hours=data.hours, host=data.host, channel="app", config=config,
+                                connection=data.connection or "")
     except (ValueError, RuntimeError) as exc:
         raise _http_error(exc) from exc
     logger.info("Analyse-Chat von %s: %s", user.username, data.question[:80])
@@ -136,10 +145,11 @@ async def chat_start(data: ChatRequest, db: AsyncSession = Depends(get_db), user
     """Frage annehmen und die KI im Hintergrund fragen; die Antwort holt
     `GET /api/app/chat/jobs/{job}` ab. Kein Proxy vor dem Server muss dafuer
     minutenlang eine Verbindung offen halten."""
-    config = await _require_usage_permission(db, user)
+    config = await _require_usage_permission(db, user, "chat")
     try:
         prepared = await chat.prepare(db, data.question, history=[t.model_dump() for t in data.history],
-                                      hours=data.hours, host=data.host, channel="app", config=config)
+                                      hours=data.hours, host=data.host, channel="app", config=config,
+                                      connection=data.connection or "")
         job = chat.start_job(prepared, owner=str(user.id))
     except (ValueError, RuntimeError) as exc:
         raise _http_error(exc) from exc
@@ -174,7 +184,7 @@ async def hook_chat(request: Request, webhook_id: int, data: HookChatRequest,
     if not webhook:
         raise HTTPException(status_code=401, detail="Ungültiger Webhook oder Token")
     config = await ai.load_config(db)
-    if config["provider"] == "off":
+    if not ai.available(config, "chat"):
         raise HTTPException(status_code=409, detail=(
             "Die KI-Anbindung ist nicht eingerichtet (Automatisierung → KI-Auswertung)."))
 

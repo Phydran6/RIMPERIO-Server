@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.19.00.00
+# Version:     2026.12.21.19.45.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: Geheimnisse in Einstellungen und Zugaenge in
 #               OpenBao (app/secretstore.py, app/vault.py, app/bao.py) - mit
@@ -140,6 +140,36 @@ class SecretFields(_Base):
     async def test_every_known_setting_has_fields(self):
         for key, fields in secretstore.FIELDS.items():
             self.assertTrue(fields, key)
+
+    async def test_list_entries_by_id(self):
+        """Weitere KIs: Schluessel und Header je Verbindung, Loeschen nimmt sie mit."""
+        kv = FakeKV()
+        cfg = {"provider": "openai", "api_key": "sk-haupt", "webhook_header": "",
+               "connections": [{"id": "k1", "provider": "ollama", "api_key": "sk-eins",
+                                "webhook_header": "X-Auth: eins"},
+                               {"id": "k2", "provider": "openrouter", "api_key": "sk-zwei",
+                                "webhook_header": ""}]}
+        with kv.patch():
+            stored = await secretstore.hide("ai_config", cfg)
+            dump = json.dumps(stored)
+            for secret in ("sk-haupt", "sk-eins", "X-Auth: eins", "sk-zwei"):
+                self.assertNotIn(secret, dump)
+            self.assertEqual(stored["connections"][0]["api_key"], secretstore.MARK)
+            self.assertEqual(stored["connections"][1]["webhook_header"], "")
+            self.assertEqual(stored["connections"][0]["provider"], "ollama")
+            self.assertEqual(secretstore.summary(stored, "ai_config")["connections[k2].api_key"], "openbao")
+            clear = await secretstore.reveal("ai_config", stored)
+            self.assertEqual(clear, cfg)
+            # Verbindung k1 weg: ihr Schluessel verschwindet auch aus OpenBao.
+            clear["connections"] = clear["connections"][1:]
+            await secretstore.hide("ai_config", clear)
+            self.assertNotIn("connections[k1].api_key", kv.data["config/ai_config"])
+            self.assertEqual(kv.data["config/ai_config"]["connections[k2].api_key"], "sk-zwei")
+        kv.up = False
+        with kv.patch():
+            local = await secretstore.hide("ai_config", cfg)
+            self.assertTrue(local["connections"][0]["api_key"].startswith("sb1:"))
+            self.assertEqual((await secretstore.reveal("ai_config", local))["connections"][0]["api_key"], "sk-eins")
 
 
 class VaultLoginNotWithPlaceholder(_Base):

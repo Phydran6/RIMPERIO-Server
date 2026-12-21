@@ -190,7 +190,7 @@ async def handle(client: httpx.AsyncClient, token: str, cfg: dict, message: dict
     try:
         async with async_session() as db:
             config = await ai.load_config(db)
-            if config.get("provider") == "off":
+            if not ai.available(config, "chat"):
                 reply = ("Die KI-Anbindung ist in RIMPERIO ausgeschaltet. Einrichten unter "
                          "Automatisierung → KI-Auswertung.")
             else:

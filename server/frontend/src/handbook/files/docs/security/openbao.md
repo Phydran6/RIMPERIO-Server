@@ -1,6 +1,6 @@
 # OpenBao: Zugangsdaten nicht mehr in der Datenbank
 
-Ab **0.51** liegen alle Zugangsdaten, die RIMPERIO kennt, in
+Ab **0.52** liegen alle Zugangsdaten, die RIMPERIO kennt, in
 [OpenBao](https://openbao.org/), einem eigenen Tresor im Stack. Die Datenbank
 merkt sich nur noch, *dass* es ein Geheimnis gibt (`@openbao`), nicht das
 Geheimnis selbst. Eine Datenbank-Sicherung, ein `pg_dump` oder ein
@@ -18,7 +18,7 @@ Das ist der vierte Schritt des Sicherheitsumbaus, nach
 |----|-----|
 | Mail-Versand | SMTP-Passwort, Relay-Passwort, Microsoft-365-Client-Secret |
 | Single Sign-on | Client-Secret |
-| KI | API-Schlüssel (OpenAI, Gemini, OpenRouter …) |
+| KI | API-Schlüssel und Webhook-Header – der Haupt-KI und jeder weiteren KI |
 | LDAP / Active Directory | Bind-Passwort |
 | Alarme | Telegram-Bot-Token, Webhook-Geheimnis |
 | Archivierung | Passwort des Ziels |
@@ -26,9 +26,9 @@ Das ist der vierte Schritt des Sicherheitsumbaus, nach
 | Vaultwarden-Anbindung | Master-Passwort, Client-Secret, Anmelde-Token |
 | Gespeicherte Zugänge | alles, was nicht in Vaultwarden liegt (Geräte, Router, Drucker …) |
 
-Bis 0.50 standen die Geheimnisse dieser Einstellungen **im Klartext** in der
+Bis 0.51 standen die Geheimnisse dieser Einstellungen **im Klartext** in der
 Tabelle `settings`; nur die gespeicherten Zugänge waren verschlüsselt. Beim
-ersten Start von 0.51 zieht das Backend alles von selbst um.
+ersten Start von 0.52 zieht das Backend alles von selbst um.
 
 Ist Vaultwarden angebunden, bleiben die Zugänge dort – OpenBao ersetzt nur die
 lokale Ablage.
@@ -107,7 +107,7 @@ Auf dem Server, als root:
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.51)
+## Grenzen (Stand 0.52)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel

@@ -2,11 +2,23 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.51.0 — OpenBao
+## 0.52.0 — OpenBao
 
 ### Added
 - `views/VaultSettings.vue`: Karte *OpenBao (Tresor des Servers)* mit Stand, Zählern und *Jetzt nach OpenBao umziehen*; Ablage der Zugänge als *OpenBao* / *lokal (verschlüsselt)*.
 - **Handbuch:** neue Seite *OpenBao* (`docs/security/openbao.md`).
+
+## 0.51.0 — Mehrere KIs, KI je Bereich
+
+### Added
+- `components/AiConnectionEditor.vue`: weitere KI anlegen, bearbeiten, testen, entfernen (Weg, Adresse, Schlüssel, Modelle laden).
+- **KI-Auswertung:** Karten *Weitere KIs* und *KI je Bereich* (allgemeine Ausweich-Reihenfolge, je Bereich KI + Ausweichen + Vorlage + Anweisung, „Fragt: Claude → Ollama“); Name der Haupt-KI; Auswahl der KI bei *Fragen*.
+- **KI-Chat:** Auswahl *KI: automatisch* / *nur …*, Anzeige der Reihenfolge, wer geantwortet hat und ob ausgewichen wurde.
+
+### Changed
+- `ClaudeLimitBanner.vue`: springt eine andere KI ein, Info „Claude-Limit erreicht … Bis dahin antwortet …“ statt Sperre.
+- `LogTable.vue`: „KI erklärt“ zeigt, welche KI geantwortet hat.
+- Anweisungen je Bereich aus der Karte der Haupt-KI in *KI je Bereich* verschoben.
 
 ## 0.50.0 — Konsole über SSH
 

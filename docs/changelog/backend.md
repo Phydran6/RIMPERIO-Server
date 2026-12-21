@@ -2,20 +2,35 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.51.0 — Zugangsdaten in OpenBao
+## 0.52.0 — Zugangsdaten in OpenBao
 
 ### Added
 - `app/bao.py`: OpenBao-Client – Anmeldung per AppRole mit einer eingepackten, einmal nutzbaren Secret-ID vom Host-Helfer (`bao.login`), Token nur im Speicher, Verlängerung alle 20 Minuten, neue Anmeldung bei 403/503.
-- `app/secretstore.py`: Geheimnisse der Einstellungen (Mail, SSO, KI, LDAP, Alarme, Archivierung, Websuche, Vaultwarden-Anbindung) liegen in OpenBao (`rimperio/config/<Schlüssel>`), in der Datenbank nur `@openbao`; ohne OpenBao verschlüsselt (`sb1:`). Ist OpenBao kurz weg, bleibt das Geheimnis beim Speichern erhalten.
+- `app/secretstore.py`: Geheimnisse der Einstellungen (Mail, SSO, KI samt weiterer KIs und Webhook-Header, LDAP, Alarme, Archivierung, Websuche, Vaultwarden-Anbindung) liegen in OpenBao (`rimperio/config/<Schlüssel>`), in der Datenbank nur `@openbao`; ohne OpenBao verschlüsselt (`sb1:`). Ist OpenBao kurz weg, bleibt das Geheimnis beim Speichern erhalten.
 - Endpunkte `GET /api/vault/openbao`, `POST /api/vault/openbao/migrate` (Systemtagebuch `openbao.migrated`).
 - Tests in `tests/test_openbao_store.py`.
 
 ### Changed
 - `vault.py`: gespeicherte Zugänge ohne Vaultwarden liegen in OpenBao (`rimperio/secrets/<id>`, Backend `openbao`); vorhandene ziehen beim Start von selbst um.
-- `mail.py`, `sso.py`, `ai.py`, `ldap_auth.py`, `routes/ldap.py`, `alerts.py`, `archiving.py`, `advisories.py`: lesen und schreiben Geheimnisse über `secretstore`.
+- `secretstore`: Listeneinträge über ihre `id` (`connections[*].api_key`).
+- `mail.py`, `sso.py`, `ai.py` (auch `_write` der weiteren KIs), `ldap_auth.py`, `routes/ldap.py`, `alerts.py`, `archiving.py`, `advisories.py`: lesen und schreiben Geheimnisse über `secretstore`.
 
 ### Security
-- Bis 0.50 standen SMTP-/Relay-Passwort, SSO-Client-Secret, KI-API-Schlüssel, LDAP-Bind-Passwort, Telegram-Token, Webhook-Geheimnis, Archiv-Passwort und Websuche-Schlüssel **im Klartext** in `settings`. Sie werden beim Start umgezogen.
+- Bis 0.51 standen SMTP-/Relay-Passwort, SSO-Client-Secret, KI-API-Schlüssel (auch der weiteren KIs), Webhook-Header der KI, LDAP-Bind-Passwort, Telegram-Token, Webhook-Geheimnis, Archiv-Passwort und Websuche-Schlüssel **im Klartext** in `settings`. Sie werden beim Start umgezogen.
+
+## 0.51.0 — Mehrere KIs, Zuordnung je Bereich, Ausweichen
+
+### Added
+- `ai`: weitere KIs in `ai_config.connections` (je `id`, `name`, Weg, Modell, Adresse, Schlüssel; höchstens 10), die bisherigen Felder sind die Haupt-KI (`main`, Anzeigename `name`); `routing` je Bereich (`primary`, `fallback` – `null` = allgemein) und allgemeine Ausweich-Reihenfolge `fallback`.
+- `ai.chain`/`available`/`primary`/`precheck`/`run_chain`: KIs eines Bereichs nacheinander fragen; Claude-Abo mit bekanntem Limit wird übersprungen, `LimitReached`, Verbindungs- und Anbieterfehler führen zur nächsten KI. Antworten tragen `connection`, `connection_name`, bei Ausweichen `fallback_from` und `fallback_note`. Ausdrücklich gewählte KI (`connection`) ohne Ausweichen.
+- `ai.save_connection`/`delete_connection` (räumt Verweise auf)/`save_routing`, `public_connection`, `connection_list`, `area_view`, `limit_view` (bei Ausweich-KI `limited: false`, `claude_limited`, `fallback_to`), `claude_connection` (Erinnerung und Anmelde-Assistent auch für ein Claude-Abo als weitere KI).
+- Endpunkte `POST /api/ai/connections`, `PUT|DELETE /api/ai/connections/{id}`, `PUT /api/ai/routing`; `as_extra` in `POST /api/ai/claude-login/finish` (Claude-Abo als weitere KI statt als Haupt-KI); `POST /api/ai/test?connection=…`; `connection` in `POST /api/ai/models`, `/api/ai/analyze`, `/api/ai/preview`, `/api/app/chat`, `/api/app/chat/jobs` und `POST /api/log-handling/explain/{id}?connection=…`; `connections`/`areas` bzw. `chain` und `connection_name` in `/api/ai/status` und `/api/app/chat/status`.
+- Fähigkeit `ai-connections` in `/api/app/bootstrap`.
+- Tests in `tests/test_ai_connections.py`.
+
+### Changed
+- `ai.ask`, `ai.chat`, `ai.ask_text` fragen über die Zuordnung des Bereichs (`area`: `log_analysis`, `chat`, `patch_assess`, `db_review`, `log_explain`); Websuche nur bei einer KI, die sie kann. `ai.test_connection` prüft genau eine KI.
+- Nur ein Claude-Abo je Server (Haupt-KI oder weitere KI).
 
 ## 0.50.0 — Terminal über SSH
 

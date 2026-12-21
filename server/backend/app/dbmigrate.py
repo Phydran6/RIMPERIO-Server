@@ -917,7 +917,7 @@ async def _finish(db: AsyncSession, m: DbMigration, agent: Agent, ok: bool, text
 
 async def _ai_review(db: AsyncSession, m: DbMigration) -> Optional[dict]:
     cfg = await ai.load_config(db)
-    if cfg.get("provider", "off") == "off":
+    if not ai.available(cfg, "db_review"):
         return None
     plan, rep = m.plan or {}, m.report or {}
     dry = rep.get("dryrun") or {}
@@ -945,7 +945,7 @@ async def _ai_review(db: AsyncSession, m: DbMigration) -> Optional[dict]:
         "\"fixups\":[{\"database\":\"name oder leer\",\"code\":\"…\",\"note\":\"warum\"}]}"
     )
     try:
-        result = await ai.ask_text(cfg, ai.prompt_for(cfg, "db_review", system), prompt)
+        result = await ai.ask_text(cfg, ai.prompt_for(cfg, "db_review", system), prompt, area="db_review")
         parsed = ai.parse_json_answer(result.get("answer", "")) or {}
         return {"recommendation": str(parsed.get("recommendation", "")).lower()[:16],
                 "summary": str(parsed.get("summary", ""))[:1200],
