@@ -125,6 +125,7 @@ const routes = [
       { path: 'devices/linechecks/:id', name: 'LineCheckDetail', component: () => import('../views/LineChecks.vue') },
       { path: 'devices/special', name: 'SpecialSystems', component: () => import('../views/SpecialSystems.vue') },
       { path: 'devices/docker', name: 'DockerStacks', component: () => import('../views/DockerStacks.vue'), meta: { admin: true } },
+      { path: 'devices/db-servers', name: 'DbServers', component: () => import('../views/DbServers.vue'), meta: { admin: true } },
       { path: 'backups', redirect: '/backups/jobs' },
       { path: 'backups/jobs', name: 'BackupJobs', component: () => import('../views/BackupJobs.vue') },
       { path: 'backups/targets', name: 'BackupTargets', component: () => import('../views/BackupTargets.vue') },

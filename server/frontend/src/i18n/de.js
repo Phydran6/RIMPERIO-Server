@@ -105,6 +105,7 @@ export default {
     linechecks: 'Provider-Check',
     special: 'Raspberry Pi & Spezialsysteme',
     dockerStacks: 'Docker-Stacks',
+    dbServers: 'Datenbankserver',
     backupJobs: 'Aufträge (was & wann)',
     backupTargets: 'Orte (wohin)',
     backupRuns: 'Verlauf & Wiederherstellen',

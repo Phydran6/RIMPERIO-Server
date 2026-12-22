@@ -56,6 +56,7 @@ sortiert, nicht nach Bauteilen.
 | Netzwerkgeräte per SNMP überwachen | [SNMP](rmm/snmp.md) |
 | prüfen, ob die Internetleitung liefert, was Modem und Vertrag sagen (Provider-Störung melden) | [Provider-Check](rmm/provider-check.md) |
 | Logs von Rechnern einsammeln | [Log-Agents](../agent/logship/README.md) |
+| PostgreSQL-Datenbanken für andere Anwendungen auf einer eigenen VM betreiben | [Datenbankserver](dbserver/README.md) |
 | PostgreSQL migrieren | [Datenbank](../server/db/README.md) |
 
 ## Nach Bauteil
@@ -68,6 +69,7 @@ sortiert, nicht nach Bauteilen.
 | [`db/`](../server/db/README.md) | Schema, Migration, PostgreSQL-Upgrade |
 | [`caddy/`](../server/caddy/README.md) | Reverse Proxy und TLS |
 | [`deploy/`](../server/deploy/README.md) | Compose-Varianten: externe DB, gehärtet, Zusatzdienste |
+| [`dbserver/`](dbserver/README.md) | Datenbankserver auf eigener VM: `rimperio-db` |
 | [`install/`](../server/install/README.md) | Systemprüfung vor der Installation |
 | [`agents/`](../agent/logship/README.md) | Installer für Linux und Windows |
 | [`n8n/`](../server/n8n/README.md) | Fertige Workflows |

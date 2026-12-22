@@ -73,6 +73,7 @@ export const NAV_SECTIONS = [
       { key: 'linechecks', group: 'grpNas', to: '/devices/linechecks', name: 'LineChecks', match: ['LineCheckDetail'], icon: 'network', label: 'linechecks' },
       { key: 'special', group: 'grpNas', to: '/devices/special', name: 'SpecialSystems', icon: 'devices', label: 'special' },
       { key: 'docker-stacks', to: '/devices/docker', name: 'DockerStacks', icon: 'container', label: 'dockerStacks', admin: true },
+      { key: 'db-servers', to: '/devices/db-servers', name: 'DbServers', icon: 'database', label: 'dbServers', admin: true },
       { key: 'discovery', to: '/discovery', name: 'Discovery', icon: 'network', label: 'discovery', admin: true },
       { key: 'agent-tokens', to: '/agent-tokens', name: 'AgentTokens', icon: 'key', label: 'agentTokens', admin: true },
     ],

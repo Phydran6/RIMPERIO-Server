@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.0 — Datenbankserver
+
+### Added
+- **`app/dbserver.py`, `/api/rmm/db-servers`** (Admin): Datenbanken auf Rechnern mit `rimperio-db` verwalten. Lesen wartet auf die Antwort; Ändern reiht einen Auftrag ein (`/jobs/{id}`), nur wenn der Rechner online und kein anderer Auftrag offen ist. Das Passwort kommt mit einem RSA-Schlüssel je Abruf verpackt zurück. Eingetragene Server stehen in der Einstellung `db_servers`.
+- **`server/dbserver/rimperio-db.sh`** mit Prüfung gegen echte Container (`test-dbserver.sh`, `scripts/check.sh dbserver`).
+- Tests: `tests/test_dbserver.py`.
+
 ## 0.61.0 — Tresor aus der Sicherung
 
 ### Added

@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.21.19.00.00
+// Version:     2026.12.22.22.30.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Inhalt des Handbuchs (Hilfe -> Handbuch).
 //
@@ -36,7 +36,7 @@ const GROUPS = [
   { key: 'start', title: 'Start', match: s => s === '' || s === 'uebersicht' },
   { key: 'install', title: 'Einrichten', match: s => /^(install|tenants|cluster|concept)(\/|$)/.test(s) },
   { key: 'operate', title: 'Betrieb & Updates', match: s => /^(operate|updates|security)(\/|$)/.test(s) },
-  { key: 'rmm', title: 'Geräte & Fernwartung', match: s => /^(rmm|agent)(\/|$)/.test(s) },
+  { key: 'rmm', title: 'Geräte & Fernwartung', match: s => /^(rmm|agent|dbserver)(\/|$)/.test(s) },
   { key: 'backup', title: 'Backup', match: s => /^backup(\/|$)/.test(s) },
   { key: 'integrations', title: 'Integrationen & API', match: s => /^(integrations|api)(\/|$)/.test(s) },
   { key: 'license', title: 'Lizenz & Abrechnung', match: s => /^(license|licensing)(\/|$)/.test(s) },
@@ -45,7 +45,7 @@ const GROUPS = [
 ]
 
 // Reihenfolge innerhalb eines Bereichs: README (Ueberblick) zuerst, dann nach Titel
-const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'security/terminal', 'security/openbao', 'rmm', 'agent',
+const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'security/terminal', 'security/openbao', 'rmm', 'agent', 'dbserver',
   'backup', 'backup/jobs', 'backup/hidrive', 'backup/cloud', 'integrations', 'api', 'license', 'licensing', 'changelog', 'changelog/releases']
 
 function titleOf(text, slug) {

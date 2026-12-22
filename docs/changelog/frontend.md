@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.0 — Datenbankserver
+
+### Added
+- **`DbServers.vue`** (*Geräte → Datenbankserver*): Server hinzufügen mit Anleitung, Datenbanken anlegen und verwalten, Zugang mit CA-Datei, Sicherungen. Ein laufender Auftrag ist nach dem Neuladen wieder da.
+
 ## 0.61.0 — Tresor aus der Sicherung
 
 ### Added
