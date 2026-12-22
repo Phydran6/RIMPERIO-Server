@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.15.12.00.00
+// Version:      2026.12.23.00.05.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -253,6 +253,11 @@ func (p *program) run() {
 	// Erster Start nach einer MSI-Installation: Es liegt nur ein Geheimnis,
 	// noch kein Token vor. Dann meldet sich der Agent jetzt selbst an und
 	// versucht es geduldig erneut, falls der Server gerade nicht erreichbar ist.
+	if p.cfg.AgentToken == "" {
+		// Schon vor der Inventur: Sie dauert auf langsamen Rechnern über 30 s,
+		// so lange stünde das Tray-Programm ohne jeden Zustand da.
+		p.publish(status.StateEnrolling, "")
+	}
 	for p.cfg.AgentToken == "" {
 		if err := p.selfEnroll(); err != nil {
 			logf("Selbst-Anmeldung fehlgeschlagen: %v — neuer Versuch in 30s.", err)

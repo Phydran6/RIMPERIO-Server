@@ -133,7 +133,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span style="color: var(--color-text-muted)">Version</span>
                 <span class="font-medium" style="color: var(--color-text-primary)">
-                  {{ versionOf(item).installed || 'unbekannt' }}
+                  {{ versionText(versionOf(item)) }}
                 </span>
                 <template v-if="versionOf(item).newer">
                   <AppIcon name="chevronRight" :size="14" />
@@ -377,8 +377,14 @@ function date(value) {
 
 function versionOf(item) {
   const v = item.version
-  if (!v || !(v.installed || v.latest || v.release_url)) return null
+  if (!v || !(v.installed || v.latest || v.release_url || v.build_date)) return null
   return v
+}
+
+// Images ohne Versionsnummer (docker-proxy: "nightly"): Baudatum statt "unbekannt".
+function versionText(v) {
+  const text = v.installed || (v.build_date ? `Stand ${date(v.build_date)}` : 'unbekannt')
+  return v.base ? `${text} (${v.base})` : text
 }
 
 function toggleNotes(item) {
