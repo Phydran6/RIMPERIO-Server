@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.4 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+
+- **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
+  abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
+  Das gilt für App und Weboberfläche, die App braucht kein Update.
+
 ## v0.62.3 (2026-12-22) – Zusatzdienste: Version und Update von docker-proxy und guacd
 
 - **docker-proxy lässt sich aktualisieren.** Bisher meldete RIMPERIO ein neueres Image, bot aber keinen Knopf dafür an, und

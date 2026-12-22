@@ -543,15 +543,35 @@ class LoginSession:
                                + (f": {tail}" if tail else " – keine Verbindung zu claude.ai?"))
         return self.url
 
+    def _submit(self, code: str) -> None:
+        """Code eintippen und mit Enter absenden - in zwei getrennten Schritten.
+
+        Kommen Code und Enter in einem Stueck an, haelt Claude Code beides fuer
+        eingefuegten Text: das Enter landet im Eingabefeld, und nichts passiert.
+        Deshalb erst warten, bis der Code angezeigt wird, dann Enter allein."""
+        assert self.fd is not None
+        before = len(self.buf)
+        os.write(self.fd, code.encode("utf-8"))
+        self._read(10, lambda: len(self.buf) > before)
+        self._read(0.6, lambda: False)                # Anzeige fertig zeichnen lassen
+        for _ in range(3):
+            before = len(self.buf)
+            os.write(self.fd, b"\r")
+            self._read(5, lambda: len(self.buf) > before)
+            if len(self.buf) > before or not self._alive():
+                return                                # Claude Code reagiert
+
     def finish_blocking(self, code: str) -> str:
         if self.fd is None:
             raise RuntimeError("Diese Anmeldung ist abgelaufen – bitte neu starten.")
         start = len(self.buf)
-        os.write(self.fd, code.strip().encode("utf-8") + b"\r")
+        self._submit(code.strip())
+
         def done() -> bool:
             text = _clean(self.buf[start:])
             return bool(_TOKEN.search(text)) or "OAuth error" in text or "Press Enter to retry" in text
-        self._read(90, done)
+        if not done():
+            self._read(90, done)
         # Das Token kann in mehreren Stuecken kommen - kurz nachlesen.
         self._read(1.5, lambda: False)
         text = _clean(self.buf[start:])
