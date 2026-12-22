@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, background, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -431,6 +431,9 @@ async def _claim_pending(db: AsyncSession, agent_id: int, *, live: bool = False)
         q = q.where(Command.kind != "uninstall")
     out = []
     for c in (await db.execute(q)).scalars().all():
+        if dbserver.stale(c):       # z. B. ein Loeschen von gestern (app/dbserver.py)
+            dbserver.drop(c)
+            continue
         c.status, c.picked_at = "running", _now()
         out.append({"id": c.id, "shell": c.shell, "command": c.command,
                     "timeout": c.timeout, "kind": c.kind})
@@ -445,6 +448,7 @@ async def _abandon_running(db: AsyncSession, agent_id: int) -> None:
         c.status, c.finished_at, c.exit_code = "error", _now(), -1
         c.stderr = ((c.stderr or "") + "\nAbgebrochen: Der Agent wurde neu gestartet, "
                     "bevor der Auftrag fertig war.").strip()
+    dbserver.on_results(rows)
 
 
 @agent_router.post("/wait")
@@ -653,6 +657,7 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
             report.last_apply_output = ((cmd.stdout or "") + "\n" + (cmd.stderr or ""))[:200_000]
     agent.rmm_last_seen = _now()
     await db.commit()
+    dbserver.on_results(touched)
     try:
         await sshharden.on_results(db, agent, touched)              # SSH-Härtung (ab 0.55)
     except Exception as exc:                                        # defensiv

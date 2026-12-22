@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.2 (2026-12-22) – Datenbankserver: Aufträge verfallen
+
+- **Kein verspätetes Löschen:** Holt der Rechner einen Auftrag des Datenbankservers nicht binnen drei Minuten ab, verfällt er.
+  Bisher blieb er stehen und lief, sobald der Rechner wieder da war.
+- **Systemtagebuch** nennt auch das Ergebnis: fertig oder fehlgeschlagen, mit Grund.
+- Die Seite *Geräte → Datenbankserver* gibt es auch auf Englisch.
+
 ## v0.62.1 (2026-12-22) – Datenbankserver: Nachträge
 
 - **pgvector gilt jetzt überall als PostgreSQL.** Bisher erkannte RIMPERIO Container mit `pgvector/pgvector` nicht als

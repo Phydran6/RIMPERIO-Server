@@ -4,7 +4,7 @@ import base64
 import json
 import shlex
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
 
@@ -97,6 +97,29 @@ class DbServerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(dbserver.DbServerError, "offline"):
             await dbserver.start(db, AGENT, "admin", "delete", "wiki", "--confirm", "wiki")
         self.assertEqual(db.added, [])
+
+    def _cmd(self, age: int, **kw):
+        return SimpleNamespace(**{"id": 1, "source": "Datenbankserver: Löschen wiki", "status": "pending", "timeout": 9999,
+                                  "created_at": datetime.utcnow() - timedelta(seconds=age), "created_by": "admin",
+                                  "kind": "shell", "shell": "sh", "command": "x", "stdout": "", "stderr": "", **kw})
+
+    async def test_verfallener_auftrag_wird_nicht_zugestellt(self):
+        from app.routes import rmm as rmm_routes
+        alt, neu, fremd = self._cmd(600), self._cmd(5), self._cmd(600, source="Skript")
+        db = mock.Mock()
+        db.execute = mock.AsyncMock(return_value=mock.Mock(
+            scalars=lambda: mock.Mock(all=lambda: [alt, neu, fremd])))
+        self.assertEqual(len(await rmm_routes._claim_pending(db, 7)), 2)
+        self.assertEqual((alt.status, neu.status, fremd.status), ("error", "running", "running"))
+        self.assertIn("nicht ausgeführt", dbserver.job_public(alt)["message"])
+
+    def test_ergebnis_im_tagebuch(self):
+        with mock.patch.object(dbserver.journal, "fire") as fire:
+            dbserver.on_results([self._cmd(5, status="done"), self._cmd(5, status="done", timeout=60),
+                                 self._cmd(5, status="error", stdout="@@FAIL=Port belegt."),
+                                 self._cmd(5, status="done", source="Skript")])
+        self.assertEqual([c.kwargs["ok"] for c in fire.call_args_list], [True, False])
+        self.assertIn("Port belegt.", fire.call_args_list[1].kwargs["message"])
 
     async def test_nicht_abgeholt(self):
         with self.assertRaisesRegex(dbserver.DbServerError, "nicht rechtzeitig"):
