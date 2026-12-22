@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.50.00
+# Version:      2026.12.22.01.20.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -139,8 +139,10 @@ jobs:
           check "hostd: root-Teil über sudo (env.read)" 'hostd env.read | grep -q values'
           check "hostd: unbekannte Aktion abgelehnt"  'hostd shell | grep -q "ABGELEHNT unbekannte Aktion"'
           check "hostd: interne Aktion abgelehnt"     'hostd reboot.priv | grep -q "ABGELEHNT unbekannte Aktion"'
-          check "hostd: ohne Token 401"               '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
-          check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat secrets/hostd_token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
+          # OpenBao richtet schon der Installer ein - das Backend spricht ab
+          # hier mTLS (Zertifikat aus OpenBao), das Token ist dann abgeschaltet.
+          check "hostd: ohne Token/Zertifikat 401"    '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"install.info\"}")" = 401 ]'
+          check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat /etc/rimperio-hostd/token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
           check "Update-Seite sieht den Host"         'as_app python -c "import asyncio; from app import updater; s=asyncio.run(updater.local_state()); assert s[\"host_access\"], s" '
 
           # userns-remap: root im Container ist auf dem Host ein gewoehnliches Konto.
@@ -149,7 +151,7 @@ jobs:
           check "root in PostgreSQL ist kein Host-root" '[ "$(docker compose exec -T postgres awk "NR==1 {print \$2}" /proc/self/uid_map)" = "$BASE" ]'
           check "Backend auf dem Host: UID Versatz+10020" '[ "$(ps -o uid= -p "$(pgrep -f "uvicorn app.main" | head -n1)" | tr -d " ")" = "$((BASE + 10020))" ]'
           check "Systemcheck meldet die Isolation"    'as_app python -c "import asyncio; from app import diagnostics as d; c=asyncio.run(d.check_userns()); assert c.status == \"ok\", c"'
-          check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets/hostd_token)" = "$BASE:$((BASE + 10020))" ]'
+          check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets)" = "$BASE:$((BASE + 10020))" ]'
           if [ "$fail" != 0 ]; then
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
           fi
