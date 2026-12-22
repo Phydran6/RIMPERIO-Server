@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.56.1 (2026-12-22) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 2 updates (#132)
+- Sicherheit: Bump vue from 3.5.47 to 3.5.48 in /server/frontend in the frontend group (#131)
+
 ## v0.56.0 (2026-12-22) – Zugangsdaten aus OpenBao in der Sicherung
 
 Vierter Schritt des Sicherheitsumbaus, fünfter Teil ([Sicherung](../backup/README.md#geheimnisse-aus-openbao-ab-056),
