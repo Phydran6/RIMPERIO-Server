@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/auto-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.22.01.02.58
 # Beschreibung: Legt automatisch Tag und Release an, sobald auf main eine neue
 #               VERSION liegt - und stoesst danach den Agent-Build und den
 #               ISO-Build (iso-release.yml) an.
@@ -19,7 +19,8 @@
 #
 # Altes Schema (JJJJ.MM.TT.HH.MM.SS -> v<JJJJ.MM.TT>, .2, .3, …) wird nur noch
 # angenommen, solange es kein SemVer-Release gibt - danach bricht der Lauf ab.
-# Hat schon ein Tag genau diese VERSION, passiert nichts.
+# Hat schon ein Tag genau diese VERSION, passiert nichts - ausser zum Tag fehlt
+# das Release (GitHub-Fehler beim Anlegen): Dann holt der Lauf es nach.
 #
 # Ein Tag, das mit dem GITHUB_TOKEN angelegt wird, startet keine weiteren
 # Workflows - darum werden agent-release.yml und iso-release.yml ausdruecklich
@@ -54,6 +55,8 @@ jobs:
 
       - name: Tag bestimmen
         id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git fetch --tags --force
@@ -84,8 +87,13 @@ jobs:
           elif [[ "$version" =~ $semver ]] && ! [[ "$version" =~ ^(19|20|21)[0-9]{2}\. ]]; then
             tag="v$version"
             if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-              echo "Version $version ist schon als $tag veröffentlicht - nichts zu tun."
-              echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+              if out="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" 2>&1)"; then
+                echo "Version $version ist schon als $tag veröffentlicht - nichts zu tun."
+                echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+              elif [[ "$out" != *"HTTP 404"* ]]; then
+                echo "::error::Release $tag nicht prüfbar: $out"; exit 1
+              fi
+              echo "::warning::Tag $tag gibt es, das Release fehlt - wird nachgeholt."
             fi
             highest="$(printf '%s\n' $semver_tags | grep -v -- - | sort -V | tail -n1 || true)"
             if [ -n "$highest" ] && [ "$(printf '%s\n%s\n' "$highest" "$tag" | sort -V | tail -n1)" != "$tag" ]; then
@@ -118,8 +126,10 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "RIMPERIO $VERSION" "$GITHUB_SHA"
-          git push origin "refs/tags/$TAG"
+          if ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git tag -a "$TAG" -m "RIMPERIO $VERSION" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
           # Abschnitt dieser Version aus dem Release-Verlauf als Notiz.
           # Genau "## v0.0.1" oder "## v0.0.1 …" - nicht "## v0.0.10".
           awk -v v="## v$VERSION" '!on && ($0 == v || index($0, v " ") == 1) {on=1; print; next} on && /^## v/ {exit} on {print}' \
@@ -147,7 +157,14 @@ jobs:
           AGENT
           extra=()
           [ "$PRERELEASE" = "true" ] && extra+=(--prerelease)
-          gh release create "$TAG" --title "$title" --notes-file notes.md --verify-tag "${extra[@]}"
+          # Bei einem Fehler von GitHub (etwa HTTP 500) noch zweimal versuchen.
+          for attempt in 1 2 3; do
+            if gh release create "$TAG" --title "$title" --notes-file notes.md --verify-tag "${extra[@]}"; then exit 0; fi
+            sleep $((attempt * 10))
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then exit 0; fi
+          done
+          echo "::error::Release $TAG nicht angelegt. Diesen Lauf erneut starten - er holt es nach."
+          exit 1
 
       - name: Agent-Build auf dem Tag starten
         if: steps.tag.outputs.skip == 'false'
