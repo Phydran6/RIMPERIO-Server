@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.54.1 (2026-12-22) – Aufträge gehen beim Agent-Neustart nicht mehr verloren
+
+- **Aufträge nach einem Agent-Neustart** (etwa nach einem Agent-Update) kommen wieder sicher an. Bisher konnte die noch
+  offene Verbindung des alten Prozesses sie bis zu 25 s lang annehmen; eine Patch-Suche stand dann über eine halbe
+  Stunde auf „läuft“, und neue Suchen warteten so lange.
+
 ## v0.54.0 (2026-12-22) – Kein Token mehr zum Host-Helfer: mTLS und SSH-CA aus OpenBao
 
 Vierter Schritt des Sicherheitsumbaus, dritter Teil ([OpenBao](../security/openbao.md#zertifikate-mtls-zum-host-helfer-und-ssh-ca-ab-054),
