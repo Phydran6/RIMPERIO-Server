@@ -3,8 +3,9 @@
 # Datei:        server/cluster/peer/link.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.14.00.00
-# Beschreibung: Haelt den SSH-Tunnel zum Partnerknoten offen.
+# Version:      2026.12.22.04.00.00
+# Beschreibung: Haelt den SSH-Tunnel zum Partnerknoten offen (Datenbank, API,
+#               ab 0.57 OpenBao: API 8200 und Raft 8201).
 #
 #   Schluessel, known_hosts und ssh_config legt rimperio-cluster auf dem Host
 #   unter /etc/rimperio-cluster/link ab (nur fuer dieses Konto lesbar). Der
@@ -18,9 +19,11 @@ set -u
 
 PEER_DB_PORT="${PEER_DB_PORT:-5432}"
 PEER_API_PORT="${PEER_API_PORT:-18000}"
+PEER_BAO_PORT="${PEER_BAO_PORT:-18200}"
+PEER_BAO_CLUSTER_PORT="${PEER_BAO_CLUSTER_PORT:-18201}"
 CONFIG="/link/ssh_config"
 
-case "$PEER_DB_PORT$PEER_API_PORT" in
+case "$PEER_DB_PORT$PEER_API_PORT$PEER_BAO_PORT$PEER_BAO_CLUSTER_PORT" in
     *[!0-9]*) echo "Ungueltige Ports"; exit 2 ;;
 esac
 
@@ -35,6 +38,8 @@ while :; do
     ssh -F "$CONFIG" -N \
         -L "0.0.0.0:5432:127.0.0.1:${PEER_DB_PORT}" \
         -L "0.0.0.0:18000:127.0.0.1:${PEER_API_PORT}" \
+        -L "0.0.0.0:8200:127.0.0.1:${PEER_BAO_PORT}" \
+        -L "0.0.0.0:8201:127.0.0.1:${PEER_BAO_CLUSTER_PORT}" \
         rimperio-peer
     rc=$?
     # Lief die Verbindung eine Weile, war es ein Abbruch - kein Dauerfehler.

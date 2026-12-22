@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.01.00.00
+// Version:      2026.12.22.04.00.00
 //
 // Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
 //               einen Zugang geben - ohne dass irgendwo ein Passwort oder
@@ -34,7 +34,8 @@
 //               Stufe 2 (4b): Datenbank-Engine und kurzlebige Datenbank-Konten
 //               (bao_db.go); bao.db stellt um (losgelöster Lauf von bao-setup).
 //               Stufe 3 (4c): PKI für mTLS zum Socket und SSH-CA des
-//               Terminals (bao_pki.go).
+//               Terminals (bao_pki.go). 4d-2: im Cluster nie neu
+//               initialisieren, nur mit Freigabe entsperren (bao_cluster.go).
 // ---------------------------------------------------------------------------
 
 package hostd
@@ -54,7 +55,7 @@ import (
 )
 
 // BaoSetupLevel: Stand der Einrichtung. Höher = bei bao.login nachziehen.
-const BaoSetupLevel = 3
+const BaoSetupLevel = 4
 
 // BaoMount: KV v2 des Backends.
 const BaoMount = "rimperio"
@@ -82,6 +83,9 @@ path "sys/auth"                { capabilities = ["read", "list", "sudo"] }
 path "sys/auth/*"              { capabilities = ["create", "read", "update", "delete", "sudo"] }
 path "sys/policies/acl/*"      { capabilities = ["create", "read", "update", "delete", "list"] }
 path "sys/storage/raft/*"      { capabilities = ["create", "read", "update", "sudo"] }
+# Cluster (4d-2): abgeben und beim Abschotten versiegeln.
+path "sys/step-down"           { capabilities = ["update", "sudo"] }
+path "sys/seal"                { capabilities = ["update", "sudo"] }
 path "auth/approle/role/*"     { capabilities = ["create", "read", "update", "delete", "list"] }
 path "auth/token/lookup-self"  { capabilities = ["read"] }
 path "auth/token/renew-self"   { capabilities = ["update"] }
@@ -225,9 +229,18 @@ func (b *baoClient) SealStatus(ctx context.Context) (initialized, sealed bool, v
 // waitActive wartet, bis OpenBao nach dem Entsperren Anfragen annimmt
 // (Raft wählt erst einen Leader).
 func (b *baoClient) waitActive(ctx context.Context, max time.Duration) error {
+	return b.waitHealthy(ctx, max, false)
+}
+
+// waitHealthy: mit standby genügt auch ein Nicht-Wähler, der dem Leader folgt.
+func (b *baoClient) waitHealthy(ctx context.Context, max time.Duration, standby bool) error {
 	end := time.Now().Add(max)
+	url := b.addr + "/v1/sys/health"
+	if standby {
+		url += "?standbyok=true&perfstandbyok=true"
+	}
 	for {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, b.addr+"/v1/sys/health", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		resp, err := b.hc.Do(req)
 		if err == nil {
 			resp.Body.Close()
@@ -264,6 +277,21 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
+	// Im Cluster legt nie der Helfer einen Tresor an, und entsperrt wird
+	// nur mit Freigabe von rimperio-cluster (bao_cluster.go).
+	bc, err := LoadBaoCluster(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if bc != nil && !initialized {
+		return nil, errors.New("Cluster: OpenBao ist hier noch nicht beigetreten - rimperio-cluster erledigt das")
+	}
+	if bc != nil && sealed {
+		if err := baoUnsealGate(cfg, bc); err != nil {
+			return nil, err
+		}
+	}
+	follower := bc != nil && bc.Role == "follower"
 	if !initialized {
 		if st != nil {
 			// Volume leer, alter Schlüssel noch da: OpenBao wurde neu angelegt.
@@ -314,8 +342,18 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 		}
 		say("OpenBao entsperrt")
 	}
-	if err := b.waitActive(ctx, 30*time.Second); err != nil {
+	if err := b.waitHealthy(ctx, 30*time.Second, follower); err != nil {
 		return nil, err
+	}
+	// Ein Nicht-Wähler richtet nichts ein - das tut der Leader für beide.
+	if follower {
+		if st.PKI {
+			if err := tlsEnsure(ctx, cfg, st, false, say); err != nil {
+				say("WARNUNG: " + err.Error())
+			}
+			sshAdoptBao(cfg, st, say)
+		}
+		return st, nil
 	}
 	if st.Setup < BaoSetupLevel || st.Root {
 		if err := baoConfigure(ctx, cfg, st, say); err != nil {
@@ -452,6 +490,13 @@ func BaoStatus(ctx context.Context, cfg Config) map[string]any {
 		res["ssh_ca"] = map[bool]string{true: "openbao", false: "host"}[st.SSHCAPub != ""]
 	}
 	res["mtls"] = map[string]any{"ready": cfg.MTLSReady(), "enforced": cfg.MTLSEnforced()}
+	if bc, err := LoadBaoCluster(cfg); err == nil && bc != nil {
+		c := map[string]any{"node_id": bc.NodeID, "peer_id": bc.PeerID, "role": bc.Role, "db_role": cfg.clusterRole()}
+		if gate := baoUnsealGate(cfg, bc); gate != nil {
+			c["unseal_blocked"] = gate.Error()
+		}
+		res["cluster"] = c
+	}
 	if until, err := certExpiry(cfg.tlsCert()); err == nil {
 		res["mtls"].(map[string]any)["server_cert_until"] = until.UTC().Format(time.RFC3339)
 	}

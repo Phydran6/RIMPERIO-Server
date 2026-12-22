@@ -497,6 +497,13 @@ services:
     security_opt:
       - no-new-privileges:true
     entrypoint: ["bao", "server", "-config=/openbao/config/rimperio.hcl"]
+    environment:
+      # Einzelserver: immer rimperio-1 unter "openbao". Im Cluster setzt
+      # rimperio-cluster je Knoten rimperio-<n> / openbao-<n> (der Partner
+      # erreicht den Namen durch den Tunnel).
+      BAO_RAFT_NODE_ID: ${OPENBAO_NODE_ID:-rimperio-1}
+      BAO_API_ADDR: http://${OPENBAO_HOST:-openbao}:8200
+      BAO_CLUSTER_ADDR: https://${OPENBAO_HOST:-openbao}:8201
     volumes:
       - bao_data:/openbao/file
       - ./server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro

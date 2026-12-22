@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.02.00.00
+# Version:      2026.12.22.04.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -92,12 +92,14 @@ check_agent() {
 check_cluster() {
     local f
     for f in server/cluster/rimperio-cluster.sh server/cluster/pg-entry.sh \
-             server/cluster/peer/link.sh server/cluster/tests/test_decide.sh; do
+             server/cluster/peer/link.sh server/cluster/tests/test_decide.sh \
+             server/cluster/tests/test-openbao-cluster.sh; do
         bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
     done
     if command -v shellcheck >/dev/null; then
         shellcheck -S error server/cluster/rimperio-cluster.sh server/cluster/pg-entry.sh \
-            server/cluster/peer/link.sh server/cluster/tests/test_decide.sh || return 1
+            server/cluster/peer/link.sh server/cluster/tests/test_decide.sh \
+            server/cluster/tests/test-openbao-cluster.sh || return 1
     else
         echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
     fi
@@ -109,6 +111,16 @@ check_cluster() {
         echo "Compose-Overlay ok"
     else
         echo "(docker compose nicht da - Overlay nicht geprüft, die CI prüft es)"
+    fi
+    # OpenBao-Verbund mit zwei echten OpenBao und dem echten Host-Helfer
+    # (braucht Docker, Go und root bzw. sudo ohne Passwort).
+    if command -v go >/dev/null && docker info >/dev/null 2>&1 \
+            && { [ "$(id -u)" -eq 0 ] || sudo -n true 2>/dev/null; }; then
+        bash server/cluster/tests/test-openbao-cluster.sh > "${TMPDIR:-/tmp}/rimperio-baocl.log" 2>&1 \
+            || { grep -E "FEHLER|error" "${TMPDIR:-/tmp}/rimperio-baocl.log" | tail -20; echo "OpenBao-Verbund: Fehler (Log: ${TMPDIR:-/tmp}/rimperio-baocl.log)"; return 1; }
+        echo "OpenBao-Verbund: $(grep -c '^ok' "${TMPDIR:-/tmp}/rimperio-baocl.log") ok"
+    else
+        echo "(Docker/Go/sudo fehlt - OpenBao-Verbund nicht geprüft, die CI prüft es)"
     fi
 }
 
