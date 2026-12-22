@@ -3,7 +3,7 @@
 # Datei:        server/cluster/tests/test-openbao-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.04.00.00
+# Version:      2026.12.22.16.00.00
 # Beschreibung: OpenBao im Zwei-Knoten-Cluster gegen zwei echte OpenBao-
 #               Container und den echten Host-Helfer (rimperio-hostd
 #               bao-cluster). Jeder Knoten ist ein eigenes Compose-Projekt mit
@@ -91,7 +91,7 @@ networks:
 volumes:
   bao_data: {}
 YML
-    echo "OPENBAO_HOST=$host" > "$W/n$n/.env"
+    printf 'OPENBAO_HOST=%s\nRIMPERIO_CLUSTER=true\n' "$host" > "$W/n$n/.env"
     cat > "$W/n$n/hostd.conf" <<CONF
 INSTALL_DIR=$W/n$n
 TOKEN_FILE=$W/n$n/etc/token
@@ -120,7 +120,7 @@ check "Einzelserver eingerichtet"              'H 1 bao-setup --no-db >/dev/null
 check "Merkzeichen geschrieben"                '[ "$(mark 1 a eins)" = 204 ]'
 
 echo "== Knoten 1 wird Cluster-Knoten (Adresse openbao-1)"
-echo "OPENBAO_HOST=openbao-1" > "$W/n1/.env"; up 1 openbao cluster-peer; wait_up 1
+printf 'OPENBAO_HOST=openbao-1\nRIMPERIO_CLUSTER=true\n' > "$W/n1/.env"; up 1 openbao cluster-peer; wait_up 1
 role 1 primary
 check "Platz im Verbund festgehalten"          'H 1 bao-cluster set rimperio-1 rimperio-2'
 check "lead: Adresse zieht per peers.json um"  'H 1 bao-cluster lead'
@@ -145,6 +145,9 @@ check "Knoten 2 sieht die Daten"               '[ "$(seen 2 a)" = "# eins" ]'
 check "Schreiben über Knoten 2 (weitergeleitet)" '[ "$(mark 2 b zwei)" = 204 ] && [ "$(seen 1 b)" = "# zwei" ]'
 sleep 15
 check "Bleibt Nicht-Wähler (Autopilot befördert nicht)" 'st 1 | jq -e "[.servers[] | select(.voter)] | length == 1"'
+check "Leader sieht den Partner folgen (Umstellung DB möglich)" 'st 1 | jq -e ".peer_follows == true and .leads_alone == true"'
+check "Kurz-Status für rimperio-cluster"       'H 1 bao-cluster status --kv | grep -qx "peer_follows=true"'
+check "bao-setup ohne --cluster stellt im Cluster nicht um" 'H 1 bao-setup 2>&1 | grep -q "umgestellt wird von rimperio-cluster"'
 
 echo "== Standby fällt aus"
 dc 2 stop openbao >/dev/null 2>&1

@@ -146,7 +146,7 @@ func TestDBRoles(t *testing.T) {
 func TestBaoDBSwitch(t *testing.T) {
 	h, r, fb, st := dbTestHost(t, "DB_USER=rimperio\nDB_PASSWORD=altes-geheimnis\nJWT_SECRET=jwt-geheim\n")
 	fb.jwt = true
-	if err := BaoDBSetup(context.Background(), h, st, func(string) {}); err != nil {
+	if err := BaoDBSetup(context.Background(), h, st, false, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	env := readTestEnv(t, h)
@@ -179,7 +179,7 @@ func TestBaoDBSwitch(t *testing.T) {
 	}
 	// Zweiter Lauf: nichts mehr umstellen, kein neues Verwaltungspasswort.
 	r.compose = nil
-	if err := BaoDBSetup(context.Background(), h, saved, func(string) {}); err != nil {
+	if err := BaoDBSetup(context.Background(), h, saved, false, func(string) {}); err != nil {
 		t.Fatal(err)
 	}
 	if fb.rotated != 1 {
@@ -195,7 +195,7 @@ func TestBaoDBSwitch(t *testing.T) {
 func TestBaoDBSwitchRollsBack(t *testing.T) {
 	h, r, _, st := dbTestHost(t, "DB_PASSWORD=altes-geheimnis\nJWT_SECRET=jwt-geheim\n")
 	r.sessions = "0" // das neue Backend meldet sich nicht an
-	err := BaoDBSetup(context.Background(), h, st, func(string) {})
+	err := BaoDBSetup(context.Background(), h, st, false, func(string) {})
 	if err == nil || !strings.Contains(err.Error(), "zurückgenommen") {
 		t.Fatalf("erwartet Rücknahme: %v", err)
 	}
@@ -214,7 +214,7 @@ func TestBaoDBSwitchRollsBack(t *testing.T) {
 func TestBaoDBSkipsExternalAndCluster(t *testing.T) {
 	for _, env := range []string{"DATABASE_URL=postgresql://u:p@db:5432/x\n", "COMPOSE_FILE=docker-compose.yml:server/deploy/cluster.yml\n"} {
 		h, r, fb, st := dbTestHost(t, env+"DB_PASSWORD=x\n")
-		if err := BaoDBSetup(context.Background(), h, st, func(string) {}); err != nil {
+		if err := BaoDBSetup(context.Background(), h, st, false, func(string) {}); err != nil {
 			t.Fatal(err)
 		}
 		if len(r.sql) != 0 || len(r.compose) != 0 || fb.dbConfig != nil {

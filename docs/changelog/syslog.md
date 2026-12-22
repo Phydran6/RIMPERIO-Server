@@ -3,6 +3,11 @@
 Syslog-Empfang & Parsing (`syslog/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
 
+## 0.58.0 — Kurzlebiges Konto auch im Cluster
+
+### Changed
+- Mit `RIMPERIO_DB_SOURCE=openbao` und `DATABASE_URL` (Cluster: beide Knoten in der URL) nimmt der Empfänger die Hosts aus der URL und das Konto aus OpenBao (`syslog.json`), statt das Passwort aus der URL.
+
 ## 0.53.0 — Eigenes kurzlebiges Konto
 
 ### Security

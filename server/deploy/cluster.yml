@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.04.00.00
+# Version:     2026.12.22.16.00.00
 # Changelog:   docs/changelog/releases.md
 # Beschreibung: RIMPERIO im Cluster (zwei Knoten) - Ergaenzung zur docker-compose.yml
 # ==============================================================================
@@ -137,7 +137,9 @@ services:
       # CLUSTER_OPENBAO_ADDR erst, wenn OpenBao hier im Verbund steht - bis
       # dahin liegen Zugangsdaten verschluesselt (secretbox) in der Datenbank.
       RIMPERIO_OPENBAO_ADDR: ${CLUSTER_OPENBAO_ADDR:-}
-      # Beide Knoten, genommen wird der, der gerade schreiben darf.
+      # Beide Knoten, genommen wird der, der gerade schreiben darf. Mit
+      # kurzlebigen Konten (ab 0.58) ist DB_PASSWORD leer - Konto und Passwort
+      # kommen dann aus OpenBao (app/dbcreds.py, auch fuer die Leader-Frage).
       DATABASE_URL: postgresql+asyncpg://${DB_USER:-rimperio}:${DB_PASSWORD}@/${DB_NAME:-rimperio}?host=postgres:5432&host=cluster-peer:5432&target_session_attrs=read-write
       # Der eigene PostgreSQL - fuer die Frage "bin ich Leader?".
       RIMPERIO_CLUSTER_LOCAL_DB: postgresql://${DB_USER:-rimperio}:${DB_PASSWORD}@postgres:5432/${DB_NAME:-rimperio}
@@ -154,6 +156,7 @@ services:
 
   syslog:
     environment:
+      # Wie beim Backend; mit kurzlebigen Konten das Konto aus syslog.json.
       DATABASE_URL: postgresql://${DB_USER:-rimperio}:${DB_PASSWORD}@postgres:5432,cluster-peer:5432/${DB_NAME:-rimperio}?target_session_attrs=read-write
     depends_on: !override
       postgres:

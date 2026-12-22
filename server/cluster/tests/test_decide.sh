@@ -4,7 +4,7 @@
 # Datei:        server/cluster/tests/test_decide.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.22.16.00.00
 # Beschreibung: Tests fuer die Failover-Entscheidung (decide) und die
 #               Hilfsfunktionen von rimperio-cluster - ohne Docker, ohne Netz.
 #
@@ -215,6 +215,17 @@ check "Version gleich" no "$(version_gt 0.25.0 0.25.0 && echo yes || echo no)"
 check "Version aelter" no "$(version_gt 0.24.9 0.25.0 && echo yes || echo no)"
 check "Version Major" yes "$(version_gt 1.0.0 0.99.99 && echo yes || echo no)"
 check "Version unlesbar" no "$(version_gt abc 0.25.0 && echo yes || echo no)"
+check "Mindestversion gleich" yes "$(version_ge 0.58.0 0.58.0 && echo yes || echo no)"
+check "Mindestversion neuer" yes "$(version_ge v0.58.1 0.58.0 && echo yes || echo no)"
+check "Mindestversion aelter" no "$(version_ge 0.57.9 0.58.0 && echo yes || echo no)"
+check "Mindestversion leer" no "$(version_ge '' 0.58.0 && echo yes || echo no)"
+# Anmeldung beim Partner: Besitzer, solange sein Passwort in der .env steht,
+# sonst (kurzlebige Konten) das Replikationskonto.
+T_ENV="$(mktemp -d)"
+login_user() { printf '%s\n' "$1" > "$T_ENV/.env"; INSTALL_DIR="$T_ENV"; peer_db_login; echo "$PEER_DB_USER"; }
+check "Partner mit Passwort: Besitzer" "rimperio" "$(login_user DB_PASSWORD=abcdefghijklmnopqrstuvwxyz)"
+check "Partner ohne Passwort: Replikationskonto" "rimperio_repl" "$(login_user DB_PASSWORD=)"
+rm -rf "$T_ENV"
 check "Ref Tag" yes "$(valid_ref v0.25.0 && echo yes || echo no)"
 check "Ref Commit" yes "$(valid_ref 0123456789abcdef0123456789abcdef01234567 && echo yes || echo no)"
 check "Ref mit Optionen" no "$(valid_ref '--upload-pack=x' && echo yes || echo no)"

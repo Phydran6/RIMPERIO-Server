@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.04.00.00
+# Version:      2026.12.22.16.00.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -176,6 +176,8 @@ version_gt() {
     [ "$a2" -ne "$b2" ] && { [ "$a2" -gt "$b2" ]; return; }
     [ "$a3" -gt "$b3" ]
 }
+# version_ge A B: A mindestens B (unlesbar = nein).
+version_ge() { [ "${1#v}" = "${2#v}" ] && [[ "${1#v}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version_gt "$1" "$2"; }
 
 ip_to_int() { local a b c d; IFS=. read -r a b c d <<<"$1"; echo $(( (a<<24) + (b<<16) + (c<<8) + d )); }
 same_subnet() {  # same_subnet IP1 IP2 PREFIX
@@ -298,12 +300,25 @@ psql_local() {  # psql_local SQL  -> Ausgabe ohne Kopf
         -U "$DB_USER" -d "$DB_NAME" -c "$1" 2>/dev/null
 }
 
+# Anmeldung beim Primary des Partners (Tunnel): mit dem Besitzerkonto, solange
+# sein Passwort in der .env steht; mit kurzlebigen Konten (ab 0.58) gibt es das
+# nicht mehr - dann mit dem Replikationskonto, das dafuer die noetigen Rechte
+# hat (ensure_repl_user: Slots, pg_rewind, Mitglied der Besitzerrolle fuer den
+# Split-Brain-Abgleich). Setzt PEER_DB_USER / PEER_DB_PW.
+peer_db_login() {
+    PEER_DB_PW="$(env_get DB_PASSWORD)"; PEER_DB_USER="$DB_USER"
+    if [ -z "$PEER_DB_PW" ]; then
+        PEER_DB_USER="$REPL_USER"
+        PEER_DB_PW="$(tr -d '[:space:]' 2>/dev/null < "$PG_SECRET_DIR/repl_password")"
+    fi
+}
+
 # SQL gegen den Primary beim Partner - durch den Tunnel, aus dem eigenen
 # Postgres-Container heraus (der haengt im selben Docker-Netz).
 psql_peer() {
-    local pw; pw="$(env_get DB_PASSWORD)"
-    PGPASSWORD="$pw" timeout 15 docker exec -u postgres -e PGPASSWORD -e PGCONNECT_TIMEOUT=5 "$PG_C" \
-        psql -X -q -A -t -v ON_ERROR_STOP=1 -h cluster-peer -p 5432 -U "$DB_USER" -d "$DB_NAME" -c "$1" 2>/dev/null
+    local PEER_DB_USER PEER_DB_PW; peer_db_login
+    PGPASSWORD="$PEER_DB_PW" timeout 15 docker exec -u postgres -e PGPASSWORD -e PGCONNECT_TIMEOUT=5 "$PG_C" \
+        psql -X -q -A -t -v ON_ERROR_STOP=1 -h cluster-peer -p 5432 -U "$PEER_DB_USER" -d "$DB_NAME" -c "$1" 2>/dev/null
 }
 
 pg_container_pgdata() {
@@ -832,7 +847,29 @@ ensure_repl_user() {
     # Ueber stdin, nicht als Argument: sonst stuende das Passwort kurz in der
     # Prozessliste des Hosts.
     printf "SET password_encryption = 'scram-sha-256';\nALTER ROLE %s WITH REPLICATION LOGIN PASSWORD '%s';\n" "$REPL_USER" "$pw" \
-        | timeout 8 docker exec -i -u postgres "$PG_C" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -f - >/dev/null 2>&1
+        | timeout 8 docker exec -i -u postgres "$PG_C" psql -X -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB_NAME" -f - >/dev/null 2>&1 \
+        || return 1
+    repl_grants || log_warn "Rechte des Replikationskontos nicht gesetzt (der Dienst versucht es erneut)."
+    return 0
+}
+
+# Rechte des Replikationskontos fuer den Zugriff des Partners ohne das
+# Besitzer-Passwort (kurzlebige Konten, ab 0.58): pg_rewind (die vier
+# Funktionen laut PostgreSQL-Doku) und Mitglied der Besitzerrolle (Einspielen
+# beim Split-Brain-Abgleich per SET ROLE). Mehr als vorher kann es damit kaum:
+# Lesen durfte es per Basissicherung schon alles.
+repl_grants() {
+    psql_local "GRANT EXECUTE ON FUNCTION pg_catalog.pg_ls_dir(text, boolean, boolean) TO $REPL_USER;
+        GRANT EXECUTE ON FUNCTION pg_catalog.pg_stat_file(text, boolean) TO $REPL_USER;
+        GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_binary_file(text) TO $REPL_USER;
+        GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_binary_file(text, bigint, bigint, boolean) TO $REPL_USER;
+        GRANT \"$DB_USER\" TO $REPL_USER;" >/dev/null
+}
+
+# Bestehende Cluster (vor 0.58): einmal auf dem Primary nachziehen.
+ensure_repl_grants() {
+    [ "$(cat "$RUN_DIR/repl-grants" 2>/dev/null)" = "1" ] && return 0
+    repl_grants && echo 1 > "$RUN_DIR/repl-grants"
 }
 
 # Nur eine Aktion zur Zeit - der Dienst und ein Befehl von Hand duerfen sich
@@ -908,19 +945,23 @@ bao_fetch_key() {
     sed -n '2p' <<<"$out" | base64 -d 2>/dev/null | "$HOSTD_BIN" bao-cluster key-import
 }
 
-# OpenBao an die Rolle der Datenbank angleichen. Aus dem Dienst alle 30 s,
-# direkt nach einem Rollenwechsel mit "now".
-bao_reconcile() {  # bao_reconcile [now]
+# OpenBao an die Rolle der Datenbank angleichen: direkt nach einem
+# Rollenwechsel (bao_kick) und aus dem Dienst alle 30 s (bao_tick) - beides im
+# Hintergrund, damit Beitritt oder Umstellung (Minuten) die Failover-
+# Entscheidung nicht aufhalten. Eigener Zustand in $RUN_DIR (nicht im
+# Knotenzustand, den der Dienst gleichzeitig schreibt).
+bao_reconcile() {  # bao_reconcile now
     bao_avail || return 0
-    if [ "${1:-}" != "now" ]; then
-        local last; last="$(node_state_get bao_tick)"
-        [ $(( $(now) - ${last:-0} )) -ge 30 ] 2>/dev/null || return 0
-    fi
-    node_state_set bao_tick "$(now)"
-    # Nie zweimal zugleich (Dienst und Rollenwechsel); die Subshell gibt die
-    # Sperre auf jedem Weg wieder frei.
+    # Nie zweimal zugleich; die Subshell gibt die Sperre auf jedem Weg frei.
     mkdir -p "$RUN_DIR"
     ( flock -n 7 || exit 0; _bao_reconcile ) 7>"$RUN_DIR/bao.lock"
+}
+bao_tick() {
+    bao_avail || return 0
+    local last; last="$(cat "$RUN_DIR/bao.tick" 2>/dev/null)"
+    [ $(( $(now) - ${last:-0} )) -ge 30 ] 2>/dev/null || return 0
+    mkdir -p "$RUN_DIR"; now > "$RUN_DIR/bao.tick"
+    (bao_reconcile now </dev/null >/dev/null 2>&1 &)
 }
 _bao_reconcile() {
     if [ -z "$(cget BAO_NODE)" ]; then conf_set BAO_NODE "$(bao_node)"; conf_save; fi
@@ -947,7 +988,10 @@ _bao_reconcile() {
                 else
                     dlog "OpenBao lead: $(tail -n1 "$STATE_DIR/bao.err")"
                 fi
-            fi ;;
+                bao_read
+            fi
+            ensure_repl_grants
+            bao_db_switch ;;
         standby)
             if [ "${BAO[follows]:-}" != "true" ] && [ "${BAO[peer_leads]:-}" = "true" ]; then
                 # Ohne den Schluessel des Verbunds nicht beitreten (sonst lagen
@@ -975,6 +1019,38 @@ _bao_reconcile() {
     fi
     return 0
 }
+# Kurzlebige Datenbank-Konten (ab 0.58): stehen beide OpenBao im Verbund,
+# stellt der Primary um (rimperio-hostd bao-setup, wie beim Einzelserver).
+# Die .env-Werte (DB_PASSWORD leer, RIMPERIO_DB_SOURCE=openbao) gehen mit dem
+# automatischen Abgleich sofort zum Partner - im Abgleich "von Hand" bliebe
+# sein Backend so lange beim alten, dann ungueltigen Passwort; dort nur auf
+# Befehl (Hinweis in den Ereignissen). Scheitert es, alle 30 min neu
+# (Protokoll: $STATE_DIR/bao-db.log).
+bao_db_switch() {
+    [ "${BAO[leads_alone]:-}" = "true" ] && [ "${BAO[peer_follows]:-}" = "true" ] || return 0
+    [ "$(env_get RIMPERIO_DB_SOURCE)" = "openbao" ] && return 0
+    [ "$(env_get RIMPERIO_DB_DYNAMIC)" = "off" ] && return 0
+    # Der Partner muss es auch koennen (ab 0.58: Syslog, Leader-Frage und
+    # Zugriff auf die Datenbank des Partners ohne Besitzer-Passwort) - nicht
+    # mitten im rollierenden Update.
+    read_peer >/dev/null 2>&1 || return 0
+    version_ge "$P_VERSION" 0.58.0 || return 0
+    local last; last="$(cat "$RUN_DIR/bao-db.try" 2>/dev/null)"
+    [ $(( $(now) - ${last:-0} )) -ge 1800 ] 2>/dev/null || return 0
+    now > "$RUN_DIR/bao-db.try"
+    if [ "$(cget SYNC_MODE auto)" != "auto" ]; then
+        event "openbao" "Kurzlebige Datenbank-Konten moeglich - bei Abgleich von Hand bitte: sudo $HOSTD_BIN bao-setup --cluster, danach sofort rimperio-cluster sync"
+        return 0
+    fi
+    event "openbao" "Stelle die Datenbank auf kurzlebige Konten aus OpenBao um"
+    if timeout 900 "$HOSTD_BIN" bao-setup --cluster >"$STATE_DIR/bao-db.log" 2>&1 \
+            && [ "$(env_get RIMPERIO_DB_SOURCE)" = "openbao" ]; then
+        event "openbao" "Datenbank nutzt kurzlebige Konten - kein Passwort mehr in der .env"
+    else
+        event "error" "Umstellung auf kurzlebige Konten nicht geschafft: $(tail -n1 "$STATE_DIR/bao-db.log") - neuer Versuch in 30 min"
+    fi
+}
+
 # Nach einem Rollenwechsel: gleich angleichen, ohne den Wechsel aufzuhalten.
 bao_kick() { bao_avail || return 0; (bao_reconcile now </dev/null >/dev/null 2>&1 &); }
 
@@ -1050,7 +1126,7 @@ do_rejoin() {  # do_rejoin [full]
     wait_pg_stopped || { event "error" "PostgreSQL laesst sich nicht anhalten"; return 1; }
     container_running "$PG_C" || { event "error" "Postgres-Container laeuft nicht"; return 1; }
     pgdata="$(pg_container_pgdata)"; pgdata="${pgdata:-/var/lib/postgresql/data}"
-    pw="$(env_get DB_PASSWORD)"
+    local PEER_DB_USER PEER_DB_PW; peer_db_login
     rpw="$(tr -d '[:space:]' < "$PG_SECRET_DIR/repl_password" 2>/dev/null)"
     slot="$(slot_for "$(cget NODE_NAME)")"
     local i
@@ -1063,9 +1139,9 @@ do_rejoin() {  # do_rejoin [full]
 
     local rewound="no"
     if [ "$full" != "full" ] && docker exec -u postgres "$PG_C" test -s "$pgdata/PG_VERSION" 2>/dev/null; then
-        if PGPASSWORD="$pw" timeout 1800 docker exec -u postgres -e PGPASSWORD "$PG_C" \
+        if PGPASSWORD="$PEER_DB_PW" timeout 1800 docker exec -u postgres -e PGPASSWORD "$PG_C" \
             pg_rewind --target-pgdata="$pgdata" \
-            --source-server="host=cluster-peer port=5432 user=$DB_USER dbname=$DB_NAME connect_timeout=10" \
+            --source-server="host=cluster-peer port=5432 user=$PEER_DB_USER dbname=$DB_NAME connect_timeout=10" \
             >/dev/null 2>"$STATE_DIR/rewind.err"; then
             rewound="yes"
             event "rejoin" "pg_rewind erfolgreich"
@@ -1364,10 +1440,10 @@ merge_export() {
 
 # Spielt die geretteten Zeilen beim Gewinner ein (durch den Tunnel).
 merge_import() {  # merge_import VERZEICHNIS
-    local dir="$1" since spec t a b mode summary="" pw err
+    local dir="$1" since spec t a b mode summary="" err
     since="$(sed -n 's/^since=//p' "$dir/info" 2>/dev/null)"
     [[ "$since" =~ ^[0-9]+$ ]] || return 1
-    pw="$(env_get DB_PASSWORD)"
+    local PEER_DB_USER PEER_DB_PW; peer_db_login
     for spec in $MERGE_NEWEST $MERGE_APPEND; do
         IFS=: read -r t a b <<<"$spec"
         [ -f "$dir/$t.copy" ] || continue
@@ -1375,6 +1451,8 @@ merge_import() {  # merge_import VERZEICHNIS
         local cols; cols="$(cat "$dir/$t.cols")"
         {
             echo "BEGIN;"
+            # Als Besitzer der Tabellen (das Replikationskonto ist Mitglied).
+            [ "$PEER_DB_USER" != "$DB_USER" ] && echo "SET LOCAL ROLE \"$DB_USER\";"
             echo "SET LOCAL statement_timeout = '15min';"
             echo "CREATE TEMP TABLE rc_in ON COMMIT DROP AS SELECT $cols FROM public.$t WITH NO DATA;"
             echo "COPY rc_in ($cols) FROM STDIN;"
@@ -1383,8 +1461,8 @@ merge_import() {  # merge_import VERZEICHNIS
             merge_sql "$t" "$mode" "$a" "$b" "$since"
             echo "COMMIT;"
         } > "$dir/$t.sql"
-        err="$(PGPASSWORD="$pw" timeout 1800 docker exec -i -u postgres -e PGPASSWORD -e PGCONNECT_TIMEOUT=10 "$PG_C" \
-            psql -X -q -v ON_ERROR_STOP=1 -h cluster-peer -p 5432 -U "$DB_USER" -d "$DB_NAME" -f - \
+        err="$(PGPASSWORD="$PEER_DB_PW" timeout 1800 docker exec -i -u postgres -e PGPASSWORD -e PGCONNECT_TIMEOUT=10 "$PG_C" \
+            psql -X -q -v ON_ERROR_STOP=1 -h cluster-peer -p 5432 -U "$PEER_DB_USER" -d "$DB_NAME" -f - \
             < "$dir/$t.sql" 2>&1 >/dev/null)"
         rm -f -- "${dir:?}/${t:?}.sql"
         local line n u x
@@ -2149,7 +2227,7 @@ cmd_daemon() {
         load_runtime
         process_requests || true
         reconcile_once || true
-        bao_reconcile || true
+        bao_tick || true
         sync_tick || true
         follow_update || true
         write_state || true
@@ -2385,6 +2463,13 @@ cmd_status() {
         elif [ "${BAO[follows]:-}" = "true" ]; then bt="folgt $(cget PEER_NAME) (Nicht-Waehler)"
         fi
         echo "    OpenBao:      $bt - rimperio-$(bao_node)$( [ -n "$(env_get CLUSTER_OPENBAO_ADDR)" ] && echo ", Backend nutzt OpenBao" || echo ", Backend noch ohne OpenBao")"
+    fi
+    if [ "$(env_get RIMPERIO_DB_SOURCE)" = "openbao" ]; then
+        echo "    DB-Konten:    kurzlebig aus OpenBao (kein Passwort in der .env)"
+    elif [ "$(env_get RIMPERIO_DB_DYNAMIC)" = "off" ]; then
+        echo "    DB-Konten:    Passwort in der .env (RIMPERIO_DB_DYNAMIC=off)"
+    else
+        echo "    DB-Konten:    Passwort in der .env - Umstellung, sobald OpenBao auf beiden Knoten im Verbund steht (ab 0.58)"
     fi
     echo "    Uhrzeit:      NTP $(timedatectl show -p NTPSynchronized --value 2>/dev/null | sed 's/yes/synchronisiert/;s/no/NICHT synchronisiert/')$( [ -n "$P_SKEW_MS" ] && echo ", Abweichung zum Partner ${P_SKEW_MS} ms")"
     echo ""
@@ -3044,9 +3129,12 @@ check_rimperio_installed() {
     [ -f "$INSTALL_DIR/docker-compose.yml" ] && [ -f "$INSTALL_DIR/.env" ] \
         || die "In $INSTALL_DIR ist kein RIMPERIO installiert. Zuerst installieren (setup.sh -> 1)."
     local pw; pw="$(env_get DB_PASSWORD)"
-    # Kurzlebige Konten aus OpenBao (seit 0.53) gibt es im Cluster noch nicht.
+    # Kurzlebige Konten aus OpenBao (ab 0.58 auch im Cluster): kein Passwort
+    # in der .env, nichts zu pruefen. Beim Beitritt gilt ohnehin die .env von
+    # Knoten 1.
     if [ -z "$pw" ] && [ "$(env_get RIMPERIO_DB_SOURCE)" = openbao ]; then
-        die "Die Datenbank nutzt kurzlebige Konten aus OpenBao - im Cluster noch nicht möglich. Zuerst: sudo /usr/local/lib/rimperio/rimperio-hostd db-static"
+        bao_avail || die "Die Datenbank nutzt kurzlebige Konten aus OpenBao, der Host-Helfer fehlt aber ($HOSTD_BIN)."
+        return 0
     fi
     [[ "$pw" =~ ^[A-Za-z0-9]+$ ]] || die "DB_PASSWORD in $INSTALL_DIR/.env enthaelt Sonderzeichen - im Cluster nur Buchstaben und Ziffern (Verbindungs-URL)."
     [ "${#pw}" -ge "$MIN_SECRET_LEN" ] || die "DB_PASSWORD ist kuerzer als $MIN_SECRET_LEN Zeichen - bitte zuerst ersetzen."
@@ -3349,6 +3437,10 @@ cmd_init() {
     set_role_file primary
     node_state_set last_role primary
     apply_env_cluster
+    # Der Tresor von Knoten 1 wird der des Clusters: das Backend bleibt gleich
+    # bei OpenBao (sonst fehlten ihm bis zur Einrichtung Zugangsdaten und - mit
+    # kurzlebigen Konten - die Datenbank).
+    bao_avail && [ -f /etc/rimperio-hostd/openbao.json ] && env_set CLUSTER_OPENBAO_ADDR "http://openbao:8200"
     log_info "Starte RIMPERIO mit Cluster-Erweiterung neu ..."
     compose up -d --build --remove-orphans >/dev/null || die "docker compose up fehlgeschlagen - Ausgabe: cd $INSTALL_DIR && docker compose up -d"
     wait_pg_ready 120 || die "PostgreSQL kommt nicht hoch (docker logs $PG_C)."

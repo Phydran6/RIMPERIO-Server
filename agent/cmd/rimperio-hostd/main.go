@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.22.04.00.00
+// Version:      2026.12.22.16.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -19,7 +19,8 @@
 //                              root-Teil außerhalb der Sandbox gerufen)
 //                 bao-setup    OpenBao initialisieren, entsperren und einrichten,
 //                              Datenbank auf kurzlebige Konten umstellen
-//                              (root; install.sh und Update; --no-db: ohne)
+//                              (root; install.sh und Update; --no-db: ohne;
+//                              im Cluster nur mit --cluster von rimperio-cluster)
 //                 db-static    Notweg: Datenbank wieder mit Passwort in der .env
 //                 bao-status   Zustand von OpenBao als JSON (ohne Geheimnisse)
 //                 mtls-reset   Token wieder annehmen und die Kopie für das
@@ -84,7 +85,7 @@ func main() {
 	case "ssh-setup":
 		os.Exit(sshSetup(configFile))
 	case "bao-setup":
-		os.Exit(baoSetup(configFile, len(os.Args) > 2 && os.Args[2] == "--no-db"))
+		os.Exit(baoSetup(configFile, hasArg(os.Args[2:], "--no-db"), hasArg(os.Args[2:], "--cluster")))
 	case "db-static":
 		os.Exit(dbStatic(configFile))
 	case "mtls-reset":
@@ -137,7 +138,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|bao-cluster ...|db-static|mtls-reset")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db] [--cluster]|bao-status|bao-cluster ...|db-static|mtls-reset")
 }
 
 func baoCluster(configFile string, args []string) int {
@@ -237,8 +238,18 @@ func sshSetup(configFile string) int {
 // baoSetup: OpenBao initialisieren, entsperren, einrichten (Installer,
 // Update). Wartet bis zu 90 s, bis der Container antwortet. Danach (ohne
 // --no-db) die Datenbank auf kurzlebige Konten - install-hostd.sh nimmt
-// --no-db, weil ein Update dort noch zurückrollen kann.
-func baoSetup(configFile string, noDB bool) int {
+// --no-db, weil ein Update dort noch zurückrollen kann. Im Cluster stellt
+// nur --cluster um (ruft rimperio-cluster, siehe bao_db.go).
+func hasArg(args []string, name string) bool {
+	for _, a := range args {
+		if a == name {
+			return true
+		}
+	}
+	return false
+}
+
+func baoSetup(configFile string, noDB, cluster bool) int {
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
 		return 1
@@ -269,7 +280,7 @@ func baoSetup(configFile string, noDB bool) int {
 		return 0
 	}
 	h := &hostd.Host{Cfg: cfg, Runner: hostd.ExecRunner{}, Now: time.Now}
-	if err := hostd.BaoDBSetup(ctx, h, st, say); err != nil {
+	if err := hostd.BaoDBSetup(ctx, h, st, cluster, say); err != nil {
 		fmt.Fprintln(os.Stderr, "[rimperio-hostd] Datenbank: "+err.Error())
 		return 5
 	}

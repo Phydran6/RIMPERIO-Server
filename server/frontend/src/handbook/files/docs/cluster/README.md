@@ -338,8 +338,9 @@ Knoten 1 aktualisieren, Knoten 2 neu beitreten lassen.
   ausführen. Das Werkzeug verweigert den Start, wenn sein Pfad nicht root gehört oder für
   andere beschreibbar ist.
 - **Zugänge nie kürzer als 20 Zeichen, nur Buchstaben und Ziffern:** Beitrittscode (48),
-  Replikationspasswort (48), Datenbank-Passwort (≥ 20). Passwörter stehen nie auf der
-  Kommandozeile (Prozessliste), sondern kommen über Dateien (nur root) bzw. stdin.
+  Replikationspasswort (48), Datenbank-Passwort (≥ 20; mit kurzlebigen Konten ab 0.58 keins
+  mehr). Passwörter stehen nie auf der Kommandozeile (Prozessliste), sondern kommen über Dateien
+  (nur root) bzw. stdin.
 - **Echte Client-IPs hinter dem Loadbalancer:** HAProxy reicht die Absenderadresse per
   PROXY-Protokoll weiter; Caddy nimmt das nur von den Knoten selbst an. Ein fremder Absender
   kann so keine Adresse vortäuschen (wichtig für Anmeldesperren und das Tagebuch).
@@ -396,7 +397,10 @@ Entfernen und Auflösen gibt es bewusst nur auf der Kommandozeile.
 - **OpenBao mit zwei Knoten** hat keine Raft-Mehrheit: Führen bei einer Spaltung beide, gewinnt
   beim Zusammenführen der Knoten, der Primary bleibt – Änderungen an Zugangsdaten auf der
   anderen Seite gehen verloren ([Details](../security/openbao.md#im-cluster-ab-057)).
-- Die Datenbank nutzt im Cluster weiter das feste Passwort (kurzlebige Konten folgen).
+- **Datenbank-Konten (ab 0.58)** kommen auch im Cluster kurzlebig aus OpenBao, sobald OpenBao auf
+  beiden Knoten im Verbund steht und beide mindestens 0.58 laufen; bei Abgleich *von Hand* erst auf
+  Befehl ([Details](../security/openbao.md#kurzlebige-datenbank-konten-im-cluster-ab-058)). Das
+  Replikationskonto übernimmt dann den Zugriff des Cluster-Werkzeugs auf die Datenbank des Partners.
 
 ### Abweichungen vom Konzept
 
