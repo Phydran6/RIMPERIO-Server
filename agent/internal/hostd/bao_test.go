@@ -3,26 +3,32 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.21.00.00
+// Version:      2026.12.22.01.00.00
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
-//               http://127.0.0.1:18200 eines frischen Containers).
+//               http://127.0.0.1:18200 eines frischen Containers). Gegen
+//               das echte auch PKI und SSH-CA (4c): Rechte des Backends,
+//               Grenzen der Rolle terminal.
 // ---------------------------------------------------------------------------
 
 package hostd
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeBao: gerade genug OpenBao für den Ablauf.
@@ -358,4 +364,73 @@ func TestBaoRealServer(t *testing.T) {
 	if _, err := BaoLogin(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
+
+	// 4c: PKI und SSH-CA.
+	st, _ = loadBaoState(cfg.baoFile())
+	if !st.PKI || !strings.HasPrefix(st.SSHCAPub, "ssh-ed25519 ") {
+		t.Fatalf("PKI/SSH nicht eingerichtet: %+v", st)
+	}
+	if !cfg.MTLSReady() {
+		t.Fatal("kein Zertifikat für den Socket")
+	}
+	if until, err := certExpiry(cfg.tlsCert()); err != nil || time.Until(until) < 20*24*time.Hour {
+		t.Fatalf("Zertifikat des Helfers: %v %v", until, err)
+	}
+	stamp, _ := os.Stat(cfg.tlsCert())
+	if _, err := BaoLogin(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := os.Stat(cfg.tlsCert()); !again.ModTime().Equal(stamp.ModTime()) {
+		t.Fatal("Zertifikat ohne Not neu ausgestellt")
+	}
+	// Das Backend bekommt nur ein Client-Zertifikat auf seinen Namen.
+	crt, err := be.do(ctx, http.MethodPost, "pki/issue/"+BackendCN, map[string]any{"common_name": BackendCN, "ttl": "24h"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blk, _ := pem.Decode([]byte(mapOf(crt["data"])["certificate"].(string)))
+	leaf, err := x509.ParseCertificate(blk.Bytes)
+	if err != nil || leaf.Subject.CommonName != BackendCN || len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth {
+		t.Fatalf("Client-Zertifikat: %+v %v", leaf, err)
+	}
+	for _, bad := range []struct{ path, cn string }{
+		{"pki/issue/" + BackendCN, HostdCN}, {"pki/issue/" + HostdCN, HostdCN},
+	} {
+		if _, err := be.do(ctx, http.MethodPost, bad.path, map[string]any{"common_name": bad.cn}, nil); err == nil {
+			t.Fatalf("Backend bekommt %s für %s", bad.path, bad.cn)
+		}
+	}
+	if _, err := be.do(ctx, http.MethodPost, "ssh/sign/terminal", map[string]any{"public_key": st.SSHCAPub}, nil); err == nil {
+		t.Fatal("Backend darf SSH-Schlüssel unterschreiben")
+	}
+	// SSH: nur der Prinzipal des Terminals, kurz, mit Quelladresse.
+	pub := testSSHPub(t)
+	cert, err := baoSignSSH(ctx, cfg, pub, "rimperio:test", []string{"172.20.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(cert, "ssh-ed25519-cert-v01@openssh.com ") {
+		t.Fatalf("SSH-Zertifikat: %q", cert)
+	}
+	hb := newBao(addr, st.Token)
+	for _, body := range []map[string]any{
+		{"public_key": pub, "valid_principals": "root"},
+		{"public_key": pub, "valid_principals": TerminalPrincipal, "ttl": "2h"},
+		{"public_key": pub, "valid_principals": TerminalPrincipal, "extensions": map[string]string{"permit-port-forwarding": ""}},
+		{"public_key": pub, "valid_principals": TerminalPrincipal, "cert_type": "host"},
+	} {
+		if _, err := hb.do(ctx, http.MethodPost, "ssh/sign/terminal", body, nil); err == nil {
+			t.Fatalf("SSH-CA unterschreibt %v", body)
+		}
+	}
+}
+
+func testSSHPub(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if out, err := exec.Command("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", filepath.Join(dir, "k")).CombinedOutput(); err != nil {
+		t.Skipf("ssh-keygen: %v %s", err, out)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, "k.pub"))
+	return strings.TrimSpace(string(raw))
 }

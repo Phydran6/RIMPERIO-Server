@@ -63,8 +63,8 @@ rimperio-hostd (Host) ────────────┘
 
 | Konto | darf | darf nicht |
 |-------|------|------------|
-| Backend (`rimperio-backend`) | `rimperio/data/*` lesen und schreiben | OpenBao verwalten (`sys/*`), andere Rollen, Richtlinien |
-| Host-Helfer (`rimperio-hostd`) | entsperren, einrichten (Mounts, AppRole, Richtlinien) | **Geheimnisse lesen** (`rimperio/data/*` ist ausdrücklich gesperrt) |
+| Backend (`rimperio-backend`) | `rimperio/data/*` lesen und schreiben, ein Client-Zertifikat auf den eigenen Namen holen (`pki/issue/rimperio-backend`) | OpenBao verwalten (`sys/*`), andere Rollen, Richtlinien, Server-Zertifikate, SSH-Schlüssel unterschreiben |
+| Host-Helfer (`rimperio-hostd`) | entsperren, einrichten (Mounts, AppRole, Richtlinien), eigenes Server-Zertifikat holen, SSH-Schlüssel des Terminals unterschreiben lassen | **Geheimnisse lesen** (`rimperio/data/*` ist ausdrücklich gesperrt) |
 
 Wer das Backend übernimmt, kommt also an die Geheimnisse – das lässt sich bei
 einem Programm, das sie benutzen muss, nicht vermeiden –, aber nicht an den
@@ -140,6 +140,26 @@ Auf dem Server, als root:
 `install.sh` und jedes Update führen `bao-setup` von selbst aus
 (`install-hostd.sh` mit `--no-db`).
 
+## Zertifikate: mTLS zum Host-Helfer und SSH-CA (ab 0.54)
+
+`bao-setup` legt zwei weitere Bereiche an:
+
+- **`pki/`** – eine interne Zertifizierungsstelle („RIMPERIO intern“, EC P-256,
+  10 Jahre). Rollen `rimperio-backend` (nur Client, 24 h, höchstens 72 h) und
+  `rimperio-hostd` (nur Server, 30 Tage). Ausgestellte Zertifikate werden nicht
+  gespeichert (`no_store`) – sie laufen ab. Damit sprechen Backend und
+  Host-Helfer **mTLS** über den Socket; das bisherige Token verschwindet, sobald
+  das Backend das einmal getan hat. Einzelheiten: [Host-Helfer](hostd.md#mtls-statt-token-ab-054).
+- **`ssh/`** – die Zertifizierungsstelle des Terminals (Ed25519). Der private
+  Schlüssel liegt **nur in OpenBao**; `/etc/ssh/rimperio_user_ca.pub` bekommt
+  den öffentlichen, der alte Schlüssel auf dem Host wird gelöscht. Die Rolle
+  `terminal` unterschreibt nur den Principal `rimperio-terminal`, höchstens
+  10 Minuten, nur `permit-pty` und `source-address`; selbst der Host-Helfer
+  bekommt dort nichts anderes. Einzelheiten: [Terminal](terminal.md).
+
+Ist OpenBao nicht da, bleibt es beim Token und bei der Zertifizierungsstelle
+auf dem Host.
+
 ## Ausfall und Rückfall
 
 - **OpenBao ist kurz weg** (Neustart, Update): das Backend meldet sich neu an,
@@ -154,12 +174,17 @@ Auf dem Server, als root:
   schiebt den alten Schlüssel nach `openbao.json.alt-<Zeit>`. Die Geheimnisse
   sind dann weg und müssen neu eingegeben werden – darum gehört `bao_data` in
   die Sicherung.
+- **OpenBao länger weg**: Das Zertifikat des Backends gilt bis zu 24 h weiter;
+  danach gehen beim Host-Helfer nur noch die Aktionen, mit denen er OpenBao
+  wieder öffnet. Ein neues Terminal-Zertifikat gibt es erst, wenn OpenBao
+  wieder läuft. Notweg ohne OpenBao: `sudo rimperio-hostd mtls-reset` (Token
+  gilt wieder).
 - **`openbao.json` verloren**: OpenBao lässt sich nicht mehr entsperren. Der
   Helfer bricht ab, statt neu zu initialisieren. Ab Schritt 5 gibt es dafür den
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.53)
+## Grenzen (Stand 0.54)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
@@ -169,8 +194,13 @@ Auf dem Server, als root:
   Sicherungsschlüssel – sie gelten nur bis zur ersten Anmeldung bzw. Änderung.
 - Der Schlüssel der eigenen Verschlüsselung (`<Installation>/secrets/secret_key`)
   bleibt als Rückfall, solange es Installationen ohne OpenBao gibt.
-- Das Token des Host-Helfers wird mit 4c durch mTLS über die PKI von OpenBao
-  ersetzt; dann wandert auch die SSH-CA des Terminals in OpenBao.
+- Das Token des Host-Helfers bleibt in `/etc/rimperio-hostd/token`
+  (root:rimperio-ops) für den Rückfall (`mtls-reset`); das Backend hat keine
+  Kopie mehr, und der Helfer nimmt es nicht mehr an.
+- Wer **im Backend** Code ausführt, kann sich weiter ein Zertifikat holen – so
+  wie vorher das Token lesen. mTLS ersetzt die Anmeldedatei, nicht die feste
+  Aktionsliste des Helfers.
+- Andere Server im Netz: Härtung und SSH-CA über die Agents folgen (4c-2).
 - Im **Cluster** nutzen Backend und Datenbank bis 4d die eigene
   Verschlüsselung und das feste Passwort (zwei Knoten haben für Raft kein
   Quorum).

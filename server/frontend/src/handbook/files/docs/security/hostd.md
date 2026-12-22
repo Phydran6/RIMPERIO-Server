@@ -26,11 +26,12 @@ systemd-Dienst auf dem Server läuft:
 - **Konto `rimperio-ops`** – ohne Anmeldung, **nie** in der Gruppe `docker`
   (die wäre root auf dem Server).
 - **Socket** `/run/rimperio-hostd/hostd.sock` – nur dieser Ordner ist im
-  Backend eingehängt. Jede Anfrage braucht das **Token** und kommt nur von den
-  Konten 0 und 10020 (geprüft über den Kernel, `SO_PEERCRED`). Mit
-  `userns-remap` (seit 0.47) sind das auf dem Host die verschobenen Konten,
-  also `<Basis>+10020`; hostd liest die Basis aus Docker selbst – siehe
-  [Container-Isolation](userns.md).
+  Backend eingehängt. Jede Anfrage kommt nur von den Konten 0 und 10020
+  (geprüft über den Kernel, `SO_PEERCRED`). Mit `userns-remap` (seit 0.47)
+  sind das auf dem Host die verschobenen Konten, also `<Basis>+10020`; hostd
+  liest die Basis aus Docker selbst – siehe [Container-Isolation](userns.md).
+- **Ausweis: mTLS mit Zertifikaten aus OpenBao** (seit 0.54, siehe unten).
+  Bis dahin – und ohne OpenBao – ein **Token** (gemeinsames Geheimnis).
 - **Feste Aktionen** mit festen Parametern. Unbekannte Aktionen, unbekannte
   Parameter und unzulässige Werte werden abgelehnt, bevor irgendetwas läuft.
 - **root nur über sudo, und nur für sich selbst:** `rimperio-ops` darf genau
@@ -49,6 +50,38 @@ systemd-Dienst auf dem Server läuft:
 - **Protokoll:** `journalctl -u rimperio-hostd` – jede Anfrage mit Aktion,
   Konto, Ergebnis und Dauer, nie mit Parametern (die können Passwörter
   enthalten).
+
+### mTLS statt Token (ab 0.54)
+
+Die PKI in OpenBao (`pki/`, interne Wurzel „RIMPERIO intern“, EC P-256) stellt
+zwei Arten von Zertifikaten aus:
+
+| Zertifikat | Name (CN) | Laufzeit | Wer holt es | Wo |
+|------------|-----------|----------|-------------|----|
+| Server (Socket) | `rimperio-hostd` | 30 Tage, Erneuerung 10 Tage vor Ablauf | der root-Teil des Helfers (eigenes OpenBao-Token) | `/etc/rimperio-hostd/tls/` (root:rimperio-ops, 0640) |
+| Client (Backend) | `rimperio-backend` | 24 h, Erneuerung 8 h vor Ablauf | das Backend selbst (AppRole) | nur im RAM; für Nebenprozesse `/tmp/.rimperio-hostd/client.json` im Container (tmpfs, 0600) |
+
+Derselbe Socket spricht TLS 1.3 und – für ältere Backends – einfaches HTTP;
+das erste Byte entscheidet. Der Helfer prüft das Client-Zertifikat (unsere CA,
+Name `rimperio-backend`, Verwendung „Client“) **und** weiterhin das Konto am
+anderen Ende.
+
+**Das Token verschwindet:** Meldet sich das Backend zum ersten Mal mit einem
+gültigen Zertifikat, setzt der Helfer `/etc/rimperio-hostd/tls/enforced` und
+löscht `<Installation>/secrets/hostd_token`. Ab dann gilt das Token nicht mehr
+(Antwort `401 … mTLS nötig`). Ohne Zertifikat gehen nur noch `ping`,
+`bao.status` und `bao.login` – der Weg zu OpenBao und damit zum Zertifikat.
+
+**Rückfall:** Spielt ein Update einen Stand vor 0.54 zurück, ruft das
+Wartungsskript `rimperio-hostd mtls-reset`: Token gilt wieder, die Kopie für
+das Backend ist zurück. Von Hand genauso: `sudo /usr/local/lib/rimperio/rimperio-hostd mtls-reset`.
+
+Was mTLS bringt – und was nicht: Es gibt **keine Anmeldedatei** mehr, die
+jemand kopieren und woanders benutzen könnte; das Zertifikat ist nach 24 h
+wertlos und lässt sich in OpenBao nachvollziehen. Wer **im Backend** Code
+ausführt, kommt weiterhin an die Aktionen des Helfers – genau wie vorher mit
+dem Token. Dagegen schützen die feste Aktionsliste und die Prüfungen jeder
+Aktion, nicht der Ausweis.
 
 ### Die Aktionen
 
@@ -79,7 +112,7 @@ Mit root (über sudo, zweite Prüfung):
 | `terminal.status`, `terminal.cert` | Terminal im Browser: Stand, kurzlebiges SSH-Zertifikat für einen Sitzungsschlüssel | nur `ssh-ed25519`; Konto nur aus `hostd.conf` (`TERMINAL_USER`), nie root, nie ein root-gleiches Konto; 3 Minuten, ohne Weiterleitungen – siehe [Terminal im Browser](terminal.md) |
 | `terminal.harden` | SSH härten / zurücknehmen | feste Datei, `sshd -t` vorher, Rückfall |
 | `totp.setup`, `totp.confirm`, `totp.disable` | zweiter Faktor für sudo (pam_oath) | einschalten erst mit gültigem Code, abschalten nur mit gültigem Code |
-| `bao.status`, `bao.login` | OpenBao: Stand; entsperren und eine eingepackte, einmal nutzbare Secret-ID für das Backend | keine Parameter; Adresse nur aus `hostd.conf` (`BAO_ADDR`, nur 127.0.0.1); nie Schlüssel oder Token in der Antwort – siehe [OpenBao](openbao.md) |
+| `bao.status`, `bao.login` | OpenBao: Stand; entsperren und eine eingepackte, einmal nutzbare Secret-ID für das Backend (gehen auch ohne Zertifikat) | keine Parameter; Adresse nur aus `hostd.conf` (`BAO_ADDR`, nur 127.0.0.1); nie Schlüssel oder Token in der Antwort – siehe [OpenBao](openbao.md) |
 | `bao.db` | Datenbank auf kurzlebige Konten aus OpenBao umstellen: startet `rimperio-hostd bao-setup` als eigene Unit (Protokoll `bao-db.log`), weil Backend und Syslog dabei neu starten | keine Parameter; abgelehnt bei externer Datenbank, Cluster oder `RIMPERIO_DB_DYNAMIC=off` – siehe [OpenBao](openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053) |
 
 ### Was die Compose-Einstellungen nicht dürfen
@@ -130,7 +163,8 @@ Entfernen: `sudo sh agent/hostd/install-hostd.sh --uninstall`.
 |-----|----|
 | Programm | `/usr/local/lib/rimperio/rimperio-hostd` (root, 0755) |
 | Einstellungen | `/etc/rimperio-hostd/hostd.conf` (root:rimperio-ops, 0640) |
-| Token | `/etc/rimperio-hostd/token` und `<Installation>/secrets/hostd_token` (root:10020, 0640; mit userns-remap `<Basis>:<Basis>+10020`) |
+| Token | `/etc/rimperio-hostd/token`; bis das Backend mTLS spricht auch `<Installation>/secrets/hostd_token` (root:10020, 0640; mit userns-remap `<Basis>:<Basis>+10020`) |
+| mTLS | `/etc/rimperio-hostd/tls/` – `ca.pem`, `server.pem`, `server.key` (root:rimperio-ops, 0640), `enforced` (Token abgeschaltet) |
 | sudo | `/etc/sudoers.d/rimperio-hostd` |
 | polkit | `/etc/polkit-1/rules.d/60-rimperio-hostd.rules` |
 | Dienst | `rimperio-hostd.service` |

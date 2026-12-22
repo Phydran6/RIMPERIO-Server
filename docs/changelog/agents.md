@@ -2,6 +2,20 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.54.0 — mTLS zum Host-Helfer, SSH-CA in OpenBao
+
+### Added
+- **`internal/hostd/bao_pki.go`:** PKI in OpenBao (`pki/`, Wurzel „RIMPERIO intern“, Rollen `rimperio-backend` nur Client 24 h und `rimperio-hostd` nur Server 30 Tage, `no_store`) und SSH-CA des Terminals (`ssh/`, Ed25519, Rolle `terminal`: nur Principal `rimperio-terminal`, höchstens 10 min, nur `permit-pty`/`source-address`). `BaoSetupLevel` 3.
+- **mTLS am Socket:** derselbe Socket spricht TLS 1.3 (erstes Byte 0x16) und für ältere Backends HTTP. Client-Zertifikat (unsere CA, CN `rimperio-backend`, Verwendung Client) plus erlaubte UID. Nach dem ersten Zertifikat gilt das Token nicht mehr (`tls/enforced`, Kopie in `secrets/` gelöscht); ohne Zertifikat nur `ping`, `bao.status`, `bao.login`.
+- Server-Zertifikat unter `/etc/rimperio-hostd/tls/` (root:rimperio-ops 0640), wird bei Änderung neu geladen und zehn Tage vor Ablauf erneuert (interne Aktionen `tls.enforce`, `tls.renew`).
+- Kommandozeile `mtls-reset` (Token wieder annehmen, Kopie neu anlegen) – das Wartungsskript ruft es, wenn ein Rückfall einen Stand vor 0.54 zurückspielt.
+- Tests: `server_tls_test.go` (echter Socket: Token vorher, Zertifikat, fremde CA, falscher Name, Server-Zertifikat als Client, Bootstrap, UID, Rückfall, Erneuerung); `TestBaoRealServer` prüft PKI und SSH-Rolle gegen ein echtes OpenBao.
+
+### Changed
+- `terminal.cert` lässt in OpenBao unterschreiben, sobald `TrustedUserCAKeys` deren Schlüssel nennt; `bao-setup`/`ssh-setup` stellen um und löschen den alten CA-Schlüssel. Ohne OpenBao wie bisher.
+- `install-hostd.sh` legt keine Token-Kopie mehr an, solange mTLS gilt.
+- `bao.status` meldet `pki`, `ssh_ca` und `mtls` (bereit, erzwungen, Ablauf des Server-Zertifikats).
+
 ## 0.53.0 — Datenbank-Konten aus OpenBao
 
 ### Added

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.21.23.10.00
+# Version:     2026.12.22.01.00.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
 #               Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) jederzeit aendern oder
@@ -241,8 +241,10 @@ async def openbao_status(db: AsyncSession = Depends(get_db), _: User = Depends(g
             host = await hostd.call("bao.status", timeout=20.0) or {}
             out["host"] = {k: host.get(k) for k in ("key_on_host", "setup", "created", "shares")}
             out["db_host"] = host.get("db") or {}
+            out["host"].update(pki=host.get("pki"), ssh_ca=host.get("ssh_ca"), mtls=host.get("mtls") or {})
         except hostd.HostdError as exc:
             out["host"] = {"error": str(exc)}
+    out["hostd"] = hostd.tls_status()
     from .. import dbcreds
     out["db"] = dbcreds.status()
     counts: dict = {}

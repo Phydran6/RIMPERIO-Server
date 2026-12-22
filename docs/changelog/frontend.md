@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.54.0 — mTLS zum Host-Helfer
+
+### Added
+- Tresor → OpenBao: Zeilen *Host-Helfer* (mTLS mit Zertifikat bis …, Token abgeschaltet) und *Terminal (SSH-CA)* (in OpenBao oder auf dem Host).
+
 ## 0.53.0 — Kurzlebige Datenbank-Konten
 
 ### Added

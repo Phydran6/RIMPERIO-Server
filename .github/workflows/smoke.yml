@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.50.00
+# Version:      2026.12.22.01.20.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -18,7 +18,9 @@
 #               ganze Lauf damit, zum Schluss aus und wieder an mit
 #               Datenuebernahme, OpenBao-Zugang wandert mit), OpenBao
 #               (Einrichtung durch den Host-Helfer, Zugangsdaten nur als
-#               Verweis in der Datenbank, Entsperren nach Neustart),
+#               Verweis in der Datenbank, Entsperren nach Neustart,
+#               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
+#               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao),
 #               Terminal ueber SSH als normaler Benutzer
 #               (Zertifikat vom Host-Helfer, sudo mit Passwort und TOTP,
 #               SSH-Haertung mit Probe); der Autopilot ist im
@@ -137,8 +139,10 @@ jobs:
           check "hostd: root-Teil über sudo (env.read)" 'hostd env.read | grep -q values'
           check "hostd: unbekannte Aktion abgelehnt"  'hostd shell | grep -q "ABGELEHNT unbekannte Aktion"'
           check "hostd: interne Aktion abgelehnt"     'hostd reboot.priv | grep -q "ABGELEHNT unbekannte Aktion"'
-          check "hostd: ohne Token 401"               '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
-          check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat secrets/hostd_token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
+          # OpenBao richtet schon der Installer ein - das Backend spricht ab
+          # hier mTLS (Zertifikat aus OpenBao), das Token ist dann abgeschaltet.
+          check "hostd: ohne Token/Zertifikat 401"    '[ "$(sudo curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"install.info\"}")" = 401 ]'
+          check "hostd: fremdes Konto abgelehnt"      '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -H "Authorization: Bearer $(sudo cat /etc/rimperio-hostd/token)" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
           check "Update-Seite sieht den Host"         'as_app python -c "import asyncio; from app import updater; s=asyncio.run(updater.local_state()); assert s[\"host_access\"], s" '
 
           # userns-remap: root im Container ist auf dem Host ein gewoehnliches Konto.
@@ -147,7 +151,7 @@ jobs:
           check "root in PostgreSQL ist kein Host-root" '[ "$(docker compose exec -T postgres awk "NR==1 {print \$2}" /proc/self/uid_map)" = "$BASE" ]'
           check "Backend auf dem Host: UID Versatz+10020" '[ "$(ps -o uid= -p "$(pgrep -f "uvicorn app.main" | head -n1)" | tr -d " ")" = "$((BASE + 10020))" ]'
           check "Systemcheck meldet die Isolation"    'as_app python -c "import asyncio; from app import diagnostics as d; c=asyncio.run(d.check_userns()); assert c.status == \"ok\", c"'
-          check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets/hostd_token)" = "$BASE:$((BASE + 10020))" ]'
+          check "Geheimnisse gehören dem Versatz"     '[ "$(sudo stat -c "%u:%g" secrets)" = "$BASE:$((BASE + 10020))" ]'
           if [ "$fail" != 0 ]; then
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true
           fi
@@ -214,6 +218,31 @@ jobs:
           check "Oberfläche zeigt kein DB-Passwort"   'api http://localhost/api/settings/database | jq -e ".source == \"openbao\" and .password == \"\""'
           check "Erneut einrichten: unschädlich"      'sudo $H bao-setup'
 
+          # mTLS zum Host-Helfer: Zertifikate aus der PKI in OpenBao, danach gilt das Token nicht mehr.
+          hostd() { as_app python -c "import asyncio,sys
+          from app import hostd
+          try: print(asyncio.run(hostd.call(sys.argv[1])), hostd.tls_status())
+          except hostd.HostdError as e: print('ABGELEHNT', e)" "$1"; }
+          bs="$(sudo $H bao-status)"
+          check "PKI und SSH-CA in OpenBao"           'echo "$bs" | jq -e ".pki == true and .ssh_ca == \"openbao\" and .mtls.ready == true"'
+          check "Zertifikat des Helfers: root:rimperio-ops 0640" '[ "$(sudo stat -c "%U:%G %a" /etc/rimperio-hostd/tls/server.key)" = "root:rimperio-ops 640" ]'
+          check "Backend spricht mTLS"                'hostd env.read | grep -q "'"'"'mtls'"'"': True"'
+          for i in $(seq 1 15); do sudo test -f /etc/rimperio-hostd/tls/enforced && break; sleep 1; done
+          check "Token zurückgezogen"                 'sudo test -f /etc/rimperio-hostd/tls/enforced && ! sudo test -e secrets/hostd_token'
+          TOK="$(sudo cat /etc/rimperio-hostd/token)"
+          hcurl() { sudo curl -s --unix-socket /run/rimperio-hostd/hostd.sock "$@"; }
+          check "Token wird abgewiesen"               'hcurl -H "Authorization: Bearer $TOK" -X POST http://h/v1/call -d "{\"action\":\"env.read\"}" | jq -e ".error | test(\"mTLS\")"'
+          check "Ohne Zertifikat nur der Weg zum Zertifikat" '[ "$(hcurl -o /dev/null -w "%{http_code}" -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 200 ] && [ "$(hcurl -o /dev/null -w "%{http_code}" -X POST http://h/v1/call -d "{\"action\":\"install.info\"}")" = 401 ]'
+          check "Fremdes Konto auch dann abgelehnt"   '[ "$(sudo -u nobody curl -s -o /dev/null -w "%{http_code}" --unix-socket /run/rimperio-hostd/hostd.sock -X POST http://h/v1/call -d "{\"action\":\"ping\"}")" = 401 ]'
+          check "Zertifikat des Backends nur im RAM"  'as_app sh -c "grep -q \" /tmp tmpfs\" /proc/mounts && [ \"\$(stat -c %a /tmp/.rimperio-hostd/client.json)\" = 600 ]"'
+          check "Backend bekommt kein Server-Zertifikat" 'as_app python -c "import asyncio
+          from app import bao
+          r = asyncio.run(bao.request(\"POST\", \"pki/issue/rimperio-hostd\", json={\"common_name\": \"rimperio-hostd\"})); assert r.status_code == 403, r.status_code"'
+          check "Backend unterschreibt keine SSH-Schlüssel" 'as_app python -c "import asyncio
+          from app import bao
+          r = asyncio.run(bao.request(\"POST\", \"ssh/sign/terminal\", json={\"public_key\": \"x\"})); assert r.status_code == 403, r.status_code"'
+          check "Installer erneut: legt kein Token an" 'sudo sh agent/hostd/install-from-image.sh "$PWD" >/dev/null && ! sudo test -e secrets/hostd_token'
+
           # Ein Passwort in einer Einstellung und ein Zugang: in der Datenbank nur der Verweis.
           check "Mail-Einstellung mit Passwort gespeichert" 'api -f -X PUT http://localhost/api/mail/config -d "{\"mode\":\"relay\",\"smtp_host\":\"smtp.example.invalid\",\"smtp_port\":587,\"smtp_user\":\"u\",\"smtp_password\":\"Smoke-SMTP-Geheim\",\"from_address\":\"rimperio@example.com\"}" >/dev/null'
           sid="$(as_app python -c "import asyncio
@@ -248,6 +277,7 @@ jobs:
           docker compose restart backend
           ok=0; for i in $(seq 1 60); do curl -fsS http://localhost/api/health >/dev/null 2>&1 && { ok=1; break; }; sleep 2; done
           check "Backend nach Neustart wieder da"     '[ "$ok" = 1 ] && api -f http://localhost/api/auth/me >/dev/null'
+          check "Backend ohne Token, Helfer per mTLS"  '! as_app test -e /run/rimperio/hostd_token && hostd install.info | grep -q install_dir'
           check "Backend kommt nicht an sys/"         'as_app python -c "import asyncio
           from app import bao
           r = asyncio.run(bao.request(\"GET\", \"sys/mounts\")); assert r.status_code == 403, r.status_code"'
@@ -273,7 +303,8 @@ jobs:
           check "Terminal-Konto setzen"               'sudo $H terminal-user rimterm'
           check "Zertifikate nur für rimterm"         '[ "$(ls /etc/ssh/rimperio_principals)" = rimterm ]'
           check "sshd vertraut der RIMPERIO-CA"       'sudo sshd -T | grep -qx "trustedusercakeys /etc/ssh/rimperio_user_ca.pub"'
-          check "CA-Schlüssel nur für root"           '! sudo -u rimperio-ops cat /etc/rimperio-hostd/ssh_user_ca >/dev/null 2>&1'
+          check "Kein CA-Schlüssel auf dem Host"      '! sudo test -e /etc/rimperio-hostd/ssh_user_ca'
+          check "sshd vertraut der CA in OpenBao"     '[ "$(awk "{print \$1, \$2}" /etc/ssh/rimperio_user_ca.pub)" = "$(curl -s http://127.0.0.1:18200/v1/ssh/public_key | awk "{print \$1, \$2}")" ]'
 
           api() { curl -sS -H "Authorization: Bearer $T" -H 'Content-Type: application/json' "$@"; }
           T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)

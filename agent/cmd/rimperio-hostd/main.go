@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.21.21.00.00
+// Version:      2026.12.22.01.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -22,6 +22,9 @@
 //                              (root; install.sh und Update; --no-db: ohne)
 //                 db-static    Notweg: Datenbank wieder mit Passwort in der .env
 //                 bao-status   Zustand von OpenBao als JSON (ohne Geheimnisse)
+//                 mtls-reset   Token wieder annehmen und die Kopie für das
+//                              Backend neu anlegen (root; Rückfall des Updates
+//                              auf einen Stand ohne mTLS)
 //
 //               Der Host-Helfer ersetzt den früheren Weg des Backends auf den
 //               Host (privileged, pid:host, nsenter). Das Backend kann nur
@@ -79,6 +82,8 @@ func main() {
 		os.Exit(baoSetup(configFile, len(os.Args) > 2 && os.Args[2] == "--no-db"))
 	case "db-static":
 		os.Exit(dbStatic(configFile))
+	case "mtls-reset":
+		os.Exit(mtlsReset(configFile))
 	case "bao-status":
 		cfg, err := hostd.LoadConfig(configFile)
 		if err != nil {
@@ -125,7 +130,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|db-static")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|db-static|mtls-reset")
 }
 
 func sshSetup(configFile string) int {
@@ -208,6 +213,24 @@ func dbStatic(configFile string) int {
 		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
 		return 1
 	}
+	return 0
+}
+
+func mtlsReset(configFile string) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+		return 1
+	}
+	cfg, err := hostd.LoadConfig(configFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := hostd.MTLSReset(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
+		return 1
+	}
+	fmt.Println("[rimperio-hostd] Token gilt wieder (mTLS nicht mehr erzwungen)")
 	return 0
 }
 
