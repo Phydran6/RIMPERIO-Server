@@ -118,9 +118,22 @@ def _local_dsn() -> str:
     return dsn
 
 
+def _local_login() -> Dict[str, str]:
+    """Kurzlebiges Konto aus OpenBao (ab 0.58 auch im Cluster) - dann steht
+    in der URL kein Passwort. Die Rolle kommt per Replikation auch in die
+    eigene Datenbank des Standby."""
+    from . import dbcreds
+    if not dbcreds.active():
+        return {}
+    creds = dbcreds.credentials()
+    if creds is None:
+        raise RuntimeError("Datenbank-Konto aus OpenBao fehlt noch")
+    return {"user": creds[0], "password": creds[1]}
+
+
 async def _query_local_primary() -> bool:
     import asyncpg
-    conn = await asyncpg.connect(dsn=_local_dsn(), timeout=3, command_timeout=3)
+    conn = await asyncpg.connect(dsn=_local_dsn(), timeout=3, command_timeout=3, **_local_login())
     try:
         return (await conn.fetchval("SELECT pg_is_in_recovery()")) is False
     finally:

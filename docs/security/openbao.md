@@ -103,10 +103,11 @@ Erst wenn das Backend nachweislich mit einem Konto aus OpenBao angemeldet ist,
 verliert `rimperio` sein Passwort.
 
 **Nicht umgestellt** wird bei einer externen Datenbank (`DATABASE_URL`,
-`DB_HOST`), im Cluster und mit `RIMPERIO_DB_DYNAMIC=off` in der `.env`.
+`DB_HOST`) und mit `RIMPERIO_DB_DYNAMIC=off` in der `.env`. Im **Cluster**
+(ab 0.58) stellt `rimperio-cluster` selbst um, sobald es geht – siehe
+[Im Cluster](#kurzlebige-datenbank-konten-im-cluster-ab-058).
 
-**Zurück zum festen Passwort** (Notfall, vor dem Einrichten eines Clusters,
-Umzug auf eine externe Datenbank):
+**Zurück zum festen Passwort** (Notfall, Umzug auf eine externe Datenbank):
 
 ```bash
 sudo /usr/local/lib/rimperio/rimperio-hostd db-static
@@ -199,7 +200,37 @@ deshalb nie eine echte Mehrheit. RIMPERIO macht daraus bewusst ein
   `rimperio-cluster`). Bis dahin – und auf Clustern vor 0.57 – verschlüsselt
   es selbst (`sb1:`); die Geheimnisse ziehen danach um.
 
-Den Zustand zeigt `rimperio-cluster status` (Zeile *OpenBao*) und ausführlich
+### Kurzlebige Datenbank-Konten im Cluster (ab 0.58)
+
+Stehen beide OpenBao im Verbund und laufen beide Knoten mindestens 0.58,
+stellt der Primary die Datenbank um wie ein Einzelserver
+(`rimperio-hostd bao-setup --cluster`, aufgerufen von `rimperio-cluster`):
+
+- Die Konten aus OpenBao sind **Rollen der Datenbank** – sie wandern per
+  Replikation zum Standby mit. Die Verbindung von OpenBao zur Datenbank heißt
+  auf jedem Knoten `postgres:5432`, ist also immer die eigene. Weil OpenBao nur
+  dort führt, wo die Datenbank Primary ist, legt es Konten immer auf dem
+  Primary an – auch nach einem Failover.
+- `DB_PASSWORD` wird leer, `RIMPERIO_DB_SOURCE=openbao` kommt dazu; beides
+  geht mit dem Abgleich sofort zum Partner, dessen Backend und Syslog danach
+  ebenfalls kurzlebige Konten nutzen. Bei Abgleich *von Hand* stellt der
+  Dienst nicht selbst um (das Backend des Partners hinge so lange am
+  ungültigen Passwort); dann von Hand `bao-setup --cluster` und sofort
+  `rimperio-cluster sync`.
+- Backend und Syslog-Empfänger sprechen weiter beide Knoten an (Liste in der
+  URL, genommen wird der schreibbare) – nur mit dem Konto aus OpenBao. Auch
+  die Leader-Frage des Backends an die eigene Datenbank nutzt dieses Konto.
+- `rimperio-cluster` selbst (Slots, `pg_rewind`, Split-Brain-Abgleich beim
+  Partner) meldet sich ohne Besitzer-Passwort mit dem **Replikationskonto**
+  an. Dafür bekommt es die vier Funktionen, die `pg_rewind` laut PostgreSQL
+  braucht, und die Mitgliedschaft in der Besitzerrolle (Einspielen per
+  `SET ROLE`). Viel mehr als vorher kann es damit nicht: Per Basissicherung
+  durfte es schon alles lesen. Sein Passwort liegt wie bisher root-only unter
+  `/etc/rimperio-cluster/pg/` – PostgreSQL braucht es für die Replikation.
+- Das Update-Skript stellt im Cluster **nicht** nebenbei um (mitten im
+  rollierenden Update wäre der Partner noch alt).
+
+Den Zustand zeigt `rimperio-cluster status` (Zeilen *OpenBao* und *DB-Konten*) und ausführlich
 `sudo rimperio-hostd bao-cluster status`. Von Hand braucht es die Befehle
 normalerweise nicht; `rimperio-cluster` gleicht alle 30 s und nach jedem
 Rollenwechsel an:
@@ -248,7 +279,7 @@ klein.
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.57)
+## Grenzen (Stand 0.58)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
@@ -268,10 +299,11 @@ klein.
   Rechner von Hand mit Bestätigung (*Rechner → Sicherheit → SSH-Härtung*), nicht
   automatisch für alle. Zertifikate für persönliche Konten auf diesen Rechnern
   stellt OpenBao noch nicht aus.
-- Im **Cluster** liegen die Zugangsdaten ab 0.57 in OpenBao (siehe
-  [Im Cluster](#im-cluster-ab-057)); die Datenbank nutzt dort aber noch das
-  feste Passwort statt kurzlebiger Konten (kommt mit 4d-3). Zwei Knoten haben
-  keine Raft-Mehrheit – das Restrisiko bei einer Spaltung steht oben.
+- Im **Cluster** liegen die Zugangsdaten ab 0.57 in OpenBao, ab 0.58 auch die
+  Datenbank-Konten (siehe [Im Cluster](#im-cluster-ab-057)). Zwei Knoten haben
+  keine Raft-Mehrheit – das Restrisiko bei einer Spaltung steht oben. Das
+  Replikationspasswort bleibt als Datei (root-only), weil PostgreSQL es für die
+  Replikation braucht.
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.
 - Die Sicherung (ab 0.56) nimmt die Zugangsdaten aus OpenBao mit, nicht aber

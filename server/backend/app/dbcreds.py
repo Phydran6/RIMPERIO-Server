@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.21.23.10.00
+# Version:     2026.12.22.16.00.00
 # Beschreibung: RIMPERIO - kurzlebige Datenbank-Konten und JWT-Geheimnis aus
 #               OpenBao (Sicherheitsumbau Stufe 4b)
 # ==============================================================================
@@ -23,8 +23,10 @@ Datenbank-Passwort mehr in der .env:
   Start kommt es aus der .env dorthin, danach entfernt der Host-Helfer es aus
   der .env.
 
-Ohne diese Einstellung (Docker Desktop, externe Datenbank, Cluster) bleibt
-alles beim Passwort aus der Umgebung.
+Ohne diese Einstellung (Docker Desktop, externe Datenbank) bleibt alles beim
+Passwort aus der Umgebung. Im Cluster (ab 0.58) gilt dasselbe wie beim
+Einzelserver, sobald OpenBao auf beiden Knoten im Verbund steht: die Rollen
+wandern per Replikation mit, die URL nennt beide Knoten ohne Passwort.
 """
 
 from __future__ import annotations

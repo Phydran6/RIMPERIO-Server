@@ -3,6 +3,15 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
+
+### Added
+- **`rimperio-cluster`:** stellt auf kurzlebige Konten um, sobald OpenBao auf beiden Knoten im Verbund steht und der Partner mindestens 0.58 läuft (`bao_db_switch`, alle 30 min neuer Versuch, bei Abgleich *von Hand* nur Hinweis). Der Zugriff auf die Datenbank des Partners (Slots, `pg_rewind`, Split-Brain-Abgleich) geht ohne Besitzer-Passwort über das Replikationskonto (`peer_db_login`); es bekommt dafür die Rechte für `pg_rewind` und die Mitgliedschaft in der Besitzerrolle (`repl_grants`, bei bestehenden Clustern einmal auf dem Primary). `status` zeigt die Art der Datenbank-Konten.
+- Einrichten und Beitreten gehen auch mit kurzlebigen Konten (vorher: erst `db-static`); Knoten 1 nutzt OpenBao ab der Einrichtung.
+
+### Changed
+- OpenBao wird aus dem Dienst im Hintergrund angeglichen (Beitritt und Umstellung dauern Minuten und halten die Failover-Entscheidung nicht mehr auf).
+
 ## 0.57.0 — OpenBao im Cluster
 
 ### Added

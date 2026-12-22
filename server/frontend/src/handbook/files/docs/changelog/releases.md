@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.58.0 (2026-12-22) – Kurzlebige Datenbank-Konten im Cluster
+
+Vierter Schritt des Sicherheitsumbaus, siebter Teil ([OpenBao](../security/openbao.md#kurzlebige-datenbank-konten-im-cluster-ab-058),
+[Cluster](../cluster/README.md#sicherheit)).
+
+- **Kein Datenbank-Passwort mehr im Cluster:** Stehen beide OpenBao im Verbund, stellt der Cluster selbst auf
+  kurzlebige Konten um – wie der Einzelserver seit 0.53. Das Passwort verschwindet aus der `.env` beider Knoten.
+- **Failover bleibt, wie er ist:** Die Konten wandern mit der Replikation; OpenBao legt neue immer auf dem Primary an.
+- **Cluster-Werkzeug ohne Besitzer-Passwort:** Für die Datenbank des Partners (Replikations-Slots, `pg_rewind`,
+  Abgleich nach einer Spaltung) nimmt es das Replikationskonto mit genau den nötigen Rechten.
+- **Sicher im rollierenden Update:** Umgestellt wird erst, wenn auch der Partner 0.58 hat; das Update-Skript stellt im
+  Cluster nicht nebenbei um. Bei Abgleich *von Hand* nur auf Befehl.
+- Einrichten und Beitreten gehen jetzt auch, wenn der Server schon kurzlebige Konten nutzt.
+
 ## v0.57.0 (2026-12-22) – OpenBao im Cluster
 
 Vierter Schritt des Sicherheitsumbaus, sechster Teil ([OpenBao im Cluster](../security/openbao.md#im-cluster-ab-057),

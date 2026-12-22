@@ -2,7 +2,7 @@
 // Datei:        agent/internal/hostd/bao_cluster_test.go
 // Projekt:      RIMPERIO
 // Autor:        Phydran6
-// Version:      2026.12.22.04.00.00
+// Version:      2026.12.22.16.00.00
 // Beschreibung: Tests für OpenBao im Cluster: Entsperr-Sperre nach Rolle,
 //
 //	Verbund-Prüfungen (leadsAlone, followsAsNonVoter),
@@ -13,6 +13,10 @@
 package hostd
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sort"
@@ -212,5 +216,67 @@ func TestStatusKV(t *testing.T) {
 	sort.Strings(want)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("%v", got)
+	}
+}
+
+// raftFake: liefert nur sys/storage/raft/configuration.
+func raftFake(t *testing.T, servers []map[string]any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/sys/storage/raft/configuration" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"config": map[string]any{"servers": servers}}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestClusterDBReason(t *testing.T) {
+	ctx := context.Background()
+	st := &BaoState{Keys: []string{"k"}, Token: "s.hostd"}
+	leader := map[string]any{"node_id": "rimperio-1", "address": "openbao-1:8201", "leader": true, "voter": true}
+	follower := map[string]any{"node_id": "rimperio-2", "address": "openbao-2:8201", "leader": false, "voter": false}
+
+	cfg := clusterTestConfig(t)
+	if r := clusterDBReason(ctx, cfg, st); !strings.Contains(r, "noch nicht im Verbund") {
+		t.Fatalf("ohne Markierung: %q", r)
+	}
+	if err := BaoClusterSet(cfg, "rimperio-1", "rimperio-2"); err != nil {
+		t.Fatal(err)
+	}
+	bc, _ := LoadBaoCluster(cfg)
+	_ = bc.setRole(cfg, "follower")
+	setPGRole(t, cfg, "standby")
+	if r := clusterDBReason(ctx, cfg, st); !strings.Contains(r, "Primary") {
+		t.Fatalf("Standby: %q", r)
+	}
+	_ = bc.setRole(cfg, "leader")
+	setPGRole(t, cfg, "primary")
+
+	cfg.BaoAddr = raftFake(t, []map[string]any{leader}).URL
+	if r := clusterDBReason(ctx, cfg, st); !strings.Contains(r, "Partner") {
+		t.Fatalf("Partner fehlt im Verbund: %q", r)
+	}
+	voter := map[string]any{"node_id": "rimperio-2", "address": "openbao-2:8201", "leader": false, "voter": true}
+	cfg.BaoAddr = raftFake(t, []map[string]any{leader, voter}).URL
+	if r := clusterDBReason(ctx, cfg, st); !strings.Contains(r, "allein") {
+		t.Fatalf("Partner ist Wähler: %q", r)
+	}
+	cfg.BaoAddr = raftFake(t, []map[string]any{leader, follower}).URL
+	if r := clusterDBReason(ctx, cfg, st); r != "" {
+		t.Fatalf("beide im Verbund, trotzdem: %q", r)
+	}
+
+	// DBStaticReason meldet den Cluster nur als "offen" - erst
+	// clusterDBReason entscheidet; externe Datenbank geht vor.
+	env := ParseEnv("COMPOSE_FILE=docker-compose.yml:server/deploy/cluster.yml")
+	if DBStaticReason(env) != dbClusterPending {
+		t.Fatal("Cluster nicht erkannt")
+	}
+	env = ParseEnv("RIMPERIO_DB_DYNAMIC=off\nRIMPERIO_CLUSTER=true")
+	if !strings.Contains(DBStaticReason(env), "abgeschaltet") {
+		t.Fatal("abgeschaltet geht vor")
 	}
 }

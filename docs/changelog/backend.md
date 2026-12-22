@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
+
+### Changed
+- **`app/cluster.py`:** Die Leader-Frage an die eigene Datenbank (`RIMPERIO_CLUSTER_LOCAL_DB`) meldet sich mit dem kurzlebigen Konto aus OpenBao an, wenn die Konten von dort kommen (`_local_login`); die Rolle kommt per Replikation auch auf den Standby.
+- `app/dbcreds.py`: gilt im Cluster wie beim Einzelserver (Beschreibung nachgezogen).
+- Tests: `test_cluster.py` (`LocalLoginTest`).
+
 ## 0.56.0 — Geheimnisse aus OpenBao in der Sicherung
 
 ### Added

@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
+
+### Added
+- **`bao-setup --cluster`:** im Cluster stellt der Helfer die Datenbank nur damit um (ruft `rimperio-cluster`) und nur, wenn hier die Datenbank Primary ist, OpenBao als einziger Wähler führt und der Partner als Nicht-Wähler folgt (`clusterDBReason`). Ohne `--cluster` (Update-Skript) bleibt es im Cluster beim Passwort – mitten im rollierenden Update wäre der Partner noch alt.
+- `bao-cluster status` meldet `peer_follows`.
+- Tests: `TestClusterDBReason`; der Verbundtest prüft `peer_follows` und dass `bao-setup` ohne `--cluster` im Cluster nicht umstellt.
+
 ## 0.57.0 — OpenBao im Cluster
 
 ### Added

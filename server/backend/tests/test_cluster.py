@@ -343,5 +343,49 @@ class TakeoverNotifyTest(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
 
+
+class LocalLoginTest(unittest.TestCase):
+    """Leader-Frage gegen die eigene Datenbank: mit Konto aus OpenBao, wenn
+    die Datenbank-Konten von dort kommen (ab 0.58 auch im Cluster)."""
+
+    def test_ohne_openbao_aus_der_url(self):
+        from app import dbcreds
+        with mock.patch.object(dbcreds, "active", return_value=False):
+            self.assertEqual(cluster._local_login(), {})
+
+    def test_mit_openbao_kurzlebiges_konto(self):
+        from app import dbcreds
+        with mock.patch.object(dbcreds, "active", return_value=True), \
+                mock.patch.object(dbcreds, "credentials", return_value=("v-backend-x", "pw")):
+            self.assertEqual(cluster._local_login(), {"user": "v-backend-x", "password": "pw"})
+
+    def test_konto_fehlt_noch(self):
+        from app import dbcreds
+        with mock.patch.object(dbcreds, "active", return_value=True), \
+                mock.patch.object(dbcreds, "credentials", return_value=None):
+            with self.assertRaises(RuntimeError):
+                cluster._local_login()
+
+    def test_abfrage_nutzt_das_konto(self):
+        seen = {}
+
+        class _Conn:
+            async def fetchval(self, _sql):
+                return False
+
+            async def close(self):
+                pass
+
+        async def connect(**kw):
+            seen.update(kw)
+            return _Conn()
+
+        import asyncpg
+        with mock.patch.object(asyncpg, "connect", connect), \
+                mock.patch.object(cluster, "_local_login", return_value={"user": "v-b", "password": "p"}):
+            self.assertTrue(asyncio.run(cluster._query_local_primary()))
+        self.assertEqual((seen["user"], seen["password"]), ("v-b", "p"))
+
+
 if __name__ == "__main__":
     unittest.main()

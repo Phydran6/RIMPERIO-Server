@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.04.00.00
+// Version:      2026.12.22.16.00.00
 //
 // Beschreibung: OpenBao im Zwei-Knoten-Cluster (Sicherheitsumbau 4d-2). Ein
 //               Raft-Verbund über den SSH-Tunnel: der Knoten mit der
@@ -236,6 +236,7 @@ func BaoClusterStatus(ctx context.Context, h *Host) map[string]any {
 	st0, _ := loadBaoState(cfg.baoFile())
 	res["key_on_host"] = st0 != nil && len(st0.Keys) > 0
 	res["peer_reachable"], res["peer_leads"] = h.peerLeads(ctx, bc)
+	res["peer_follows"] = false
 	if active, leader, err := b.leaderInfo(ctx); err == nil {
 		res["active"], res["leader_address"] = active, leader
 	}
@@ -248,6 +249,7 @@ func BaoClusterStatus(ctx context.Context, h *Host) map[string]any {
 			res["servers"] = list
 			res["leads_alone"] = leadsAlone(servers, bc.NodeID, bc.PeerID, false)
 			res["follows"] = followsAsNonVoter(servers, bc.NodeID)
+			res["peer_follows"] = followsAsNonVoter(servers, bc.PeerID)
 		}
 	}
 	return res

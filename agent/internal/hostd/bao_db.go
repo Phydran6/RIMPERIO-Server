@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.21.00.00
+// Version:      2026.12.22.16.00.00
 //
 // Beschreibung: Datenbank-Zugang über OpenBao (Stufe 4b): kein
 //               Datenbank-Passwort mehr in der .env.
@@ -28,8 +28,10 @@
 //               mit einem kurzlebigen Konto angemeldet ist, verliert die
 //               Besitzerrolle ihr Passwort; sonst geht alles zurück.
 //
-//               Nicht bei externer Datenbank, im Cluster (folgt mit 4d) und
-//               mit RIMPERIO_DB_DYNAMIC=off.
+//               Nicht bei externer Datenbank und mit RIMPERIO_DB_DYNAMIC=off.
+//               Im Cluster (ab 0.58) nur auf dem Primary, wenn OpenBao auf
+//               beiden Knoten im Verbund steht (clusterDBReason); die .env
+//               geht mit dem Abgleich zum Partner.
 //
 //               Rückweg (Notfall, OpenBao verloren): rimperio-hostd db-static.
 // ---------------------------------------------------------------------------
@@ -77,10 +79,47 @@ func DBStaticReason(env map[string]string) string {
 		return "externe Datenbank (DATABASE_URL)"
 	case env["DB_HOST"] != "" && env["DB_HOST"] != "postgres":
 		return "externe Datenbank (DB_HOST)"
-	case strings.Contains(env["COMPOSE_FILE"], "cluster.yml") || strings.EqualFold(env["RIMPERIO_CLUSTER"], "true"):
-		return "Cluster (folgt mit dem Cluster-Ausbau)"
+	case isClusterEnv(env):
+		return dbClusterPending
 	case strings.Contains(env["COMPOSE_FILE"], "external-db.yml"):
 		return "externe Datenbank (external-db.yml)"
+	}
+	return ""
+}
+
+// dbClusterPending: im Cluster entscheidet clusterDBReason (braucht OpenBao).
+const dbClusterPending = "Cluster: erst wenn OpenBao auf beiden Knoten im Verbund steht"
+
+func isClusterEnv(env map[string]string) bool {
+	return strings.Contains(env["COMPOSE_FILE"], "cluster.yml") || strings.EqualFold(env["RIMPERIO_CLUSTER"], "true")
+}
+
+// clusterDBReason: im Cluster (ab 0.58) stellt nur der Primary um, auf dem
+// OpenBao als einziger Wähler führt, und nur, wenn der Partner als
+// Nicht-Wähler folgt - sonst bekäme dessen Backend kein Konto. Die Konten
+// sind Rollen der Datenbank und wandern per Replikation mit; die Verbindung
+// "postgres:5432" ist auf jedem Knoten die eigene Datenbank, nach einem
+// Failover also wieder der Primary. "" = umstellen.
+func clusterDBReason(ctx context.Context, cfg Config, st *BaoState) string {
+	bc, err := LoadBaoCluster(cfg)
+	if err != nil {
+		return "Cluster: " + err.Error()
+	}
+	if bc == nil {
+		return "Cluster: OpenBao noch nicht im Verbund (rimperio-cluster ab 0.57)"
+	}
+	if cfg.clusterRole() != "primary" || bc.Role != "leader" {
+		return "Cluster: umgestellt wird auf dem Primary"
+	}
+	servers, err := newBao(cfg.BaoAddr, st.Token).raftServers(ctx)
+	if err != nil {
+		return "Cluster: OpenBao-Verbund nicht lesbar (" + err.Error() + ")"
+	}
+	if !leadsAlone(servers, bc.NodeID, bc.PeerID, false) {
+		return "Cluster: OpenBao führt hier noch nicht allein"
+	}
+	if !followsAsNonVoter(servers, bc.PeerID) {
+		return "Cluster: der Partner steht noch nicht im OpenBao-Verbund"
 	}
 	return ""
 }
@@ -173,13 +212,24 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 // BaoDBSetup richtet die Datenbank-Engine ein und stellt Backend und Syslog
-// auf kurzlebige Konten um (nur wenn das noch nicht geschehen ist).
-func BaoDBSetup(ctx context.Context, h *Host, st *BaoState, say func(string)) error {
+// auf kurzlebige Konten um (nur wenn das noch nicht geschehen ist). Im
+// Cluster nur mit cluster=true (bao-setup --cluster): das ruft rimperio-cluster,
+// wenn auch der Partner so weit ist - nicht das Update-Skript nebenbei, das
+// mitten im rollierenden Update liefe, wenn der Partner noch alt ist.
+func BaoDBSetup(ctx context.Context, h *Host, st *BaoState, cluster bool, say func(string)) error {
 	env, _, err := h.readEnv()
 	if err != nil {
 		return err
 	}
-	if reason := DBStaticReason(env); reason != "" {
+	reason := DBStaticReason(env)
+	if reason == dbClusterPending {
+		if cluster {
+			reason = clusterDBReason(ctx, h.Cfg, st)
+		} else {
+			reason = "Cluster: umgestellt wird von rimperio-cluster"
+		}
+	}
+	if reason != "" {
 		say("Datenbank: Passwort bleibt in der .env – " + reason)
 		return nil
 	}
