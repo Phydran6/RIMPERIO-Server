@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.54.0 (2026-12-22) – Kein Token mehr zum Host-Helfer: mTLS und SSH-CA aus OpenBao
+
+Vierter Schritt des Sicherheitsumbaus, dritter Teil ([OpenBao](../security/openbao.md#zertifikate-mtls-zum-host-helfer-und-ssh-ca-ab-054),
+[Host-Helfer](../security/hostd.md#mtls-statt-token-ab-054)).
+
+- **mTLS statt Token:** Backend und Host-Helfer weisen sich mit kurzlebigen Zertifikaten aus der PKI in OpenBao aus
+  (Backend 24 h, Helfer 30 Tage, beide laufend erneuert). Sobald das Backend das einmal getan hat, gilt das Token nicht
+  mehr und seine Kopie unter `secrets/` ist gelöscht – keine Anmeldedatei mehr für das Backend.
+- **SSH-CA des Terminals in OpenBao:** der private Schlüssel liegt nicht mehr auf dem Host; OpenBao unterschreibt nur
+  den Principal `rimperio-terminal`, höchstens 10 Minuten, ohne Weiterleitungen.
+- **Sicherer Rückfall:** ältere Backends sprechen weiter HTTP mit Token, bis mTLS gilt; ein Rückfall auf einen Stand vor
+  0.54 nimmt das Token automatisch wieder an (`rimperio-hostd mtls-reset`). Ohne OpenBao bleibt alles wie bisher.
+- **CI:** Smoke prüft PKI und SSH-CA, mTLS, das abgewiesene Token, Rechte des Backends in der PKI und eine echte
+  Terminal-Sitzung mit Zertifikat aus OpenBao.
+
 ## v0.53.0 (2026-12-21) – Kein Datenbank-Passwort mehr: kurzlebige Konten aus OpenBao
 
 Vierter Schritt des Sicherheitsumbaus, zweiter Teil ([OpenBao](../security/openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053)).

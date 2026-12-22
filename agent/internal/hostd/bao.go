@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.21.00.00
+// Version:      2026.12.22.01.00.00
 //
 // Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
 //               einen Zugang geben - ohne dass irgendwo ein Passwort oder
@@ -33,6 +33,8 @@
 //
 //               Stufe 2 (4b): Datenbank-Engine und kurzlebige Datenbank-Konten
 //               (bao_db.go); bao.db stellt um (losgelöster Lauf von bao-setup).
+//               Stufe 3 (4c): PKI für mTLS zum Socket und SSH-CA des
+//               Terminals (bao_pki.go).
 // ---------------------------------------------------------------------------
 
 package hostd
@@ -52,7 +54,7 @@ import (
 )
 
 // BaoSetupLevel: Stand der Einrichtung. Höher = bei bao.login nachziehen.
-const BaoSetupLevel = 2
+const BaoSetupLevel = 3
 
 // BaoMount: KV v2 des Backends.
 const BaoMount = "rimperio"
@@ -68,6 +70,7 @@ path "database/creds/backend" { capabilities = ["read"] }
 path "database/creds/syslog"  { capabilities = ["read"] }
 path "sys/leases/renew"       { capabilities = ["update"] }
 path "sys/leases/revoke"      { capabilities = ["update"] }
+path "pki/issue/rimperio-backend" { capabilities = ["update"] }
 `
 
 // Policy des Host-Helfers: einrichten und warten, aber keine Geheimnisse
@@ -85,6 +88,14 @@ path "auth/token/renew-self"   { capabilities = ["update"] }
 path "database/config/*"       { capabilities = ["create", "read", "update"] }
 path "database/roles/*"        { capabilities = ["create", "read", "update", "delete", "list"] }
 path "database/rotate-root/*"  { capabilities = ["update"] }
+path "pki/issuers"              { capabilities = ["list"] }
+path "pki/root/generate/internal" { capabilities = ["update"] }
+path "pki/roles/*"              { capabilities = ["create", "read", "update"] }
+path "pki/cert/ca"              { capabilities = ["read"] }
+path "pki/issue/rimperio-hostd" { capabilities = ["update"] }
+path "ssh/config/ca"            { capabilities = ["create", "read", "update"] }
+path "ssh/roles/*"              { capabilities = ["create", "read", "update"] }
+path "ssh/sign/terminal"        { capabilities = ["update"] }
 path "rimperio/data/*"         { capabilities = ["deny"] }
 path "rimperio/metadata/*"     { capabilities = ["deny"] }
 # Nur: liegt das JWT-Geheimnis schon in OpenBao? (Metadaten, kein Inhalt)
@@ -101,6 +112,9 @@ type BaoState struct {
 	// DB: "dynamic", sobald Backend und Syslog kurzlebige Konten nutzen.
 	DB      string `json:"db,omitempty"`
 	DBSince string `json:"db_since,omitempty"`
+	// 4c: interne PKI (mTLS zum Socket) und SSH-CA des Terminals in OpenBao.
+	PKI      bool   `json:"pki,omitempty"`
+	SSHCAPub string `json:"ssh_ca_pub,omitempty"`
 }
 
 func (c Config) baoFile() string { return filepath.Join(filepath.Dir(c.TokenFile), "openbao.json") }
@@ -308,6 +322,19 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 			return nil, err
 		}
 	}
+	// 4c: PKI und SSH-CA, Zertifikat des Helfers. Ein Fehler hier lässt
+	// OpenBao benutzbar (das Backend spricht dann weiter mit dem Token).
+	if !st.PKI || st.SSHCAPub == "" {
+		if err := baoPKI(ctx, cfg, st, say); err != nil {
+			say("WARNUNG: " + err.Error())
+		}
+	}
+	if st.PKI {
+		if err := tlsEnsure(ctx, cfg, st, false, say); err != nil {
+			say("WARNUNG: " + err.Error())
+		}
+		sshAdoptBao(cfg, st, say)
+	}
 	return st, nil
 }
 
@@ -421,6 +448,12 @@ func BaoStatus(ctx context.Context, cfg Config) map[string]any {
 		res["setup"] = st.Setup
 		res["created"] = st.Created
 		res["shares"] = len(st.Keys)
+		res["pki"] = st.PKI
+		res["ssh_ca"] = map[bool]string{true: "openbao", false: "host"}[st.SSHCAPub != ""]
+	}
+	res["mtls"] = map[string]any{"ready": cfg.MTLSReady(), "enforced": cfg.MTLSEnforced()}
+	if until, err := certExpiry(cfg.tlsCert()); err == nil {
+		res["mtls"].(map[string]any)["server_cert_until"] = until.UTC().Format(time.RFC3339)
 	}
 	initialized, sealed, version, err := newBao(cfg.BaoAddr, "").SealStatus(ctx)
 	if err != nil {

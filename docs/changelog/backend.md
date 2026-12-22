@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.54.0 — mTLS zum Host-Helfer
+
+### Added
+- **`app/hostd.py`:** Client-Zertifikat aus OpenBao (`pki/issue/rimperio-backend`, 24 h, Erneuerung 8 h vor Ablauf); Aufrufe an den Host-Helfer über mTLS, sobald er es anbietet. `ping`, `bao.status`, `bao.login` gehen ohne. Nebenprozesse teilen das Zertifikat über `/tmp/.rimperio-hostd/client.json` (tmpfs, 0600); der Schlüssel ist nur zum Laden kurz eine eigene Datei. Ohne OpenBao oder mit älterem Helfer weiter das Token.
+- `GET /api/vault/openbao`: `hostd` (mTLS aktiv, Ablauf) und beim Helfer `pki`, `ssh_ca`, `mtls`.
+- Tests `test_hostd_mtls.py` (nachgebauter Helfer auf echtem Unix-Socket, nachgebaute PKI).
+
+### Changed
+- `rimperio-update.sh`: Rückfall auf einen Stand vor 0.54 ruft `rimperio-hostd mtls-reset`.
+
 ## 0.53.0 — Kurzlebige Datenbank-Konten aus OpenBao
 
 ### Added

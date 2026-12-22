@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.21.23.55.00
+# Version:      2026.12.22.01.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -481,6 +481,7 @@ restore_backup() {
         return 1
     fi
 
+    mtls_reset_for_old
     log "Starte Container mit dem alten Stand..."
     if ! compose build >>"$LOG_FILE" 2>&1; then
         log "Bauen des alten Standes fehlgeschlagen."
@@ -496,6 +497,22 @@ restore_backup() {
         restore_database "$source/database.sql.gz"
     fi
     return 0
+}
+
+# Der zurueckgespielte Stand ist aelter als 0.54 und kennt kein mTLS zum
+# Host-Helfer? Dann nimmt der Helfer das Token wieder an und legt die Kopie
+# fuer das Backend neu an - sonst waere der alte Stand ausgesperrt.
+mtls_reset_for_old() {
+    local bin=/usr/local/lib/rimperio/rimperio-hostd ver
+    [[ -x "$bin" && -f /etc/rimperio-hostd/tls/enforced ]] || return 0
+    ver="$(tr -d '[:space:]' < "$DIR/VERSION" 2>/dev/null)"
+    [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
+    [[ "$(printf '%s\n0.54.0\n' "$ver" | sort -V | head -n1)" == "0.54.0" ]] && return 0
+    if "$bin" mtls-reset >>"$LOG_FILE" 2>&1; then
+        log "Host-Helfer nimmt fuer den alten Stand ($ver) wieder das Token an."
+    else
+        log "WARNUNG: mtls-reset fehlgeschlagen - siehe $LOG_FILE."
+    fi
 }
 
 # Die zurueckgespielte .env hat ein Datenbank-Passwort (Stand vor den

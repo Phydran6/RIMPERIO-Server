@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.21.23.10.00
+# Version:      2026.12.22.01.00.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -11,7 +11,10 @@
 #     Programm     /usr/local/lib/rimperio/rimperio-hostd          root 0755
 #     Einstellung  /etc/rimperio-hostd/hostd.conf                  root:rimperio-ops 0640
 #     Token        /etc/rimperio-hostd/token                       root:rimperio-ops 0640
-#                  <install>/secrets/hostd_token (für das Backend) root:10020 0640
+#                  <install>/secrets/hostd_token (für das Backend) root:10020 0640,
+#                  bis das Backend mTLS spricht (dann gelöscht)
+#                  /etc/rimperio-hostd/tls/ (Zertifikat des Sockets aus
+#                  OpenBao, root:rimperio-ops 0640; enforced = Token aus)
 #                  (mit userns-remap: Versatz:Versatz+10020, siehe
 #                  server/deploy/rimperio-userns.sh)
 #     sudo         /etc/sudoers.d/rimperio-hostd - genau EIN Befehl:
@@ -234,7 +237,7 @@ install -m 0640 -o root -g "$SVC_USER" "$tmp" "$CONF"
 rm -f "$tmp"
 
 # --- Token ------------------------------------------------------------------
-# Ein gemeinsames Geheimnis mit dem Backend. (Stufe 4: mTLS aus OpenBao.)
+# Ein gemeinsames Geheimnis mit dem Backend - bis es mTLS spricht (0.54).
 # secrets/ ist 0710 root:10020: das Backend (Gruppe 10020) kommt hinein, liest
 # aber nur, was ihm ausdrücklich gehört - das Token, nicht secret_key (0600).
 # So findet ein laufendes Backend ein neues Token ohne Neustart.
@@ -255,10 +258,17 @@ if [ "${#value}" -lt 32 ]; then
     say "Neues Token angelegt."
 fi
 ( umask 077; printf '%s\n' "$value" > "$TOKEN.tmp" ) && chown root:"$SVC_USER" "$TOKEN.tmp" && chmod 0640 "$TOKEN.tmp" && mv -f "$TOKEN.tmp" "$TOKEN"
-( umask 077; printf '%s\n' "$value" > "$INSTALL_DIR/secrets/hostd_token.tmp" )
-chown "$USERNS_BASE:$BACKEND_GID" "$INSTALL_DIR/secrets/hostd_token.tmp"
-chmod 0640 "$INSTALL_DIR/secrets/hostd_token.tmp"
-mv -f "$INSTALL_DIR/secrets/hostd_token.tmp" "$INSTALL_DIR/secrets/hostd_token"
+# Ab 0.54 (mTLS): hat sich das Backend einmal mit einem Zertifikat aus
+# OpenBao gemeldet, gilt das Token für das Backend nicht mehr - dann keine
+# Kopie mehr anlegen (zurück nur über "rimperio-hostd mtls-reset").
+if [ -f "$CONF_DIR/tls/enforced" ]; then
+    rm -f "$INSTALL_DIR/secrets/hostd_token"
+else
+    ( umask 077; printf '%s\n' "$value" > "$INSTALL_DIR/secrets/hostd_token.tmp" )
+    chown "$USERNS_BASE:$BACKEND_GID" "$INSTALL_DIR/secrets/hostd_token.tmp"
+    chmod 0640 "$INSTALL_DIR/secrets/hostd_token.tmp"
+    mv -f "$INSTALL_DIR/secrets/hostd_token.tmp" "$INSTALL_DIR/secrets/hostd_token"
+fi
 
 # --- sudo: genau ein Befehl ---------------------------------------------------
 if ensure_sudo; then
