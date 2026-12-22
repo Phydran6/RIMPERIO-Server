@@ -4,6 +4,7 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - RIMPERIO-Server -> Sicherung: anlegen, herunterladen, zurueckspielen,
                    Aufbewahrung einstellen (Generationen, Hoechstalter, Speichergrenze, freier Platz).
+                   Meldet nach dem Zurueckspielen fehlende Schluessel und Verweise ins Leere (OpenBao).
      ============================================================================== -->
 
 <template>
@@ -403,6 +404,9 @@ async function create() {
       },
     })
     message.value = `${result.name} (${formatBytes(result.size_bytes)})`
+    if (result.openbao_unreadable?.length) {
+      error.value = `${t('backup.openbaoUnreadable')}: ${result.openbao_unreadable.join('; ')}`
+    }
     form.value.passphrase = ''
     form.value.note = ''
     await load()
@@ -525,9 +529,13 @@ async function runRestore(decision) {
     })
     const rows = (result.tables || []).reduce((sum, entry) => sum + (entry.inserted || 0), 0)
     message.value = `${result.scopes.join(', ')} — ${rows} ${t('backup.rows')}. ${result.note}`
-    if (result.secret_key_missing) {
-      error.value = `${t('backup.keyMissing')}: ${result.secret_key_missing.message}`
+    const problems = []
+    if (result.secret_key_missing) problems.push(`${t('backup.keyMissing')}: ${result.secret_key_missing.message}`)
+    if (result.openbao_missing) {
+      problems.push(`${t('backup.openbaoMissing')}: ${result.openbao_missing.message} ` +
+        `(${result.openbao_missing.items.join(', ')})`)
     }
+    if (problems.length) error.value = problems.join(' ')
     restoreTarget.value = null
     await load()
   } catch (err) {

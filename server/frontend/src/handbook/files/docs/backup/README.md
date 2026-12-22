@@ -39,12 +39,39 @@ Die Bereiche, jeder einzeln wählbar — beim Sichern wie beim Zurückspielen:
 | **Benutzer & Anmeldung** | Konten, Rollen, MFA-Geheimnisse, Passkeys | ✓ |
 | **Geräte & Agent-Token** | bekannte Geräte samt Regeln, Agent-Token | ✓ |
 | **Webhooks** | Definitionen inklusive Token | ✓ |
-| **NAS, Backup & Zugangsdaten** | NAS-Anbindungen, Backup-Orte und -Aufträge, Zugänge (lokal verschlüsselt bzw. Verweise auf Vaultwarden) – **ohne** den Schlüssel dazu (separat sichern, siehe unten) | ✓ |
+| **NAS, Backup & Zugangsdaten** | NAS-Anbindungen, Backup-Orte und -Aufträge, Zugänge (aus OpenBao, lokal verschlüsselt bzw. Verweise auf Vaultwarden) – **ohne** den Schlüssel der lokalen Verschlüsselung (separat sichern, siehe unten) | ✓ |
 | **Logdaten** | die eigentlichen Logzeilen — mit Abstand der größte Teil | — |
 
 Logdaten sind absichtlich nicht vorausgewählt: Vor einem Update will man die
 Konfiguration retten, nicht zehn Gigabyte Logs kopieren. Wer sie will, hakt sie
 an.
+
+### Geheimnisse aus OpenBao (ab 0.56)
+
+Seit 0.52 stehen Passwörter aus den Einstellungen (Mail, SSO, KI, LDAP,
+Alarmkanäle …) und die Zugänge nicht mehr in der Datenbank, sondern in
+[OpenBao](../security/openbao.md); in der Datenbank steht nur `@openbao`. Eine
+Sicherung der Tabellen allein trüge also nur Verweise.
+
+Darum nehmen **Einstellungen** und **NAS, Backup & Zugangsdaten** den Inhalt
+aus OpenBao mit – im ohnehin verschlüsselten Payload
+(`openbao/settings.json`, `openbao/nas_backup.json`). Das Manifest zählt nur,
+wie viele Einträge dabei sind (`openbao`), und nennt, was OpenBao beim Sichern
+nicht hergab (`openbao_unreadable`; die Oberfläche zeigt es an).
+
+Beim Zurückspielen kommen sie dorthin, wo der Server Geheimnisse ablegt: nach
+OpenBao, wenn es läuft, sonst lokal verschlüsselt in die Datenbank (etwa im
+Cluster). Im Modus *Ergänzen* bleibt ein Eintrag, der in OpenBao schon steht.
+Zeigt danach noch etwas ins Leere – Sicherungen aus 0.52 bis 0.55 tragen nur
+die Verweise –, nennt das Ergebnis die betroffenen Einträge
+(`openbao_missing`); diese Zugangsdaten bitte neu eingeben.
+
+Nicht dabei sind die Einrichtung von OpenBao selbst (Zertifizierungsstellen,
+SSH-CA, Datenbank-Rollen – legt der Host-Helfer auf jedem Server neu an) und
+das JWT-Geheimnis (gehört zum Server; nach dem Umzug ist eine neue Anmeldung
+nötig). Eine Sicherung des ganzen Tresors (Raft-Snapshot) kommt mit Schritt 5:
+Sie lässt sich nur mit dem Schlüssel des alten Servers öffnen, und den gibt es
+erst dann als Wiederherstellungsschlüssel.
 
 ---
 
@@ -126,7 +153,8 @@ Nur die Tabellen der gewählten Bereiche werden angefasst. Wer nur die Benutzer
 zurückholt, behält seine Logs.
 
 Nach dem Einspielen werden die ID-Zähler nachgezogen — sonst vergäbe die nächste
-Einfügung eine Nummer, die es schon gibt.
+Einfügung eine Nummer, die es schon gibt. Danach kommen die Geheimnisse zurück
+nach OpenBao (siehe oben).
 
 ---
 

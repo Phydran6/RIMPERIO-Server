@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.56.0 — Geheimnisse aus OpenBao in der Sicherung
+
+### Added
+- **`app/backupsecrets.py`:** Die Bereiche `settings` und `nas_backup` nehmen die Inhalte aus OpenBao mit (`openbao/<bereich>.json` im verschlüsselten Payload): Einstellungen mit `@openbao` aus `config/<schlüssel>`, Zugänge mit `backend = 'openbao'` aus `secrets/<id>`. Nicht dabei: `config/jwt`. Beim Zurückspielen über `secretstore.hide` bzw. `vault._store` zurück – nach OpenBao oder, ohne OpenBao, mit secretbox in die Datenbank; Modus `merge` lässt Vorhandenes stehen.
+- Tests: `tests/test_backup_secrets.py`.
+
+### Changed
+- **`app/backup.py`:** Manifest und `payload-info.json` mit `openbao` (Anzahl je Bereich) und `openbao_unreadable`; Ergebnis des Zurückspielens mit `openbao_restored` und `openbao_missing` (Verweise, hinter denen nichts liegt – etwa aus Sicherungen von 0.52 bis 0.55).
+
 ## 0.55.0 — SSH-Härtung anderer Linux-Rechner
 
 ### Added

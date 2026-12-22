@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.56.0 — Sicherung mit OpenBao
+
+### Changed
+- Sicherung: Hinweis, wenn beim Anlegen Einträge aus OpenBao nicht lesbar waren, und nach dem Zurückspielen, welche Zugangsdaten in OpenBao fehlen und neu einzugeben sind.
+
 ## 0.55.0 — SSH-Härtung
 
 ### Added

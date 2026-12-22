@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.56.0 (2026-12-22) – Zugangsdaten aus OpenBao in der Sicherung
+
+Vierter Schritt des Sicherheitsumbaus, fünfter Teil ([Sicherung](../backup/README.md#geheimnisse-aus-openbao-ab-056),
+[OpenBao](../security/openbao.md)).
+
+- **Sicherungen tragen wieder die Zugangsdaten:** Seit 0.52 stehen Passwörter in OpenBao und in der Datenbank nur
+  `@openbao` – eine Sicherung trug damit nur Verweise. Jetzt nehmen *Einstellungen* und *NAS, Backup & Zugangsdaten*
+  die Inhalte aus OpenBao mit, im verschlüsselten Teil der Sicherung.
+- **Zurückspielen legt sie wieder ab:** nach OpenBao, wenn es läuft, sonst lokal verschlüsselt (etwa im Cluster).
+  Was danach noch ins Leere zeigt (Sicherungen aus 0.52 bis 0.55), nennt das Ergebnis – diese Zugangsdaten neu
+  eingeben.
+- **Noch nicht:** eine Sicherung des ganzen Tresors (Raft-Snapshot); sie kommt mit dem Wiederherstellungsschlüssel in
+  Schritt 5.
+- **Smoke:** sichern, Einträge in OpenBao löschen, zurückspielen – Zugang und Mail-Passwort sind wieder da, in der
+  Datenbank weiter nur der Verweis, im Sicherungsarchiv kein Klartext.
+
 ## v0.55.0 (2026-12-22) – SSH-Härtung anderer Linux-Rechner über den Agent
 
 Vierter Schritt des Sicherheitsumbaus, vierter Teil ([Schwachstellen](../rmm/vulns.md),
