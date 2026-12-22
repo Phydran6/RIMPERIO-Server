@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.3 — Zusatzdienste: docker-proxy und guacd
+
+### Fixed
+- `containers.SERVICE_BY_COMPONENT` kennt `docker-proxy`: Update aus Oberfläche, App und Autopilot. Nach dem Neu-Erzeugen wartet der Auftrag, bis Docker über den Proxy wieder antwortet. Stoppen ist gesperrt, Neustart geht.
+- Version von guacd aus der Startmeldung im Protokoll (`log_version`, `dockerapi.startup_logs`).
+
+### Added
+- `version.build_date` und `version.base` (App: `build_date`, `base`): Baudatum des Images und Version des Unterbaus.
+- Tests: `tests/test_container_updates.py`.
+
 ## 0.62.2 — Datenbankserver: Aufträge verfallen
 
 ### Fixed

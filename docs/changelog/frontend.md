@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.3 — Zusatzdienste: docker-proxy und guacd
+
+### Fixed
+- `Containers.vue`: Images ohne Versionsnummer zeigen das Baudatum statt „unbekannt“.
+
 ## 0.62.2 — Datenbankserver auf Englisch
 
 ### Changed
