@@ -133,9 +133,11 @@ MANUAL: Dict[Tuple[str, str], str] = {
                               "(wo er liegt, wer ihn hat).",
     ("windows", "secure_boot"): "Secure Boot wird in der Firmware (UEFI) eingeschaltet – das geht nur am Gerät.",
     ("linux", "ssh_root"): "Eine Änderung an SSH kann aussperren – erst Schlüssel hinterlegen, dann "
-                           "PermitRootLogin auf prohibit-password stellen.",
+                           "PermitRootLogin auf prohibit-password stellen. Geht auch hier: Rechner → "
+                           "Sicherheit → SSH-Härtung (mit Probe und Rückfall).",
     ("linux", "ssh_password"): "Erst wenn alle Konten Schlüssel haben, PasswordAuthentication abschalten – "
-                               "sonst sperrt man sich aus.",
+                               "sonst sperrt man sich aus. Geht auch hier: Rechner → Sicherheit → "
+                               "SSH-Härtung (mit Probe und Rückfall).",
     ("linux", "firewall"): "Eine Firewall ohne passende Regeln sperrt Dienste – Regeln müssen zum System passen.",
     ("linux", "uid0"): "Ein weiteres Konto mit UID 0 kann ein Angriff sein oder gewollt – bitte prüfen.",
 }

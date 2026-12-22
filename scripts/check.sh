@@ -3,13 +3,16 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.22.02.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
 #   scripts/check.sh            alles: Version, Backend, Agent, Sicherheit, Cluster, ISO, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich: version backend
 #   scripts/check.sh backend agent        agent security proxy openbao cluster iso frontend)
+#
+# agent: dazu ssh-harden des Hilfsskripts gegen einen echten sshd im
+# Container (agent/installer/linux/test-ssh-harden.sh, braucht docker).
 #
 # security: Compose-Regeln (scripts/security-check.py), die Aktionsliste des
 # Host-Helfers, der Socket Proxy (proxy) gegen den echten Docker und die
@@ -74,9 +77,15 @@ check_agent() {
         bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
     done
     if command -v shellcheck >/dev/null; then
-        shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh
+        shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh \
+            agent/installer/linux/test-ssh-harden.sh || return 1
     else
         echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
+    fi
+    if docker info >/dev/null 2>&1; then
+        bash agent/installer/linux/test-ssh-harden.sh || return 1
+    else
+        echo "(docker nicht da - SSH-Härtung im Container übersprungen, die CI prüft es)"
     fi
 }
 

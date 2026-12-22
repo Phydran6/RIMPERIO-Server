@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.01.20.00
+# Version:      2026.12.22.02.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -585,6 +585,19 @@ jobs:
           check "Patch-Center Übersicht"    'api "$B/api/patching/overview" | jq -e ".agents|length==1" >/dev/null'
           check "Richtlinie, Quellen, SNMP, Eingang" 'api "$B/api/patching/policies" | jq -e "length>=1" >/dev/null && api "$B/api/patching/sources" | jq -e ".sources|length>=8" >/dev/null && api "$B/api/snmp/templates" | jq -e "length>=10" >/dev/null && api "$B/api/notifications" | jq -e ".items|type==\"array\"" >/dev/null'
           check "App-Schnittstelle Level 3" 'api "$B/api/app/patching/summary" | jq -e ".needs_approval>=0" >/dev/null && api "$B/api/app/bootstrap" | jq -e ".server.api_level>=3" >/dev/null'
+
+          # SSH-Härtung über den Agent (ab 0.55): Stand per Hilfsskript; auf dem
+          # RIMPERIO-Server selbst lehnt das Hilfsskript ab (dort härtet hostd).
+          # Das Hilfsskript im Programm ist das des Installers (Agent-Update erneuert es).
+          ssh_job() { api "$B/api/rmm/agents/$UID_/ssh-harden" | jq -r '.job.status // "none"'; }
+          check "Hilfsskript im Programm = Installer" 'diff <(sudo $A_BIN helper-script | tail -n +8) <(tail -n +8 $H) >/dev/null'
+          api -X POST "$B/api/rmm/agents/$UID_/ssh-harden" -d '{"op":"status"}' >/dev/null
+          wait_for '[ "$(ssh_job)" = done ]' 90 || true
+          check_or_diag "SSH-Stand über den Agent" 'api "$B/api/rmm/agents/$UID_/ssh-harden" | jq -e ".report.sshd==\"yes\" and .report.rimperio_server==\"yes\"" >/dev/null' 'api "$B/api/rmm/agents/$UID_/ssh-harden" | jq -c .; cmd_list'
+          api -X POST "$B/api/rmm/agents/$UID_/ssh-harden" -d '{"op":"apply","level":"strict"}' >/dev/null
+          wait_for '[ "$(ssh_job)" = failed ]' 90 || true
+          check_or_diag "SSH-Härtung lehnt den RIMPERIO-Server ab" 'api "$B/api/rmm/agents/$UID_/ssh-harden" | jq -e ".job.error|test(\"RIMPERIO-Server selbst\")" >/dev/null && ! test -e /etc/ssh/sshd_config.d/09-rimperio-agent.conf' 'api "$B/api/rmm/agents/$UID_/ssh-harden" | jq -c .job'
+          check "SSH-Härtung im Journal des Hilfsskripts" 'sudo journalctl -t rimperio-helper --no-pager | grep -q "ssh-harden apply"'
 
           # --- 3. Deinstallieren aus der Oberfläche: der Dienst räumt selbst ab
           R=$(api -X DELETE "$B/api/rmm/agents/$UID_?uninstall=true")

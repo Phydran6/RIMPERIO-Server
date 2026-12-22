@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.55.00
+# Version:     2026.12.22.02.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -61,6 +61,7 @@ from .routes.hypervisors import router as hypervisors_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
 from .routes.agentupdate import router as agentupdate_router
+from .routes.sshharden import router as sshharden_router
 from .routes.fritzbox import router as fritzbox_router
 from .routes.linecheck import router as linecheck_router
 from .routes.dsmsource import router as dsmsource_router
@@ -234,6 +235,7 @@ app.include_router(hypervisors_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
 app.include_router(agentupdate_router)
+app.include_router(sshharden_router)
 app.include_router(fritzbox_router)
 app.include_router(linecheck_router)
 app.include_router(dsmsource_router)

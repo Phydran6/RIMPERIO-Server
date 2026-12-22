@@ -165,12 +165,30 @@ Paketnamen, keine Dateien oder Pfade, Minuten als Zahl):
 
 | Stufe | Darf | Befehle aus der Oberfläche |
 |---|---|---|
-| `limited` *(Standard)* | Paketlisten auffrischen, die freigegebenen Updates einspielen, Neustart, sich selbst deinstallieren, Ordner für Backup-Aufträge **lesen** (`backup-tar`: nur absolute, vorhandene Pfade, kein `..`, Ausgabe als tar.gz an den Agent) | laufen als Dienstkonto, ohne root |
+| `limited` *(Standard)* | Paketlisten auffrischen, die freigegebenen Updates einspielen, Neustart, sich selbst deinstallieren, Ordner für Backup-Aufträge **lesen** (`backup-tar`: nur absolute, vorhandene Pfade, kein `..`, Ausgabe als tar.gz an den Agent), SSH härten (`ssh-harden`, ab 0.55, siehe unten) | laufen als Dienstkonto, ohne root |
 | `full` | zusätzlich `sudo` für alles | dürfen `sudo …` benutzen |
 | `none` | nichts davon — keine Updates, kein Neustart aus der Ferne | laufen als Dienstkonto, ohne root |
 
 Jede Aufgabe des Hilfsskripts — auch eine abgelehnte — steht im Journal:
 `journalctl -t rimperio-helper`.
+
+**SSH härten (`ssh-harden`, ab 0.55).** Vom Server angestoßen (*Rechner → Sicherheit →
+SSH-Härtung*): `status` liest die wirksamen Einstellungen (`sshd -T`) und welche Konten
+einen Schlüssel haben; `apply strict|keys [--ca …]` schreibt
+`/etc/ssh/sshd_config.d/09-rimperio-agent.conf` (Passwort aus, root aus bzw. nur mit
+Schlüssel, optional `TrustedUserCAKeys` auf die SSH-CA aus OpenBao in
+`/etc/ssh/rimperio_agent_ca.pub`), prüft mit `sshd -t` und ob die Datei wirkt, lädt sshd neu
+und fragt ihn, welche Anmeldungen er anbietet. Geht etwas schief, ist sofort der alte Stand
+zurück. Sonst nimmt ein Zeitgeber (`rimperio-ssh-rollback`) die Änderung nach 10 Minuten
+zurück, bis jemand in RIMPERIO bestätigt (`confirm`) – nachdem er sich in einer zweiten
+Sitzung angemeldet hat. `revert` nimmt alles wieder weg. Abgelehnt wird: kein Konto mit
+Schlüssel (außer ausdrücklich bestätigt), eine andere Datei, die die Werte schon setzt, eine
+fremde `TrustedUserCAKeys`, fehlendes `Include` und der RIMPERIO-Server selbst (dort härtet
+der Host-Helfer). Die Sicherung liegt nur für root in `/var/lib/rimperio-helper/ssh`.
+
+**Das Hilfsskript erneuert sich selbst** (ab 0.55): Es steckt im Programm
+(`rimperio-agent helper-script`), das Agent-Update schreibt es aus dem geprüften neuen
+Programm neu. Hilfsskripte von vor 0.55 einmal mit dem Installer erneuern.
 
 Inventur, Messwerte, Checks und die Suche nach Updates brauchen keine Rechte. Docker:
 Gibt es die Gruppe `docker`, bekommt der Dienst sie dazu (für Container-Updates — sie ist

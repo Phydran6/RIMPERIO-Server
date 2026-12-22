@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.55.0 — SSH-Härtung
+
+### Added
+- Rechner → Sicherheit (Linux): Karte *SSH-Härtung* – Stand von sshd (Passwort, root, Konten mit Schlüssel, SSH-CA aus OpenBao), Stufe wählen, härten, nach dem Härten *Anmeldung klappt – bestätigen* oder *Sofort zurücknehmen* (sonst Rückfall auf dem Rechner zur angezeigten Uhrzeit), zurücknehmen. Hinweisfarbe `rmm-note is-warning`.
+
 ## 0.54.0 — mTLS zum Host-Helfer
 
 ### Added
