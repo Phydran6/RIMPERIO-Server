@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.18.12.00.00
+# Version:     2026.12.22.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
 #               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,
@@ -536,7 +536,7 @@ async def tr064_catalog(fritz_id: int, fresh: bool = Query(False), db: AsyncSess
                         _: User = Depends(get_current_admin)) -> List[dict]:
     d = await _get(db, fritz_id)
     try:
-        return await fritzprobe.catalog(db, d, fresh=fresh)
+        return await fritzprobe.readable_catalog(db, d, fresh=fresh)
     except (fritzprobe.FritzError, vault.VaultError) as exc:
         raise _bad(exc) from exc
 
@@ -549,9 +549,10 @@ async def tr064_call(fritz_id: int, data: Tr064In, db: AsyncSession = Depends(ge
         raise HTTPException(status_code=422, detail=f"{data.action} ändert etwas an der Box – bitte bestätigen.")
     try:
         res = await fritzprobe.call(db, d, data.service, data.action, data.args, user.username)
+        rows = await fritzprobe.readable_result(db, d, data.service, data.action, res)
     except (fritzprobe.FritzError, vault.VaultError) as exc:
         raise _bad(exc) from exc
-    return {"status": "ok", "result": res}
+    return {"status": "ok", "result": res, "rows": rows}
 
 
 # =============================================================================

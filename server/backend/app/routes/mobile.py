@@ -109,6 +109,8 @@ CAPABILITIES = [
                          # Zustand, Internet, WLAN, Heimnetz, Neustart, Update, Wake-on-LAN
     "fritzbox-full",     # ab 0.16.0: Oberflaeche der Box im Browser (POST /{id}/web), Protokolle und
                          # Anrufliste, WLAN, Portfreigaben, alle TR-064-Aktionen, Konfigurationssicherung
+    "fritzbox-labels",   # ab 0.63.0: GET /{id}/tr064 mit "title", "hint", "warn", "group", Feldnamen ("label",
+                         # "options") und "prefill"; POST liefert zusaetzlich "rows" (lesbare Antwort)
     "backup-jobs",       # /api/backups - Backup-Bereich: Auftraege, Laeufe, jetzt sichern
     "vault",             # /api/vault - Zugangsdaten in Vaultwarden
     "agent-update",      # ab 0.18.0: /api/agent-update - Agents von Hand oder automatisch aktualisieren

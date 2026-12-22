@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.63.0 (2026-12-22) – FRITZ!Box: Alle Funktionen verständlich
+
+- **Alle Funktionen** ist nach Themen sortiert. Jede Funktion hat einen deutschen Titel und, wo nötig, eine Erklärung; statt
+  `X_AVM-DE_SetWLANGlobalEnable` steht da „Gesamtes WLAN ein- oder ausschalten“.
+- **Formulare** zeigen den jetzigen Stand der Box, benannte Felder mit Beispielen und Auswahl in Worten (Ein/Aus, WPA2 + WPA3).
+- **Warnung** vor dem Ausführen bei allem, was Verbindung oder Einstellungen kosten kann.
+- **Antworten** in lesbaren Werten. Dieselben Texte nutzt die App ab 0.32.0.
+
 ## v0.62.2 (2026-12-22) – Datenbankserver: Aufträge verfallen
 
 - **Kein verspätetes Löschen:** Holt der Rechner einen Auftrag des Datenbankservers nicht binnen drei Minuten ab, verfällt er.

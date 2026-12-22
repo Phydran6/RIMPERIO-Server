@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
+
+### Added
+- **`app/fritzlabels.py`**: Texte zu den TR-064-Diensten, -Aktionen und -Feldern, lesbare Werte und welche lesende Aktion den jetzigen Stand liefert (`prefill`).
+- `GET /api/fritzbox/{id}/tr064` ergänzt `title`, `desc`, `group`, `hint`, `warn`, `label`, `options`, `secret`, `prefill`; `POST` ergänzt `rows`. Die bisherigen Felder bleiben. Fähigkeit `fritzbox-labels`.
+- Tests: `tests/test_fritzlabels.py`.
+
+### Fixed
+- `X_AVM-DE_DialGetConfig` gilt als lesend. Das Tagebuch nennt den Titel der ausgeführten Funktion.
+
 ## 0.62.2 — Datenbankserver: Aufträge verfallen
 
 ### Fixed
