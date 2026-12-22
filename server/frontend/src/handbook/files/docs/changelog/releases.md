@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.61.1 (2026-12-22) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump postcss-selector-parser from 6.1.5 to 6.1.6 in /server/frontend (#140)
+
 ## v0.61.0 (2026-12-22) – Tresor aus der Sicherung, ISO mit TPM
 
 Fünfter Schritt des Sicherheitsumbaus, dritter Teil ([Der ganze Tresor in der Sicherung](../security/openbao.md#der-ganze-tresor-in-der-sicherung-ab-061)).
