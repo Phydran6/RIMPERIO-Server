@@ -448,7 +448,7 @@ async def _abandon_running(db: AsyncSession, agent_id: int) -> None:
 
 
 @agent_router.post("/wait")
-async def wait(payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = Depends(current_agent),
+async def wait(request: Request, payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = Depends(current_agent),
                db: AsyncSession = Depends(get_db)) -> dict:
     """Long-Poll für die Sofort-Zustellung. Antwortet, sobald ein Auftrag für
     diesen Agent ansteht, spätestens nach WAIT_SECONDS mit leerer Liste. Die
@@ -458,14 +458,25 @@ async def wait(payload: Optional[Dict[str, Any]] = Body(None), agent: Agent = De
     ["relay"]}``). Dann kommen hier auch HTTP-Anfragen für die Weiterleitung
     mit (``relay``, siehe app/relay.py) - etwa an ein NAS in seinem Netz.
     Ab 0.23.0 auf demselben Weg: Geschwindigkeitstests der Leitung
-    (``"speedtest"``, Provider-Check, app/linecheck.py)."""
+    (``"speedtest"``, Provider-Check, app/linecheck.py).
+
+    Zustellen darf nur die jüngste Anfrage eines Agents und nur, solange die
+    Verbindung steht. Eine abgelöste wartet still bis zum Ende ihrer Runde:
+    Käme sie sofort leer zurück, würden sich zwei Agents mit demselben Token
+    (geklonter Rechner) ohne Pause gegenseitig ablösen."""
     agent_id = agent.id
+    number = agentwake.begin_wait(agent_id)
     if isinstance(payload, dict) and "caps" in payload:
         relay.set_caps(agent_id, payload.get("caps"))
     ev = agentwake.event(agent_id)
     loop = asyncio.get_running_loop()
     deadline = loop.time() + WAIT_SECONDS
     while True:
+        if await request.is_disconnected():
+            return {"commands": [], "relay": []}
+        if not agentwake.is_current(agent_id, number):
+            await asyncio.sleep(max(0.0, deadline - loop.time()))
+            return {"commands": [], "relay": []}
         agentwake.mark_waiting(agent_id)
         ev.clear()
         commands = await _claim_pending(db, agent_id, live=True)
@@ -526,6 +537,7 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                 logger.warning("Hypervisor-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
     if data.restarted:
+        agentwake.begin_wait(agent.id)      # Warte-Anfrage des alten Prozesses ablösen
         await _abandon_running(db, agent.id)
     commands = await _claim_pending(db, agent.id)
 

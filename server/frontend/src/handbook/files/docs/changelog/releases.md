@@ -28,6 +28,11 @@ Vierter Schritt des Sicherheitsumbaus, vierter Teil ([Schwachstellen](../rmm/vul
   erneuern.
 - **CI:** `ssh-harden` gegen einen echten sshd im Container (Schlüssel und Zertifikat gehen, Passwort nicht, Rückfall,
   Ablehnungen); Smoke prüft den Weg über Backend und Agent und die Ablehnung auf dem Server.
+## v0.54.1 (2026-12-22) – Aufträge gehen beim Agent-Neustart nicht mehr verloren
+
+- **Aufträge nach einem Agent-Neustart** (etwa nach einem Agent-Update) kommen wieder sicher an. Bisher konnte die noch
+  offene Verbindung des alten Prozesses sie bis zu 25 s lang annehmen; eine Patch-Suche stand dann über eine halbe
+  Stunde auf „läuft“, und neue Suchen warteten so lange.
 
 ## v0.54.0 (2026-12-22) – Kein Token mehr zum Host-Helfer: mTLS und SSH-CA aus OpenBao
 
