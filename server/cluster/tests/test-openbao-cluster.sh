@@ -3,7 +3,7 @@
 # Datei:        server/cluster/tests/test-openbao-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.18.00.00
+# Version:      2026.12.23.15.30.00
 # Beschreibung: OpenBao im Zwei-Knoten-Cluster gegen zwei echte OpenBao-
 #               Container und den echten Host-Helfer (rimperio-hostd
 #               bao-cluster). Jeder Knoten ist ein eigenes Compose-Projekt mit
@@ -117,6 +117,19 @@ kid()  { H "$1" bao-cluster status --kv 2>/dev/null | sed -n 's/^key_id=//p'; }
 api()  { local n="$1" m="$2" path="$3"; shift 3; curl -s -X "$m" -H "X-Vault-Token: $(tok "$n")" "http://127.0.0.1:1830$n/v1/$path" "$@"; }
 mark() { api "$1" PUT "sys/policies/acl/rimperio-test-$2" -d "{\"policy\":\"# $3\"}" -o /dev/null -w "%{http_code}"; }
 seen() { api "$1" GET "sys/policies/acl/rimperio-test-$2" | jq -r '.data.policy // empty'; }
+# seen_wait: direkt nach einem Wechsel leitet der Standby erst weiter, wenn
+# seine Verbindung zum neuen Leader steht (bis dahin TLS-/EOF-Fehler) - bis
+# zu 30 s auf den erwarteten Inhalt warten statt einmal zu lesen.
+seen_wait() {
+    local got=""
+    for _ in $(seq 1 30); do
+        got="$(seen "$1" "$2")"
+        [ "$got" = "$3" ] && return 0
+        sleep 1
+    done
+    echo "  Knoten $1 sieht \"$got\" statt \"$3\"" >&2
+    return 1
+}
 st()   { H "$1" bao-cluster status 2>/dev/null; }
 sealed() { [ "$(curl -s "http://127.0.0.1:1830$1/v1/sys/seal-status" | jq -r .sealed)" = true ]; }
 wait_up() { for _ in $(seq 1 40); do curl -s "http://127.0.0.1:1830$1/v1/sys/seal-status" >/dev/null && return 0; sleep 1; done; return 1; }
@@ -199,7 +212,7 @@ started="$(dc 1 ps -q openbao | xargs docker inspect -f '{{.State.StartedAt}}')"
 check "lead auf Knoten 1: schon fertig"        'H 1 bao-cluster lead'
 check "ohne Neustart"                          '[ "$(dc 1 ps -q openbao | xargs docker inspect -f "{{.State.StartedAt}}")" = "$started" ]'
 check "Knoten 1 führt, Knoten 2 folgt"         'st 1 | jq -e ".leads_alone" >/dev/null && st 2 | jq -e ".follows" >/dev/null'
-check "Schreiben und Lesen über beide"         '[ "$(mark 1 e fuenf)" = 204 ] && [ "$(seen 2 e)" = "# fuenf" ]'
+check "Schreiben und Lesen über beide"         '[ "$(mark 1 e fuenf)" = 204 ] && seen_wait 2 e "# fuenf"'
 
 echo "== Wiederherstellungsschlüssel im Verbund (ab 0.59)"
 check "Nicht auf dem Standby"                  '! H 2 bao-recovery setup --scheme 2of3 --json >/dev/null 2>&1'
