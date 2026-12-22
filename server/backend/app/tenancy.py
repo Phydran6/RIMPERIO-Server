@@ -240,6 +240,8 @@ TENANT_DENY = [
     # bekommt die Software-Liste ALLER Rechner - ein Mandant duerfte sie sonst
     # auf einen eigenen Server umbiegen und die Bestaende der anderen mitlesen.
     r"/api/rmm/vulns/config",
+    # Datenbankserver verwaltet der Betreiber (die Liste gilt fuer die ganze Instanz).
+    r"/api/rmm/db-servers(/.*)?",
 ]
 # Nur lesen: Verbindungen, die der Server selbst aufbaut (Proxmox), legt der
 # Betreiber an und ordnet sie dem Mandanten zu. Der Mandant nutzt sie.

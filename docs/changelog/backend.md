@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.1 — Datenbankserver: Nachträge
+
+### Fixed
+- `pgvector/pgvector` wird als PostgreSQL erkannt (`dbmigrate.DB_IMAGE`, Patch-Regel „Datenbank-Container“, NAS-Container). Gespeicherte Richtlinien mit der unveränderten alten Regel bekommen die neue Fassung (`patchmgmt.normalize_rule`).
+- `/api/rmm/db-servers` ist für Mandanten-Konten gesperrt (`tenancy.TENANT_DENY`); der Weg lag im erlaubten Bereich `/api/rmm`.
+- Tests: `tests/test_db_images.py`, `tests/test_tenancy.py`.
+
 ## 0.62.0 — Datenbankserver
 
 ### Added

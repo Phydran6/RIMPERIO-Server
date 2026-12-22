@@ -111,7 +111,7 @@ STATUS_LABEL = {
 }
 
 DB_IMAGE = re.compile(
-    r"(^|/)(?P<name>postgres|postgis|timescaledb(?:-ha)?|mariadb|mysql|percona(?:-server)?|mongo|redis|valkey|"
+    r"(^|/)(?P<name>postgres|postgis|pgvector|timescaledb(?:-ha)?|mariadb|mysql|percona(?:-server)?|mongo|redis|valkey|"
     r"bitnami/postgresql|bitnami/mariadb|bitnami/mysql|bitnami/mongodb|bitnami/redis)([:@]|$)", re.I)
 
 _NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,200}$")
@@ -123,7 +123,7 @@ def engine_for_image(image: str) -> Optional[str]:
     if not m:
         return None
     n = m.group("name").lower()
-    if "postg" in n or "timescale" in n:
+    if "postg" in n or "timescale" in n or n == "pgvector":
         return "postgres"
     if "mariadb" in n:
         return "mariadb"

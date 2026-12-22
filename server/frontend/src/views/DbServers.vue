@@ -75,7 +75,9 @@
           <p v-if="loading" class="rmm-muted">Frage den Server …</p>
           <p v-else-if="running && !info" class="rmm-muted">Die Liste kommt, sobald der laufende Auftrag fertig ist.</p>
           <p v-else-if="info && !info.databases.length" class="rmm-muted">Noch keine Datenbank.</p>
-          <table v-else-if="info" class="table">
+          <p v-if="oldBackups.length && !loading" class="rmm-note is-warning">Letzte Sicherung älter als 36 Stunden: {{ oldBackups.join(', ') }}.
+            Gesichert wird jede Nacht; angehaltene Datenbanken werden dabei übersprungen.</p>
+          <table v-if="info?.databases.length && !loading" class="table">
             <thead><tr><th>Name</th><th>Adresse</th><th>Zustand</th><th>Größe</th><th>Erlaubte Netze</th><th>Letzte Sicherung</th><th></th></tr></thead>
             <tbody>
               <tr v-for="d in info.databases" :key="d.name">
@@ -85,7 +87,7 @@
                   <div v-if="certSoon(d)" class="dbs-small dbs-warn">Zertifikat bis {{ date(d.cert_until) }}</div></td>
                 <td>{{ d.size == null ? '–' : bytes(d.size) }}</td>
                 <td class="rmm-code dbs-small">{{ d.allow.split(',').join(', ') }}</td>
-                <td>{{ d.last_backup ? date(d.last_backup) : '–' }}</td>
+                <td><span :class="{ 'badge badge-warning': backupOld(d) }">{{ d.last_backup ? date(d.last_backup) : 'noch keine' }}</span></td>
                 <td>
                   <div class="dbs-actions">
                     <button class="btn btn-secondary btn-sm" :disabled="busy || running" @click="showAccess(d)">Zugang</button>
@@ -220,6 +222,9 @@ function bytes(n) {
   return `${n.toLocaleString('de-DE', { maximumFractionDigits: i ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`
 }
 const certSoon = d => d.cert_until && new Date(d.cert_until) - Date.now() < 14 * 86400e3
+// Ohne Sicherung zaehlt das Alter der Datenbank - eine neue ist noch nicht ueberfaellig.
+const backupOld = d => Date.now() - new Date(d.last_backup || d.created || 0) > 36 * 3600e3
+const oldBackups = computed(() => (info.value?.databases || []).filter(backupOld).map(d => d.name))
 function stateOf(d) {
   if (d.state === 'running') {
     if (d.health === 'healthy') return { text: 'läuft', cls: 'badge-success' }

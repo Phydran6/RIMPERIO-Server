@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.1 — Datenbankserver: Nachträge
+
+### Added
+- `DbServers.vue`: Warnung, wenn die letzte Sicherung älter als 36 Stunden ist.
+
+### Fixed
+- `DockerStacks.vue`: erkennt auch `pgvector`, `timescaledb-ha`, `bitnami/postgresql`, `percona-server` und `mongodb` als Datenbank.
+
 ## 0.62.0 — Datenbankserver
 
 ### Added
