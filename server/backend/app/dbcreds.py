@@ -2,9 +2,10 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.22.16.00.00
+# Version:     2026.12.23.10.00.00
 # Beschreibung: RIMPERIO - kurzlebige Datenbank-Konten und JWT-Geheimnis aus
-#               OpenBao (Sicherheitsumbau Stufe 4b)
+#               OpenBao (Sicherheitsumbau Stufe 4b); versiegelt: Entsperr-Seite
+#               (app/sealed.py) bis zum Wiederherstellungsschluessel
 # ==============================================================================
 """
 Steht ``RIMPERIO_DB_SOURCE=openbao`` in der Umgebung (der Host-Helfer setzt es
@@ -171,6 +172,8 @@ async def prepare() -> None:
     """
     if not active():
         return
+    from . import sealed
+    sealed.wake = asyncio.Event()           # an diese Schleife gebunden
     delay = 2.0
     while True:
         try:
@@ -179,13 +182,22 @@ async def prepare() -> None:
             _set_backend(creds)
             logger.warning("Datenbank: kurzlebiges Konto %s aus OpenBao (gültig bis %s).",
                            creds["user"], time.strftime("%H:%M", time.localtime(creds["until"])))
+            await sealed.stop()
             return
         except (bao.BaoError, DBCredsError, Exception) as exc:     # defensiv: weiter versuchen
             _state["error"] = str(exc)
             logger.warning("Datenbank-Konto aus OpenBao noch nicht da (%s) - neuer Versuch in %.0f s",
                            exc, delay)
-        await asyncio.sleep(delay)
-        delay = min(delay * 2, 30.0)
+            # Kann der Host OpenBao nicht allein entsperren: Entsperr-Seite,
+            # bis jemand den Wiederherstellungsschluessel eingibt.
+            if bao.SEALED_HINT in str(exc) or bao.SEALED_HINT in bao.status_error():
+                await sealed.start()
+        sealed.wake.clear()
+        try:
+            await asyncio.wait_for(sealed.wake.wait(), timeout=delay)
+            delay = 2.0
+        except asyncio.TimeoutError:
+            delay = min(delay * 2, 30.0)
 
 
 async def refresh_backend() -> None:

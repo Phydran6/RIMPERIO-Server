@@ -115,6 +115,7 @@ Mit root (über sudo, zweite Prüfung):
 | `bao.status`, `bao.login` | OpenBao: Stand; entsperren und eine eingepackte, einmal nutzbare Secret-ID für das Backend (gehen auch ohne Zertifikat) | keine Parameter; Adresse nur aus `hostd.conf` (`BAO_ADDR`, nur 127.0.0.1); nie Schlüssel oder Token in der Antwort – siehe [OpenBao](openbao.md) |
 | `bao.db` | Datenbank auf kurzlebige Konten aus OpenBao umstellen: startet `rimperio-hostd bao-setup` als eigene Unit (Protokoll `bao-db.log`), weil Backend und Syslog dabei neu starten | keine Parameter; abgelehnt bei externer Datenbank, Cluster oder `RIMPERIO_DB_DYNAMIC=off` – siehe [OpenBao](openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053) |
 | `bao.unseal` | OpenBao mit dem Wiederherstellungsschlüssel entsperren und die Teile des Hosts neu an den TPM binden; geht auch vor mTLS (versiegelt gibt es kein Zertifikat) | `keys`: 1–5 Teile – siehe [OpenBao](openbao.md#entsperren-und-wiederherstellung-ab-059) |
+| `bao.recovery.mark` | Vermerken, wo ein Teil liegt (nur der Ort, nie der Teil; ab 0.60) | `id`: Kennung (8 Hex), `place`: eine Zeile, höchstens 200 Zeichen |
 | `bao.recovery` | Neuen Wiederherstellungsschlüssel erzeugen (der alte wird ungültig); im Cluster nur auf dem führenden Knoten | `scheme`: `1`, `2of3`, `3of5` |
 
 ### Was die Compose-Einstellungen nicht dürfen

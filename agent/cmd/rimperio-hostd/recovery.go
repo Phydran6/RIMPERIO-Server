@@ -3,9 +3,9 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.10.00.00
 //
-// Beschreibung: Stufe 5a - Kommandozeile für Entsperren und Wiederherstellung
+// Beschreibung: Stufe 5a/5b - Kommandozeile für Entsperren und Wiederherstellung
 //               (alles als root):
 //
 //                 bao-unseal --boot [--wait SEK]
@@ -19,6 +19,13 @@
 //                 bao-recovery setup --scheme 1|2of3|3of5 [--json]
 //                              neuen Wiederherstellungsschlüssel erzeugen und
 //                              die Teile EINMAL ausgeben (der alte gilt nicht mehr)
+//                 bao-recovery assistant
+//                              Assistent an der Konsole (5b): Modell wählen,
+//                              erzeugen, jeden Teil einzeln zeigen (Text, QR
+//                              mit qrencode), zur Kontrolle neu eingeben
+//                              lassen und den Ort festhalten
+//                 bao-recovery mark --id ID --place TEXT
+//                              Ort eines Teils festhalten (ohne den Teil)
 //                 bao-recovery status
 //                 bao-seal status | bind [--pcrs 7|none]
 //                              wo der Schlüssel liegt; neu verschlüsseln bzw.
@@ -173,6 +180,15 @@ func baoRecoveryCmd(configFile string, args []string) int {
 		res := hostd.BaoStatus(ctx, cfg)
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"recovery": res["recovery"], "seal": res["seal"]})
 		return 0
+	case "mark":
+		res, err := hostd.BaoRecoveryMark(cfg, argValue(args, "--id", ""), argValue(args, "--place", ""))
+		if err != nil {
+			return fail(err)
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(res)
+		return 0
+	case "assistant":
+		return recoveryAssistant(ctx, cfg)
 	case "setup":
 		scheme := argValue(args, "--scheme", "2of3")
 		res, err := hostd.BaoRecoverySetup(ctx, cfg, scheme, sayErr)
@@ -196,8 +212,92 @@ func baoRecoveryCmd(configFile string, args []string) int {
 		}
 		return 0
 	}
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd bao-recovery setup --scheme 1|2of3|3of5 [--json] | status")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd bao-recovery assistant | setup --scheme 1|2of3|3of5 [--json] | mark --id ID --place TEXT | status")
 	return 2
+}
+
+func askLine(r *bufio.Reader, prompt string) string {
+	fmt.Fprint(os.Stderr, prompt)
+	line, _ := r.ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
+// recoveryAssistant: geführt an der Konsole. Cloud-Ablage gibt es in der
+// Oberfläche (dort liegen die Zugänge zu den Backup-Orten).
+func recoveryAssistant(ctx context.Context, cfg hostd.Config) int {
+	if !isTerminal(os.Stdin) {
+		sayErr("Der Assistent braucht eine Konsole - ohne: bao-recovery setup --json")
+		return 2
+	}
+	r := bufio.NewReader(os.Stdin)
+	meta, _ := json.Marshal(hostd.BaoStatus(ctx, cfg))
+	var st struct {
+		Sealed   bool `json:"sealed"`
+		Recovery struct {
+			Configured bool   `json:"configured"`
+			Scheme     string `json:"scheme"`
+		} `json:"recovery"`
+	}
+	_ = json.Unmarshal(meta, &st)
+	if st.Sealed {
+		sayErr("OpenBao ist versiegelt - zuerst entsperren (bao-unseal).")
+		return 1
+	}
+	fmt.Fprintln(os.Stderr, "\nWiederherstellungsschlüssel für OpenBao")
+	fmt.Fprintln(os.Stderr, "Er entsperrt OpenBao, wenn der Host es nicht mehr allein kann (TPM getauscht, Firmware")
+	fmt.Fprintln(os.Stderr, "geändert). Er öffnet nur OpenBao - kein SSH, kein root. Jeden Teil an einem anderen Ort ablegen.")
+	fmt.Fprintln(os.Stderr, "\n  1) 2 von 3  (Standard: drei Teile, zwei genügen)\n  2) 3 von 5\n  3) 1 Teil   (einfach, aber nur ein Ort)")
+	scheme := map[string]string{"": "2of3", "1": "2of3", "2": "3of5", "3": "1"}[askLine(r, "Auswahl [1]: ")]
+	if scheme == "" {
+		sayErr("Abgebrochen.")
+		return 2
+	}
+	if st.Recovery.Configured {
+		if a := strings.ToLower(askLine(r, "Es gibt schon einen ("+st.Recovery.Scheme+"); der gilt danach nicht mehr. Weiter? [j/N] ")); a != "j" && a != "ja" {
+			sayErr("Abgebrochen - der bisherige gilt weiter.")
+			return 2
+		}
+	}
+	res, err := hostd.BaoRecoverySetup(ctx, cfg, scheme, sayErr)
+	if err != nil {
+		return fail(err)
+	}
+	shares, _ := res["shares"].([]string)
+	ids, _ := res["ids"].([]string)
+	qr, _ := exec.LookPath("qrencode")
+	for i, s := range shares {
+		fmt.Fprintf(os.Stderr, "\n========== Teil %d von %d  (Kennung %s) ==========\n\n  %s\n\n", i+1, len(shares), ids[i], groupShare(s))
+		if qr != "" {
+			c := exec.Command(qr, "-t", "ANSIUTF8", "-m", "2")
+			c.Stdin, c.Stdout, c.Stderr = strings.NewReader(s), os.Stderr, os.Stderr
+			_ = c.Run()
+		}
+		for {
+			again, _ := readSecretLine(r, "Zur Kontrolle diesen Teil abschreiben/eingeben (leer = überspringen): ", true)
+			if again == "" {
+				sayErr("Nicht geprüft.")
+				break
+			}
+			if hostd.ShareID(hostd.NormalizeShare(again)) == ids[i] {
+				fmt.Fprintln(os.Stderr, "Stimmt.")
+				break
+			}
+			fmt.Fprintln(os.Stderr, "Weicht ab - bitte noch einmal.")
+		}
+		place := askLine(r, "Wo liegt dieser Teil? (z. B. Ausdruck im Tresor Büro, Passwortmanager Inhaber): ")
+		if place != "" {
+			if _, err := hostd.BaoRecoveryMark(cfg, ids[i], place); err != nil {
+				sayErr("Ort nicht gespeichert: " + err.Error())
+			}
+		}
+		askLine(r, "Weiter mit Enter (der Teil verschwindet vom Bildschirm) ")
+		fmt.Fprint(os.Stderr, "\033[2J\033[3J\033[H")
+	}
+	if w, _ := res["warning"].(string); w != "" {
+		sayErr("WARNUNG: " + w)
+	}
+	fmt.Fprintf(os.Stderr, "Fertig: %d Teil(e), je %v entsperren OpenBao (sudo rimperio-hostd bao-unseal).\n", len(shares), res["threshold"])
+	return 0
 }
 
 // groupShare: in Vierergruppen - leichter abzuschreiben.

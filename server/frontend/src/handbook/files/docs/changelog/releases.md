@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.60.0 (2026-12-22) – Assistent für den Wiederherstellungsschlüssel
+
+Fünfter Schritt des Sicherheitsumbaus, zweiter Teil ([Teile ablegen](../security/openbao.md#entsperren-und-wiederherstellung-ab-059)).
+
+- **Jeden Teil an einen eigenen Ort – geprüft:** auf einen vorhandenen Backup-Ort (SharePoint, OneDrive, Google Drive,
+  Dropbox, S3, SMB, SFTP, WebDAV, HiDrive, FTP), in ein privates GitHub-Repository (immer verschlüsselt) oder auf ein
+  rclone-Ziel; RIMPERIO liest jeden Teil zurück und vergleicht. Ausdruck, Datei und QR-Code gehen weiter.
+- **Verschlüsselt im openssl-Format:** öffnen geht überall, auch ohne RIMPERIO.
+- **Entsperr-Seite:** Kann RIMPERIO versiegelt nicht starten, zeigt die Anmeldeseite die Felder für die Teile; danach
+  startet es von selbst. An der Konsole: `sudo rimperio-hostd bao-recovery assistant` und `bao-unseal`.
+- RIMPERIO speichert weder die Teile noch Token oder rclone-Zugang, die nur dafür eingegeben werden.
+- **Behoben:** Server, die von einer Version vor 0.59 aktualisiert wurden, konnten OpenBao danach nicht mehr
+  nutzen (die neue Einrichtungsstufe scheiterte an einer fehlenden Berechtigung). 0.60 zieht sie richtig nach.
+
 ## v0.59.0 (2026-12-22) – TPM-Entsperren und Wiederherstellungsschlüssel
 
 Fünfter Schritt des Sicherheitsumbaus, erster Teil ([Entsperren und Wiederherstellung](../security/openbao.md#entsperren-und-wiederherstellung-ab-059)).

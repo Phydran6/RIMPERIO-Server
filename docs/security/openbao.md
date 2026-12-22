@@ -332,6 +332,42 @@ Danach bindet der Host die eingegebenen Teile neu an seinen TPM – der nächste
 Start entsperrt wieder allein. Ein Teil eines anderen Servers oder mit
 Tippfehler wird erkannt, bevor OpenBao den Versuch zählt.
 
+**Teile ablegen (ab 0.60).** Nach dem Erzeugen bietet die Oberfläche je Teil
+einen Ort an; jeder Teil wird dort abgelegt, **zurückgelesen und Byte für
+Byte verglichen**, erst dann gilt er als abgelegt. Der Host-Helfer merkt sich
+nur den Ort (`bao-recovery status` → `stored`), nie den Teil.
+
+| Ort | Wie | Verschlüsselt |
+|---|---|---|
+| Backup-Ort (SharePoint, OneDrive, Google Drive, Dropbox, S3, SMB, SFTP, WebDAV, HiDrive, FTP) | mit dem gespeicherten Zugang des Orts, Ordner `rimperio-recovery/` | wahlweise |
+| privates GitHub-Repository | Token mit *Contents: write*, nur für diesen Aufruf; öffentliche Repositories werden abgelehnt | immer |
+| rclone-Ziel | Abschnitt aus `rclone.conf`, nur für diesen Aufruf (Optionen, die Programme starten, und lokale Ziele werden abgelehnt) | wahlweise |
+| selbst | Ausdruck, Datei, QR-Code, Person – nur der Vermerk, wo | – |
+
+Verschlüsselt wird im Format von `openssl` – entschlüsseln geht auf jedem
+Rechner ohne RIMPERIO:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a -in <server>-openbao-teil-<kennung>.txt.enc
+```
+
+Die Passphrase gehört nicht an denselben Ort wie der Teil. Keinen Ort zweimal
+nehmen: wer zwei Teile (bei 2 von 3) an einem Ort findet, kann OpenBao öffnen.
+
+An der Konsole führt `sudo rimperio-hostd bao-recovery assistant` durch
+dasselbe ohne Cloud: Modell wählen, jeden Teil einzeln zeigen (mit QR-Code,
+wenn `qrencode` installiert ist), zur Kontrolle neu eingeben lassen und den Ort
+vermerken.
+
+**Entsperr-Seite (ab 0.60).** Nutzt die Datenbank kurzlebige Konten aus
+OpenBao, kann das Backend versiegelt nicht starten. Dann nimmt ein kleiner
+Zwischenserver auf seinem Port nur den Wiederherstellungsschlüssel an
+(`/api/sealed`); die Anmeldeseite zeigt dafür die Felder. Eine Anmeldung gibt
+es dort nicht – ohne Datenbank keine Konten; die Teile sind der Ausweis. Der
+Host-Helfer prüft ihre Kennung, bevor OpenBao einen Versuch zählt, und mehr als
+10 Versuche je Minute und Absender gehen nicht. Nach dem Entsperren startet
+RIMPERIO von selbst.
+
 **Meldung.** Kann der Host OpenBao nicht allein entsperren, meldet RIMPERIO das
 über alle eingerichteten Wege (Mail, Telegram, Webhook, App; Ereignis
 *OpenBao versiegelt*) – auch ohne Datenbank, aus `alerts.json`.
@@ -345,6 +381,8 @@ sudo rimperio-hostd bao-seal status                 # wo der Schlüssel liegt, l
 sudo rimperio-hostd bao-seal bind [--pcrs 7|none]   # neu verschlüsseln / an PCRs binden
 sudo rimperio-hostd bao-recovery setup --scheme 2of3
 sudo rimperio-hostd bao-recovery status
+sudo rimperio-hostd bao-recovery assistant         # geführt an der Konsole
+sudo rimperio-hostd bao-recovery mark --id <kennung> --place "Tresor Büro"
 sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungsschlüssel
 ```
 
@@ -386,10 +424,10 @@ sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungs
   An Firmware und Bootloader (PCRs) bindet er nur auf Wunsch (`--pcrs 7`);
   vorab berechnete Werte für Update-Neustarts (`systemd-pcrlock`) kann das
   `systemd-creds` von Ubuntu 24.04 (systemd 255) noch nicht.
-- Ist OpenBao versiegelt und die Datenbank nutzt kurzlebige Konten, startet das
-  Backend nicht – dann bleibt fürs Entsperren die Konsole (`bao-unseal`). Die
-  Teile ablegen (Cloud, GitHub, rclone) und das Entsperren ohne laufendes
-  Backend kommen mit Schritt 5b.
+- Die Entsperr-Seite gibt es nur, solange der Backend-Container startet; läuft
+  Docker nicht, bleibt die Konsole (`bao-unseal`).
+- Wo ein Teil liegt, merkt sich der Host als Text. Ob er dort *noch* liegt (gelöscht,
+  Zugang abgelaufen), prüft RIMPERIO später nicht von selbst.
 - In der `.env` stehen noch die Startpasswörter der Zusatzdienste
   (Portainer, n8n, Open WebUI), das Startpasswort des Admins und der erste
   Sicherungsschlüssel – sie gelten nur bis zur ersten Anmeldung bzw. Änderung.

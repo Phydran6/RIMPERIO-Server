@@ -1,9 +1,10 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.08.02.14.00.00
+     Version:     2026.12.23.10.00.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Anmeldung (Passwort + optional MFA-Code)
+     Beschreibung: RIMPERIO - Anmeldung (Passwort + optional MFA-Code); ist
+                   OpenBao versiegelt, zuerst die Entsperr-Seite (SealedUnseal)
      ============================================================================== -->
 
 <template>
@@ -66,8 +67,11 @@
           </div>
         </transition>
 
+        <!-- OpenBao versiegelt: erst entsperren, dann startet RIMPERIO (5b) -->
+        <SealedUnseal @sealed="v => sealed = v" />
+
         <!-- Schritt 1: Benutzername + Passwort -->
-        <form v-if="!mfaToken" class="space-y-4" @submit.prevent="handleLogin">
+        <form v-if="!mfaToken && !sealed" class="space-y-4" @submit.prevent="handleLogin">
           <div>
             <label for="login-username" class="label">Benutzername</label>
             <input
@@ -176,6 +180,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import SealedUnseal from '../components/SealedUnseal.vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/themeStore'
@@ -191,6 +196,7 @@ const brandingStore = useBrandingStore()
 
 const appVersion = pkg.version
 
+const sealed = ref(false)
 const username = ref('')
 const password = ref('')
 const showPassword = ref(false)
