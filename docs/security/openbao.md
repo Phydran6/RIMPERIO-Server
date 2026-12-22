@@ -171,9 +171,12 @@ auf dem Host.
   (`sb1:`, Schlüssel unter `<Installation>/secrets/secret_key`). Kommt OpenBao später, zieht es
   um.
 - **Volume `bao_data` verloren**: der Helfer legt einen neuen Tresor an und
-  schiebt den alten Schlüssel nach `openbao.json.alt-<Zeit>`. Die Geheimnisse
-  sind dann weg und müssen neu eingegeben werden – darum gehört `bao_data` in
-  die Sicherung.
+  schiebt den alten Schlüssel nach `openbao.json.alt-<Zeit>`. Ab 0.56 holt das
+  Zurückspielen einer Sicherung (Einstellungen, *NAS, Backup & Zugangsdaten*)
+  die Zugangsdaten wieder in den neuen Tresor – siehe
+  [Sicherung](../backup/README.md#geheimnisse-aus-openbao-ab-056). Ältere
+  Sicherungen tragen nur die Verweise; das Ergebnis nennt dann, was neu
+  einzugeben ist.
 - **OpenBao länger weg**: Das Zertifikat des Backends gilt bis zu 24 h weiter;
   danach gehen beim Host-Helfer nur noch die Aktionen, mit denen er OpenBao
   wieder öffnet. Ein neues Terminal-Zertifikat gibt es erst, wenn OpenBao
@@ -184,7 +187,7 @@ auf dem Host.
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.54)
+## Grenzen (Stand 0.56)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
@@ -209,3 +212,6 @@ auf dem Host.
   Quorum).
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.
+- Die Sicherung (ab 0.56) nimmt die Zugangsdaten aus OpenBao mit, nicht aber
+  den ganzen Tresor. Ein Raft-Snapshot samt Wiederherstellungsschlüssel kommt
+  mit Schritt 5.

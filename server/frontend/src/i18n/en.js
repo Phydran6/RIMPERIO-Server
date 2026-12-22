@@ -193,6 +193,8 @@ export default {
     sensitiveServerKey: 'Without a passphrase of your own, the backup is encrypted with the server backup key (stored in Vaultwarden as “RIMPERIO · Backup-Schlüssel”).',
     serverKeyRestore: 'Encrypted with the server backup key – leave empty to use it automatically.',
     keyMissing: 'Key missing',
+    openbaoMissing: 'Credentials missing in OpenBao',
+    openbaoUnreadable: 'Not in this backup (OpenBao not readable)',
     note: 'Note',
     noteHint: 'What is this backup for? Shown in the list later.',
     existing: 'Existing backups',

@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.02.00.00
+# Version:      2026.12.22.03.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -20,7 +20,8 @@
 #               (Einrichtung durch den Host-Helfer, Zugangsdaten nur als
 #               Verweis in der Datenbank, Entsperren nach Neustart,
 #               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
-#               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao),
+#               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao,
+#               Sicherung samt Inhalten aus OpenBao und Zurückspielen),
 #               Terminal ueber SSH als normaler Benutzer
 #               (Zertifikat vom Host-Helfer, sudo mit Passwort und TOTP,
 #               SSH-Haertung mit Probe); der Autopilot ist im
@@ -260,6 +261,32 @@ jobs:
           check "Kein Geheimnis im Datenbank-Abzug"   '! docker compose exec -T postgres pg_dump -U rimperio rimperio | grep -q "Smoke-SMTP-Geheim\|Smoke-Zugang-Geheim"'
           check "Kein Geheimnis im Volume app_data"   '! docker compose exec -T backend grep -rq "Smoke-SMTP-Geheim" /app/data'
           check "Backend liest es zurück"             'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true"'
+
+          # Sicherung (ab 0.56): die Inhalte aus OpenBao kommen mit (verschlüsselt).
+          # Wie auf einem neuen Server: Einträge in OpenBao weg, zurückspielen, wieder da.
+          BK="$(api -X POST http://localhost/api/backup/create -d '{"scopes":["settings","nas_backup"],"note":"smoke-openbao"}')"
+          echo "$BK" | jq -c '{name, openbao, openbao_unreadable}'
+          BKN="$(echo "$BK" | jq -r .name)"
+          check "Sicherung nimmt OpenBao-Inhalte mit"  'echo "$BK" | jq -e ".openbao.settings >= 1 and .openbao.nas_backup >= 1 and (.openbao_unreadable | length) == 0"'
+          check "Kein Geheimnis im Klartext in der Sicherung" '! docker compose exec -T backend cat "/backups/$BKN" | grep -aq "Smoke-Zugang-Geheim\|Smoke-SMTP-Geheim"'
+          check "Einträge in OpenBao gelöscht (neuer Server)" 'as_app python -c "import asyncio
+          from app import bao
+          async def m():
+              await bao.kv_delete(\"secrets/${sid%% *}\"); await bao.kv_delete(\"config/mail_config\")
+              assert await bao.kv_get(\"secrets/${sid%% *}\") is None
+          asyncio.run(m())"'
+          RS="$(api -X POST http://localhost/api/backup/restore -d "{\"name\":\"$BKN\",\"scopes\":[\"settings\",\"nas_backup\"],\"mode\":\"replace\",\"confirm\":\"RESTORE\",\"backup\":{\"create\":false}}")"
+          echo "$RS" | jq -c '{restored, openbao_restored, openbao_missing, detail}'
+          check "Zurückgespielt, nichts zeigt ins Leere" 'echo "$RS" | jq -e ".restored and .openbao_restored.settings >= 1 and .openbao_restored.nas_backup >= 1 and .openbao_missing == null"'
+          got="$(as_app python -c "import asyncio
+          from app import vault
+          from app.database import async_session
+          async def m():
+              async with async_session() as db:
+                  print((await vault.get(db, int('${sid%% *}')))['password'])
+          asyncio.run(m())" | tail -n1)"
+          check "Zugang nach dem Zurückspielen wieder lesbar" '[ "$got" = Smoke-Zugang-Geheim ]'
+          check "Mail-Passwort wieder da, nur Verweis in der DB" 'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true" && [ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
 
           # Neustart von OpenBao: versiegelt - der nächste Zugriff lässt den Host-Helfer entsperren.
           docker compose restart openbao

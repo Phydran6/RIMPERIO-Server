@@ -4,7 +4,8 @@
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Sicherung und Wiederherstellung (ZIP, granular, immer
 #               verschluesselt, mit Versionspruefung beim Zurueckspielen: nur
-#               gleiche Hauptversion, nie auf einen aelteren Server)
+#               gleiche Hauptversion, nie auf einen aelteren Server). Ab 0.56
+#               mit den Geheimnissen aus OpenBao (app/backupsecrets.py).
 # ==============================================================================
 """
 Sicherung und Wiederherstellung.
@@ -17,6 +18,10 @@ Aufbau einer Sicherungsdatei (immer eine ganz normale ZIP-Datei):
                             verschluesselt
       (payload.zip       <- nur in alten Sicherungen: unverschluesselt; lesbar
                             bleiben sie, neu angelegt werden sie nicht mehr)
+
+Im Payload: ``data/<bereich>/<tabelle>.jsonl.gz``, ``files/<bereich>/...`` und
+ab 0.56 ``openbao/<bereich>.json`` - die Geheimnisse, die in OpenBao liegen
+(nur settings und nas_backup, siehe app/backupsecrets.py).
 
 Jede neue Sicherung ist verschluesselt: mit dem angegebenen Passwort oder,
 ohne Passwort, mit dem Backup-Schluessel des Servers (wird bei der Einrichtung
@@ -54,7 +59,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import retention
+from . import backupsecrets, retention
 from .config import settings
 from .versioning import version_key
 
@@ -566,6 +571,8 @@ async def create_backup(
     payload_buffer = io.BytesIO()
     counts: Dict[str, Dict[str, int]] = {}
     file_count = 0
+    openbao_info: Dict[str, int] = {}
+    openbao_unreadable: List[str] = []
 
     with zipfile.ZipFile(payload_buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as payload:
         for scope in selected:
@@ -587,8 +594,17 @@ async def create_backup(
 
             counts[scope] = scope_counts
 
+            # Geheimnisse aus OpenBao (ab 0.56): sonst trüge die Sicherung nur
+            # die Verweise ("@openbao") - auf einem neuen Server ins Leere.
+            if scope in backupsecrets.SCOPES:
+                found, unreadable = await backupsecrets.collect(session, scope)
+                if found:
+                    payload.writestr(backupsecrets.entry(scope), json.dumps(found, ensure_ascii=False))
+                    openbao_info[scope] = len(found)
+                openbao_unreadable.extend(unreadable)
+
         payload.writestr("payload-info.json", json.dumps(
-            {"scopes": selected, "counts": counts, "files": file_count}, indent=2))
+            {"scopes": selected, "counts": counts, "files": file_count, "openbao": openbao_info}, indent=2))
 
     payload_bytes = payload_buffer.getvalue()
     checksum = hashlib.sha256(payload_bytes).hexdigest()
@@ -619,12 +635,19 @@ async def create_backup(
         # Entschluesseln pruefen, ob die Datei unterwegs beschaedigt wurde.
         "payload_sha256": checksum,
         "payload_bytes": len(payload_bytes),
+        # Wie viele Einträge aus OpenBao mitkamen (je Bereich) - und was nicht
+        # lesbar war (dann fehlt es in dieser Sicherung).
+        "openbao": openbao_info,
+        "openbao_unreadable": openbao_unreadable[:50],
     }
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as container:
         container.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
         container.writestr("payload.bin" if encryption else "payload.zip", payload_bytes)
 
+    if openbao_unreadable:
+        logger.error("Sicherung %s: %s Geheimnisse aus OpenBao nicht lesbar und NICHT enthalten: %s",
+                     name, len(openbao_unreadable), "; ".join(openbao_unreadable[:5]))
     manifest["size_bytes"] = target.stat().st_size
     manifest["duration_seconds"] = round(time.time() - started, 1)
     logger.warning("Sicherung erstellt: %s (%s Bereiche, %.1f MB)",
@@ -824,7 +847,36 @@ async def restore_backup(
             files = [(e[len(prefix):], payload.read(e)) for e in entries if e.startswith(prefix)]
             restored_files += _write_files(files)
 
+        openbao_data = {}
+        for scope in selected:
+            if backupsecrets.entry(scope) in entries:
+                try:
+                    openbao_data[scope] = json.loads(payload.read(backupsecrets.entry(scope)))
+                except ValueError:
+                    logger.error("Sicherung %s: %s unlesbar", name, backupsecrets.entry(scope))
+
     await session.commit()
+
+    # Geheimnisse aus OpenBao zurücklegen (ab 0.56) - nach OpenBao oder, ohne
+    # OpenBao, verschlüsselt in die Datenbank. Danach melden, was noch ins Leere
+    # zeigt (Sicherungen von 0.52 bis 0.55 tragen nur die Verweise).
+    openbao_restored: Dict[str, int] = {}
+    for scope, data in openbao_data.items():
+        if isinstance(data, dict) and data:
+            openbao_restored[scope] = await backupsecrets.apply(session, scope, data, mode)
+    if openbao_restored:
+        await session.commit()
+    dangling = await backupsecrets.dangling(session, selected)
+    openbao_missing: Optional[dict] = None
+    if dangling:
+        openbao_missing = {
+            "count": len(dangling),
+            "items": dangling[:20],
+            "message": (f"{len(dangling)} zurückgespielte Einträge verweisen auf OpenBao, dort liegt aber nichts "
+                        "(Sicherung ohne die Inhalte aus OpenBao, also von 0.52 bis 0.55, oder OpenBao nicht "
+                        "erreichbar). Diese Zugangsdaten bitte neu eingeben."),
+        }
+        logger.error("Nach dem Zurückspielen ohne Inhalt in OpenBao: %s", ", ".join(dangling[:5]))
 
     # Lokale Geheimnisse pruefen: der Schluessel steckt (seit 0.20) nicht mehr in
     # der Sicherung. Fehlt er hier, sind die Zugaenge zwar zurueck, aber nicht
@@ -860,6 +912,8 @@ async def restore_backup(
         "backup_version": manifest.get("server_version"),
         "server_version": settings.app_version,
         "secret_key_missing": key_problem,
+        "openbao_restored": openbao_restored,
+        "openbao_missing": openbao_missing,
     }
     logger.warning("Sicherung zurückgespielt: %s (%s, Modus %s)", name, ", ".join(selected), mode)
     return result

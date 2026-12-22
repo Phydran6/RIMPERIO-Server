@@ -193,6 +193,8 @@ export default {
     sensitiveServerKey: 'Ohne eigenes Passwort wird die Sicherung mit dem Backup-Schlüssel des Servers verschlüsselt (liegt in Vaultwarden als „RIMPERIO · Backup-Schlüssel“).',
     serverKeyRestore: 'Mit dem Backup-Schlüssel des Servers verschlüsselt – Feld leer lassen, dann wird er automatisch verwendet.',
     keyMissing: 'Schlüssel fehlt',
+    openbaoMissing: 'Zugangsdaten fehlen in OpenBao',
+    openbaoUnreadable: 'Nicht in der Sicherung (OpenBao nicht lesbar)',
     note: 'Vermerk',
     noteHint: 'Wofür ist diese Sicherung? Steht später in der Liste.',
     existing: 'Vorhandene Sicherungen',
