@@ -3,20 +3,22 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.04.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
 #   scripts/check.sh            alles: Version, Backend, Agent, Sicherheit, Cluster, ISO, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich: version backend
-#   scripts/check.sh backend agent        agent security proxy openbao cluster iso frontend)
+#   scripts/check.sh backend agent        agent security proxy openbao tpm cluster iso frontend)
 #
 # agent: dazu ssh-harden des Hilfsskripts gegen einen echten sshd im
 # Container (agent/installer/linux/test-ssh-harden.sh, braucht docker).
 #
 # security: Compose-Regeln (scripts/security-check.py), die Aktionsliste des
 # Host-Helfers, der Socket Proxy (proxy) gegen den echten Docker und die
-# Einrichtung von OpenBao durch den Host-Helfer (openbao) gegen ein echtes.
+# Einrichtung von OpenBao durch den Host-Helfer (openbao) gegen ein echtes,
+# samt Wiederherstellungsschlüssel (2 von 3 entsperren, 1 Teil reicht nicht),
+# und der Schlüssel am virtuellen TPM (tpm: swtpm + systemd-creds, als root).
 #
 # cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
@@ -165,7 +167,37 @@ check_security() {
     python3 scripts/security-check.py || return 1
     (cd agent && go test -count=1 ./internal/hostd) || return 1
     check_proxy || return 1
-    check_openbao
+    check_openbao || return 1
+    check_tpm
+}
+
+# Schlüssel am (virtuellen) TPM: echtes systemd-creds mit swtpm - binden,
+# lesen, an PCR 16 binden, PCR ändern: nicht mehr lesbar (bao_seal_test.go,
+# TestBaoSealSwtpm). Braucht root (Host-Schlüssel von systemd-creds).
+check_tpm() {
+    local t
+    for t in swtpm systemd-creds tpm2_pcrextend; do
+        command -v "$t" >/dev/null || { echo "($t nicht da - übersprungen, die CI prüft es)"; return 0; }
+    done
+    local sudo=""
+    if [ "$(id -u)" != 0 ]; then
+        sudo -n true 2>/dev/null || { echo "(kein sudo - übersprungen)"; return 0; }
+        sudo="sudo -n"
+    fi
+    local dir port=23210 rc=0 out
+    dir="$(mktemp -d)"
+    swtpm socket --tpm2 --tpmstate dir="$dir" --server type=tcp,port=$port --ctrl type=tcp,port=$((port + 1)) \
+        --flags not-need-init,startup-clear --daemon --pid file="$dir/pid" || { rm -rf "$dir"; return 1; }
+    if (cd agent && go test -c -o "$dir/hostd.test" ./internal/hostd); then
+        out="$($sudo env RIMPERIO_TPM_TEST_DEVICE="swtpm:host=127.0.0.1,port=$port" "$dir/hostd.test" -test.run 'TestBaoSealSwtpm' -test.v 2>&1)" || rc=1
+        echo "$out" | grep -E '^(--- |ok|FAIL|PASS|\s+bao_)'
+        echo "$out" | grep -q -- '--- PASS: TestBaoSealSwtpm' || rc=1
+    else
+        rc=1
+    fi
+    kill "$(cat "$dir/pid" 2>/dev/null)" 2>/dev/null
+    rm -rf "$dir"
+    return $rc
 }
 
 # OpenBao wie im Stack (read-only, ohne Faehigkeiten, Konfiguration aus
@@ -255,8 +287,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|security|proxy|openbao|cluster|iso|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, openbao, cluster, iso, frontend)"; exit 2 ;;
+        version|backend|agent|security|proxy|openbao|tpm|cluster|iso|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, openbao, tpm, cluster, iso, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")

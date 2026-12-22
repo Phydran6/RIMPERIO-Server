@@ -2,6 +2,18 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.59.0 — TPM-Entsperren und Wiederherstellungsschlüssel
+
+### Added
+- **`internal/hostd/bao_seal.go`:** Entsperr-Teile und Token liegen mit `systemd-creds` verschlüsselt (`openbao.cred` mit `host+tpm2`, ohne TPM `host`; `openbao-token.cred` mit dem Host-Schlüssel), `openbao.json` hält nur noch Angaben. Klappt das Verschlüsseln nicht, bleibt der Klartext (nie ausgesperrt, `store_error`). Einstellungen `BAO_SEAL` (`auto`/`tpm2`/`host`/`off`), `TPM2_DEVICE`, `BAO_TPM_PCRS`. Jedes Entsperren wird festgehalten (`unseal.json`).
+- **`internal/hostd/bao_recovery.go`:** Wiederherstellungsschlüssel 1, 2 von 3 oder 3 von 5 über `sys/rotate/root` mit Prüfschritt (neue Host-Teile liegen verschlüsselt bereit, bevor sie gelten; Abbruch dazwischen sperrt nicht aus). Entsperren damit prüft Kennungen vorab, gibt den Fortschritt zurück und bindet die Teile des Hosts danach neu.
+- **Kommandos:** `bao-unseal [--boot --wait N]` (Konsole ohne Echo oder stdin), `bao-recovery setup --scheme X [--json] | status`, `bao-seal status | bind [--pcrs 7|none]`.
+- **Aktionen:** `bao.unseal` (auch vor mTLS) und `bao.recovery`, beide privilegiert.
+- **install-hostd.sh:** Unit `rimperio-openbao-unseal.service`, `systemd-creds setup`, Zugriff auf `/dev/tpmrm0` (`DeviceAllow`), Umzug alter Installationen per `bao-seal bind`; beim Entfernen bleiben Angaben und `.cred` unter `/root/rimperio-openbao-<Zeit>/`.
+- **Cluster:** Wiederherstellungsschlüssel nur auf dem führenden Knoten; `key-import` behält die eigene Ablage und schiebt alte Teile beiseite; `rimperio-cluster` holt die Teile alle 15 Minuten (`bao_key_refresh`).
+- Richtlinie des Helfers um `sys/rotate/root/*` erweitert (`BaoSetupLevel` 5).
+- Tests: `bao_seal_test.go` (nachgebautes `systemd-creds`, echter swtpm als root), Wiederherstellung im echten OpenBao (`TestBaoRealServer`: 1 Teil reicht nicht, fremder Teil, TPM-Ausfall, Neubinden, Abbruch mittendrin, alle Modelle), Verbundtest (Standby, Abgleich, Entsperren per stdin); CI-Teil `scripts/check.sh tpm`.
+
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 
 ### Added

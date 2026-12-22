@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.16.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -945,6 +945,20 @@ bao_fetch_key() {
     sed -n '2p' <<<"$out" | base64 -d 2>/dev/null | "$HOSTD_BIN" bao-cluster key-import
 }
 
+# Schluessel aktuell halten (ab 0.59): erzeugt der Leader einen neuen
+# Wiederherstellungsschluessel, aendern sich auch die Entsperr-Teile - der
+# Standby holt sie alle 15 min nach (key-import schreibt nur bei Aenderung).
+bao_key_refresh() {
+    local last; last="$(cat "$RUN_DIR/bao-key.pull" 2>/dev/null)"
+    [ $(( $(now) - ${last:-0} )) -ge 900 ] 2>/dev/null || return 0
+    now > "$RUN_DIR/bao-key.pull"
+    local before; before="$(bao_cl status --kv 2>/dev/null | sed -n 's/^key_id=//p')"
+    bao_fetch_key >/dev/null 2>&1 || { dlog "OpenBao: Schluessel vom Partner nicht abrufbar"; return 0; }
+    local after; after="$(bao_cl status --kv 2>/dev/null | sed -n 's/^key_id=//p')"
+    [ -n "$after" ] && [ "$before" != "$after" ] && event "openbao" "Neuer Schluessel des OpenBao-Verbunds von $(cget PEER_NAME) uebernommen"
+    return 0
+}
+
 # OpenBao an die Rolle der Datenbank angleichen: direkt nach einem
 # Rollenwechsel (bao_kick) und aus dem Dienst alle 30 s (bao_tick) - beides im
 # Hintergrund, damit Beitritt oder Umstellung (Minuten) die Failover-
@@ -1003,6 +1017,8 @@ _bao_reconcile() {
                 else
                     dlog "OpenBao follow: $(tail -n1 "$STATE_DIR/bao.err")"
                 fi
+            elif [ "${BAO[follows]:-}" = "true" ]; then
+                bao_key_refresh
             fi ;;
         fenced|rebuild)
             [ "${BAO[sealed]:-}" = "false" ] && bao_cl seal >/dev/null 2>&1 ;;

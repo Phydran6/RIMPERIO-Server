@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.01.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
@@ -17,6 +17,7 @@ package hostd
 import (
 	"context"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -185,7 +186,9 @@ func baoTestConfig(t *testing.T, addr string) Config {
 	t.Helper()
 	cfg := DefaultConfig()
 	cfg.TokenFile = filepath.Join(t.TempDir(), "token")
+	cfg.StateDir = t.TempDir()
 	cfg.BaoAddr = addr
+	cfg.BaoSeal = "off"
 	return cfg
 }
 
@@ -422,6 +425,146 @@ func TestBaoRealServer(t *testing.T) {
 		if _, err := hb.do(ctx, http.MethodPost, "ssh/sign/terminal", body, nil); err == nil {
 			t.Fatalf("SSH-CA unterschreibt %v", body)
 		}
+	}
+
+	// 5a: Wiederherstellungsschlüssel - am selben OpenBao.
+	testRecoveryReal(t, ctx, cfg)
+}
+
+func baoSealForTest(t *testing.T, ctx context.Context, cfg Config) {
+	t.Helper()
+	st, err := loadBao(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newBao(cfg.BaoAddr, st.Token).do(ctx, http.MethodPut, "sys/seal", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func testRecoveryReal(t *testing.T, ctx context.Context, cfg Config) {
+	b := newBao(cfg.BaoAddr, "")
+	sealed := func() bool { _, s, _, _ := b.SealStatus(ctx); return s }
+	// 2 von 3 (Standard).
+	res, err := BaoRecoverySetup(ctx, cfg, "2of3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares := res["shares"].([]string)
+	if len(shares) != 3 || res["threshold"] != 2 {
+		t.Fatalf("2 von 3: %v", res)
+	}
+	if t2, _, _ := sealThreshold(ctx, b); t2 != 2 {
+		t.Fatalf("Schwelle in OpenBao: %d", t2)
+	}
+	st, _ := loadBao(cfg)
+	if len(st.Keys) != 2 || len(st.Pending) != 0 || st.Recovery == nil || len(st.Recovery.IDs) != 3 {
+		t.Fatalf("Zustand nach dem Wechsel: %+v %+v", st, st.Recovery)
+	}
+	for _, k := range st.Keys {
+		for _, r := range shares {
+			if k == r {
+				t.Fatal("Teil des Hosts ist zugleich Wiederherstellungsteil")
+			}
+		}
+	}
+	// Der Host entsperrt nach einem Neustart allein.
+	baoSealForTest(t, ctx, cfg)
+	if _, err := BaoLogin(ctx, cfg); err != nil || sealed() {
+		t.Fatalf("Host entsperrt nicht allein: %v", err)
+	}
+	// TPM "kaputt": die Teile des Hosts fehlen.
+	baoSealForTest(t, ctx, cfg)
+	st, _ = loadBao(cfg)
+	st.Keys = nil
+	if err := saveBaoState(cfg.baoFile(), st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BaoLogin(ctx, cfg); err == nil {
+		t.Fatal("ohne Teile entsperrt?")
+	}
+	if u := loadUnsealRecord(cfg); u == nil || u.OK || u.Method != "host" {
+		t.Fatalf("Fehlschlag nicht festgehalten: %+v", u)
+	}
+	// Ein Teil reicht nicht, ein fremder Teil wird erkannt.
+	if _, err := BaoUnsealRecovery(ctx, cfg, shares[:1], nil); err == nil || !strings.Contains(err.Error(), "braucht 2") {
+		t.Fatalf("1 Teil: %v", err)
+	}
+	if !sealed() {
+		t.Fatal("ein Teil hat entsperrt")
+	}
+	fremd := base64.StdEncoding.EncodeToString(append([]byte{1}, make([]byte, 32)...))
+	if _, err := BaoUnsealRecovery(ctx, cfg, []string{shares[0], fremd}, nil); err == nil || !strings.Contains(err.Error(), "gehört nicht") {
+		t.Fatalf("fremder Teil: %v", err)
+	}
+	// Zwei Teile (mit Leerzeichen, wie abgeschrieben): entsperrt und neu gebunden.
+	out, err := BaoUnsealRecovery(ctx, cfg, []string{groupForTest(shares[2]), shares[0]}, nil)
+	if err != nil || sealed() || out["rebound"] != true {
+		t.Fatalf("2 Teile: %v %v", out, err)
+	}
+	if _, err := BaoLogin(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	baoSealForTest(t, ctx, cfg)
+	if _, err := BaoLogin(ctx, cfg); err != nil || sealed() {
+		t.Fatalf("nach dem neu Binden entsperrt der Host nicht allein: %v", err)
+	}
+	if u := loadUnsealRecord(cfg); u == nil || !u.OK || u.Method != "host" {
+		t.Fatalf("%+v", u)
+	}
+	// Abbruch zwischen Bestätigen und Speichern: die neuen Teile liegen nur
+	// als pending - das Entsperren findet sie und übernimmt sie.
+	st, _ = loadBao(cfg)
+	tb := newBao(cfg.BaoAddr, st.Token)
+	init, err := tb.do(ctx, http.MethodPut, "sys/rotate/root/init", map[string]any{"secret_shares": 3, "secret_threshold": 2, "require_verification": true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := dataOf(init)["nonce"].(string)
+	var keys []string
+	var vn string
+	for _, k := range st.Keys {
+		o, err := tb.do(ctx, http.MethodPut, "sys/rotate/root/update", map[string]any{"key": k, "nonce": nonce}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := dataOf(o); d["complete"] == true {
+			keys, vn = strList(d["keys_base64"]), d["verification_nonce"].(string)
+			break
+		}
+	}
+	for _, k := range keys[:2] {
+		if _, err := tb.do(ctx, http.MethodPut, "sys/rotate/root/verify", map[string]any{"key": k, "nonce": vn}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Pending = keys[:2]
+	if err := saveBao(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	baoSealForTest(t, ctx, cfg)
+	if _, err := BaoLogin(ctx, cfg); err != nil || sealed() {
+		t.Fatalf("pending nicht gefunden: %v", err)
+	}
+	if st, _ := loadBao(cfg); len(st.Pending) != 0 || strings.Join(st.Keys, ",") != strings.Join(keys[:2], ",") {
+		t.Fatalf("pending nicht übernommen: %+v", st)
+	}
+	// 1 Teil: ein Schlüssel für Host und Ablage.
+	res, err = BaoRecoverySetup(ctx, cfg, "1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := res["shares"].([]string)
+	baoSealForTest(t, ctx, cfg)
+	if out, err := BaoUnsealRecovery(ctx, cfg, one, nil); err != nil || sealed() || out["rebound"] != false {
+		t.Fatalf("1 Teil: %v %v", out, err)
+	}
+	// Zurück zu 2 von 3 (für weitere Läufe gegen denselben Server egal).
+	if _, err := BaoRecoverySetup(ctx, cfg, "3of5", nil); err != nil {
+		t.Fatal(err)
+	}
+	if t3, _, _ := sealThreshold(ctx, b); t3 != 3 {
+		t.Fatalf("3 von 5: Schwelle %d", t3)
 	}
 }
 

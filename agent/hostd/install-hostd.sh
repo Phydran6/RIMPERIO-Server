@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.22.01.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -27,10 +27,15 @@
 #                  AuthorizedPrincipalsFile), Konto TERMINAL_USER in hostd.conf
 #                  (bleibt erhalten; sonst: rimperio aus dem ISO, das Konto hinter
 #                  sudo, oder das einzige persönliche Konto der Gruppe sudo/wheel)
-#     OpenBao      BAO_ADDR in hostd.conf (127.0.0.1:OPENBAO_HOST_PORT), Entsperr-
-#                  schlüssel und eigenes Token /etc/rimperio-hostd/openbao.json
-#                  (root 0600, von rimperio-hostd bao-setup angelegt; bleibt
-#                  beim Entfernen in /root erhalten)
+#     OpenBao      BAO_ADDR in hostd.conf (127.0.0.1:OPENBAO_HOST_PORT); Angaben
+#                  in /etc/rimperio-hostd/openbao.json, Entsperr-Teile und Token
+#                  mit systemd-creds verschlüsselt (openbao.cred an den TPM bzw.
+#                  den Host-Schlüssel gebunden, openbao-token.cred), alles root
+#                  0600, von rimperio-hostd bao-setup angelegt; bleibt beim
+#                  Entfernen in /root erhalten (nur auf diesem Server lesbar)
+#     Entsperren   rimperio-openbao-unseal.service: beim Start mit dem TPM
+#                  entsperren (bao-unseal --boot); der Dienst darf dafür
+#                  /dev/tpmrm0 nutzen
 #
 #   Aufruf:
 #     install-hostd.sh --binary <pfad> --install-dir /opt/rimperio [--terminal-user <konto>]
@@ -55,6 +60,7 @@ CONF="$CONF_DIR/hostd.conf"
 TOKEN="$CONF_DIR/token"
 STATE_DIR="/var/lib/rimperio-hostd"
 UNIT="/etc/systemd/system/rimperio-hostd.service"
+UNSEAL_UNIT="/etc/systemd/system/rimperio-openbao-unseal.service"
 SUDOERS="/etc/sudoers.d/rimperio-hostd"
 POLKIT_RULE="/etc/polkit-1/rules.d/60-rimperio-hostd.rules"
 POLKIT_PKLA="/etc/polkit-1/localauthority/50-local.d/60-rimperio-hostd.pkla"
@@ -84,8 +90,8 @@ done
 INSTALL_DIR="${INSTALL_DIR%/}"
 
 uninstall() {
-    systemctl disable --now rimperio-hostd.service >/dev/null 2>&1 || true
-    rm -f "$UNIT" "$SUDOERS" "$POLKIT_RULE" "$POLKIT_PKLA" "$BIN" "$BIN.sha256"
+    systemctl disable --now rimperio-hostd.service rimperio-openbao-unseal.service >/dev/null 2>&1 || true
+    rm -f "$UNIT" "$UNSEAL_UNIT" "$SUDOERS" "$POLKIT_RULE" "$POLKIT_PKLA" "$BIN" "$BIN.sha256"
     # Terminal: sshd vertraut der Zertifizierungsstelle nicht mehr. Die
     # Härtung (09-rimperio-hardening.conf) und sudo mit zweitem Faktor bleiben
     # - sie sind Einstellungen des Servers, kein Teil des Helfers.
@@ -95,9 +101,12 @@ uninstall() {
     # Den Entsperrschluessel von OpenBao NIE mit wegwerfen - ohne ihn sind alle
     # Zugangsdaten im Volume bao_data verloren. Er bleibt neben dem Ordner.
     if [ -f "$CONF_DIR/openbao.json" ]; then
-        keep="/root/rimperio-openbao-$(date +%Y%m%d-%H%M%S).json"
-        install -m 0600 -o root -g root "$CONF_DIR/openbao.json" "$keep"
-        say "OpenBao-Schlüssel aufgehoben: $keep (root 0600) - gut verwahren oder löschen, wenn das Volume bao_data weg ist."
+        keep="/root/rimperio-openbao-$(date +%Y%m%d-%H%M%S)"
+        install -d -m 0700 -o root -g root "$keep"
+        for f in openbao.json openbao.cred openbao-token.cred; do
+            [ -f "$CONF_DIR/$f" ] && install -m 0600 -o root -g root "$CONF_DIR/$f" "$keep/$f"
+        done
+        say "OpenBao-Schlüssel aufgehoben: $keep (root 0600; die .cred-Dateien lassen sich nur auf diesem Server lesen) - gut verwahren oder löschen, wenn das Volume bao_data weg ist."
     fi
     rm -rf "$CONF_DIR" "$STATE_DIR" /run/rimperio-hostd
     if getent passwd "$SVC_USER" >/dev/null 2>&1; then
@@ -361,7 +370,11 @@ ProtectSystem=strict
 ReadWritePaths=$INSTALL_DIR $STATE_DIR $CONF_DIR -$backups -/run/sudo -/var/lib/sudo -/var/log -/etc/ssh/sshd_config.d -/etc/pam.d
 ProtectHome=$protect_home
 PrivateTmp=yes
-PrivateDevices=yes
+# Geräte: nur die üblichen (null, zero, urandom ...) und der TPM - mit ihm
+# entschlüsselt systemd-creds die Entsperr-Teile von OpenBao (Stufe 5a).
+PrivateDevices=no
+DevicePolicy=closed
+DeviceAllow=/dev/tpmrm0 rw
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
@@ -384,8 +397,40 @@ if ! cmp -s "$tmp" "$UNIT"; then
 fi
 rm -f "$tmp"
 
+# Entsperren beim Start (Stufe 5a): wartet auf OpenBao, verschlüsselt alte
+# Klartext-Schlüssel und entsperrt mit dem TPM. Blockiert den Start nicht.
+cat > "$tmp" <<EOF
+# RIMPERIO: OpenBao beim Start entsperren - angelegt von install-hostd.sh.
+[Unit]
+Description=RIMPERIO: OpenBao entsperren (TPM)
+Documentation=file://$INSTALL_DIR/docs/security/openbao.md
+After=docker.service rimperio-hostd.service network-online.target
+Wants=docker.service
+
+[Service]
+Type=simple
+ExecStart=$BIN bao-unseal --boot --wait 900
+TimeoutStartSec=20min
+PrivateTmp=yes
+ProtectHome=$protect_home
+
+[Install]
+WantedBy=multi-user.target
+EOF
+if ! cmp -s "$tmp" "$UNSEAL_UNIT"; then
+    install -m 0644 -o root -g root "$tmp" "$UNSEAL_UNIT"
+fi
+rm -f "$tmp"
+
+# Host-Schlüssel für systemd-creds (/var/lib/systemd/credential.secret) -
+# der Dienst selbst darf /var/lib/systemd nicht schreiben.
+if command -v systemd-creds >/dev/null 2>&1; then
+    systemd-creds setup >/dev/null 2>&1 || say "WARNUNG: systemd-creds setup fehlgeschlagen - Schlüssel bleiben lesbar in openbao.json."
+fi
+
 systemctl daemon-reload
 systemctl enable rimperio-hostd.service >/dev/null 2>&1 || true
+systemctl enable rimperio-openbao-unseal.service >/dev/null 2>&1 || true
 if [ "$changed" = yes ] || ! systemctl is-active --quiet rimperio-hostd.service; then
     systemctl restart rimperio-hostd.service
 fi
@@ -410,6 +455,12 @@ if command -v sudo >/dev/null 2>&1; then
     fi
 fi
 say "Host-Helfer $("$BIN" version | cut -d' ' -f2) läuft (Installation $INSTALL_DIR)."
+
+# Ältere Installationen (vor 0.59): Entsperrschlüssel und Token lagen im
+# Klartext in openbao.json - jetzt verschlüsseln (TPM, sonst Host-Schlüssel).
+if [ -f "$CONF_DIR/openbao.json" ] && command -v systemd-creds >/dev/null 2>&1; then
+    "$BIN" bao-seal bind >/dev/null || say "WARNUNG: OpenBao-Schlüssel nicht verschlüsselt (später: sudo $BIN bao-seal bind)."
+fi
 
 # --- Terminal im Browser (SSH) -----------------------------------------------
 # Zertifizierungsstelle, sshd-Einstellung, Principals. Fehler hier halten die

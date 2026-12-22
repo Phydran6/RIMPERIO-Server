@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.59.0 — TPM-Entsperren und Wiederherstellungsschlüssel
+
+### Added
+- **`POST /api/vault/openbao/unseal`** (Admin): Entsperren mit 1–5 Teilen des Wiederherstellungsschlüssels über den Host-Helfer (`bao.unseal`, geht ohne mTLS-Zertifikat); 5 Versuche je Minute, Tagebuch ohne Teile.
+- **`POST /api/vault/openbao/recovery`** (Admin, eigener Zweitfaktor): neuer Wiederherstellungsschlüssel (`1`, `2of3`, `3of5`); die Teile kommen genau einmal zurück, dazu je ein QR-Code; im Tagebuch nur die Kennungen.
+- `GET /api/vault/openbao` meldet beim Host `seal` (Ablage, PCRs, letztes Entsperren), `recovery`, `sealed`, `cluster`.
+- **Meldung `openbao_sealed`** (Kategorie System, Standard an): kann der Host OpenBao nicht allein entsperren, geht sie über alle Wege raus – ohne Datenbank, aus `alerts.json`. Der Weg in die App scheitert dann still, die übrigen gehen.
+- Tests: `tests/test_openbao_recovery.py`.
+
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 
 ### Changed

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.16.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: OpenBao im Zwei-Knoten-Cluster (Sicherheitsumbau 4d-2). Ein
 //               Raft-Verbund über den SSH-Tunnel: der Knoten mit der
@@ -234,13 +234,16 @@ func BaoClusterStatus(ctx context.Context, h *Host) map[string]any {
 	}
 	res["reachable"], res["initialized"], res["sealed"] = true, initialized, sealed
 	st0, _ := loadBaoState(cfg.baoFile())
-	res["key_on_host"] = st0 != nil && len(st0.Keys) > 0
+	res["key_on_host"] = st0 != nil && st0.hasKeys()
+	if st0 != nil {
+		res["key_id"] = st0.KeyID
+	}
 	res["peer_reachable"], res["peer_leads"] = h.peerLeads(ctx, bc)
 	res["peer_follows"] = false
 	if active, leader, err := b.leaderInfo(ctx); err == nil {
 		res["active"], res["leader_address"] = active, leader
 	}
-	if st, _ := loadBaoState(cfg.baoFile()); st != nil && initialized && !sealed {
+	if st, _ := loadBao(cfg); st != nil && initialized && !sealed {
 		if servers, err := newBao(cfg.BaoAddr, st.Token).raftServers(ctx); err == nil {
 			list := []map[string]any{}
 			for _, s := range servers {
@@ -319,19 +322,6 @@ func waitReachable(ctx context.Context, b *baoClient, max time.Duration) (initia
 	}
 }
 
-func baoUnseal(ctx context.Context, b *baoClient, st *BaoState) error {
-	for _, k := range st.Keys {
-		out, err := b.do(ctx, http.MethodPut, "sys/unseal", map[string]any{"key": k}, nil)
-		if err != nil {
-			return fmt.Errorf("entsperren: %w", err)
-		}
-		if s, _ := out["sealed"].(bool); !s {
-			return nil
-		}
-	}
-	return errors.New("OpenBao bleibt versiegelt - passt der Schlüssel?")
-}
-
 // retry wiederholt f, bis es klappt oder die Zeit um ist.
 func retry(ctx context.Context, max time.Duration, f func() error) error {
 	end := time.Now().Add(max)
@@ -366,7 +356,7 @@ func BaoClusterLead(ctx context.Context, h *Host, force, dropPeer bool, say func
 			return errors.New("OpenBao beim Partner führt noch - erst dort abgeben (handover) oder abschotten")
 		}
 	}
-	st, err := loadBaoState(cfg.baoFile())
+	st, err := loadBao(cfg)
 	if err != nil {
 		return fmt.Errorf("Schlüssel: %w", err)
 	}
@@ -387,7 +377,7 @@ func BaoClusterLead(ctx context.Context, h *Host, force, dropPeer bool, say func
 	}
 	tb := newBao(cfg.BaoAddr, st.Token)
 	if sealed {
-		if err := baoUnseal(ctx, b, st); err != nil {
+		if err := baoUnsealHost(ctx, cfg, b, st); err != nil {
 			return err
 		}
 	}
@@ -416,7 +406,7 @@ func BaoClusterLead(ctx context.Context, h *Host, force, dropPeer bool, say func
 	if _, _, err := waitReachable(ctx, b, 60*time.Second); err != nil {
 		return err
 	}
-	if err := baoUnseal(ctx, b, st); err != nil {
+	if err := baoUnsealHost(ctx, cfg, b, st); err != nil {
 		return err
 	}
 	if err := b.waitActive(ctx, 60*time.Second); err != nil {
@@ -478,7 +468,7 @@ func BaoClusterFollow(ctx context.Context, h *Host, say func(string)) error {
 		}
 		return errors.New("OpenBao beim Partner führt nicht - erst dort lead")
 	}
-	st, err := loadBaoState(cfg.baoFile())
+	st, err := loadBao(cfg)
 	if err != nil {
 		return fmt.Errorf("Schlüssel des Verbunds fehlt (key-import): %w", err)
 	}
@@ -495,7 +485,7 @@ func BaoClusterFollow(ctx context.Context, h *Host, say func(string)) error {
 	// anderer Rolle (alter Leader) nie aufwecken: der riss den neuen mit.
 	if initialized && bc.Role == "follower" {
 		if sealed {
-			_ = baoUnseal(ctx, b, st)
+			_ = baoUnsealHost(ctx, cfg, b, st)
 			_ = b.waitHealthy(ctx, 20*time.Second, true)
 		}
 		if retry(ctx, 10*time.Second, func() error {
@@ -548,7 +538,7 @@ set -- $(ls -d .alt-* | sort); while [ $# -gt 2 ]; do rm -rf "$1"; shift; done`
 	}); err != nil {
 		return fmt.Errorf("beitreten: %w", err)
 	}
-	if err := retry(ctx, 30*time.Second, func() error { return baoUnseal(ctx, b, st) }); err != nil {
+	if err := retry(ctx, 30*time.Second, func() error { return baoUnsealHost(ctx, cfg, b, st) }); err != nil {
 		return err
 	}
 	// Autopilot macht einen Neuen nach ~10 s zum Wähler - mit zwei Wählern
@@ -598,7 +588,7 @@ func BaoClusterHandover(ctx context.Context, h *Host, say func(string)) error {
 	if err != nil {
 		return err
 	}
-	st, err := loadBaoState(cfg.baoFile())
+	st, err := loadBao(cfg)
 	if err != nil {
 		return err
 	}
@@ -698,7 +688,7 @@ func BaoClusterSeal(ctx context.Context, cfg Config) error {
 	if err != nil || sealed {
 		return err
 	}
-	st, err := loadBaoState(cfg.baoFile())
+	st, err := loadBao(cfg)
 	if err != nil {
 		return err
 	}
@@ -706,20 +696,27 @@ func BaoClusterSeal(ctx context.Context, cfg Config) error {
 	return err
 }
 
-// BaoKeyExport: openbao.json für den Partner (rimperio-cluster, nur root).
+// BaoKeyExport: Schlüssel und Token für den Partner (rimperio-cluster, nur
+// root; geht durch den SSH-Tunnel). Ab 5a entschlüsselt - der Partner
+// verschlüsselt mit seinem eigenen TPM.
 func BaoKeyExport(cfg Config) ([]byte, error) {
-	st, err := loadBaoState(cfg.baoFile())
+	st, err := loadBao(cfg)
 	if err != nil {
 		return nil, err
+	}
+	if st.keysErr != nil {
+		return nil, st.keysErr
 	}
 	if len(st.Keys) == 0 || st.Token == "" || st.Root {
 		return nil, errors.New("openbao.json ist nicht fertig eingerichtet")
 	}
-	return json.Marshal(st)
+	out := *st
+	out.Store, out.PCRs, out.StoreError, out.Pending = "", "", "", nil
+	return json.Marshal(&out)
 }
 
-// BaoKeyImport: openbao.json vom Leader übernehmen. Ein anderer, alter
-// Schlüssel wandert nach openbao.json.alt-<zeit>.
+// BaoKeyImport: Schlüssel vom Leader übernehmen. Ein anderer, alter
+// Schlüssel wandert nach openbao.json.alt-<zeit> (samt .cred-Dateien).
 func BaoKeyImport(cfg Config, raw []byte) error {
 	st := &BaoState{}
 	if err := json.Unmarshal(raw, st); err != nil {
@@ -728,14 +725,35 @@ func BaoKeyImport(cfg Config, raw []byte) error {
 	if len(st.Keys) == 0 || st.Token == "" || st.Root {
 		return errors.New("Schlüssel unvollständig")
 	}
+	// Wie hier gespeichert wird, entscheidet dieser Knoten (eigener TPM).
+	st.Store, st.PCRs, st.StoreError, st.KeyID, st.Pending = "", "", "", "", nil
 	path := cfg.baoFile()
-	if old, err := loadBaoState(path); err == nil && old != nil {
-		if strings.Join(old.Keys, ",") == strings.Join(st.Keys, ",") && old.Token == st.Token {
-			return saveBaoState(path, st)
+	if old, err := loadBao(cfg); err == nil && old != nil {
+		if old.keysErr == nil && strings.Join(old.Keys, ",") == strings.Join(st.Keys, ",") && old.Token == st.Token {
+			// Gleicher Schlüssel: nur Angaben nachziehen, sonst nichts neu
+			// verschlüsseln (rimperio-cluster fragt regelmäßig nach).
+			a, _ := json.Marshal(old.Recovery)
+			b, _ := json.Marshal(st.Recovery)
+			if string(a) == string(b) && old.Setup == st.Setup && old.PKI == st.PKI && old.SSHCAPub == st.SSHCAPub &&
+				!(old.Store == StorePlain && cfg.sealMode() != StorePlain) {
+				return nil
+			}
+			old.Recovery, old.Setup, old.PKI, old.SSHCAPub = st.Recovery, st.Setup, st.PKI, st.SSHCAPub
+			return saveBao(cfg, old)
 		}
-		if err := os.Rename(path, path+".alt-"+time.Now().UTC().Format("20060102-150405")); err != nil {
+		suffix := ".alt-" + time.Now().UTC().Format("20060102-150405")
+		if err := os.Rename(path, path+suffix); err != nil {
 			return err
 		}
+		for _, p := range []string{cfg.baoKeysCred(), cfg.baoTokenCred()} {
+			_ = os.Rename(p, p+suffix)
+		}
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		// Unlesbar (Token-Datei kaputt): beiseitelegen, nicht überschreiben.
+		suffix := ".alt-" + time.Now().UTC().Format("20060102-150405")
+		for _, p := range []string{path, cfg.baoKeysCred(), cfg.baoTokenCred()} {
+			_ = os.Rename(p, p+suffix)
+		}
 	}
-	return saveBaoState(path, st)
+	return saveBao(cfg, st)
 }

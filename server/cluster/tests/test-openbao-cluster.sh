@@ -3,7 +3,7 @@
 # Datei:        server/cluster/tests/test-openbao-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.16.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: OpenBao im Zwei-Knoten-Cluster gegen zwei echte OpenBao-
 #               Container und den echten Host-Helfer (rimperio-hostd
 #               bao-cluster). Jeder Knoten ist ein eigenes Compose-Projekt mit
@@ -104,7 +104,16 @@ H()    { local n="$1"; shift; $SUDO env RIMPERIO_HOSTD_CONFIG="$W/n$n/hostd.conf
 role() { echo "$2" | $SUDO tee "$W/n$1/pg-role" >/dev/null; }
 up()   { (cd "$W/n$1" && docker compose up -d "${@:2}" >/dev/null 2>&1); }
 dc()   { (cd "$W/n$1" && docker compose "${@:2}"); }
-tok()  { $SUDO jq -r .token "$W/n$1/etc/openbao.json"; }
+# Token: ab 0.59 mit systemd-creds verschlüsselt (openbao-token.cred), sonst
+# im Klartext in openbao.json.
+tok()  {
+    if $SUDO test -f "$W/n$1/etc/openbao-token.cred"; then
+        $SUDO systemd-creds decrypt --name=rimperio-openbao-token "$W/n$1/etc/openbao-token.cred" -
+    else
+        $SUDO jq -r .token "$W/n$1/etc/openbao.json"
+    fi
+}
+kid()  { H "$1" bao-cluster status --kv 2>/dev/null | sed -n 's/^key_id=//p'; }
 api()  { local n="$1" m="$2" path="$3"; shift 3; curl -s -X "$m" -H "X-Vault-Token: $(tok "$n")" "http://127.0.0.1:1830$n/v1/$path" "$@"; }
 mark() { api "$1" PUT "sys/policies/acl/rimperio-test-$2" -d "{\"policy\":\"# $3\"}" -o /dev/null -w "%{http_code}"; }
 seen() { api "$1" GET "sys/policies/acl/rimperio-test-$2" | jq -r '.data.policy // empty'; }
@@ -191,6 +200,21 @@ check "lead auf Knoten 1: schon fertig"        'H 1 bao-cluster lead'
 check "ohne Neustart"                          '[ "$(dc 1 ps -q openbao | xargs docker inspect -f "{{.State.StartedAt}}")" = "$started" ]'
 check "Knoten 1 führt, Knoten 2 folgt"         'st 1 | jq -e ".leads_alone" >/dev/null && st 2 | jq -e ".follows" >/dev/null'
 check "Schreiben und Lesen über beide"         '[ "$(mark 1 e fuenf)" = 204 ] && [ "$(seen 2 e)" = "# fuenf" ]'
+
+echo "== Wiederherstellungsschlüssel im Verbund (ab 0.59)"
+check "Nicht auf dem Standby"                  '! H 2 bao-recovery setup --scheme 2of3 --json >/dev/null 2>&1'
+rk="$(H 1 bao-recovery setup --scheme 2of3 --json 2>/dev/null)"
+check "Leader erzeugt 2 von 3"                 'echo "$rk" | jq -e "(.shares | length) == 3 and .threshold == 2"'
+check "Standby hat noch die alten Teile"       '[ -n "$(kid 2)" ] && [ "$(kid 1)" != "$(kid 2)" ]'
+H 1 bao-cluster key-export | H 2 bao-cluster key-import
+check "Standby übernimmt die neuen Teile"      '[ "$(kid 1)" = "$(kid 2)" ]'
+dc 2 restart openbao >/dev/null 2>&1; wait_up 2
+check "Standby entsperrt nach Neustart allein" 'H 2 bao-setup --no-db >/dev/null 2>&1 && ! sealed 2'
+if command -v systemd-creds >/dev/null 2>&1; then
+    check "Kein Schlüssel im Klartext"         '! $SUDO grep -q "unseal_keys_b64\|\"token\"" "$W/n1/etc/openbao.json" "$W/n2/etc/openbao.json"'
+fi
+dc 2 stop openbao >/dev/null 2>&1; dc 2 start openbao >/dev/null 2>&1; wait_up 2
+check "Standby mit Wiederherstellungsteilen entsperrt" 'printf "%s\n%s\n" "$(echo "$rk" | jq -r ".shares[0]")" "$(echo "$rk" | jq -r ".shares[2]")" | H 2 bao-unseal >/dev/null 2>&1 && ! sealed 2'
 
 echo "== Auflösen"
 dc 2 stop openbao >/dev/null 2>&1

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.16.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: Datenbank-Zugang über OpenBao (Stufe 4b): kein
 //               Datenbank-Passwort mehr in der .env.
@@ -272,7 +272,7 @@ func BaoDBSetup(ctx context.Context, h *Host, st *BaoState, cluster bool, say fu
 	}
 	if st.DB != "dynamic" {
 		st.DB, st.DBSince = "dynamic", time.Now().UTC().Format(time.RFC3339)
-		if err := saveBaoState(h.Cfg.baoFile(), st); err != nil {
+		if err := saveBao(h.Cfg, st); err != nil {
 			return err
 		}
 	}

@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.04.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -16,7 +16,8 @@
 #               security: Compose-Regeln (keine Sonderrechte, kein
 #               Docker-Socket ausser beim Proxy), Aktionsliste des Host-Helfers,
 #               Regeln des Socket Proxys, Einrichtung von OpenBao durch den
-#               Host-Helfer gegen ein echtes OpenBao, Trivy als Bericht.
+#               Host-Helfer gegen ein echtes OpenBao (samt Wiederherstellungs-
+#               schlüssel), Schlüssel am virtuellen TPM (swtpm), Trivy als Bericht.
 #               Branches ohne PR: von Hand über "Run workflow" starten.
 #               Ein neuer Commit im selben PR bricht den alten Lauf ab
 #               (keine Fehlermails für überholte Zwischenstände).
@@ -123,8 +124,13 @@ jobs:
         run: go test -count=1 -v ./internal/hostd
       - name: Socket Proxy - erlaubt und verboten
         run: bash scripts/check.sh proxy
-      - name: OpenBao - Einrichtung durch den Host-Helfer (init, entsperren, AppRole, Root widerrufen)
+      - name: OpenBao - Einrichtung durch den Host-Helfer (init, entsperren, AppRole, Root widerrufen, Wiederherstellungsschlüssel)
         run: bash scripts/check.sh openbao
+      - name: Schlüssel am virtuellen TPM (swtpm, systemd-creds, PCR-Bindung)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq swtpm swtpm-tools tpm2-tools
+          bash scripts/check.sh tpm
       - name: Trivy (Bericht, bricht nicht ab)
         continue-on-error: true
         run: |
