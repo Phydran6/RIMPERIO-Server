@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.53.1 — Aufträge nach einem Agent-Neustart
+
+### Fixed
+- `POST /api/rmm/agent/wait`: nur die jüngste Warte-Anfrage eines Agents nimmt Aufträge und Weiterleitungen an, und nur bei bestehender Verbindung. Der erste Check-in nach einem Neustart löst die Anfrage des alten Prozesses ab. Vorher konnten Aufträge an den beendeten Prozess gehen und bis zur Frist auf „läuft“ stehen (`app/agentwake.py`: `begin_wait`, `is_current`; Tests in `tests/test_agentwait.py`).
+
 ## 0.53.0 — Kurzlebige Datenbank-Konten aus OpenBao
 
 ### Added

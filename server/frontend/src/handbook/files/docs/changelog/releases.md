@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.53.1 (2026-12-22) – Aufträge gehen beim Agent-Neustart nicht mehr verloren
+
+- **Aufträge nach einem Agent-Neustart** (etwa nach einem Agent-Update) kommen wieder sicher an. Bisher konnte die noch
+  offene Verbindung des alten Prozesses sie bis zu 25 s lang annehmen; eine Patch-Suche stand dann über eine halbe
+  Stunde auf „läuft“, und neue Suchen warteten so lange.
+
 ## v0.53.0 (2026-12-21) – Kein Datenbank-Passwort mehr: kurzlebige Konten aus OpenBao
 
 Vierter Schritt des Sicherheitsumbaus, zweiter Teil ([OpenBao](../security/openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053)).

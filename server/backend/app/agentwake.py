@@ -13,6 +13,11 @@ Befehl nach Bruchteilen einer Sekunde statt erst beim nächsten Check-in.
 Alles hier lebt im Speicher des einen Backend-Prozesses (uvicorn ohne
 ``--workers``). Geht ein Weckruf verloren, schaut die wartende Anfrage ohnehin
 alle paar Sekunden selbst in der Datenbank nach.
+
+Zustellen darf je Agent nur die jüngste Warte-Anfrage (``begin_wait``). Startet
+der Agent neu, hängt die Anfrage des alten Prozesses noch bis zu 25 s am
+Server; sie nähme sonst Aufträge an, die niemand mehr ausführt - die stünden
+dann bis zur Frist auf "läuft".
 """
 
 import asyncio
@@ -21,6 +26,7 @@ from typing import Dict
 
 _events: Dict[int, asyncio.Event] = {}
 _last_wait: Dict[int, float] = {}
+_round: Dict[int, int] = {}
 
 # So lange gilt ein Agent nach seiner letzten Warte-Anfrage als „sofort
 # erreichbar“. Etwas mehr als eine Warterunde plus Wiederverbindung.
@@ -32,6 +38,17 @@ def event(agent_id: int) -> asyncio.Event:
     if ev is None:
         ev = _events[agent_id] = asyncio.Event()
     return ev
+
+
+def begin_wait(agent_id: int) -> int:
+    """Neue Warte-Anfrage: löst alle früheren desselben Agents ab. Auch der
+    erste Check-in nach einem Neustart ruft das auf."""
+    _round[agent_id] = _round.get(agent_id, 0) + 1
+    return _round[agent_id]
+
+
+def is_current(agent_id: int, number: int) -> bool:
+    return _round.get(agent_id) == number
 
 
 def mark_waiting(agent_id: int) -> None:
@@ -59,5 +76,7 @@ def notify(agent_id: int, delay: float = 0.0) -> None:
 
 
 def forget(agent_id: int) -> None:
+    # _round bleibt stehen: begänne die Zählung neu, gälte eine alte Anfrage
+    # wieder als aktuell.
     _events.pop(agent_id, None)
     _last_wait.pop(agent_id, None)
