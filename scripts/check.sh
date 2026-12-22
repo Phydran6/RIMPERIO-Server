@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.17.00.00
+# Version:      2026.12.23.18.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -23,7 +23,7 @@
 # cluster: Syntax und shellcheck der Cluster-Skripte, die Tests der
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
 # dbserver: Syntax, shellcheck und rimperio-db.sh gegen echte PostgreSQL-
-# Container (server/dbserver/test-dbserver.sh, braucht docker und root).
+# Container (server/dbserver/tests/test-dbserver.sh, braucht docker und root).
 # iso: Syntax und shellcheck der ISO-/Appliance-Skripte, Python-Syntax, Tests
 # (Plattenauswahl, Web-Assistent), user-data als YAML. Das ISO selbst baut
 # und bootet nur iso-release.yml (braucht ~4 GB Download und KVM).
@@ -130,12 +130,12 @@ check_cluster() {
 
 check_dbserver() {
     local f sudo=""
-    for f in server/dbserver/rimperio-db.sh server/dbserver/test-dbserver.sh; do
+    for f in server/dbserver/rimperio-db.sh server/dbserver/tests/test-dbserver.sh; do
         bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
     done
     if command -v shellcheck >/dev/null; then
         # UTF-8, sonst scheitert shellcheck an den Umlauten in seiner Ausgabe.
-        LC_ALL=C.UTF-8 shellcheck -S error server/dbserver/rimperio-db.sh server/dbserver/test-dbserver.sh || return 1
+        LC_ALL=C.UTF-8 shellcheck -S error server/dbserver/rimperio-db.sh server/dbserver/tests/test-dbserver.sh || return 1
     else
         echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
     fi
@@ -145,7 +145,7 @@ check_dbserver() {
     fi
     docker info >/dev/null 2>&1 \
         || { echo "(docker nicht da - Prüfung mit echten Containern übersprungen, die CI prüft es)"; return 0; }
-    $sudo bash server/dbserver/test-dbserver.sh
+    $sudo bash server/dbserver/tests/test-dbserver.sh
 }
 
 check_iso() {

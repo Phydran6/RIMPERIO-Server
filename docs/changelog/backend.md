@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.2 — Datenbankserver: Aufträge verfallen
+
+### Fixed
+- Aufträge von `app/dbserver.py`, die ein Agent nicht binnen 180 s abholt, werden beim Zustellen (`/api/rmm/agent/checkin`, `/wait`) und beim Abfragen verworfen statt später ausgeführt.
+
+### Changed
+- Tagebuch: `dbserver.result` mit dem Ergebnis ändernder Aufträge. RSA-Schlüssel zum Verpacken des Passworts mit 3072 Bit.
+- `server/dbserver/tests/test-dbserver.sh` ersetzt `test-dbserver.sh`: dazu Zwischenzertifikat, Zertifikat erneuern, zweite Datenbank, Nachtlauf.
+
 ## 0.62.1 — Datenbankserver: Nachträge
 
 ### Fixed

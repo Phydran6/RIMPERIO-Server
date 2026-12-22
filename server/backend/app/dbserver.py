@@ -18,7 +18,9 @@ das Dienstkonto dort nicht (sudo-Regel von ``rimperio-db install``).
 * **Aendern** (anlegen, sichern, zurueckspielen, loeschen …) kann dauern: Der
   Auftrag wird eingereiht, die Oberflaeche fragt seinen Stand ab (``job``).
   Ist der Rechner offline, wird gar nicht erst eingereiht - ein Loeschen soll
-  nicht Stunden spaeter noch loslaufen.
+  nicht Stunden spaeter noch loslaufen. Aus demselben Grund verfaellt ein
+  Auftrag, den der Agent nicht binnen CLAIM_SECONDS abholt (``stale``, geprueft
+  beim Zustellen in routes/rmm.py).
 * **Passwort:** Auftraege samt Ausgabe stehen in der Datenbank. Darum geht das
   Passwort nur verpackt darueber: RIMPERIO erzeugt je Abruf ein RSA-Paar, der
   Rechner verschluesselt (OAEP), der private Schluessel bleibt im Speicher.
@@ -31,6 +33,7 @@ import base64
 import ipaddress
 import json
 import re
+from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -38,7 +41,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import agentwake, rmm
+from . import agentwake, journal, rmm
 from .compose import _fail_text, _markers, _q
 from .models import Agent, Command, Setting
 
@@ -47,6 +50,9 @@ SETTING = "db_servers"
 SOURCE = "Datenbankserver: "
 OPEN = ("pending", "running")
 READ_TIMEOUT = 60          # lesende Befehle; alles darueber ist ein aendernder Auftrag
+
+# Ohne Live-Verbindung holt ein Agent Auftraege beim Check-in (alle 60 s).
+CLAIM_SECONDS = 180
 
 NAME_OK = re.compile(r"^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$")
 FILE_OK = re.compile(r"^[a-z0-9-]+\.dump$")
@@ -130,6 +136,33 @@ async def remember(db: AsyncSession, uid: str, on: bool = True) -> None:
     await db.commit()
 
 
+def ours(cmd: Command) -> bool:
+    return (cmd.source or "").startswith(SOURCE)
+
+
+def stale(cmd: Command) -> bool:
+    """Nicht rechtzeitig abgeholt? Dann nicht mehr ausfuehren."""
+    return (cmd.status == "pending" and ours(cmd)
+            and datetime.utcnow() - cmd.created_at > timedelta(seconds=CLAIM_SECONDS))
+
+
+def drop(cmd: Command) -> None:
+    cmd.status, cmd.finished_at, cmd.exit_code = "error", datetime.utcnow(), -1
+    cmd.stderr = "Der Rechner hat den Auftrag nicht rechtzeitig abgeholt. Er wurde verworfen und nicht ausgeführt."
+    on_results([cmd])
+
+
+def on_results(cmds: List[Command]) -> None:
+    """Ergebnis aendernder Auftraege ins Systemtagebuch."""
+    for c in cmds:
+        if not ours(c) or c.timeout <= READ_TIMEOUT:
+            continue
+        ok = c.status == "done"
+        journal.fire(category="rmm", event="dbserver.result", actor=c.created_by or "system", target=f"#{c.id}", ok=ok,
+                     level="info" if ok else "error",
+                     message=f"Datenbankserver, {c.source[len(SOURCE):]}: " + ("fertig" if ok else "fehlgeschlagen – " + fail_text(c)))
+
+
 # --- Auftraege -----------------------------------------------------------------
 def _mine(agent: Agent):
     return (Command.agent_id == agent.id, Command.source.startswith(SOURCE, autoescape=True))
@@ -190,19 +223,32 @@ def job_public(cmd: Command) -> dict:
 
 async def job(db: AsyncSession, agent: Agent, job_id: int) -> Optional[dict]:
     cmd = (await db.execute(select(Command).where(*_mine(agent), Command.id == job_id))).scalar_one_or_none()
-    return job_public(cmd) if cmd else None
+    return await _shown(db, cmd)
+
+
+async def _shown(db: AsyncSession, cmd: Optional[Command]) -> Optional[dict]:
+    if cmd is None:
+        return None
+    if stale(cmd):
+        # Mit Bedingung: holt der Agent ihn genau jetzt ab, gewinnt der Agent.
+        await db.refresh(cmd, with_for_update=True)
+        if stale(cmd):
+            drop(cmd)
+        await db.commit()
+    return job_public(cmd)
 
 
 async def active_job(db: AsyncSession, agent: Agent) -> Optional[dict]:
     cmd = (await db.execute(select(Command).where(*_mine(agent), Command.status.in_(OPEN),
                                                     Command.timeout > READ_TIMEOUT)
                             .order_by(Command.id).limit(1))).scalar_one_or_none()
-    return job_public(cmd) if cmd else None
+    res = await _shown(db, cmd)
+    return res if res and not res["done"] else None
 
 
 # --- Zugang --------------------------------------------------------------------
 async def credentials(db: AsyncSession, agent: Agent, user: str, name: str) -> dict:
-    key = await asyncio.to_thread(rsa.generate_private_key, public_exponent=65537, key_size=2048)
+    key = await asyncio.to_thread(rsa.generate_private_key, public_exponent=65537, key_size=3072)
     pub = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
     data = await ask(db, agent, user, f"Zugang {name}", "credentials", check_name(name), "--seal",
                      base64.b64encode(pub).decode())

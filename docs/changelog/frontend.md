@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.2 — Datenbankserver auf Englisch
+
+### Changed
+- `DbServers.vue`: Texte in `i18n/de.js` und `en.js`.
+
 ## 0.62.1 — Datenbankserver: Nachträge
 
 ### Added

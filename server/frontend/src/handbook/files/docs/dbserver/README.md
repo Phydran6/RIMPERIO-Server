@@ -92,5 +92,6 @@ Hand entfernt.
 |---|---|
 | *Der Agent darf rimperio-db nicht aufrufen* | `sudo rimperio-db install --agent-user <Konto des Agents>` |
 | *Auf … läuft noch: …* | Der Agent arbeitet nacheinander. Warten, bis der Auftrag fertig ist |
+| *… nicht rechtzeitig abgeholt* | Der Rechner war nicht erreichbar. Der Auftrag wurde verworfen, nichts ist passiert – neu anstoßen, wenn er wieder da ist |
 | `pg_hba.conf rejects connection` | Absender liegt nicht in den erlaubten Netzen, oder die Verbindung ist ohne TLS |
 | Nächtlicher Lauf fehlgeschlagen | `journalctl -u rimperio-db-nightly` |
