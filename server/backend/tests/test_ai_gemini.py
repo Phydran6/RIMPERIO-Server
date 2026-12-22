@@ -75,6 +75,9 @@ class Catalog(unittest.TestCase):
 
 
 class Requests(unittest.TestCase):
+    def setUp(self):
+        ai._gemini_probed.clear()
+
     def _capture(self, text="Das hier könnte es sein: X"):
         seen = {}
 
@@ -132,11 +135,15 @@ class Requests(unittest.TestCase):
             {"id": "models/gemini-live-1", "object": "model"},
             {"id": "models/gemini-embedding-001", "object": "model"},
             {"id": "models/imagen-4.0-generate-001", "object": "model"},
+            {"id": "models/gemini-nano-banana-2.1", "object": "model"},
+            {"id": "models/gemini-decision-1", "object": "model"},
             {"object": "model"},
         ]}
         seen = {}
 
         def handler(request):
+            if request.method == "POST":
+                return httpx.Response(200, json=_answer("ok"))
             seen["url"] = str(request.url)
             seen["auth"] = request.headers.get("authorization")
             return httpx.Response(200, json=data)
@@ -148,6 +155,64 @@ class Requests(unittest.TestCase):
         self.assertEqual(seen["auth"], "Bearer AIza-test")
         self.assertEqual([m["id"] for m in res["models"]],
                          ["gemini-4-carbon", "gemini-helium", "gemma-4-31b-it"])
+
+    def _list(self, answers, probes=None):
+        """Modellliste, wenn die Probe je Modell mit (Status, Meldung) antwortet."""
+        def handler(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [{"id": f"models/{m}"} for m in answers]})
+            body = json.loads(request.content)
+            if probes is not None:
+                probes.append(body)
+            status, message = answers[body["model"]]
+            if status == 200:
+                return httpx.Response(200, json=_answer("ok"))
+            return httpx.Response(status, json=[{"error": {"code": status, "message": message}}])
+        with _patched(handler):
+            return asyncio.run(ai.list_models(CFG))
+
+    def test_models_unusable_hidden(self):
+        probes = []
+        answers = {
+            "gemini-a-ok": (200, ""),
+            "gemini-b-gone": (404, "This model is no longer available to new users."),
+            "gemini-c-denied": (403, "Permission denied."),
+            "gemini-d-no-free": (429, "Quota exceeded for metric: requests, limit: 0, model: x"),
+            "gemini-e-other-api": (400, "This model only supports the Interactions API."),
+            # Unklar oder voruebergehend: bleibt in der Liste.
+            "gemini-f-busy": (503, "This model is currently experiencing high demand."),
+            "gemini-g-limit": (429, "Quota exceeded for metric: requests, limit: 20, model: x"),
+            "gemini-h-param": (400, "max_tokens is not supported with this model."),
+        }
+        res = self._list(answers, probes)
+        self.assertEqual([m["id"] for m in res["models"]],
+                         ["gemini-a-ok", "gemini-f-busy", "gemini-g-limit", "gemini-h-param"])
+        self.assertEqual(len(probes), 8)
+        self.assertEqual(probes[0]["messages"], [{"role": "user", "content": "ok"}])
+        # Beim zweiten Laden nur noch die unklaren fragen.
+        probes.clear()
+        self._list(answers, probes)
+        self.assertEqual({p["model"] for p in probes}, {"gemini-f-busy", "gemini-g-limit", "gemini-h-param"})
+
+    def test_models_none_usable(self):
+        res = self._list({"gemini-b-gone": (404, "gone")})
+        self.assertEqual(res["models"], [])
+        self.assertIn("kein Text-Modell", res["error"])
+
+    def test_models_slow_probe_keeps_model(self):
+        async def handler(request):
+            if request.method == "GET":
+                return httpx.Response(200, json={"data": [{"id": "models/gemini-slow"}]})
+            await asyncio.sleep(30)
+        with _patched(handler), mock.patch.object(ai, "_GEMINI_PROBE_SECONDS", 0.05):
+            res = asyncio.run(ai.list_models(CFG))
+        self.assertEqual([m["id"] for m in res["models"]], ["gemini-slow"])
+
+    def test_overloaded_message(self):
+        with _patched(lambda r: httpx.Response(503, json=[{"error": {"message": "Please try again later."}}])):
+            with self.assertRaises(RuntimeError) as ctx:
+                asyncio.run(ai.ask_text(CFG, "sys", "prompt"))
+        self.assertIn("again later. Das ist meist vorübergehend", str(ctx.exception))
 
     def test_models_need_key(self):
         res = asyncio.run(ai.list_models({**CFG, "api_key": ""}))

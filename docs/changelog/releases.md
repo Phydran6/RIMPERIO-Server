@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.3 (2026-12-22) – Gemini: nur nutzbare Modelle
+
+- **Modelle laden** zeigt bei Gemini nur noch, was der eigene Schlüssel wirklich benutzen kann. Abgeschaltete, gesperrte und in
+  der kostenlosen Stufe nicht enthaltene Modelle fallen weg, ebenso Bild- (Nano Banana) und Decision-Modelle.
+- Ist ein Modell nur gerade überlastet (HTTP 503), bleibt es in der Liste; die Fehlermeldung sagt jetzt, was zu tun ist.
+
 ## v0.62.2 (2026-12-22) – Datenbankserver: Aufträge verfallen
 
 - **Kein verspätetes Löschen:** Holt der Rechner einen Auftrag des Datenbankservers nicht binnen drei Minuten ab, verfällt er.

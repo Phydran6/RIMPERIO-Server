@@ -58,8 +58,10 @@ ausdruecklich eine KI waehlt (`connection`), bekommt genau diese.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
+import re
 import secrets
 import time
 from datetime import datetime, timedelta
@@ -990,6 +992,10 @@ async def list_models(config: dict) -> Dict[str, Any]:
                     mid = str(m["id"]).removeprefix("models/")
                     if _gemini_text_model(mid):
                         items.append({"id": mid, "label": m.get("display_name") or mid})
+                if items:
+                    items = await _gemini_usable(c, config, items)
+                    if not items:
+                        return {"models": [], "error": "Mit diesem Schlüssel ist bei Google kein Text-Modell nutzbar."}
             elif provider == "ollama":
                 r = await c.get(f"{normalize_base(config.get('webhook_url') or '')}/api/tags", headers=_auth_headers(config))
                 data = _json_or_error(r, "Ollama")
@@ -1019,13 +1025,65 @@ async def list_models(config: dict) -> Dict[str, Any]:
 
 # Gemini-Modelle, die keinen Chat-Text liefern (Sprache, Bilder, Live, Einbettungen).
 _GEMINI_NOT_TEXT = ("embedding", "tts", "image", "imagen", "veo", "live", "audio", "transcribe",
-                    "translate", "aqa", "robotics", "computer-use", "lyria")
+                    "translate", "aqa", "robotics", "computer-use", "lyria", "nano-banana", "decision")
 
 
 def _gemini_text_model(model_id: str) -> bool:
     """Nur Gemini-/Gemma-Modelle fuer Text - der Rest der Liste waere in der Auswahl nur Ballast."""
     mid = model_id.lower()
     return mid.startswith(("gemini", "gemma")) and not any(part in mid for part in _GEMINI_NOT_TEXT)
+
+
+# Google listet auch Modelle, die der Schluessel nicht (mehr) benutzen darf, und
+# sagt in der Liste nichts dazu. Das zeigt erst eine Anfrage - darum bekommt
+# jedes Modell eine winzige (nur "ok", keine Logs), das Ergebnis gilt eine Stunde.
+_GEMINI_PROBE_SECONDS = 10.0
+_GEMINI_PROBE_TTL = 3600.0
+_gemini_probed: Dict[tuple, tuple] = {}         # (Schluessel-Hash, Modell) -> (bis, nutzbar)
+
+
+def _gemini_verdict(response: httpx.Response) -> Optional[bool]:
+    """True = nutzbar, False = nicht nutzbar, None = unklar (z. B. gerade ueberlastet)."""
+    code = response.status_code
+    if code < 400:
+        return True
+    if code in (403, 404):
+        return False
+    text = response.text.lower()
+    if code == 429 and re.search(r"limit:\s*0(?![\d.])", text):
+        return False                            # Kontingent 0: in dieser Stufe nicht enthalten
+    # „max_tokens is not supported“ betrifft nur die Probe, nicht das Modell.
+    if code == 400 and "max_" not in text and re.search(r"not support|only support|unsupported|no longer|not available", text):
+        return False
+    return None
+
+
+async def _gemini_usable(client: httpx.AsyncClient, config: dict, items: List[dict]) -> List[dict]:
+    """Nur die Modelle, die der Schluessel wirklich benutzen kann. Im Zweifel bleibt ein Modell stehen."""
+    now = time.time()
+    for old in [k for k, (until, _) in _gemini_probed.items() if until <= now]:
+        del _gemini_probed[old]
+    owner = hashlib.sha256((config.get("api_key") or "").strip().encode()).hexdigest()
+
+    async def probe(model: str) -> None:
+        try:
+            r = await client.post(_chat_endpoint(config), headers=_auth_headers(config), json={
+                "model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "ok"}]})
+        except httpx.HTTPError:
+            return
+        verdict = _gemini_verdict(r)
+        if verdict is not None:
+            _gemini_probed[(owner, model)] = (now + _GEMINI_PROBE_TTL, verdict)
+
+    tasks = [asyncio.create_task(probe(m["id"])) for m in items if (owner, m["id"]) not in _gemini_probed]
+    if tasks:
+        try:
+            await asyncio.wait(tasks, timeout=_GEMINI_PROBE_SECONDS)
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+    return [m for m in items if _gemini_probed.get((owner, m["id"]), (0, True))[1]]
 
 
 def _openrouter_prices(model: dict) -> Optional[tuple]:
@@ -1338,8 +1396,10 @@ def _json_or_error(response: httpx.Response, who: str) -> dict:
                     "kostenloses Modell wählen (openrouter/free oder …:free).")
         elif response.status_code == 429:
             hint = " Zu viele Anfragen oder das Guthaben ist aufgebraucht."
+        elif response.status_code == 503:
+            hint = " Das ist meist vorübergehend: später erneut versuchen oder ein anderes Modell wählen."
         raise RuntimeError(f"{who} hat mit HTTP {response.status_code} geantwortet: "
-                           f"{detail or 'ohne nähere Angabe'}.{hint}")
+                           f"{str(detail).strip().rstrip('.') or 'ohne nähere Angabe'}.{hint}")
     return response.json()
 
 
