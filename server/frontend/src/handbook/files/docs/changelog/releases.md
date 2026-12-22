@@ -11,11 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.62.3 (2026-12-22) – Gemini: nur nutzbare Modelle
+## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
 
 - **Modelle laden** zeigt bei Gemini nur noch, was der eigene Schlüssel wirklich benutzen kann. Abgeschaltete, gesperrte und in
   der kostenlosen Stufe nicht enthaltene Modelle fallen weg, ebenso Bild- (Nano Banana) und Decision-Modelle.
 - Ist ein Modell nur gerade überlastet (HTTP 503), bleibt es in der Liste; die Fehlermeldung sagt jetzt, was zu tun ist.
+
+## v0.62.3 (2026-12-22) – Zusatzdienste: Version und Update von docker-proxy und guacd
+
+- **docker-proxy lässt sich aktualisieren.** Bisher meldete RIMPERIO ein neueres Image, bot aber keinen Knopf dafür an, und
+  auch der Autopilot scheiterte daran.
+- **Statt „Version unbekannt“:** guacd zeigt seine Version, docker-proxy das Baudatum und die HAProxy-Version. Die App zeigt
+  das Baudatum ab Version 0.31.1.
+- **Windows-Agent:** Das Tray-Programm zeigt „Anmeldung am Server läuft“ sofort nach der Installation, nicht erst nach der
+  ersten Inventur (auf langsamen Rechnern über 30 Sekunden).
 
 ## v0.62.2 (2026-12-22) – Datenbankserver: Aufträge verfallen
 

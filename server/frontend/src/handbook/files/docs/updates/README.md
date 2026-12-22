@@ -590,7 +590,9 @@ Link zur Veröffentlichung und *Was ist neu?* mit den Release-Notizen von GitHub
 Die laufende Version fragt RIMPERIO bei Open WebUI und Portainer den Dienst
 selbst, sonst steht sie im Image-Label. Bei festen Linien (`:lts`, `:16`) wird
 nicht mit der neuesten Version verglichen – die gehört dann womöglich zu einer
-anderen Linie.
+anderen Linie. guacd nennt seine Version nur beim Start im Protokoll, von dort
+liest RIMPERIO sie. Hat ein Image gar keine Versionsnummer (docker-proxy), steht
+dort das Baudatum: `Stand 20.12.2026 (HAProxy 3.4.10)`.
 
 *Jetzt aktualisieren* fragt nach der Sicherung und startet dann einen
 **Auftrag im Hintergrund**: Sicherung, Image holen, Container neu erzeugen.

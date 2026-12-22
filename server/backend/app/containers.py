@@ -95,6 +95,7 @@ ROLE_HINTS: Dict[str, str] = {
     "n8n": "Automatisierung: Workflows, Benachrichtigungen",
     "portainer": "Container-Oberfläche im Browser",
     "postfix": "Mailversand",
+    "docker-proxy": "Docker nur lesend (plus Start/Stopp) für das Backend",
     "openwebui": "KI-Oberfläche, auch für lokale Modelle",
     "tugtainer": "Abgelöst durch den Autopiloten — kann entfernt werden",
     "watchtower": "Abgelöst durch den Autopiloten — kann entfernt werden",
@@ -106,6 +107,7 @@ SERVICE_BY_COMPONENT: Dict[str, str] = {
     "postgres": "postgres", "caddy": "caddy", "n8n": "n8n",
     "portainer": "portainer", "postfix": "postfix",
     "openwebui": "openwebui", "guacd": "guacd",
+    "docker-proxy": "docker-proxy",
 }
 
 # Deren Compose-Einstellungen lassen sich ueber app/container_config.py anpassen:
@@ -119,6 +121,17 @@ PROFILED = {"portainer", "postfix", "n8n", "openwebui", "tugtainer", "watchtower
 # Offizielle Images, die ihre Version in einer Umgebungsvariable tragen - das
 # OCI-Label fehlt dort, und ohne das stuende "Version unbekannt" da.
 ENV_VERSIONS: Dict[str, str] = {"postgres": "PG_VERSION", "caddy": "CADDY_VERSION"}
+
+# Images ohne eigene Versionsnummer ("nightly"), die aber die Version ihres
+# Unterbaus nennen: Anzeigename und Variable. Nur Zusatzangabe - mit den Releases
+# der Quelle ist sie nicht vergleichbar.
+BASE_VERSIONS: Dict[str, Tuple[str, str]] = {"docker-proxy": ("HAProxy", "HAPROXY_VERSION")}
+
+# Dienste, die ihre Version nur beim Start ins Protokoll schreiben - das Image
+# von guacd traegt weder Label noch Variable.
+LOG_VERSIONS: Dict[str, "re.Pattern[str]"] = {
+    "guacd": re.compile(r"\(guacd\) version (\d+(?:\.\d+)+)"),
+}
 
 # Wo der Dienst selbst sagt, welche Version laeuft (im Netz des Stacks).
 # Das Image-Label hilft bei mitlaufenden Tags wie Open WebUI ":main" nicht -
@@ -620,12 +633,39 @@ async def env_version(image: str, variable: str) -> str:
     """Version aus der Umgebung des lokalen Images (PG_VERSION=17.2 -> '17.2')."""
     if not image or not variable:
         return ""
-    env = ((await dockerapi.image_inspect(image)).get("Config") or {}).get("Env") or []
-    for entry in env:
+    return _env_version(await dockerapi.image_inspect(image), variable)
+
+
+def _env_version(inspected: dict, variable: str) -> str:
+    for entry in (inspected.get("Config") or {}).get("Env") or []:
         name, _, value = str(entry).partition("=")
         if name == variable:
             return clean_version(value)
     return ""
+
+
+def _build_date(inspected: dict) -> str:
+    """Wann das Image gebaut wurde. Leer bei Platzhaltern (Jahr 1, 1970)."""
+    created = str(inspected.get("Created") or "")
+    return created if re.match(r"^20\d\d-", created) else ""
+
+
+async def log_version(component: str, name: str) -> str:
+    """Version aus der Startmeldung im Protokoll. Leer, wenn sie dort nicht steht."""
+    pattern = LOG_VERSIONS.get(component)
+    if not pattern or not name:
+        return ""
+    cached = _probe_cache.get(component)
+    if cached and time.time() - cached[0] < _PROBE_TTL:
+        return cached[1]
+    version = ""
+    try:
+        match = pattern.search(await dockerapi.startup_logs(name))
+        version = match.group(1) if match else ""
+    except dockerapi.DockerError as exc:
+        logger.debug("Startmeldung von %s nicht lesbar: %s", component, exc)
+    _probe_cache[component] = (time.time(), version)
+    return version
 
 
 async def version_info(item: dict, force: bool = False) -> dict:
@@ -634,12 +674,20 @@ async def version_info(item: dict, force: bool = False) -> dict:
     installed = await probe_version(component) or item.get("version_label") or ""
     if not installed and component in ENV_VERSIONS:
         installed = await env_version(item.get("image") or "", ENV_VERSIONS[component])
+    if not installed:
+        installed = await log_version(component, item.get("name") or "")
+    inspected = await dockerapi.image_inspect(item["image"]) if item.get("image") else {}
+    base_name, base_variable = BASE_VERSIONS.get(component, ("", ""))
+    base = _env_version(inspected, base_variable) if base_variable else ""
     repo = item.get("source_repo") or ""
     release = await latest_release(repo, force=force) if repo else {}
     latest = release.get("version") or ""
     comparable = bool(latest) and tracks_latest(item.get("image") or "", latest)
     return {
         "installed": installed,
+        # Fuer Images ohne Versionsnummer: Baudatum und Version des Unterbaus.
+        "build_date": _build_date(inspected),
+        "base": f"{base_name} {base}" if base else "",
         "latest": latest if comparable else "",
         "newest_upstream": latest,
         "newer": comparable and is_newer(latest, installed),
@@ -701,6 +749,15 @@ async def compose_run(op: str, service: str, *, recreate: bool = False,
     return hostd.cmd_ok(result), hostd.cmd_output(result)
 
 
+async def _wait_for_docker(seconds: int = 30) -> bool:
+    """Wartet, bis Docker ueber den (gerade neu erzeugten) Proxy wieder antwortet."""
+    for _ in range(seconds):
+        if await dockerapi.available(max_age=0):
+            return True
+        await asyncio.sleep(1)
+    return False
+
+
 async def pull_and_recreate(component: str) -> dict:
     """Holt ein neueres Image und erzeugt genau diesen einen Container neu.
 
@@ -721,6 +778,10 @@ async def pull_and_recreate(component: str) -> dict:
     up_ok, up_out = await compose_run("up", service, timeout=600.0)
     if not up_ok:
         raise RuntimeError(f"Der Container ließ sich nicht neu erzeugen: {up_out[-1500:]}")
+
+    if component == "docker-proxy" and not await _wait_for_docker():
+        raise RuntimeError("Der Docker Socket Proxy antwortet nach dem Update nicht. Auf dem Server "
+                           "'docker compose logs docker-proxy' ansehen.")
 
     # Der lokale Abdruck wird bei jeder Pruefung frisch gelesen (check_image);
     # die Antwort der Registry bleibt richtig.
@@ -744,6 +805,11 @@ async def lifecycle(component: str, action: str) -> dict:
         # Das Backend ist genau der Prozess, der diesen Aufruf gerade bearbeitet.
         raise ValueError("Das Backend kann sich nicht selbst stoppen. Dafür gibt es "
                          "den Neustart unter RIMPERIO-Server → Neustart.")
+
+    if component == "docker-proxy" and action == "stop":
+        # Ohne ihn sieht das Backend keinen Container mehr - auch diesen nicht.
+        raise ValueError("Der Docker-Proxy lässt sich hier nicht stoppen: ohne ihn sieht RIMPERIO "
+                         "keine Container mehr. Ein Neustart geht.")
 
     ok, output = await compose_run(action, service, timeout=180.0)
     output = output[-2000:]
