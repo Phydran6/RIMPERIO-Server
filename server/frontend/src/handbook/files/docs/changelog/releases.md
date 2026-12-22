@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.57.0 (2026-12-22) – OpenBao im Cluster
+
+Vierter Schritt des Sicherheitsumbaus, sechster Teil ([OpenBao im Cluster](../security/openbao.md#im-cluster-ab-057),
+[Cluster](../cluster/README.md#sicherheit)).
+
+- **Zugangsdaten auch im Cluster in OpenBao:** Beide Knoten bilden einen OpenBao-Verbund durch den SSH-Tunnel des
+  Clusters. Wo die Datenbank Primary ist, führt OpenBao; der andere Knoten spiegelt jede Änderung als Nicht-Wähler.
+  Bisher verschlüsselte das Backend im Cluster selbst – die Geheimnisse ziehen jetzt nach OpenBao um.
+- **Failover, Wechsel, Rückkehr:** Fällt der Primary aus, übernimmt OpenBao auf dem neuen Primary allein. Ein geplanter
+  Wechsel übergibt die Führung ohne Lücke. Ein alter Leader, der zurückkommt, bleibt versiegelt, bis er mit frischen
+  Daten neu beigetreten ist – er kann den neuen nicht verdrängen.
+- **Bestehende Cluster** stellen nach dem Update selbst um (Tunnel, Freigaben, Beitritt des Standby). Einzelserver
+  bleiben unverändert.
+- Grenzen: Zwei Knoten haben keine Raft-Mehrheit (Restrisiko bei einer Spaltung, siehe Doku); die Datenbank nutzt im
+  Cluster noch das feste Passwort.
+- Neuer Test mit zwei echten OpenBao und dem echten Host-Helfer in der CI.
+
 ## v0.56.1 (2026-12-22) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:

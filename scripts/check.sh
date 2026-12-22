@@ -178,6 +178,7 @@ check_openbao() {
     docker rm -f "$name" >/dev/null 2>&1
     docker run -d --name "$name" --user openbao --read-only --cap-drop ALL \
         --security-opt no-new-privileges:true --tmpfs /openbao/file:uid=100,gid=1000,mode=0700 -p "127.0.0.1:$port:8200" \
+        -e BAO_RAFT_NODE_ID=rimperio-1 -e BAO_API_ADDR=http://127.0.0.1:8200 -e BAO_CLUSTER_ADDR=https://127.0.0.1:8201 \
         -v "$ROOT/server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro" \
         --entrypoint bao openbao/openbao:2 server -config=/openbao/config/rimperio.hcl >/dev/null || return 1
     for i in $(seq 1 30); do

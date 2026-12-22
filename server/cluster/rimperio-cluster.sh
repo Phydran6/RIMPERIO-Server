@@ -3637,7 +3637,7 @@ cmd_join() {
         log_info "Trete dem OpenBao-Verbund bei ..."
         sleep 2   # bao_kick aus do_rejoin abwarten bzw. selbst angleichen
         local i
-        for ((i = 0; i < 6; i++)); do
+        for ((i = 0; i < 24; i++)); do   # bis 2 min (Beitritt, Herabstufen)
             bao_reconcile now; bao_read
             [ "${BAO[follows]:-}" = "true" ] && break
             sleep 5

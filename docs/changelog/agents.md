@@ -2,6 +2,17 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.57.0 — OpenBao im Cluster
+
+### Added
+- **`internal/hostd/bao_cluster.go`, Kommando `rimperio-hostd bao-cluster`** (nur root, für `rimperio-cluster`): `status [--kv]`, `set <ich> <partner>`, `unset`, `lead [--force] [--drop-peer]` (einziger Wähler; nach einem Ausfall per `raft/peers.json`), `follow` (eigene Daten beiseite, Beitritt, dauerhaft Nicht-Wähler), `handover` (Partner zum Wähler, Rücktritt, sich selbst herabstufen), `seal`, `key-export`/`key-import`. Markierung `openbao-cluster.json` neben `openbao.json`.
+- **Entsperr-Sperre:** im Cluster entsperrt der Helfer nur passend zur Rolle der Datenbank (`CLUSTER_ROLE_FILE`, Vorgabe `/var/lib/rimperio-cluster/share/pg-role`): Leader nur als Primary, Nicht-Wähler als Primary oder Standby. Ein zurückkehrender alter Leader bleibt versiegelt. Ein Nicht-Wähler richtet weder Engines noch PKI ein.
+- Richtlinie des Helfers um `sys/step-down` und `sys/seal` erweitert (`BaoSetupLevel` 4).
+- Tests: `bao_cluster_test.go` (Sperre, Verbund-Prüfungen, Markierung, Schlüssel), `server/cluster/tests/test-openbao-cluster.sh` (zwei echte OpenBao und der echte Helfer: Beitritt, Ausfall beider Seiten, Übernahme, Sperre, Rückkehr, Wechsel, Auflösen; in CI und `scripts/check.sh cluster`).
+
+### Changed
+- Knoten-ID und Adressen von OpenBao kommen aus der Umgebung (`BAO_RAFT_NODE_ID`, `BAO_API_ADDR`, `BAO_CLUSTER_ADDR`), nicht mehr aus `rimperio.hcl`. Ein Einzelserver bleibt `rimperio-1` unter `openbao`.
+
 ## 0.55.0 — SSH-Härtung über das Hilfsskript
 
 ### Added

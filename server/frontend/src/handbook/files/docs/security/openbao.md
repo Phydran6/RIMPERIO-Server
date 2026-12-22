@@ -160,6 +160,67 @@ Auf dem Server, als root:
 Ist OpenBao nicht da, bleibt es beim Token und bei der Zertifizierungsstelle
 auf dem Host.
 
+## Im Cluster (ab 0.57)
+
+Zwei Knoten, ein Tresor: beide OpenBao bilden einen Raft-Verbund durch den
+SSH-Tunnel des Clusters (API `8200` und Raft `8201`, nur `127.0.0.1` auf jedem
+Host). Raft braucht für eine Mehrheit drei Wähler; mit zwei Knoten gibt es
+deshalb nie eine echte Mehrheit. RIMPERIO macht daraus bewusst ein
+**Leader-mit-Spiegel**-Modell:
+
+- **Wo die Datenbank Primary ist, führt OpenBao** – als *einziger Wähler*.
+  Der andere Knoten folgt als dauerhafter **Nicht-Wähler** (`demote`): er
+  bekommt jede Änderung sofort mit, kann aber nie selbst Leader werden.
+- **Übernahme:** Wird der Standby zum Primary (Ausfall des Partners), schreibt
+  der Host-Helfer `raft/peers.json` mit nur diesem Knoten als Wähler,
+  startet OpenBao neu und entsperrt – danach führt er allein, mit dem Stand,
+  den er zuletzt gespiegelt hat.
+- **Geplanter Wechsel** (`rimperio-cluster switchover`, Failback): der alte
+  Leader macht den Partner zum Wähler, tritt zurück und stuft sich selbst
+  zum Nicht-Wähler herab – ohne Lücke und ohne Datenverlust.
+- **Entsperr-Sperre:** Der Host-Helfer entsperrt nur, was zur Rolle der
+  Datenbank in `/var/lib/rimperio-cluster/share/pg-role` passt. Ein Leader nur
+  als Primary, ein Nicht-Wähler als Primary oder Standby. Abgeschottet
+  (`fenced`) wird OpenBao versiegelt. Ein **alter Leader, der nach einem
+  Ausfall zurückkommt, bleibt versiegelt**: er hätte mit seinem alten Stand
+  den neuen Leader verdrängt (im Test nachgewiesen). Er tritt neu bei – seine
+  alten Daten wandern beiseite (`.alt-<Zeit>` im Volume, die zwei neuesten
+  bleiben).
+- **Ein Schlüssel für beide:** Der beitretende Knoten holt `openbao.json` beim
+  Primary (Fernbefehl `bao-key` über den Steuerschlüssel des Clusters, nur
+  root). Ein eigener alter Schlüssel wandert nach `openbao.json.alt-<Zeit>`.
+- **Namen:** Jeder Knoten meldet sich unter eigener Adresse (`openbao-1`,
+  `openbao-2`, Raft verlangt das), der Tunnel-Container trägt im Netz `vault`
+  den Namen des Partners. Die Nummer (`BAO_NODE` in der Cluster-Konfiguration)
+  bleibt auch dann, wenn ein Knoten nach dem Entfernen des Partners zu
+  Knoten 1 wird. Ein Einzelserver bleibt `rimperio-1` unter `openbao`.
+- **Backend:** nutzt OpenBao im Cluster, sobald der Tresor auf dem Knoten im
+  Verbund steht (`CLUSTER_OPENBAO_ADDR` in der `.env`, setzt
+  `rimperio-cluster`). Bis dahin – und auf Clustern vor 0.57 – verschlüsselt
+  es selbst (`sb1:`); die Geheimnisse ziehen danach um.
+
+Den Zustand zeigt `rimperio-cluster status` (Zeile *OpenBao*) und ausführlich
+`sudo rimperio-hostd bao-cluster status`. Von Hand braucht es die Befehle
+normalerweise nicht; `rimperio-cluster` gleicht alle 30 s und nach jedem
+Rollenwechsel an:
+
+| Befehl | Wirkung |
+|---|---|
+| `bao-cluster status [--kv]` | Rolle, Verbund, Partner, Sperre |
+| `bao-cluster lead [--force] [--drop-peer]` | hier führen (Primary); `--drop-peer` trägt den Partner aus |
+| `bao-cluster follow` | dem Partner als Nicht-Wähler folgen (Standby) |
+| `bao-cluster handover` | Führung geordnet an den Partner geben |
+| `bao-cluster seal` | versiegeln |
+| `bao-cluster key-export` / `key-import` | Schlüssel weitergeben (nur root, über `rimperio-cluster`) |
+
+**Restrisiko:** Bleiben bei einer Trennung *beide* Datenbanken Primary (der
+Fall, den der [Split-Brain-Abgleich](../cluster/README.md#split-brain-was-mit-daten-beider-seiten-passiert)
+für die Datenbank auffängt), führen beide OpenBao. Beim Zusammenführen gewinnt
+der Knoten, der Primary bleibt; was der andere in der Zeit in OpenBao
+geschrieben hat (neue oder geänderte Zugangsdaten), geht verloren. Die
+Abschottung beim Start und das Versiegeln beim Abschotten halten das Fenster
+klein.
+
 ## Ausfall und Rückfall
 
 - **OpenBao ist kurz weg** (Neustart, Update): das Backend meldet sich neu an,
@@ -167,7 +228,7 @@ auf dem Host.
   Oberfläche als *[OpenBao nicht erreichbar]*; wer in der Zeit speichert,
   löscht das Geheimnis **nicht** – es bleibt in OpenBao stehen.
 - **Kein OpenBao** (Docker Desktop ohne Helfer, zweite Instanz auf einem
-  Server, Cluster bis 4d): das Backend verschlüsselt wie bisher selbst
+  Server, Cluster vor 0.57): das Backend verschlüsselt wie bisher selbst
   (`sb1:`, Schlüssel unter `<Installation>/secrets/secret_key`). Kommt OpenBao später, zieht es
   um.
 - **Volume `bao_data` verloren**: der Helfer legt einen neuen Tresor an und
@@ -187,7 +248,7 @@ auf dem Host.
   Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
   Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
 
-## Grenzen (Stand 0.56)
+## Grenzen (Stand 0.57)
 
 - Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
   Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
@@ -207,9 +268,10 @@ auf dem Host.
   Rechner von Hand mit Bestätigung (*Rechner → Sicherheit → SSH-Härtung*), nicht
   automatisch für alle. Zertifikate für persönliche Konten auf diesen Rechnern
   stellt OpenBao noch nicht aus.
-- Im **Cluster** nutzen Backend und Datenbank bis 4d die eigene
-  Verschlüsselung und das feste Passwort (zwei Knoten haben für Raft kein
-  Quorum).
+- Im **Cluster** liegen die Zugangsdaten ab 0.57 in OpenBao (siehe
+  [Im Cluster](#im-cluster-ab-057)); die Datenbank nutzt dort aber noch das
+  feste Passwort statt kurzlebiger Konten (kommt mit 4d-3). Zwei Knoten haben
+  keine Raft-Mehrheit – das Restrisiko bei einer Spaltung steht oben.
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.
 - Die Sicherung (ab 0.56) nimmt die Zugangsdaten aus OpenBao mit, nicht aber
