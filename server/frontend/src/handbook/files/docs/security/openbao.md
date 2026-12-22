@@ -200,7 +200,10 @@ auf dem Host.
 - Wer **im Backend** Code ausführt, kann sich weiter ein Zertifikat holen – so
   wie vorher das Token lesen. mTLS ersetzt die Anmeldedatei, nicht die feste
   Aktionsliste des Helfers.
-- Andere Server im Netz: Härtung und SSH-CA über die Agents folgen (4c-2).
+- Andere Server im Netz (ab 0.55): Härtung und SSH-CA über die Agents, je
+  Rechner von Hand mit Bestätigung (*Rechner → Sicherheit → SSH-Härtung*), nicht
+  automatisch für alle. Zertifikate für persönliche Konten auf diesen Rechnern
+  stellt OpenBao noch nicht aus.
 - Im **Cluster** nutzen Backend und Datenbank bis 4d die eigene
   Verschlüsselung und das feste Passwort (zwei Knoten haben für Raft kein
   Quorum).

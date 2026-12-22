@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.11.15.00.00
+// Version:      2026.12.22.02.00.00
 //
 // Beschreibung: Kommandozeile des Agents. install meldet an und richtet den
 //               Dienst ein; run lässt ihn laufen (vom Dienstmanager gerufen);
@@ -15,7 +15,8 @@
 //               verweisen dorthin. enroll, once und run laufen nie als root:
 //               mit sudo gerufen, startet sich der Agent unter dem Dienstkonto
 //               neu. uninstall weist darauf hin, wenn die Shell im
-//               gelöschten Installationsordner stand.
+//               gelöschten Installationsordner stand. helper-script gibt
+//               das eingebaute Hilfsskript aus (Agent-Update erneuert es).
 // ---------------------------------------------------------------------------
 
 package main
@@ -26,6 +27,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Phydran6/RIMPERIO-Server/agent/installer/linux"
 	"github.com/Phydran6/RIMPERIO-Server/agent/internal/core"
 )
 
@@ -82,10 +84,24 @@ func main() {
 		must(core.ServeDSMUI(), "DSM-Oberfläche")
 	case "version", "-v", "--version":
 		fmt.Println("rimperio-agent", core.Version)
+	case "helper-script":
+		doHelperScript(os.Args[2:])
 	default:
 		usage()
 		os.Exit(1)
 	}
+}
+
+// doHelperScript gibt das Hilfsskript dieser Version aus (für das
+// Agent-Update: das Hilfsskript erneuert sich daraus selbst).
+func doHelperScript(args []string) {
+	fs := flag.NewFlagSet("helper-script", flag.ExitOnError)
+	user := fs.String("user", "rimperio", "Dienstkonto des Agents")
+	release := fs.String("release", "https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download", "Release-Adresse")
+	_ = fs.Parse(args)
+	text, err := linuxinstaller.Helper(*user, core.Version, *release)
+	must(err, "Hilfsskript")
+	fmt.Print(text)
 }
 
 // doSetup ist die manuelle Einrichtung in einem Schritt: anmelden, Dienst
@@ -215,6 +231,8 @@ Verwendung:
   rimperio-agent once       Ein Testdurchlauf.
   rimperio-agent status
   rimperio-agent version
+  rimperio-agent helper-script [-user KONTO] [-release URL]
+                        Hilfsskript dieser Version ausgeben (Linux, Agent-Update).
 `, core.Version)
 }
 

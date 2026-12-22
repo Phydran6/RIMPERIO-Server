@@ -2,6 +2,14 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.55.0 — SSH-Härtung über das Hilfsskript
+
+### Added
+- **`rimperio-helper ssh-harden`** (install-agent.sh): `status` (wirksame Werte aus `sshd -T`, Konten mit Schlüssel, CA, Rückfall), `apply strict|keys [--ca BASE64] [--confirm]` (Datei `sshd_config.d/09-rimperio-agent.conf`, optional `TrustedUserCAKeys` → `/etc/ssh/rimperio_agent_ca.pub`; vorher `sshd -t` und Prüfung, ob die Datei wirkt; danach Probe, welche Anmeldungen sshd anbietet; bei Fehler sofort zurück), `confirm`, `revert` und `rollback` (Zeitgeber `rimperio-ssh-rollback`, 10 Minuten). Lehnt ab: kein Konto mit Schlüssel ohne `--confirm`, fehlendes `Include`, fremde `TrustedUserCAKeys`, andere Datei gewinnt, RIMPERIO-Server selbst (`10-rimperio.conf`), CA kein Ed25519.
+- **Hilfsskript im Programm:** `installer/linux` bettet install-agent.sh ein (`go:embed`), `rimperio-agent helper-script [-user] [-release]` gibt das Hilfsskript aus (Kopfwerte streng geprüft). `agent-update` erneuert damit das Hilfsskript aus dem geprüften neuen Programm (`bash -n`, root 0755, Tausch per `mv`).
+- sshd per `ssh.socket` (Ubuntu ab 22.10): fehlt `/run/sshd`, legt das Hilfsskript es vor `sshd -t` an; Neuladen ist dort nicht nötig. Der Rückfall-Zeitgeber läuft mit `--collect` und 10 s Genauigkeit und stoppt sich beim Zurücknehmen nicht selbst.
+- Tests: `installer/linux/helper_test.go`, `installer/linux/test-ssh-harden.sh` (echter sshd im Container: Schlüssel und Zertifikat gehen, Passwort nicht, Rückfall, Ablehnungen; dazu ein systemd-Container mit `ssh.socket`, in dem der Zeitgeber wirklich zurücknimmt; in CI und `scripts/check.sh`).
+
 ## 0.54.0 — mTLS zum Host-Helfer, SSH-CA in OpenBao
 
 ### Added

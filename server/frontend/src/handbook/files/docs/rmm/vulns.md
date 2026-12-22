@@ -43,6 +43,14 @@ Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst – und meldet sic
 (Wiederherstellungsschlüssel), Secure Boot (Firmware), automatische Anmeldung (Kiosk?), Linux: SSH-Einstellungen,
 Firewall-Regeln, weitere Konten mit UID 0, Betriebssystem ohne Support.
 
+**SSH auf Linux-Rechnern** (ab 0.55) lässt sich trotzdem aus RIMPERIO härten – je Rechner, von Hand: *Rechner →
+Sicherheit → SSH-Härtung*. Das Hilfsskript des Agents schaltet die Passwort-Anmeldung ab, sperrt root (oder lässt es
+nur mit Schlüssel zu) und vertraut auf Wunsch der SSH-CA aus OpenBao. Vorher prüft es, ob noch ein Konto einen Schlüssel
+hat und ob die Einstellungen wirken; danach fragt es sshd, was er anbietet. Dann läuft ein **Rückfall von 10 Minuten**:
+in einer zweiten Sitzung anmelden und bestätigen, sonst nimmt der Rechner die Änderung selbst zurück. Alles steht im
+Systemtagebuch (`ssh_harden.*`). API: `GET`/`POST /api/rmm/agents/{uid}/ssh-harden` mit
+`{"op": "status"|"apply"|"confirm"|"revert", "level": "strict"|"keys", "use_ca": true, "force": false}`.
+
 **Ablauf und Nachprüfung.** Ist der Rechner offline oder läuft gerade ein Patch-Lauf, wartet die Behebung. Nach dem
 Auftrag fordert RIMPERIO eine frische Inventur an; erst wenn die Prüfung dort stimmt, gilt der Mangel als behoben
 (*automatisch behoben*, 7 Tage sichtbar). Meldet der Rechner den Mangel weiterhin (z. B. weil eine Gruppenrichtlinie

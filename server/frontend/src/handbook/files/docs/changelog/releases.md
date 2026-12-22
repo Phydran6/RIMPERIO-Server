@@ -11,6 +11,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.55.0 (2026-12-22) – SSH-Härtung anderer Linux-Rechner über den Agent
+
+Vierter Schritt des Sicherheitsumbaus, vierter Teil ([Schwachstellen](../rmm/vulns.md),
+[Terminal](../security/terminal.md), [Agent](../../agent/README.md)).
+
+- **SSH härten aus RIMPERIO:** *Rechner → Sicherheit → SSH-Härtung* – Passwort-Anmeldung aus, root gesperrt oder nur
+  mit Schlüssel, auf Wunsch der SSH-CA aus OpenBao vertrauen. Das Hilfsskript des Agents prüft vorher (`sshd -t`, wirkt
+  die Datei, hat noch ein Konto einen Schlüssel?) und danach (bietet sshd nur noch Schlüssel an?); geht etwas schief,
+  ist sofort der alte Stand zurück.
+- **Erst prüfen, dann bestätigen:** Nach dem Härten läuft auf dem Rechner ein Rückfall von 10 Minuten. In einer
+  zweiten Sitzung anmelden, dann bestätigen – sonst nimmt der Rechner die Änderung selbst zurück, auch ohne RIMPERIO.
+- **Kein Zugriff auf den RIMPERIO-Server selbst:** dort härtet weiter der Host-Helfer; das Hilfsskript lehnt ab.
+- **Hilfsskript erneuert sich selbst:** es steckt jetzt im Programm des Agents (`rimperio-agent helper-script`), das
+  Agent-Update schreibt es aus dem geprüften neuen Programm neu. Hilfsskripte von vor 0.55 einmal mit dem Installer
+  erneuern.
+- **CI:** `ssh-harden` gegen einen echten sshd im Container (Schlüssel und Zertifikat gehen, Passwort nicht, Rückfall,
+  Ablehnungen); Smoke prüft den Weg über Backend und Agent und die Ablehnung auf dem Server.
 ## v0.54.1 (2026-12-22) – Aufträge gehen beim Agent-Neustart nicht mehr verloren
 
 - **Aufträge nach einem Agent-Neustart** (etwa nach einem Agent-Update) kommen wieder sicher an. Bisher konnte die noch

@@ -4,7 +4,7 @@
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Fernwartung: ein Rechner (Status, Konsole, Skripte,
                    Aufträge, Patches, Checks, Meldungen (quittierbar), Hardware (Specs,
-                   SMART, RAM-/Treiberfehler), Sicherheit (Schwachstellen), RAID, Platten &
+                   SMART, RAM-/Treiberfehler), Sicherheit (Schwachstellen, SSH-Härtung), RAID, Platten &
                    Prozesse, Inventur, Agent-Update)
      ============================================================================== -->
 <template>
@@ -415,6 +415,7 @@
     <section v-if="tab === 'security'" class="card">
       <div class="card-body">
         <SecurityPanel :data="vulnInfo" :uid="uid" @changed="load" />
+        <SshHardenPanel v-if="(agent.platform || '').toLowerCase() === 'linux'" :uid="uid" :hostname="agent.hostname" />
       </div>
     </section>
 
@@ -471,6 +472,7 @@ import AlertList from '../components/AlertList.vue'
 import RaidPanel from '../components/RaidPanel.vue'
 import HardwarePanel from '../components/HardwarePanel.vue'
 import SecurityPanel from '../components/SecurityPanel.vue'
+import SshHardenPanel from '../components/SshHardenPanel.vue'
 
 const auth = useAuthStore()
 const route = useRoute()

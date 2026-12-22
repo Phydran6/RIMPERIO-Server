@@ -2,12 +2,14 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.22.02.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
 #               Failover-Entscheidung, Compose-Overlay) und die Skripte des
 #               Appliance-ISO (shellcheck, Plattenauswahl, Web-Assistent).
+#               Agent: dazu das Hilfsskript mit ssh-harden gegen einen
+#               echten sshd im Container (test-ssh-harden.sh).
 #               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
 #               aktuell ist (scripts/handbook.sh check).
 #               security: Compose-Regeln (keine Sonderrechte, kein
@@ -93,6 +95,13 @@ jobs:
           done
           shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh /tmp/rimperio-helper \
             || { echo "::error title=Installer::shellcheck meldet Fehler (siehe Log)"; exit 1; }
+      - name: Hilfsskript - SSH-Härtung gegen echten sshd
+        # ssh-harden (apply/confirm/rollback/revert, Probe, Ablehnungen) in
+        # einem Container mit openssh-server.
+        run: |
+          shellcheck -S error agent/installer/linux/test-ssh-harden.sh
+          bash agent/installer/linux/test-ssh-harden.sh \
+            || { echo "::error title=SSH-Härtung::Prüfung von ssh-harden fehlgeschlagen (siehe Log)"; exit 1; }
 
   security:
     # Sicherheitsumbau (docs/security/hostd.md): kein Dienst mit Sonderrechten

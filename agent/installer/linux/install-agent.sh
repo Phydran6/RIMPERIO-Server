@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.12.12.00.00
+# Version:      2026.12.22.02.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -26,6 +26,10 @@
 #                   aus dem Release, Austausch, Dienst-Neustart). Dazu nur
 #                   lesend: RAID-Zustand der Hardware-Controller
 #                   (storage-report) und Hardware-Angaben (hw-report).
+#                   Ab 0.55 auch die SSH-Härtung (ssh-harden: nur Schlüssel,
+#                   root aus, SSH-CA aus OpenBao; mit Probe und Rückfall, auf
+#                   dem RIMPERIO-Server selbst abgelehnt). Das Agent-Update
+#                   erneuert das Hilfsskript aus dem geprüften neuen Programm.
 #                   Das Skript prüft jede Angabe selbst. "full" erlaubt
 #                   zusätzlich sudo für Befehle aus der Oberfläche, "none" gar
 #                   nichts (dann keine Updates und kein Neustart aus der Ferne).
@@ -448,6 +452,11 @@ write_helper() {
 #   hw-report               Hardware-Angaben, die root brauchen: dmidecode (BIOS,
 #                           System, Mainboard, CPU, RAM-Module) und SMART aller
 #                           Platten (smartctl -a -j) - nur lesend, keine Angaben
+#   ssh-harden status|apply strict|keys [--ca BASE64] [--confirm]|confirm|revert
+#                           SSH härten: nur Schlüssel, root gar nicht (strict)
+#                           oder nur mit Schlüssel (keys), optional die SSH-CA
+#                           aus OpenBao; mit Probe und Rückfall (10 Minuten,
+#                           bis der Server bestätigt)
 #   version
 # Paketnamen werden geprüft: nur Buchstaben, Ziffern und . _ : + ~ -, keine
 # Pfade, keine Paketdateien. Aus der Umgebung des Aufrufers zählt nichts.
@@ -531,6 +540,27 @@ cmd_reboot() {
 # wird per mv (der laufende Agent behält seine Datei bis zum Neustart), neu
 # gestartet über eine eigene, kurzlebige Unit - der Neustart beendet sonst
 # auch diesen Aufruf.
+# Hilfsskript aus dem neuen (geprüften) Programm erneuern (ab 0.55). Ältere
+# Programme kennen "helper-script" nicht - dann bleibt das bisherige. Das neue
+# muss sich als Bash-Skript lesen lassen und die eigenen Kopfwerte tragen.
+refresh_helper() {
+    local bin="$1" ver="$2" self tmp
+    self="$(readlink -f "$0")"
+    [ "$self" = "$BASE/lib/rimperio-helper" ] || return 0
+    tmp="$BASE/lib/.rimperio-helper.new"
+    rm -f "$tmp"
+    if ! "$bin" helper-script -user "$AGENT_USER" -release "$RELEASE_BASE" > "$tmp" 2>/dev/null ||
+       ! grep -qx "HELPER_VERSION='$ver'" "$tmp" || ! bash -n "$tmp" 2>/dev/null; then
+        rm -f "$tmp"
+        echo "Hilfsskript bleibt (das Programm $ver bringt keins mit)."
+        return 0
+    fi
+    chown root:root "$tmp"
+    chmod 0755 "$tmp"
+    mv -f "$tmp" "$self"
+    echo "Hilfsskript erneuert ($ver)."
+}
+
 cmd_agent_update() {
     [ $# -eq 1 ] || die "agent-update erwartet die Version (z. B. 0.17.0)"
     local ver="${1#v}" arch base url new="$BASE/bin/.rimperio-agent.new" expected actual got
@@ -574,6 +604,7 @@ cmd_agent_update() {
     fi
     mv -f "$new" "$BASE/bin/rimperio-agent"
     echo "Agent $ver liegt unter $BASE/bin/rimperio-agent (Prüfsumme ok)."
+    refresh_helper "$BASE/bin/rimperio-agent" "$ver"
     if command -v systemd-run >/dev/null 2>&1 &&
        systemd-run --unit="${SERVICE}-restart-$$" --description="RIMPERIO-Agent neu starten" \
            --on-active=3 /bin/systemctl restart "$SERVICE" >/dev/null 2>&1; then
@@ -745,10 +776,231 @@ cmd_hw_report() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# SSH-Härtung (vom Server angestoßen, ab 0.55). Nur eigene Dateien:
+#   /etc/ssh/sshd_config.d/09-rimperio-agent.conf   Einstellungen
+#   /etc/ssh/rimperio_agent_ca.pub                  CA aus OpenBao (optional)
+# apply prüft vorher (sshd -t, wirkt die Datei?), lädt sshd neu und fragt ihn
+# danach, welche Anmeldungen er anbietet. Klappt etwas nicht, kommt sofort der
+# alte Stand zurück. Sonst bleibt ein Rückfall in 10 Minuten stehen, den erst
+# "confirm" abräumt - der Server schickt das, sobald das Ergebnis bei ihm ist.
+# Die Sicherung liegt nur für root (nie im Ordner des Agent-Kontos).
+SSH_DROPIN=/etc/ssh/sshd_config.d/09-rimperio-agent.conf
+SSH_CA=/etc/ssh/rimperio_agent_ca.pub
+SSH_STATE=/var/lib/rimperio-helper/ssh
+SSH_TIMER=rimperio-ssh-rollback
+
+sshd_bin() { command -v sshd 2>/dev/null || { [ -x /usr/sbin/sshd ] && echo /usr/sbin/sshd; }; }
+
+# Wirksame Einstellung (sshd -T, Kleinbuchstaben); erste Zeile.
+# awk liest bis zum Ende (kein exit): sonst bräche SIGPIPE mit pipefail ab.
+sshd_value() { { "$(sshd_bin)" -T 2>/dev/null || true; } | awk -v k="$1" '$1 == k && !d { $1 = ""; sub(/^ /, ""); print; d = 1 }'; }
+
+# sshd -t; Fehler auf stderr. Mit ssh.socket (Ubuntu ab 22.10) gibt es
+# /run/sshd erst mit der ersten Verbindung - dann legen wir es an, wie es
+# ssh.service selbst täte (RuntimeDirectory), und prüfen noch einmal.
+sshd_test() {
+    local out
+    out="$("$(sshd_bin)" -t 2>&1)" && return 0
+    if printf '%s' "$out" | grep -q 'privilege separation directory: /run/sshd'; then
+        install -d -m 0755 -o root -g root /run/sshd && out="$("$(sshd_bin)" -t 2>&1)" && return 0
+    fi
+    printf '%s\n' "$out" >&2
+    return 1
+}
+
+sshd_reload() {
+    if systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null; then return 0; fi
+    # Socket-Aktivierung (Ubuntu ab 22.10): jede Verbindung liest neu.
+    if systemctl is-active --quiet ssh.socket 2>/dev/null; then return 0; fi
+    pkill -HUP -o -x sshd 2>/dev/null
+}
+
+# Konten mit Anmeldung (UID >= 1000, Shell) und Schlüssel in authorized_keys.
+ssh_key_accounts() {
+    local user uid home shell f
+    while IFS=: read -r user _ uid _ _ home shell; do
+        [ "$uid" -ge 1000 ] 2>/dev/null && [ "$uid" -ne 65534 ] || continue
+        case "$shell" in */nologin|*/false|"") continue ;; esac
+        for f in "$home/.ssh/authorized_keys" "$home/.ssh/authorized_keys2"; do
+            if [ -f "$f" ] && grep -Eq '^[^#]*(ssh-|ecdsa-|sk-)' "$f" 2>/dev/null; then echo "$user"; break; fi
+        done
+    done < <(getent passwd)
+}
+
+root_has_keys() {
+    local f
+    for f in /root/.ssh/authorized_keys /root/.ssh/authorized_keys2; do
+        [ -f "$f" ] && grep -Eq '^[^#]*(ssh-|ecdsa-|sk-)' "$f" 2>/dev/null && return 0
+    done
+    return 1
+}
+
+# Fragt sshd, welche Anmeldungen er anbietet (ohne sich anzumelden).
+ssh_offered() {
+    local port addr out
+    port="$(sshd_value port)"; port="${port:-22}"
+    addr="$(sshd_value listenaddress | awk 'NR == 1 {print $1}')"
+    case "$addr" in ""|0.0.0.0:*|"[::]":*) addr=127.0.0.1 ;; *) addr="${addr%:*}"; addr="${addr#[}"; addr="${addr%]}" ;; esac
+    command -v ssh >/dev/null 2>&1 || { echo "?"; return 0; }
+    out="$(timeout 15 ssh -o BatchMode=yes -o PreferredAuthentications=none -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -o ConnectTimeout=8 -o LogLevel=ERROR -p "$port" \
+        rimperio-probe@"$addr" true 2>&1 || true)"
+    printf '%s\n' "$out" | sed -n 's/.*Permission denied (\(.*\)).*/\1/p' | awk 'NR == 1'
+}
+
+ssh_status() {
+    local f
+    echo "@@sshd=$([ -n "$(sshd_bin)" ] && echo yes || echo no)"
+    [ -n "$(sshd_bin)" ] || return 0
+    echo "@@rimperio_server=$([ -e /etc/ssh/sshd_config.d/10-rimperio.conf ] && echo yes || echo no)"
+    echo "@@include=$(grep -Eqi '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null && echo yes || echo no)"
+    f=none
+    [ -f "$SSH_DROPIN" ] && f="$(sed -n 's/^# RIMPERIO-Stufe: //p' "$SSH_DROPIN" | awk 'NR == 1')"
+    echo "@@hardened=${f:-unknown}"
+    echo "@@ca=$([ -f "$SSH_CA" ] && awk '{print $1" "$2; exit}' "$SSH_CA" || echo none)"
+    echo "@@password_authentication=$(sshd_value passwordauthentication)"
+    echo "@@kbd_interactive=$(sshd_value kbdinteractiveauthentication)"
+    echo "@@permit_root_login=$(sshd_value permitrootlogin)"
+    echo "@@trusted_user_ca_keys=$(sshd_value trustedusercakeys)"
+    echo "@@key_accounts=$(ssh_key_accounts | paste -sd, -)"
+    echo "@@root_keys=$(root_has_keys && echo yes || echo no)"
+    echo "@@rollback_pending=$(systemctl is-active --quiet "$SSH_TIMER.timer" 2>/dev/null && echo yes || echo no)"
+}
+
+# Alten Stand zurück (Sicherung von apply). Ohne Sicherung: eigene Dateien weg.
+ssh_restore() {
+    if [ -d "$SSH_STATE" ]; then
+        if [ -f "$SSH_STATE/dropin" ]; then cp -p "$SSH_STATE/dropin" "$SSH_DROPIN"; else rm -f "$SSH_DROPIN"; fi
+        if [ -f "$SSH_STATE/ca" ]; then cp -p "$SSH_STATE/ca" "$SSH_CA"; else rm -f "$SSH_CA"; fi
+    fi
+    sshd_reload || true
+}
+
+ssh_disarm() {
+    systemctl stop "$SSH_TIMER.timer" "$SSH_TIMER.service" 2>/dev/null || true
+    systemctl reset-failed "$SSH_TIMER.timer" "$SSH_TIMER.service" 2>/dev/null || true
+    rm -rf "$SSH_STATE"
+}
+
+cmd_ssh_harden() {
+    local sub="${1:-}" level="" ca="" confirm=0 accounts methods root_now current
+    shift || true
+    case "$sub" in
+        status) [ $# -eq 0 ] || die "ssh-harden status erwartet keine Angaben"; ssh_status; return 0 ;;
+        confirm)
+            [ $# -eq 0 ] || die "ssh-harden confirm erwartet keine Angaben"
+            # Frist schon abgelaufen (Zeitgeber hat zurückgenommen)? Dann ehrlich melden.
+            if [ -d "$SSH_STATE" ]; then ssh_disarm; echo "@@result=confirmed"; else echo "@@result=expired"; fi
+            ssh_status; return 0 ;;
+        rollback)
+            # Vom Zeitgeber: keine Bestätigung vom Server gekommen.
+            [ $# -eq 0 ] || die "ssh-harden rollback erwartet keine Angaben"
+            [ -d "$SSH_STATE" ] || { echo "nichts zurückzunehmen"; return 0; }
+            # Nicht ssh_disarm: das stoppte diese Unit (uns selbst) mittendrin.
+            ssh_restore; rm -rf "$SSH_STATE"
+            logger -t rimperio-helper -p authpriv.warning -- "SSH-Härtung ohne Bestätigung zurückgenommen" 2>/dev/null || true
+            echo "@@result=rolled_back"; return 0 ;;
+        revert)
+            [ $# -eq 0 ] || die "ssh-harden revert erwartet keine Angaben"
+            ssh_disarm
+            rm -f "$SSH_DROPIN" "$SSH_CA"
+            sshd_test || die "sshd -t meldet Fehler (siehe oben)"
+            sshd_reload || die "sshd ließ sich nicht neu laden"
+            echo "@@result=reverted"; ssh_status; return 0 ;;
+        apply) ;;
+        *) die "ssh-harden: status | apply strict|keys [--ca BASE64] [--confirm] | confirm | revert" ;;
+    esac
+    level="${1:-}"; shift || true
+    case "$level" in strict|keys) ;; *) die "ssh-harden apply: Stufe strict oder keys" ;; esac
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --ca)
+                [ $# -ge 2 ] || die "--ca erwartet den Schlüssel (Base64)"
+                [[ "$2" =~ ^[A-Za-z0-9+/=]{20,2000}$ ]] || die "--ca: kein Base64"
+                ca="$( { printf '%s' "$2" | base64 -d 2>/dev/null || true; } | awk 'NR == 1 {print $1" "$2}')"
+                [[ "$ca" =~ ^ssh-ed25519\ AAAA[A-Za-z0-9+/=]{20,200}$ ]] || die "--ca: kein ssh-ed25519-Schlüssel"
+                shift 2 ;;
+            --confirm) confirm=1; shift ;;
+            *) die "ssh-harden apply: unbekannte Angabe $1" ;;
+        esac
+    done
+    [ -n "$(sshd_bin)" ] || die "kein sshd auf diesem Rechner"
+    [ ! -e /etc/ssh/sshd_config.d/10-rimperio.conf ] || \
+        die "Das ist der RIMPERIO-Server selbst - dort härtet der Host-Helfer (Einstellungen → Terminal)."
+    grep -Eqi '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null || \
+        die "sshd_config bindet sshd_config.d nicht ein (Include fehlt) - bitte selbst ergänzen."
+    if [ -n "$ca" ]; then
+        current="$(sshd_value trustedusercakeys)"
+        case "$current" in ""|none|"$SSH_CA") ;; *) die "TrustedUserCAKeys ist schon gesetzt ($current) - RIMPERIO ändert das nicht." ;; esac
+    fi
+    # Bleibt danach ein Weg hinein? Konten mit Schlüssel (bei "keys" auch root).
+    accounts="$(ssh_key_accounts | paste -sd, -)"
+    if [ -z "$accounts" ] && { [ "$level" = strict ] || ! root_has_keys; } && [ "$confirm" -ne 1 ]; then
+        echo "@@need_confirm=Kein Konto hat einen SSH-Schlüssel - nach der Härtung ginge SSH nur noch per Zertifikat oder gar nicht."
+        exit 3
+    fi
+
+    # Sicherung (nur root) und Rückfall in 10 Minuten, bevor sich etwas ändert.
+    ssh_disarm
+    install -d -m 0700 -o root -g root "$SSH_STATE"
+    [ -f "$SSH_DROPIN" ] && cp -p "$SSH_DROPIN" "$SSH_STATE/dropin"
+    [ -f "$SSH_CA" ] && cp -p "$SSH_CA" "$SSH_STATE/ca"
+    if command -v systemd-run >/dev/null 2>&1; then
+        systemd-run --unit="$SSH_TIMER" --collect --timer-property=AccuracySec=10s --description="RIMPERIO: SSH-Härtung ohne Bestätigung zurücknehmen" \
+            --on-active=600 /bin/bash "$0" ssh-harden rollback >/dev/null 2>&1 \
+            || echo "Hinweis: kein Rückfall-Zeitgeber (systemd-run) - nur die Probe schützt."
+    fi
+
+    {
+        echo "# RIMPERIO: SSH-Härtung über den Agent ($(date -u +%Y-%m-%dT%H:%M:%SZ))."
+        echo "# RIMPERIO-Stufe: $level"
+        echo "# Zurücknehmen in RIMPERIO (Gerät → Sicherheit) oder: Datei löschen, sshd neu laden."
+        echo "PasswordAuthentication no"
+        echo "KbdInteractiveAuthentication no"
+        echo "ChallengeResponseAuthentication no"
+        if [ "$level" = strict ]; then echo "PermitRootLogin no"; else echo "PermitRootLogin prohibit-password"; fi
+        if [ -n "$ca" ]; then echo "TrustedUserCAKeys $SSH_CA"; fi
+    } > "$SSH_DROPIN.new"
+    chmod 0644 "$SSH_DROPIN.new"
+    if [ -n "$ca" ]; then printf '%s rimperio-openbao-ca\n' "$ca" > "$SSH_CA.new"; chmod 0644 "$SSH_CA.new"; mv -f "$SSH_CA.new" "$SSH_CA"; fi
+    mv -f "$SSH_DROPIN.new" "$SSH_DROPIN"
+    # Ältere sshd kennen KbdInteractiveAuthentication nicht: dann ohne.
+    if ! sshd_test 2>/dev/null; then
+        sed -i '/^KbdInteractiveAuthentication/d' "$SSH_DROPIN"
+    fi
+    if ! sshd_test; then
+        ssh_restore; ssh_disarm; die "sshd -t lehnt die Einstellungen ab - nichts geändert"
+    fi
+    # Wirkt die Datei? (Eine frühere Datei in sshd_config.d gewinnt sonst.)
+    # sshd -T nennt prohibit-password je nach Version auch without-password.
+    root_now="$(sshd_value permitrootlogin)"
+    case "$level:$root_now" in strict:no|keys:without-password|keys:prohibit-password) root_now=ok ;; esac
+    if [ "$(sshd_value passwordauthentication)" != no ] || [ "$root_now" != ok ]; then
+        ssh_restore; ssh_disarm
+        die "Die Einstellungen greifen nicht - eine andere Datei in sshd_config.d oder sshd_config setzt sie vorher. Nichts geändert."
+    fi
+    if ! sshd_reload; then ssh_restore; ssh_disarm; die "sshd ließ sich nicht neu laden - alter Stand zurück"; fi
+    sleep 1
+    # Probe: sshd antwortet und bietet nur noch Schlüssel an.
+    methods="$(ssh_offered)"
+    if [ "$methods" != "?" ]; then
+        if [ -z "$methods" ] || [[ ",$methods," != *publickey* ]] || [[ ",$methods," == *password* ]] ||
+           [[ ",$methods," == *keyboard-interactive* ]]; then
+            ssh_restore; ssh_disarm
+            die "Probe fehlgeschlagen (sshd bietet: ${methods:-keine Antwort}) - alter Stand zurück"
+        fi
+    fi
+    echo "@@result=applied"
+    echo "@@offered=$methods"
+    ssh_status
+}
+
 # Jede Aufgabe steht im Journal (journalctl -t rimperio-helper) - auch abgelehnte.
 # Die regelmäßigen, nur lesenden Abfragen nicht: sie kämen alle paar Minuten.
 case "${1:-}" in
     storage-report|hw-report|version) ;;
+    ssh-harden) [ "${2:-}" = status ] || logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: ssh-harden ${2:-}" 2>/dev/null || true ;;
     *) logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: $*" 2>/dev/null || true ;;
 esac
 
@@ -761,8 +1013,9 @@ case "${1:-}" in
     backup-tar)  shift; cmd_backup_tar "$@" ;;
     storage-report) shift; cmd_storage_report "$@" ;;
     hw-report)   shift; cmd_hw_report "$@" ;;
+    ssh-harden)  shift; cmd_ssh_harden "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, version" ;;
 esac
 HELPER
     } > "$tmp"

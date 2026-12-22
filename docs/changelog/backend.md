@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.55.0 — SSH-Härtung anderer Linux-Rechner
+
+### Added
+- **`app/sshharden.py`:** Aufträge an das Hilfsskript des Agents (`ssh-harden status|apply|confirm|revert`), Zustand in `Agent.extra_data["ssh_harden"]` (Auftrag, letzter Stand von sshd), Auswertung der `@@`-Zeilen sofort bei den Ergebnissen (`/api/rmm/agent/results`) und beim Lesen; nach dem Härten `testing` mit Frist (10 Minuten), danach `hardened`, `rolled_back` oder `reverted`. Öffentlicher Schlüssel der SSH-CA aus OpenBao (`ssh/public_key`). Einträge im Systemtagebuch (`ssh_harden.*`).
+- **API:** `GET`/`POST /api/rmm/agents/{uid}/ssh-harden` (Lesen für alle, Aktionen nur Admins).
+- Tests: `tests/test_sshharden.py`.
+
+### Changed
+- Hinweise der Schwachstellen zu SSH (Linux) nennen die SSH-Härtung.
 ## 0.54.1 — Aufträge nach einem Agent-Neustart
 
 ### Fixed

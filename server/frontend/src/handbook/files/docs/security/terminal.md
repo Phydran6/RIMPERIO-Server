@@ -99,9 +99,17 @@ die Datei löschen und `sudo systemctl reload ssh`.
 
 Für Menschen gilt: **ein Schlüssel pro Person, mit Passphrase** (`ssh-keygen -t
 ed25519`, öffentlicher Teil in `~/.ssh/authorized_keys` des eigenen Kontos).
-Für andere Server im Netz zeigt RIMPERIO die SSH-Einstellungen in der
-Sicherheitsübersicht der Geräte (Agent); das Ausrollen der Härtung und der
-Zertifizierungsstelle aus OpenBao auf diese Server folgt (4c-2).
+Für andere Linux-Server im Netz mit Agent geht dasselbe unter *Rechner →
+Sicherheit → SSH-Härtung* (ab 0.55): Stand abfragen, härten (nur Schlüssel,
+root gesperrt oder nur mit Schlüssel, optional der SSH-CA aus OpenBao
+vertrauen), dann **in einer zweiten Sitzung anmelden und bestätigen** – sonst
+nimmt der Rechner die Änderung nach 10 Minuten selbst zurück, auch wenn
+RIMPERIO ihn nicht mehr erreicht. Das Hilfsskript des Agents prüft vorher
+(`sshd -t`, wirkt die Datei?) und danach (bietet sshd nur noch Schlüssel an?);
+siehe [Agent](../../agent/README.md). Die CA erlaubt dort Anmeldungen mit
+kurzlebigen Zertifikaten aus OpenBao – heute signiert OpenBao nur für das
+Terminal-Konto des RIMPERIO-Servers (`rimperio-terminal`), ein Zertifikat gilt
+auf einem anderen Rechner also nur für ein gleichnamiges Konto.
 
 ## Zweiter Faktor für sudo (TOTP)
 

@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, background, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -628,6 +628,7 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
                   db: AsyncSession = Depends(get_db)) -> dict:
     updated, found_patches = 0, 0
     scans: List[Command] = []
+    touched: List[Command] = []
     for item in items:
         cmd = (await db.execute(select(Command).where(
             Command.id == item.id, Command.agent_id == agent.id))).scalar_one_or_none()
@@ -639,6 +640,7 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
         cmd.stderr = (item.stderr or "")[:200_000]
         cmd.finished_at = _now()
         updated += 1
+        touched.append(cmd)
         if cmd.kind in ("patch_scan", "docker_scan") and cmd.status == "done":
             scans.append(cmd)
         elif cmd.kind == "patch_apply":
@@ -651,6 +653,11 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
             report.last_apply_output = ((cmd.stdout or "") + "\n" + (cmd.stderr or ""))[:200_000]
     agent.rmm_last_seen = _now()
     await db.commit()
+    try:
+        await sshharden.on_results(db, agent, touched)              # SSH-Härtung (ab 0.55)
+    except Exception as exc:                                        # defensiv
+        await db.rollback()
+        logger.warning("SSH-Härtung von %s nicht ausgewertet: %s", agent.hostname, exc)
     for cmd in scans:
         try:
             payload = json.loads(cmd.stdout or "{}")
