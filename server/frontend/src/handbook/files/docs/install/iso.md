@@ -24,6 +24,7 @@ sha256sum -c rimperio-0.29.0-amd64.iso.sha256
 | Platte 1 (System) | 25 GB | die **kleinere** Platte; LVM `vg-system`, ext4 |
 | Platte 2 (Daten) | 40 GB | die **größere** Platte; LVM `vg-data`, **XFS** unter `/srv/rimperio` – Docker, Datenbank, Sicherungen |
 | Firmware | BIOS oder UEFI | Secure Boot geht: die signierte Ubuntu-Kette (shim, GRUB, Kernel) bleibt unverändert |
+| TPM 2.0 | empfohlen (vTPM) | Damit entsperrt sich der Tresor (OpenBao) beim Start über den TPM; ohne nur über den Host-Schlüssel. Hyper-V: „Trusted Platform Module“, Proxmox: TPM-State v2.0, VMware: vTPM |
 | Netzwerk | Internet während der Installation | siehe unten |
 
 Die Installation **löscht beide Platten**. Fehlt eine Platte oder ist eine zu klein, bricht sie
@@ -90,6 +91,14 @@ Eingaben 5 Minuten Sperre, nach 30 bleibt der Web-Assistent zu – die Konsole g
 
 Benachrichtigungskanäle (E-Mail, Teams, Telegram …) richtest du danach in RIMPERIO ein.
 
+**Wiederherstellungsschlüssel (ab 0.61 an der Konsole angeboten):** Am Ende der Einrichtung
+an der Konsole (Einzelserver) fragt der Assistent, ob er gleich einen
+Wiederherstellungsschlüssel für den Tresor erzeugen soll – jeden Teil einzeln zeigen
+(mit QR-Code), zur Kontrolle neu eingeben, Ort vermerken. Später geht das in RIMPERIO
+(*Einstellungen → Tresor*) oder mit `sudo rimperio-appliance recovery`. Ist der Tresor
+versiegelt (TPM getauscht, VM umgezogen), steht das in `/etc/issue`; entsperren mit
+`sudo rimperio-appliance unseal`. Siehe [OpenBao](../security/openbao.md#entsperren-und-wiederherstellung-ab-059).
+
 ## Wiederherstellen
 
 1. ISO booten, **RIMPERIO wiederherstellen** wählen, Netzwerk angeben.
@@ -97,6 +106,8 @@ Benachrichtigungskanäle (E-Mail, Teams, Telegram …) richtest du danach in RIM
    „später im Browser hochladen“. Gefundene `rimperio-backup-*.zip` landen im
    Sicherungsverzeichnis.
 3. In RIMPERIO **System → Sicherung** die Sicherung mit dem **Backup-Schlüssel** zurückspielen.
+   Ab 0.61 auf Wunsch auch den **ganzen Tresor** – dafür braucht es die Teile des
+   Wiederherstellungsschlüssels, der beim Sichern galt; danach gibt es einen neuen.
 
 Regeln: Sicherungen sind immer verschlüsselt; zurückgespielt wird nur innerhalb **derselben
 Hauptversion** und nie auf einen älteren Stand (2.1 → 2.4 ja, 2.4 → 2.1 nein, 1.x → 2.x nein).
@@ -111,7 +122,7 @@ Registry (Oberfläche **Updates** oder `install.sh update`), im Cluster rolliere
 ## Selbst bauen
 
 ```bash
-sudo apt-get install xorriso qemu-system-x86 qemu-utils ovmf
+sudo apt-get install xorriso qemu-system-x86 qemu-utils ovmf swtpm
 bash server/iso/build-iso.sh                       # holt Ubuntu, prüft SHA256, baut dist/rimperio-<v>-amd64.iso
 bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso bios   # QEMU-Boottest (mit KVM)
 ```
@@ -119,7 +130,7 @@ bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso bios   # QEMU-Boottest (mi
 | Datei | Inhalt |
 |---|---|
 | `server/iso/build-iso.sh` | Ubuntu-ISO holen und prüfen, verkleinern (Pool, HWE-Kernel), RIMPERIO einspielen, mit `xorriso` packen (BIOS + UEFI wie im Original), Größe prüfen (> 1536 MiB = Abbruch), SHA256 |
-| `server/iso/test-iso.sh` | Installation in QEMU auf zwei leere Platten, dann erster Start bis `RIMPERIO-FIRSTBOOT-OK` |
+| `server/iso/test-iso.sh` | Installation in QEMU auf zwei leere Platten, dann erster Start bis `RIMPERIO-FIRSTBOOT-OK`; ab 0.61 mit TPM aus swtpm (`tpm=yes`, `TPM=off` schaltet ab) |
 | `server/iso/autoinstall/` | `user-data` (Autoinstall), `early.py` (Plattenwahl, Prüfung, BIOS/UEFI) |
 | `server/iso/grub/` | Bootmenü und Theme |
 | `server/iso/appliance/` | `rimperio-appliance` (Backend), `webwizard.py`, systemd-Dienste |

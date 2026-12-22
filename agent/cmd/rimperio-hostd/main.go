@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.12.30.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -23,7 +23,7 @@
 //                              im Cluster nur mit --cluster von rimperio-cluster)
 //                 db-static    Notweg: Datenbank wieder mit Passwort in der .env
 //                 bao-status   Zustand von OpenBao als JSON (ohne Geheimnisse)
-//                 bao-unseal, bao-recovery, bao-seal
+//                 bao-unseal, bao-recovery, bao-seal, bao-snapshot, bao-restore
 //                              Entsperren, Wiederherstellungsschlüssel, TPM
 //                              (root; siehe recovery.go)
 //                 mtls-reset   Token wieder annehmen und die Kopie für das
@@ -99,6 +99,10 @@ func main() {
 		os.Exit(baoUnsealCmd(configFile, os.Args[2:]))
 	case "bao-recovery":
 		os.Exit(baoRecoveryCmd(configFile, os.Args[2:]))
+	case "bao-snapshot":
+		os.Exit(baoSnapshotCmd(configFile, os.Args[2:]))
+	case "bao-restore":
+		os.Exit(baoRestoreCmd(configFile, os.Args[2:]))
 	case "bao-seal":
 		os.Exit(baoSealCmd(configFile, os.Args[2:]))
 	case "bao-status":
@@ -147,7 +151,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db] [--cluster]|bao-status|bao-unseal [--boot]|bao-recovery ...|bao-seal ...|bao-cluster ...|db-static|mtls-reset")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db] [--cluster]|bao-status|bao-unseal [--boot]|bao-recovery ...|bao-snapshot --out F|bao-restore --bundle F|bao-seal ...|bao-cluster ...|db-static|mtls-reset")
 }
 
 func baoCluster(configFile string, args []string) int {

@@ -5,6 +5,8 @@
      Beschreibung: RIMPERIO - RIMPERIO-Server -> Sicherung: anlegen, herunterladen, zurueckspielen,
                    Aufbewahrung einstellen (Generationen, Hoechstalter, Speichergrenze, freier Platz).
                    Meldet nach dem Zurueckspielen fehlende Schluessel und Verweise ins Leere (OpenBao).
+                   Ab 0.61: auch den ganzen Tresor zurueck (Teile des Wiederherstellungsschluessels),
+                   danach den neuen Schluessel einmal zeigen und ablegen.
      ============================================================================== -->
 
 <template>
@@ -229,6 +231,32 @@
             </div>
 
 
+            <!-- Der ganze Tresor (ab 0.61) - nur mit dem Wiederherstellungsschlüssel der Sicherung -->
+            <div v-if="restoreTarget.openbao_vault" class="vault-box">
+              <span class="label">{{ t('backup.vault') }}</span>
+              <p v-if="!restoreTarget.openbao_vault.included" class="hint mt-1">
+                {{ t('backup.vaultMissing') }}: {{ restoreTarget.openbao_vault.reason }}</p>
+              <template v-else>
+                <label class="choice mt-2" :class="{ 'is-picked': restoreVault }">
+                  <input v-model="restoreVault" type="checkbox">
+                  <span>{{ t('backup.vaultRestore', { n: restoreTarget.openbao_vault.threshold, created: formatDate(restoreTarget.openbao_vault.created) }) }}</span>
+                </label>
+                <template v-if="restoreVault">
+                  <p class="hint mt-1">{{ t('backup.vaultHint') }}</p>
+                  <input
+                    v-for="(_, i) in vaultShares"
+                    :key="i"
+                    v-model="vaultShares[i]"
+                    type="password"
+                    class="input mt-1"
+                    autocomplete="off"
+                    spellcheck="false"
+                    :placeholder="t('backup.vaultShare', { i: i + 1, n: vaultShares.length })"
+                  >
+                </template>
+              </template>
+            </div>
+
             <p v-if="restoreError" class="alert alert-danger">{{ restoreError }}</p>
           </div>
 
@@ -237,6 +265,24 @@
             <button class="btn btn-primary" :disabled="!canRestore || restoring" @click="askBackupThenRestore">
               {{ restoring ? t('backup.restoring') : t('backup.restore') }}
             </button>
+          </div>
+        </div>
+      </div>
+    </teleport>
+
+    <!-- Tresor zurückgespielt: der neue Wiederherstellungsschlüssel, genau einmal -->
+    <teleport to="body">
+      <div v-if="vaultRecovery" class="modal-backdrop">
+        <div class="modal" role="dialog" aria-modal="true">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">{{ t('backup.vaultNewKey') }}</h2>
+              <p class="hint mt-1">{{ t('backup.vaultNewKeyHint') }}</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <p v-if="vaultRecovery.warning" class="alert alert-warning">{{ vaultRecovery.warning }}</p>
+            <OpenBaoRecovery :given="vaultRecovery" @changed="vaultRecovery = null" />
           </div>
         </div>
       </div>
@@ -261,6 +307,7 @@ import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
 import RetentionEditor from '../components/RetentionEditor.vue'
+import OpenBaoRecovery from '../components/OpenBaoRecovery.vue'
 
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -288,6 +335,9 @@ const passMissing = computed(() => form.value.encrypt && (form.value.passphrase 
 const restoreTarget = ref(null)
 const restoreScopes = ref([])
 const restoreMode = ref('replace')
+const restoreVault = ref(false)
+const vaultShares = ref([])
+const vaultRecovery = ref(null)
 const restorePassphrase = ref('')
 const restoreError = ref('')
 const promptOpen = ref(false)
@@ -359,6 +409,7 @@ const canRestore = computed(() => {
   if (!restoreTarget.value || !restoreScopes.value.length) return false
   if (restoreTarget.value.encrypted && !restorePassphrase.value) return false
   if (restoreTarget.value.compatibility?.level === 'blocking') return false
+  if (restoreVault.value && vaultShares.value.some(s => !s.trim())) return false
   return true
 })
 
@@ -496,11 +547,13 @@ async function openRestore(item) {
   restoreError.value = ''
   restorePassphrase.value = ''
   restoreMode.value = 'replace'
+  restoreVault.value = false
   try {
     // Erst nachsehen, was drinsteckt - dann entscheiden. Nicht umgekehrt.
     const detail = await auth.api(`/api/backup/${encodeURIComponent(item.name)}/inspect`)
     restoreTarget.value = detail
     restoreScopes.value = (detail.scope_details || []).filter(d => d.known).map(d => d.id)
+    vaultShares.value = Array.from({ length: detail.openbao_vault?.threshold || 0 }, () => '')
   } catch (err) {
     error.value = err.message
   }
@@ -525,8 +578,11 @@ async function runRestore(decision) {
         mode: restoreMode.value,
         confirm: 'RESTORE',
         backup: decision,
+        vault_shares: restoreVault.value ? vaultShares.value.map(s => s.trim()).filter(Boolean) : [],
       },
     })
+    vaultShares.value = vaultShares.value.map(() => '')
+    if (result.vault?.recovery?.shares?.length) vaultRecovery.value = result.vault.recovery
     const rows = (result.tables || []).reduce((sum, entry) => sum + (entry.inserted || 0), 0)
     message.value = `${result.scopes.join(', ')} — ${rows} ${t('backup.rows')}. ${result.note}`
     const problems = []
@@ -605,6 +661,11 @@ onMounted(load)
 .scope-chip {
   margin-right: 0.25rem;
   margin-bottom: 0.125rem;
+}
+
+.vault-box {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border);
 }
 
 .choice {

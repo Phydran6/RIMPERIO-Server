@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/iso-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.19.28.46
+# Version:      2026.12.23.14.00.00
 # Beschreibung: Baut das RIMPERIO-ISO (Ubuntu Server LTS + Autoinstall +
 #               Appliance-Assistent), testet es in QEMU (BIOS und UEFI) und
 #               haengt es mit SHA256 an das Release. Bei Pull Requests, die
@@ -52,7 +52,7 @@ jobs:
       - name: Werkzeuge
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xorriso qemu-system-x86 qemu-utils ovmf
+          sudo apt-get install -y -qq xorriso qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools
           # KVM fuer den Boottest (GitHub-Runner koennen es, der Benutzer darf nur nicht)
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -63,9 +63,13 @@ jobs:
         run: bash server/iso/build-iso.sh --ref HEAD
 
       - name: Boottest BIOS
+        env:
+          TPM: "on"           # swtpm Pflicht: firstboot muss tpm=yes melden
         run: bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso bios
 
       - name: Boottest UEFI
+        env:
+          TPM: "on"           # swtpm Pflicht: firstboot muss tpm=yes melden
         run: bash server/iso/test-iso.sh dist/rimperio-*-amd64.iso uefi
 
       - name: Protokolle des Boottests

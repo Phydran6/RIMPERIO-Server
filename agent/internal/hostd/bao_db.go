@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Datenbank-Zugang über OpenBao (Stufe 4b): kein
 //               Datenbank-Passwort mehr in der .env.
@@ -310,7 +310,7 @@ SELECT count(*) FROM pg_roles WHERE rolname = '`+dbAdminRole+`';`)
 		return err
 	}
 	_, cfgErr := b.do(ctx, http.MethodGet, "database/config/"+dbConnection, nil, nil)
-	if have != "1" || cfgErr != nil {
+	if have != "1" || cfgErr != nil || st.DBReset {
 		pw := randomHex(24)
 		if _, err := h.psql(ctx, owner, name, `
 DO $$BEGIN
@@ -337,6 +337,12 @@ ALTER ROLE `+dbAdminRole+` WITH LOGIN SUPERUSER PASSWORD '`+pw+`';`); err != nil
 			return fmt.Errorf("Passwort des Verwaltungskontos wechseln: %w", err)
 		}
 		say("Datenbank-Engine eingerichtet (Verwaltungskonto " + dbAdminRole + ", Passwort nur in OpenBao)")
+		if st.DBReset {
+			st.DBReset = false
+			if err := saveBao(h.Cfg, st); err != nil {
+				return err
+			}
+		}
 	}
 	for role, def := range DBRoles(owner) {
 		if _, err := b.do(ctx, http.MethodPost, "database/roles/"+role, def, nil); err != nil {

@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.61.0 (2026-12-22) – Tresor aus der Sicherung, ISO mit TPM
+
+Fünfter Schritt des Sicherheitsumbaus, dritter Teil ([Der ganze Tresor in der Sicherung](../security/openbao.md#der-ganze-tresor-in-der-sicherung-ab-061)).
+
+- **Der ganze Tresor in der Sicherung:** Mit den Einstellungen sichert RIMPERIO jetzt OpenBao vollständig – Zugangsdaten,
+  Zertifizierungsstellen, SSH-CA, Datenbank-Rollen. Öffnen lässt es sich nur mit dem Wiederherstellungsschlüssel, der
+  beim Sichern galt.
+- **Zurückspielen mit den Teilen:** im Dialog oder mit `sudo rimperio-hostd bao-restore`. Passen die Teile nicht,
+  ändert sich nichts; danach gibt es einen neuen Wiederherstellungsschlüssel. Nur am Einzelserver.
+- **ISO:** `tpm2-tools` und `qrencode` sind dabei; der QEMU-Test läuft mit einem TPM (swtpm). Die Konsole bietet am
+  Ende der Einrichtung den Wiederherstellungsschlüssel an, `sudo rimperio-appliance recovery` und
+  `sudo rimperio-appliance unseal` helfen später, `/etc/issue` meldet einen versiegelten Tresor.
+- `sudo rimperio-hostd …` geht jetzt wie beschrieben (Verweis in `/usr/local/sbin`).
+
 ## v0.60.0 (2026-12-22) – Assistent für den Wiederherstellungsschlüssel
 
 Fünfter Schritt des Sicherheitsumbaus, zweiter Teil ([Teile ablegen](../security/openbao.md#entsperren-und-wiederherstellung-ab-059)).

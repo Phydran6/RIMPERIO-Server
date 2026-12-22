@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.23.10.00.00
+# Version:     2026.12.23.13.00.00
 # Beschreibung: RIMPERIO - kurzlebige Datenbank-Konten und JWT-Geheimnis aus
 #               OpenBao (Sicherheitsumbau Stufe 4b); versiegelt: Entsperr-Seite
 #               (app/sealed.py) bis zum Wiederherstellungsschluessel
@@ -255,6 +255,20 @@ def _write_syslog_file(creds: Dict[str, Any]) -> None:
     with os.fdopen(fd, "w") as fh:
         json.dump(payload, fh)
     os.replace(tmp, SYSLOG_FILE)
+
+
+async def after_vault_restore() -> None:
+    """Der Tresor kam aus einer Sicherung: die Konten dieses Prozesses kennt er
+    nicht. Sofort neue ausstellen (die alten laufen in PostgreSQL aus)."""
+    if not active():
+        return
+    _state.update(lease="", syslog_lease="")
+    for what, step in (("Backend", refresh_backend), ("Syslog", refresh_syslog)):
+        try:
+            await step()
+        except Exception as exc:                                    # defensiv
+            _state["error"] = f"{what}: {exc}"
+            logger.warning("Datenbank-Konto (%s) nach dem Zurückspielen des Tresors: %s", what, exc)
 
 
 async def refresh_syslog() -> None:

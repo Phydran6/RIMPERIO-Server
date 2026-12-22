@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.23.14.00.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -25,6 +25,10 @@
 #     finish          Assistent abschliessen: Zugangsdatei loeschen, Web-
 #                     Assistent beenden, Port 8443 schliessen
 #     status          Stand der Einrichtung
+#     recovery        Tresor: Wiederherstellungsschluessel erzeugen und jeden
+#                     Teil ablegen (rimperio-hostd bao-recovery assistant)
+#     unseal          Tresor mit dem Wiederherstellungsschluessel entsperren,
+#                     wenn der Host (TPM) es allein nicht mehr kann
 #
 #   Konsole und Web schreiben beide dieselbe Antwortdatei und rufen beide
 #   "apply" auf - es gibt genau einen Weg, der etwas am System aendert.
@@ -75,6 +79,7 @@ mode() { cat "$STATE/install-mode" 2>/dev/null || echo deploy; }
 done_marker() { [ -f "$STATE/done" ]; }
 finished() { [ -f "$STATE/finished" ]; }
 CLUSTER_TOOL="$INSTALL_DIR/server/cluster/rimperio-cluster.sh"
+HOSTD_BIN=/usr/local/lib/rimperio/rimperio-hostd
 
 primary_ip() {
     ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}'
@@ -141,6 +146,7 @@ cmd_issue() {
             echo "  RIMPERIO:   ${url:-http://${ip:-<keine Adresse>}}"
             echo "  Direkt:     http://${ip:-<keine Adresse>}"
             echo "  Cluster:    sudo bash $CLUSTER_TOOL status"
+            vault_issue_line
             done_marker && ! finished && echo "  Zugangsdaten noch nicht bestaetigt - Assistent im Browser oder hier mit Enter."
         elif [ -f "$STATE/check-failed" ]; then
             echo "  Die Mindestanforderungen sind nicht erfuellt:"
@@ -173,9 +179,13 @@ cmd_firstboot() {
         cmd_check > "$STATE/check-result" 2>&1 || true
         # userns-remap steht ab Werk in /etc/docker/daemon.json (user-data):
         # Docker startet spaeter gleich mit verschobenen UIDs.
-        local userns=off
+        local userns=off tpm=no tools=no
         grep -q '"userns-remap"' /etc/docker/daemon.json 2>/dev/null && userns=on
-        echo "RIMPERIO-FIRSTBOOT-OK $(cat "$SRC/VERSION" 2>/dev/null) userns=$userns" > /dev/ttyS0 2>/dev/null || true
+        # TPM 2.0 (Entsperren des Tresors beim Start, ab 0.59) und die
+        # Werkzeuge dazu - der QEMU-Test haengt swtpm an.
+        [ -e /dev/tpmrm0 ] && tpm=yes
+        command -v tpm2_getcap >/dev/null 2>&1 && command -v qrencode >/dev/null 2>&1 && tools=yes
+        echo "RIMPERIO-FIRSTBOOT-OK $(cat "$SRC/VERSION" 2>/dev/null) userns=$userns tpm=$tpm tpm2tools=$tools" > /dev/ttyS0 2>/dev/null || true
         systemctl disable rimperio-firstboot.service >/dev/null 2>&1 || true
         return 0
     fi
@@ -449,6 +459,37 @@ ask() {
     printf '%s' "${v:-$def}"
 }
 
+# vault_issue_line: Hinweis in /etc/issue, wenn der Tresor Hilfe braucht.
+vault_issue_line() {
+    [ -x "$HOSTD_BIN" ] || return 0
+    local st
+    st="$(timeout 15 "$HOSTD_BIN" bao-status 2>/dev/null)" || return 0
+    case "$(printf '%s' "$st" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    sys.exit(0)
+if d.get("sealed"):
+    print("sealed")
+elif d.get("initialized") and not (d.get("recovery") or {}).get("configured") and not d.get("cluster"):
+    print("norecovery")' 2>/dev/null)" in
+        sealed)     echo "  TRESOR VERSIEGELT: sudo rimperio-appliance unseal (Wiederherstellungsschluessel)" ;;
+        norecovery) echo "  Tresor:     noch kein Wiederherstellungsschluessel - sudo rimperio-appliance recovery" ;;
+    esac
+}
+
+cmd_recovery() {
+    [ -x "$HOSTD_BIN" ] || { echo "rimperio-hostd fehlt ($HOSTD_BIN)" >&2; return 1; }
+    "$HOSTD_BIN" bao-recovery assistant
+    cmd_issue >/dev/null 2>&1 || true
+}
+
+cmd_unseal() {
+    [ -x "$HOSTD_BIN" ] || { echo "rimperio-hostd fehlt ($HOSTD_BIN)" >&2; return 1; }
+    "$HOSTD_BIN" bao-unseal
+    cmd_issue >/dev/null 2>&1 || true
+}
+
 cmd_console() {
     local fqdn tz ntp ufw cluster rsrc rpath ruser rpass tmp
     clear
@@ -463,6 +504,13 @@ cmd_console() {
             read -r -p "  Notiert? Dann Enter - die Datei wird geloescht. " _
         fi
         finished || cmd_finish
+        if [ -x "$HOSTD_BIN" ] && [ "$(vault_issue_line)" != "" ]; then
+            echo ""
+            vault_issue_line
+            if [ "$(ask 'Jetzt einen Wiederherstellungsschluessel fuer den Tresor einrichten? (ja/nein)' ja)" = ja ]; then
+                cmd_recovery || true
+            fi
+        fi
         return 0
     fi
     if [ -f "$STATE/check-failed" ]; then
@@ -534,6 +582,17 @@ cmd_console() {
     case "$cluster" in
         create) echo ""; bash "$CLUSTER_TOOL" init ;;
         join)   echo ""; bash "$CLUSTER_TOOL" join ;;
+        *)
+            # Einzelserver: gleich den Wiederherstellungsschluessel fuer den
+            # Tresor (im Cluster erzeugt ihn der fuehrende Knoten danach).
+            if [ -x "$HOSTD_BIN" ] && [ -n "$(vault_issue_line)" ]; then
+                echo ""
+                echo "  Der Tresor (OpenBao) entsperrt sich beim Start ueber den TPM. Fuer den Notfall"
+                echo "  (anderer Rechner, TPM getauscht) braucht es einen Wiederherstellungsschluessel."
+                if [ "$(ask 'Jetzt einrichten? (ja/nein)' ja)" = ja ]; then
+                    cmd_recovery || true
+                fi
+            fi ;;
     esac
 }
 
@@ -563,5 +622,7 @@ case "${1:-}" in
     console)     cmd_console ;;
     console-loop) cmd_console_loop ;;
     status)      cmd_status ;;
+    recovery)    cmd_recovery ;;
+    unseal)      cmd_unseal ;;
     *) sed -n '/^#   Installiert/,/^#   Konsole und Web/p' "$0" | sed 's/^#//'; exit 2 ;;
 esac

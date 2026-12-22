@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.61.0 — Tresor aus der Sicherung
+
+### Added
+- **Sicherung:** mit dem Bereich *Einstellungen* auch `openbao/vault.json` (hostd `bao.snapshot`); im Manifest nur `openbao_vault` (dabei, von wann, Schema, Teile – oder der Grund, warum nicht).
+- **Zurückspielen:** `vault_shares` in `POST /api/backup/restore` – der ganze Tresor kommt vor den Tabellen zurück (hostd `bao.restore`), Fehler ändern nichts. Danach Token vergessen, Ausweis verwerfen (`hostd.drop_tls`), neue DB-Konten (`dbcreds.after_vault_restore`). Das Ergebnis trägt den neuen Wiederherstellungsschlüssel (`vault.recovery`).
+- `hostd.call`: zeigt der Helfer ein Zertifikat einer anderen CA (Tresor zurückgespielt, auch in einem anderen Prozess), wird der Ausweis verworfen und einmal neu geholt.
+- Tests: `tests/test_vault_backup.py`, zwei neue Fälle in `tests/test_hostd_mtls.py` (andere CA, Datei eines anderen Prozesses bleibt).
+
 ## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
 
 ### Added

@@ -69,9 +69,22 @@ die Verweise –, nennt das Ergebnis die betroffenen Einträge
 Nicht dabei sind die Einrichtung von OpenBao selbst (Zertifizierungsstellen,
 SSH-CA, Datenbank-Rollen – legt der Host-Helfer auf jedem Server neu an) und
 das JWT-Geheimnis (gehört zum Server; nach dem Umzug ist eine neue Anmeldung
-nötig). Eine Sicherung des ganzen Tresors (Raft-Snapshot) kommt mit Schritt 5:
-Sie lässt sich nur mit dem Schlüssel des alten Servers öffnen, und den gibt es
-erst dann als Wiederherstellungsschlüssel.
+nötig). Das holt ab 0.61 der ganze Tresor (unten).
+
+### Der ganze Tresor (ab 0.61)
+
+Mit dem Bereich **Einstellungen** steckt ab 0.61 auch der ganze Tresor in der
+Sicherung (`openbao/vault.json`): ein Raft-Snapshot von OpenBao, den nur der
+**Wiederherstellungsschlüssel** öffnet, der beim Sichern galt – das Passwort
+der Sicherung allein reicht nicht. Im Manifest steht nur, ob er dabei ist, von
+wann und wie viele Teile nötig sind (`openbao_vault`), oder warum nicht (kein
+Wiederherstellungsschlüssel, Cluster, kein OpenBao).
+
+Beim Zurückspielen ist er eine eigene Wahl: „Auch den ganzen Tresor
+zurückspielen“ und die Teile eingeben. Er kommt **vor** den Tabellen zurück –
+passen die Teile nicht, ändert sich nichts. Danach gibt es einen neuen
+Wiederherstellungsschlüssel, der einmal angezeigt wird und sich gleich ablegen
+lässt. Einzelheiten: [OpenBao](../security/openbao.md#der-ganze-tresor-in-der-sicherung-ab-061).
 
 ---
 
@@ -154,7 +167,8 @@ zurückholt, behält seine Logs.
 
 Nach dem Einspielen werden die ID-Zähler nachgezogen — sonst vergäbe die nächste
 Einfügung eine Nummer, die es schon gibt. Danach kommen die Geheimnisse zurück
-nach OpenBao (siehe oben).
+nach OpenBao (siehe oben). Mit den Teilen des Wiederherstellungsschlüssels
+kommt vorher auf Wunsch der ganze Tresor zurück (`vault_shares`).
 
 ---
 

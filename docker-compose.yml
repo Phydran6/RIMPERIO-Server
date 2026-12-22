@@ -496,6 +496,10 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    # Zurueckspielen eines Snapshots (rimperio-hostd bao-restore) schreibt
+    # ihn vorher nach /tmp - sonst ist alles schreibgeschuetzt.
+    tmpfs:
+      - /tmp:size=128m,mode=1777
     entrypoint: ["bao", "server", "-config=/openbao/config/rimperio.hcl"]
     environment:
       # Einzelserver: immer rimperio-1 unter "openbao". Im Cluster setzt

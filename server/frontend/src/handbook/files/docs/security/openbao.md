@@ -386,6 +386,53 @@ sudo rimperio-hostd bao-recovery mark --id <kennung> --place "Tresor Büro"
 sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungsschlüssel
 ```
 
+Auf dem ISO gibt es dafür zwei kurze Wege: `sudo rimperio-appliance recovery`
+(Assistent) und `sudo rimperio-appliance unseal`. Am Ende der Einrichtung an der
+Konsole bietet der Assistent den Wiederherstellungsschlüssel gleich an, und
+`/etc/issue` meldet, wenn der Tresor versiegelt ist oder noch keiner da ist.
+
+## Der ganze Tresor in der Sicherung (ab 0.61)
+
+Bis 0.60 nahm die Sicherung nur die Zugangsdaten aus OpenBao mit. Ab 0.61
+steckt mit dem Bereich **Einstellungen** auch der ganze Tresor darin
+(`openbao/vault.json` im verschlüsselten Payload): ein Raft-Snapshot vom
+Host-Helfer (`bao.snapshot`) mit allem, was OpenBao hält – Zugangsdaten,
+Zertifizierungsstellen, SSH-CA, Datenbank-Rollen, Richtlinien.
+
+**Wer ihn öffnen kann.** Der Snapshot ist mit dem Root-Schlüssel des Tresors
+verschlüsselt. Dazu legt der Helfer sein eigenes Token in eine Box
+(AES-256-GCM), deren Schlüssel aus dem Root-Schlüssel abgeleitet ist
+(HKDF-SHA256). Beides öffnen nur die Teile des **Wiederherstellungsschlüssels,
+der beim Sichern galt** – das Passwort der Sicherung allein reicht nicht. Ohne
+Wiederherstellungsschlüssel (und im Cluster) gibt es den Snapshot nicht; das
+Manifest nennt dann den Grund (`openbao_vault.reason`), die Zugangsdaten sind
+wie seit 0.56 trotzdem dabei.
+
+**Zurückspielen.** Im Dialog *Zurückspielen* „Auch den ganzen Tresor
+zurückspielen“ wählen und die Teile eingeben, oder an der Konsole:
+
+```bash
+sudo rimperio-hostd bao-snapshot --out /root/tresor.json   # sichern (Einzelserver)
+sudo rimperio-hostd bao-restore --bundle /root/tresor.json # zurück: fragt die Teile ab
+```
+
+Der Helfer prüft Kennung und Zusammenspiel der Teile, **bevor** er etwas
+ändert. Dann spielt er den Snapshot ein, startet OpenBao neu (erst dann gilt
+der zurückgespielte Schlüssel), entsperrt mit den Teilen, legt den Tresor neu
+an den TPM, stellt die Datenbank-Engine auf diesen Server ein und holt ein
+neues Zertifikat aus der zurückgespielten CA. Zum Schluss erzeugt er einen
+**neuen** Wiederherstellungsschlüssel (gleiches Schema) und zeigt ihn genau
+einmal – der aus der Sicherung gilt danach nicht mehr. Die bisherigen
+Ablagen des Hosts liegen als `openbao.json.alt-<Zeit>` daneben.
+
+Das Backend meldet sich danach neu an, verwirft sein Zertifikat (andere CA)
+und holt neue Datenbank-Konten; die alten laufen in PostgreSQL aus. Ein
+JWT-Geheimnis aus dem Tresor gilt ab dem nächsten Start – dann ist eine neue
+Anmeldung nötig.
+
+Nur am **Einzelserver**: im Cluster erst auflösen, zurückspielen, neu
+verbinden.
+
 ## Ausfall und Rückfall
 
 - **OpenBao ist kurz weg** (Neustart, Update): das Backend meldet sich neu an,
@@ -397,7 +444,9 @@ sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungs
   (`sb1:`, Schlüssel unter `<Installation>/secrets/secret_key`). Kommt OpenBao später, zieht es
   um.
 - **Volume `bao_data` verloren**: der Helfer legt einen neuen Tresor an und
-  schiebt den alten Schlüssel nach `openbao.json.alt-<Zeit>`. Ab 0.56 holt das
+  schiebt den alten Schlüssel nach `openbao.json.alt-<Zeit>`. Ab 0.61 kommt der
+  ganze Tresor mit dem Wiederherstellungsschlüssel aus der Sicherung zurück
+  (siehe oben). Ab 0.56 holt das
   Zurückspielen einer Sicherung (Einstellungen, *NAS, Backup & Zugangsdaten*)
   die Zugangsdaten wieder in den neuen Tresor – siehe
   [Sicherung](../backup/README.md#geheimnisse-aus-openbao-ab-056). Ältere
@@ -417,7 +466,7 @@ sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungs
   `/root/rimperio-openbao-<Zeit>/` ab (die `.cred`-Dateien lassen sich nur auf
   diesem Server lesen).
 
-## Grenzen (Stand 0.59)
+## Grenzen (Stand 0.61)
 
 - Der Schlüssel zum Entsperren ist an den TPM gebunden, ohne TPM nur an den
   Host-Schlüssel – root auf dem laufenden Server kommt weiter an beide.
@@ -450,6 +499,11 @@ sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungs
   Replikation braucht.
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.
-- Die Sicherung (ab 0.56) nimmt die Zugangsdaten aus OpenBao mit, nicht aber
-  den ganzen Tresor. Das Zurückspielen als Raft-Snapshot samt
-  Wiederherstellungsschlüssel kommt mit Schritt 5c.
+- Den ganzen Tresor (ab 0.61) gibt es in der Sicherung nur am Einzelserver
+  und nur, wenn ein Wiederherstellungsschlüssel eingerichtet ist. Wer den
+  Wiederherstellungsschlüssel später neu erzeugt, braucht für ältere
+  Sicherungen weiter den alten – RIMPERIO zeigt im Dialog, wie viele Teile
+  und von wann.
+- Das alte Datenbank-Konto des Backends bleibt nach dem Zurückspielen bis zu
+  seinem Ablauf in PostgreSQL stehen (der zurückgespielte Tresor kennt es
+  nicht und kann es nicht widerrufen).

@@ -131,6 +131,9 @@ type BaoState struct {
 	KeyID      string       `json:"key_id,omitempty"`
 	StoreError string       `json:"store_error,omitempty"`
 	Recovery   *BaoRecovery `json:"recovery,omitempty"`
+	// 5c: nach dem Zurückspielen eines Snapshots - die Datenbank-Engine kennt
+	// das Verwaltungskonto des alten Servers; beim nächsten Einrichten neu.
+	DBReset bool `json:"db_reset,omitempty"`
 
 	keysErr error // Teile des Hosts nicht lesbar (loadBao)
 }

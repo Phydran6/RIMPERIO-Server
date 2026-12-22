@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Tests der Aktionsliste: Unbekanntes wird abgelehnt (Aktion,
 //               Parameter, Werte), die .env bekommt nichts Gefährliches, die
@@ -454,5 +454,22 @@ func TestUsernsBaseAndAllowedUIDs(t *testing.T) {
 	_ = os.WriteFile(daemonJSONPath, []byte(`{"data-root":"/x"}`), 0o644)
 	if uidAllowed(allowed, 165536+10020) {
 		t.Error("ohne Remapping darf die verschobene UID nicht gelten")
+	}
+}
+
+// Die Antwort des root-Teils darf so groß sein wie eine Anfrage (bao.snapshot).
+func TestCappedBufferLimit(t *testing.T) {
+	var small cappedBuffer
+	big := cappedBuffer{limit: maxBody + 1<<20}
+	chunk := make([]byte, 1<<20)
+	for i := 0; i < 34; i++ {
+		_, _ = small.Write(chunk)
+		_, _ = big.Write(chunk)
+	}
+	if small.Len() != maxOutput {
+		t.Fatalf("Vorgabe: %d", small.Len())
+	}
+	if big.Len() != 34<<20 {
+		t.Fatalf("mit Grenze: %d", big.Len())
 	}
 }

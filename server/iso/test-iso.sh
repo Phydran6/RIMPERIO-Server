@@ -3,7 +3,7 @@
 # Datei:        server/iso/test-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.23.14.00.00
 # Beschreibung: QEMU-Boottest des RIMPERIO-ISO (Release-Workflow).
 #
 #   1. Installation: ISO + zwei leere Platten (30 GB System, 50 GB Daten),
@@ -15,9 +15,12 @@
 #   2. Erster Start von der Platte: wartet auf "RIMPERIO-FIRSTBOOT-OK" auf der
 #      seriellen Konsole (rimperio-appliance firstboot im Testmodus - ohne
 #      Docker, ohne Internet-Download des Stacks).
+#   Ab 0.61 mit einem TPM 2.0 aus swtpm (beide Läufe, gleicher Zustand):
+#   firstboot meldet tpm=yes, sonst schlägt der Test fehl. TPM=off schaltet
+#   das ab, TPM=auto (Vorgabe) nimmt swtpm, wenn es installiert ist.
 #
 #   Aufruf: bash server/iso/test-iso.sh ISO [bios|uefi]   (BIOS: i440fx, UEFI: q35)
-#   Braucht: qemu-system-x86_64, qemu-img, xorriso; mit /dev/kvm in Minuten,
+#   Braucht: qemu-system-x86_64, qemu-img, xorriso, swtpm; mit /dev/kvm in Minuten,
 #   ohne KVM (TCG) sehr langsam. Die VM braucht Internet (Spiegel).
 # ---------------------------------------------------------------------------
 
@@ -27,9 +30,13 @@ ISO="${1:?Aufruf: test-iso.sh ISO [bios|uefi]}"
 FW="${2:-bios}"
 INSTALL_TIMEOUT="${INSTALL_TIMEOUT:-3600}"
 BOOT_TIMEOUT="${BOOT_TIMEOUT:-900}"
+TPM="${TPM:-auto}"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/rimperio-isotest.XXXXXX")"
 cleanup() {
     if [ -n "${qpid:-}" ]; then kill "$qpid" 2>/dev/null || true; fi
+    if [ -f "$WORK/tpm/swtpm.pid" ]; then kill "$(cat "$WORK/tpm/swtpm.pid")" 2>/dev/null || true; fi
+    # Protokoll von swtpm mitnehmen (liegt in $WORK - AppArmor erlaubt swtpm /tmp).
+    cp "$WORK/tpm/swtpm.log" "$LOGDIR/swtpm-$FW.log" 2>/dev/null || true
     rm -rf -- "${WORK:?}" || true
 }
 trap cleanup EXIT
@@ -67,8 +74,32 @@ qemu-img create -f qcow2 "$WORK/data.qcow2" 50G >/dev/null
 xorriso -osirrox on -indev "$ISO" -extract /casper/vmlinuz "$WORK/vmlinuz" -extract /casper/initrd "$WORK/initrd" >/dev/null 2>&1 \
     || die "Kernel/Initrd nicht im ISO"
 disks=(-drive "file=$WORK/sys.qcow2,if=virtio" -drive "file=$WORK/data.qcow2,if=virtio")
+# TPM 2.0 aus swtpm: je QEMU-Lauf neu gestartet (QEMU beendet swtpm beim
+# Ausschalten), der Zustand bleibt in $WORK/tpm.
+tpm=()
+if [ "$TPM" != off ]; then
+    if command -v swtpm >/dev/null 2>&1; then
+        mkdir -p "$WORK/tpm"
+        # shellcheck disable=SC2054
+        tpm=(-chardev "socket,id=chrtpm,path=$WORK/tpm/sock" -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-tis,tpmdev=tpm0)
+    elif [ "$TPM" = on ]; then
+        die "swtpm fehlt (apt-get install swtpm)"
+    else
+        log "swtpm fehlt - Test ohne TPM"
+    fi
+fi
+start_tpm() {
+    [ ${#tpm[@]} -gt 0 ] || return 0
+    if [ -f "$WORK/tpm/swtpm.pid" ]; then kill "$(cat "$WORK/tpm/swtpm.pid")" 2>/dev/null || true; fi
+    rm -f "$WORK/tpm/sock"
+    swtpm socket --tpm2 --tpmstate "dir=$WORK/tpm" --ctrl "type=unixio,path=$WORK/tpm/sock" \
+        --pid "file=$WORK/tpm/swtpm.pid" --log "file=$WORK/tpm/swtpm.log" --daemon \
+        || die "swtpm startet nicht"
+    for _ in $(seq 1 20); do [ -S "$WORK/tpm/sock" ] && return 0; sleep 0.5; done
+    die "swtpm: kein Socket"
+}
 # shellcheck disable=SC2054  # Kommas gehoeren zur QEMU-Option, keine Trennung
-common=("${accel[@]}" -m 4096 -smp 2 -display none -nic user,model=virtio-net-pci "${fw[@]}")
+common=("${accel[@]}" -m 4096 -smp 2 -display none -nic user,model=virtio-net-pci "${fw[@]}" "${tpm[@]}")
 
 # Fehler: ein Subiquity-Schritt mit FAIL oder die Fehlermeldung des Installers.
 # Nicht nach "crash" suchen - das steht auch im normalen Start
@@ -77,7 +108,8 @@ INSTALL_ERR="subiquity/[^ ]*: FAIL|An error occurred|Traceback|Unable to find a 
 ILOG="$LOGDIR/install-$FW.log"
 : > "$ILOG"
 
-log "Installation ($FW, Zeitlimit ${INSTALL_TIMEOUT}s)"
+log "Installation ($FW, Zeitlimit ${INSTALL_TIMEOUT}s, TPM: $([ ${#tpm[@]} -gt 0 ] && echo swtpm || echo nein))"
+start_tpm
 qemu-system-x86_64 "${common[@]}" -cdrom "$ISO" "${disks[@]}" \
     -kernel "$WORK/vmlinuz" -initrd "$WORK/initrd" \
     -append "autoinstall ds=nocloud;s=/cdrom/nocloud/ rimperio.unattended=1 console=ttyS0,115200 ---" \
@@ -112,6 +144,7 @@ grep -aqE "finish: +subiquity/Late/run: *.?$" "$ILOG" \
 log "Installation beendet"
 
 log "Erster Start von der Platte (Zeitlimit ${BOOT_TIMEOUT}s)"
+start_tpm
 qemu-system-x86_64 "${common[@]}" "${disks[@]}" -serial "file:$LOGDIR/boot-$FW.log" \
     -pidfile "$WORK/qemu.pid" -daemonize
 ok=0
@@ -120,8 +153,16 @@ for _ in $(seq 1 "$BOOT_TIMEOUT"); do
     sleep 1
 done
 kill "$(cat "$WORK/qemu.pid")" 2>/dev/null || true
+if [ -f "$WORK/tpm/swtpm.pid" ]; then kill "$(cat "$WORK/tpm/swtpm.pid")" 2>/dev/null || true; fi
+cp "$WORK/tpm/swtpm.log" "$LOGDIR/swtpm-$FW.log" 2>/dev/null || true
 rm -rf -- "${WORK:?}"
 [ $ok -eq 1 ] || die "Kein RIMPERIO-FIRSTBOOT-OK auf der seriellen Konsole (siehe $LOGDIR/boot-$FW.log)"
 grep -q "RIMPERIO-FIRSTBOOT-OK.*userns=on" "$LOGDIR/boot-$FW.log" \
     || die "userns-remap fehlt in /etc/docker/daemon.json (siehe $LOGDIR/boot-$FW.log)"
+if [ ${#tpm[@]} -gt 0 ]; then
+    grep -q "RIMPERIO-FIRSTBOOT-OK.*tpm=yes" "$LOGDIR/boot-$FW.log" \
+        || die "Kein TPM in der VM (swtpm angeschlossen, aber tpm=yes fehlt; siehe $LOGDIR/boot-$FW.log)"
+    grep -q "RIMPERIO-FIRSTBOOT-OK.*tpm2tools=yes" "$LOGDIR/boot-$FW.log" \
+        || die "tpm2-tools fehlen im installierten System (siehe $LOGDIR/boot-$FW.log)"
+fi
 log "Boottest ($FW) bestanden: $(grep -o 'RIMPERIO-FIRSTBOOT-OK.*' "$LOGDIR/boot-$FW.log" | head -n1)"

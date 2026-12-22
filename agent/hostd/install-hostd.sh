@@ -3,12 +3,13 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.22.18.00.00
+# Version:      2026.12.23.14.30.00
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
 #     Konto        rimperio-ops (System, ohne Anmeldung, ohne Gruppe docker)
 #     Programm     /usr/local/lib/rimperio/rimperio-hostd          root 0755
+#                  /usr/local/sbin/rimperio-hostd (Verweis, für "sudo rimperio-hostd ...")
 #     Einstellung  /etc/rimperio-hostd/hostd.conf                  root:rimperio-ops 0640
 #     Token        /etc/rimperio-hostd/token                       root:rimperio-ops 0640
 #                  <install>/secrets/hostd_token (für das Backend) root:10020 0640,
@@ -92,6 +93,7 @@ INSTALL_DIR="${INSTALL_DIR%/}"
 uninstall() {
     systemctl disable --now rimperio-hostd.service rimperio-openbao-unseal.service >/dev/null 2>&1 || true
     rm -f "$UNIT" "$UNSEAL_UNIT" "$SUDOERS" "$POLKIT_RULE" "$POLKIT_PKLA" "$BIN" "$BIN.sha256"
+    [ -L /usr/local/sbin/rimperio-hostd ] && rm -f /usr/local/sbin/rimperio-hostd
     # Terminal: sshd vertraut der Zertifizierungsstelle nicht mehr. Die
     # Härtung (09-rimperio-hardening.conf) und sudo mit zweitem Faktor bleiben
     # - sie sind Einstellungen des Servers, kein Teil des Helfers.
@@ -175,6 +177,11 @@ if [ "$new_sum" != "$old_sum" ] || [ ! -x "$BIN" ]; then
     mv -f "$BIN.new" "$BIN"
     echo "$new_sum" > "$BIN.sha256"
     changed="yes"
+fi
+# Für die Konsole (bao-unseal, bao-recovery, bao-restore ...): im PATH von root.
+# Eine echte Datei dort (nicht von uns) bleibt unangetastet.
+if [ -d /usr/local/sbin ] && { [ -L /usr/local/sbin/rimperio-hostd ] || [ ! -e /usr/local/sbin/rimperio-hostd ]; }; then
+    ln -sfn "$BIN" /usr/local/sbin/rimperio-hostd
 fi
 
 # --- Ordner -----------------------------------------------------------------

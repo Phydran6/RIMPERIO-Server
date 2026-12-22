@@ -3,9 +3,9 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.23.10.00.00
+// Version:      2026.12.23.12.30.00
 //
-// Beschreibung: Stufe 5a/5b - Kommandozeile für Entsperren und Wiederherstellung
+// Beschreibung: Stufe 5a-5c - Kommandozeile für Entsperren und Wiederherstellung
 //               (alles als root):
 //
 //                 bao-unseal --boot [--wait SEK]
@@ -16,6 +16,14 @@
 //                              fragt die Teile ab (oder liest sie zeilenweise
 //                              von stdin); bindet danach neu an den TPM, wenn
 //                              der Host allein nicht mehr konnte
+//                 bao-snapshot --out DATEI
+//                              Tresor sichern (Raft-Snapshot + Token des
+//                              Helfers, nur mit dem Wiederherstellungsschlüssel
+//                              zu öffnen) - Einzelserver
+//                 bao-restore --bundle DATEI
+//                              Tresor zurückspielen: fragt die Teile des
+//                              Wiederherstellungsschlüssels der Sicherung ab,
+//                              gibt danach einen NEUEN aus
 //                 bao-recovery setup --scheme 1|2of3|3of5 [--json]
 //                              neuen Wiederherstellungsschlüssel erzeugen und
 //                              die Teile EINMAL ausgeben (der alte gilt nicht mehr)
@@ -335,4 +343,91 @@ func baoSealCmd(configFile string, args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd bao-seal status | bind [--pcrs 7|none]")
 	return 2
+}
+
+func baoSnapshotCmd(configFile string, args []string) int {
+	cfg, ok := rootConfig(configFile)
+	if !ok {
+		return 1
+	}
+	out := argValue(args, "--out", "")
+	if out == "" {
+		fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd bao-snapshot --out DATEI")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	bd, err := hostd.BaoSnapshot(ctx, cfg)
+	if err != nil {
+		return fail(err)
+	}
+	raw, err := json.Marshal(bd)
+	if err != nil {
+		return fail(err)
+	}
+	if err := os.WriteFile(out, raw, 0o600); err != nil {
+		return fail(err)
+	}
+	sayErr(fmt.Sprintf("Tresor gesichert: %s (%d Bytes) - zurückspielen nur mit %d Teil(en) des aktuellen Wiederherstellungsschlüssels", out, len(raw), bd.Threshold))
+	return 0
+}
+
+func baoRestoreCmd(configFile string, args []string) int {
+	cfg, ok := rootConfig(configFile)
+	if !ok {
+		return 1
+	}
+	in := argValue(args, "--bundle", "")
+	if in == "" {
+		fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd bao-restore --bundle DATEI   (Teile danach eingeben oder zeilenweise auf stdin)")
+		return 2
+	}
+	raw, err := os.ReadFile(in)
+	if err != nil {
+		return fail(err)
+	}
+	var head struct {
+		Threshold int    `json:"threshold"`
+		Created   string `json:"created"`
+		Server    string `json:"server"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil || head.Threshold < 1 {
+		return fail(fmt.Errorf("%s ist keine Sicherung des Tresors", in))
+	}
+	tty := isTerminal(os.Stdin)
+	if tty {
+		sayErr(fmt.Sprintf("Sicherung von %s (%s). Bitte %d Teil(e) des Wiederherstellungsschlüssels eingeben, der damals galt.", head.Server, head.Created, head.Threshold))
+		sayErr("ACHTUNG: Der jetzige Inhalt des Tresors wird ersetzt.")
+	}
+	r := bufio.NewReader(os.Stdin)
+	shares := []string{}
+	for len(shares) < head.Threshold {
+		s, err := readSecretLine(r, fmt.Sprintf("Teil %d von %d: ", len(shares)+1, head.Threshold), tty)
+		if err != nil {
+			break
+		}
+		if s != "" {
+			shares = append(shares, s)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	h := &hostd.Host{Cfg: cfg, Runner: hostd.ExecRunner{}, Now: time.Now}
+	res, err := hostd.BaoRestore(ctx, h, raw, shares, sayErr)
+	if err != nil {
+		return fail(err)
+	}
+	if rec, _ := res["recovery"].(map[string]any); rec != nil {
+		if list, _ := rec["shares"].([]string); len(list) > 0 {
+			fmt.Fprintln(os.Stderr)
+			sayErr("NEUER Wiederherstellungsschlüssel - jetzt aufschreiben und getrennt ablegen (wird nicht wieder angezeigt):")
+			for i, sh := range list {
+				fmt.Fprintf(os.Stderr, "  Teil %d: %s\n", i+1, groupShare(sh))
+			}
+			sayErr("Ablegen mit Prüfung: rimperio-hostd bao-recovery assistant (fragt einen neuen ab) oder in der Oberfläche.")
+			delete(rec, "shares")
+		}
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(res)
+	return 0
 }

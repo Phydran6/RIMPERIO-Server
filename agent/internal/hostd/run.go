@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Programme ausführen - immer als Argumentliste, nie über eine
 //               Shell, mit Zeitlimit und gekappter Ausgabe. Lange Läufe
@@ -44,11 +44,18 @@ func (r CmdResult) Output() string {
 	return strings.TrimSpace(r.Stderr)
 }
 
-// cappedBuffer schneidet nach maxOutput Bytes ab.
-type cappedBuffer struct{ bytes.Buffer }
+// cappedBuffer schneidet nach maxOutput Bytes ab (oder nach limit, wenn gesetzt).
+type cappedBuffer struct {
+	bytes.Buffer
+	limit int
+}
 
 func (c *cappedBuffer) Write(p []byte) (int, error) {
-	if room := maxOutput - c.Len(); room > 0 {
+	max := maxOutput
+	if c.limit > 0 {
+		max = c.limit
+	}
+	if room := max - c.Len(); room > 0 {
 		if len(p) > room {
 			c.Buffer.Write(p[:room])
 		} else {

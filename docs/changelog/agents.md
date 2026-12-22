@@ -2,6 +2,19 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.61.0 — Tresor aus der Sicherung, ISO mit TPM
+
+### Added
+- **`internal/hostd/bao_snapshot.go`:** `bao.snapshot` (Raft-Snapshot plus Token des Helfers in einer AES-GCM-Box, Schlüssel per HKDF-SHA256 aus dem Root-Schlüssel) und `bao.restore` (Teile prüfen, bevor etwas geändert wird; `snapshot-force`, alte Ablagen nach `.alt-<Zeit>`, OpenBao neu starten – erst dann gilt das zurückgespielte Schema –, entsperren, neu an den TPM binden, Datenbank-Engine neu einstellen, Zertifikat aus der zurückgespielten CA, neuer Wiederherstellungsschlüssel). Nur Einzelserver.
+- **`internal/hostd/shamir.go`:** Teile zusammensetzen (GF(2⁸) wie OpenBao) – so öffnen die Teile des Wiederherstellungsschlüssels die Box ohne laufendes OpenBao.
+- Kommandozeile: `bao-snapshot --out DATEI`, `bao-restore --bundle DATEI` (fragt die Teile ab, zeigt den neuen Schlüssel einmal).
+- `install-hostd.sh`: Verweis `/usr/local/sbin/rimperio-hostd`, damit `sudo rimperio-hostd …` wie in der Doku geht.
+- Anfragen an den Helfer bis 32 MiB (Snapshot im Rumpf).
+- Tests: `shamir_test.go` (echte 3-von-5-Teile aus OpenBao), `testSnapshotRestoreReal` gegen zwei echte OpenBao (Fehlversuche ändern nichts, Daten zurück, alter Schlüssel gilt nicht mehr, neuer schon, Neustart entsperrt allein); `scripts/check.sh openbao` startet den zweiten Server.
+
+### Fixed
+- Compose: OpenBao bekommt ein `tmpfs` für `/tmp` – beim Zurückspielen eines Snapshots schreibt es ihn dorthin, sonst schlug das am schreibgeschützten Dateisystem fehl.
+
 ## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
 
 ### Added
