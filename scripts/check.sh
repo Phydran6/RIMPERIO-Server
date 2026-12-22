@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.18.00.00
+# Version:      2026.12.23.12.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -209,17 +209,27 @@ check_openbao() {
     local name=rimperio-baotest port=28200 rc=0 i
     docker rm -f "$name" >/dev/null 2>&1
     docker run -d --name "$name" --user openbao --read-only --cap-drop ALL \
-        --security-opt no-new-privileges:true --tmpfs /openbao/file:uid=100,gid=1000,mode=0700 -p "127.0.0.1:$port:8200" \
+        --security-opt no-new-privileges:true --tmpfs /openbao/file:uid=100,gid=1000,mode=0700 --tmpfs /tmp:mode=1777 -p "127.0.0.1:$port:8200" \
+        -e BAO_RAFT_NODE_ID=rimperio-1 -e BAO_API_ADDR=http://127.0.0.1:8200 -e BAO_CLUSTER_ADDR=https://127.0.0.1:8201 \
+        -v "$ROOT/server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro" \
+        --entrypoint bao openbao/openbao:2 server -config=/openbao/config/rimperio.hcl >/dev/null || return 1
+    # Zweiter Server für das Zurückspielen eines Snapshots (5c): mit Volume,
+    # weil OpenBao dabei neu startet.
+    docker rm -f "$name-b" >/dev/null 2>&1; docker volume rm "$name-b" >/dev/null 2>&1
+    docker run -d --name "$name-b" --user openbao --read-only --cap-drop ALL \
+        --security-opt no-new-privileges:true -v "$name-b:/openbao/file" --tmpfs /tmp:mode=1777 -p "127.0.0.1:$((port + 1)):8200" \
         -e BAO_RAFT_NODE_ID=rimperio-1 -e BAO_API_ADDR=http://127.0.0.1:8200 -e BAO_CLUSTER_ADDR=https://127.0.0.1:8201 \
         -v "$ROOT/server/openbao/rimperio.hcl:/openbao/config/rimperio.hcl:ro" \
         --entrypoint bao openbao/openbao:2 server -config=/openbao/config/rimperio.hcl >/dev/null || return 1
     for i in $(seq 1 30); do
-        curl -fs -o /dev/null "http://127.0.0.1:$port/v1/sys/health?sealedcode=200&uninitcode=200" && break
+        curl -fs -o /dev/null "http://127.0.0.1:$port/v1/sys/health?sealedcode=200&uninitcode=200" \
+            && curl -fs -o /dev/null "http://127.0.0.1:$((port + 1))/v1/sys/health?sealedcode=200&uninitcode=200" && break
         sleep 1
     done
-    (cd agent && RIMPERIO_BAO_TEST_ADDR="http://127.0.0.1:$port" go test -count=1 -run 'TestBao' -v ./internal/hostd) \
+    (cd agent && RIMPERIO_BAO_TEST_ADDR="http://127.0.0.1:$port" RIMPERIO_BAO_TEST_ADDR2="http://127.0.0.1:$((port + 1))" \
+        RIMPERIO_BAO_TEST_CONTAINER2="$name-b" go test -count=1 -run 'TestBao' -v ./internal/hostd) \
         | grep -E '^(--- |ok|FAIL|PASS)' || rc=1
-    docker rm -f "$name" >/dev/null 2>&1
+    docker rm -f "$name" "$name-b" >/dev/null 2>&1; docker volume rm "$name-b" >/dev/null 2>&1
     return $rc
 }
 

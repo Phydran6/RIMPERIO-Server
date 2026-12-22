@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Der Dienst: HTTP über einen Unix-Socket. Das Backend hängt nur
 //               den Ordner des Sockets ein - kein Port im Netz, kein
@@ -54,7 +54,10 @@ type ctxKey int
 const peerKey ctxKey = 1
 
 // maxBody: größere Anfragen werden abgewiesen.
-const maxBody = 512 << 10
+// 40 MiB: bao.restore bringt den Raft-Snapshot mit (bis 24 MiB, als Base64
+// gut 32 MiB; bao_snapshot.go). Den Socket erreichen ohnehin nur erlaubte
+// Konten (SO_PEERCRED).
+const maxBody = 40 << 20
 
 // Request ist eine Anfrage an den Dienst (und an den root-Teil).
 type Request struct {

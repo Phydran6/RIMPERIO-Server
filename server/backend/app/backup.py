@@ -21,7 +21,10 @@ Aufbau einer Sicherungsdatei (immer eine ganz normale ZIP-Datei):
 
 Im Payload: ``data/<bereich>/<tabelle>.jsonl.gz``, ``files/<bereich>/...`` und
 ab 0.56 ``openbao/<bereich>.json`` - die Geheimnisse, die in OpenBao liegen
-(nur settings und nas_backup, siehe app/backupsecrets.py).
+(nur settings und nas_backup, siehe app/backupsecrets.py). Ab 0.61 mit dem
+Bereich settings auch ``openbao/vault.json``: der ganze Tresor als
+Raft-Snapshot vom Host-Helfer, samt seinem Token in einer Box, die nur der
+Wiederherstellungsschlüssel öffnet (zurück nur mit dessen Teilen).
 
 Jede neue Sicherung ist verschluesselt: mit dem angegebenen Passwort oder,
 ohne Passwort, mit dem Backup-Schluessel des Servers (wird bei der Einrichtung
@@ -573,6 +576,7 @@ async def create_backup(
     file_count = 0
     openbao_info: Dict[str, int] = {}
     openbao_unreadable: List[str] = []
+    vault_info: Optional[Dict[str, Any]] = None
 
     with zipfile.ZipFile(payload_buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as payload:
         for scope in selected:
@@ -602,6 +606,12 @@ async def create_backup(
                     payload.writestr(backupsecrets.entry(scope), json.dumps(found, ensure_ascii=False))
                     openbao_info[scope] = len(found)
                 openbao_unreadable.extend(unreadable)
+
+        # Der ganze Tresor (ab 0.61) - mit dem Bereich settings.
+        if "settings" in selected:
+            vault_raw, vault_info = await _vault_snapshot()
+            if vault_raw:
+                payload.writestr(VAULT_ENTRY, vault_raw)
 
         payload.writestr("payload-info.json", json.dumps(
             {"scopes": selected, "counts": counts, "files": file_count, "openbao": openbao_info}, indent=2))
@@ -639,12 +649,16 @@ async def create_backup(
         # lesbar war (dann fehlt es in dieser Sicherung).
         "openbao": openbao_info,
         "openbao_unreadable": openbao_unreadable[:50],
+        # Ganzer Tresor (ab 0.61): drin oder warum nicht - ohne Geheimnisse.
+        "openbao_vault": vault_info,
     }
 
     with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as container:
         container.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
         container.writestr("payload.bin" if encryption else "payload.zip", payload_bytes)
 
+    if vault_info and not vault_info.get("included") and vault_info.get("reason") != VAULT_OFF:
+        logger.warning("Sicherung %s ohne den ganzen Tresor: %s", name, vault_info.get("reason"))
     if openbao_unreadable:
         logger.error("Sicherung %s: %s Geheimnisse aus OpenBao nicht lesbar und NICHT enthalten: %s",
                      name, len(openbao_unreadable), "; ".join(openbao_unreadable[:5]))
@@ -767,6 +781,48 @@ def inspect(name: str) -> dict:
 # =============================================================================
 # Zurueckspielen
 # =============================================================================
+VAULT_ENTRY = "openbao/vault.json"
+VAULT_OFF = "OpenBao nicht aktiv"
+
+
+async def _vault_snapshot() -> Tuple[Optional[bytes], Dict[str, Any]]:
+    """Ganzer Tresor vom Host-Helfer (bao.snapshot) - oder warum nicht.
+
+    Geht nicht ohne Wiederherstellungsschlüssel und nicht im Cluster; dann
+    bleibt es bei den Inhalten aus openbao/<bereich>.json."""
+    from . import bao, hostd
+    if not bao.enabled():
+        return None, {"included": False, "reason": VAULT_OFF}
+    try:
+        bundle = await hostd.call("bao.snapshot", timeout=300.0)
+    except hostd.HostdError as exc:
+        return None, {"included": False, "reason": str(exc)[:300]}
+    if not isinstance(bundle, dict) or not bundle.get("snapshot") or not bundle.get("token_box"):
+        return None, {"included": False, "reason": "Der Host-Helfer lieferte keinen Snapshot."}
+    info = {"included": True, "created": bundle.get("created"), "server": bundle.get("server"),
+            "scheme": bundle.get("scheme"), "threshold": bundle.get("threshold"),
+            "bytes": len(bundle.get("snapshot") or "") * 3 // 4}
+    return json.dumps(bundle).encode(), info
+
+
+async def _vault_restore(raw: bytes, shares: List[str]) -> Dict[str, Any]:
+    """Tresor zurückspielen (hostd bao.restore), danach neu anmelden.
+
+    Der Helfer prüft die Teile, bevor er etwas ändert. Danach kennt der
+    Tresor weder Token noch Ausweis noch DB-Konto dieses Prozesses."""
+    from . import bao, dbcreds, hostd
+    try:
+        res = await hostd.call("bao.restore", timeout=900.0, bundle=raw.decode("utf-8"), keys=shares)
+    except hostd.HostdError as exc:
+        raise ValueError(f"Tresor nicht zurückgespielt: {exc}") from exc
+    bao.forget()
+    hostd.drop_tls()
+    await dbcreds.after_vault_restore()
+    logger.warning("Tresor aus der Sicherung zurückgespielt (Stand %s) - neuer Wiederherstellungsschlüssel",
+                   (res or {}).get("snapshot_created"))
+    return res if isinstance(res, dict) else {"restored": True}
+
+
 async def restore_backup(
     session: AsyncSession,
     name: str,
@@ -774,11 +830,15 @@ async def restore_backup(
     passphrase: str = "",
     mode: str = "replace",
     force_version_mismatch: bool = False,
+    vault_shares: Optional[List[str]] = None,
 ) -> dict:
     """Spielt ausgewaehlte Bereiche einer Sicherung zurueck.
 
     mode="replace" ersetzt den Inhalt der betroffenen Tabellen,
     mode="merge" ergaenzt nur, was noch fehlt.
+
+    ``vault_shares``: Teile des Wiederherstellungsschlüssels, der zur
+    Sicherung gehört - dann zuerst den ganzen Tresor zurück (ab 0.61).
     """
     if mode not in ("replace", "merge"):
         raise ValueError("Unbekannter Modus (erlaubt: replace, merge).")
@@ -830,6 +890,16 @@ async def restore_backup(
 
     with zipfile.ZipFile(io.BytesIO(payload_bytes)) as payload:
         entries = payload.namelist()
+
+        # Der ganze Tresor zuerst: schlagen die Teile fehl, ist noch nichts
+        # geändert (die Tabellen laufen mit dem bisherigen DB-Konto weiter).
+        vault_result: Optional[Dict[str, Any]] = None
+        shares = [s.strip() for s in (vault_shares or []) if s and s.strip()]
+        if shares:
+            if VAULT_ENTRY not in entries:
+                raise ValueError("Diese Sicherung enthält nicht den ganzen Tresor (erst ab 0.61, nur mit "
+                                 "Wiederherstellungsschlüssel und nicht im Cluster gesichert).")
+            vault_result = await _vault_restore(payload.read(VAULT_ENTRY), shares)
 
         # Tabellen zuerst in der definierten Reihenfolge, danach die Dateien.
         for scope in selected:
@@ -914,6 +984,8 @@ async def restore_backup(
         "secret_key_missing": key_problem,
         "openbao_restored": openbao_restored,
         "openbao_missing": openbao_missing,
+        # Ganzer Tresor: neuer Wiederherstellungsschlüssel (nur hier, einmal).
+        "vault": vault_result,
     }
     logger.warning("Sicherung zurückgespielt: %s (%s, Modus %s)", name, ", ".join(selected), mode)
     return result

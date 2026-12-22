@@ -116,6 +116,8 @@ Mit root (über sudo, zweite Prüfung):
 | `bao.db` | Datenbank auf kurzlebige Konten aus OpenBao umstellen: startet `rimperio-hostd bao-setup` als eigene Unit (Protokoll `bao-db.log`), weil Backend und Syslog dabei neu starten | keine Parameter; abgelehnt bei externer Datenbank, Cluster oder `RIMPERIO_DB_DYNAMIC=off` – siehe [OpenBao](openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053) |
 | `bao.unseal` | OpenBao mit dem Wiederherstellungsschlüssel entsperren und die Teile des Hosts neu an den TPM binden; geht auch vor mTLS (versiegelt gibt es kein Zertifikat) | `keys`: 1–5 Teile – siehe [OpenBao](openbao.md#entsperren-und-wiederherstellung-ab-059) |
 | `bao.recovery.mark` | Vermerken, wo ein Teil liegt (nur der Ort, nie der Teil; ab 0.60) | `id`: Kennung (8 Hex), `place`: eine Zeile, höchstens 200 Zeichen |
+| `bao.snapshot` | Der ganze Tresor für die Sicherung: Raft-Snapshot und das Token des Helfers in einer Box, die nur der Wiederherstellungsschlüssel öffnet (ab 0.61; nur Einzelserver, nur mit Wiederherstellungsschlüssel) | keine Parameter – siehe [OpenBao](openbao.md#der-ganze-tresor-in-der-sicherung-ab-061) |
+| `bao.restore` | Tresor aus der Sicherung zurück: prüft die Teile, spielt ein, startet OpenBao neu, entsperrt, bindet neu an den TPM, gibt einen neuen Wiederherstellungsschlüssel zurück (ab 0.61; nur Einzelserver) | `bundle`: Inhalt von `openbao/vault.json`, `keys`: die Teile (1–5) |
 | `bao.recovery` | Neuen Wiederherstellungsschlüssel erzeugen (der alte wird ungültig); im Cluster nur auf dem führenden Knoten | `scheme`: `1`, `2of3`, `3of5` |
 
 ### Was die Compose-Einstellungen nicht dürfen
@@ -164,7 +166,7 @@ Entfernen: `sudo sh agent/hostd/install-hostd.sh --uninstall`.
 
 | Was | Wo |
 |-----|----|
-| Programm | `/usr/local/lib/rimperio/rimperio-hostd` (root, 0755) |
+| Programm | `/usr/local/lib/rimperio/rimperio-hostd` (root, 0755), ab 0.61 auch als `/usr/local/sbin/rimperio-hostd` (Verweis, für `sudo rimperio-hostd …`) |
 | Einstellungen | `/etc/rimperio-hostd/hostd.conf` (root:rimperio-ops, 0640) |
 | Token | `/etc/rimperio-hostd/token`; bis das Backend mTLS spricht auch `<Installation>/secrets/hostd_token` (root:10020, 0640; mit userns-remap `<Basis>:<Basis>+10020`) |
 | mTLS | `/etc/rimperio-hostd/tls/` – `ca.pem`, `server.pem`, `server.key` (root:rimperio-ops, 0640), `enforced` (Token abgeschaltet) |

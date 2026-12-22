@@ -54,6 +54,9 @@ class RestoreRequest(BaseModel):
         description="Ohne Wirkung (nur noch aus Kompatibilität): eine Sicherung aus einer anderen "
                     "Hauptversion oder einer neueren Version wird nie zurückgespielt")
     confirm: str = Field(..., description="Muss 'RESTORE' lauten")
+    vault_shares: List[str] = Field(default_factory=list, max_length=5,
+                                    description="Teile des Wiederherstellungsschlüssels der Sicherung: "
+                                                "dann auch den ganzen Tresor zurück (ab 0.61)")
     # Vor dem Zurueckspielen zaehlt dieselbe Regel wie vor einem Update.
     backup: Optional[BackupDecision] = None
 
@@ -253,6 +256,7 @@ async def restore(data: RestoreRequest, db: AsyncSession = Depends(get_db),
             passphrase=data.passphrase,
             mode=data.mode,
             force_version_mismatch=data.force_version_mismatch,
+            vault_shares=data.vault_shares,
         )
     except (ValueError, FileNotFoundError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

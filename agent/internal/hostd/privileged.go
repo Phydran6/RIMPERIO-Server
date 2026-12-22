@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.18.23.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Der Weg zu root. Der Dienst (Konto rimperio-ops) ruft sich
 //               selbst über sudo auf:
@@ -44,7 +44,9 @@ func SudoCaller(binary string) func(ctx context.Context, action string, p Params
 		cmd := exec.CommandContext(ctx, "sudo", "-n", binary, "privileged")
 		cmd.Env = baseEnv()
 		cmd.Stdin = strings.NewReader(string(payload))
-		var out, errb cappedBuffer
+		// Die Antwort darf so groß sein wie eine Anfrage: bao.snapshot gibt
+		// den Raft-Snapshot zurück (sonst schnitte maxOutput sie ab).
+		out, errb := cappedBuffer{limit: maxBody + 1<<20}, cappedBuffer{}
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		cmd.WaitDelay = 5 * time.Second
 		runErr := cmd.Run()

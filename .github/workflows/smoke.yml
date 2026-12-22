@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.10.00.00
+# Version:      2026.12.23.15.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -375,6 +375,39 @@ jobs:
           check "Anmeldung geht wieder"               'api http://localhost/api/vault/openbao | jq -e ".logged_in == true and .host.seal.last_unseal.method == \"recovery\"" >/dev/null'
           check "Neu gebunden"                        'sudo test -f $E/openbao.cred'
           sudo rm -f /tmp/openbao.cred.smoke
+
+          # Stufe 5c: der ganze Tresor in der Sicherung - zurück nur mit den Teilen.
+          VB="$(api -X POST http://localhost/api/backup/create -d '{"scopes":["settings","nas_backup"],"note":"smoke-tresor"}')"
+          echo "$VB" | jq -c '{name, openbao_vault}'
+          VBN="$(echo "$VB" | jq -r .name)"
+          check "Sicherung trägt den ganzen Tresor"   'echo "$VB" | jq -e ".openbao_vault.included == true and .openbao_vault.threshold == 2" >/dev/null && ! echo "$VB" | grep -q token_box'
+          # Danach ändert sich der Tresor (wie auf einem neuen Server: Zugang weg).
+          as_app python -c "import asyncio
+          from app import bao
+          asyncio.run(bao.kv_delete(\"secrets/${sid%% *}\"))"
+          rsv() { api -o /tmp/rv.json -w "%{http_code}" -X POST http://localhost/api/backup/restore -d "{\"name\":\"$VBN\",\"scopes\":[\"settings\"],\"mode\":\"replace\",\"confirm\":\"RESTORE\",\"backup\":{\"create\":false},\"vault_shares\":$1}"; }
+          check "1 Teil reicht nicht, nichts geändert" '[ "$(rsv "[\"$(share 0)\"]")" = 400 ] && sealedp false && api http://localhost/api/vault/openbao | jq -e ".host.recovery.threshold == 2" >/dev/null'
+          cat /tmp/rv.json; echo
+          check "Tresor zurückgespielt"               '[ "$(rsv "[\"$(share 0)\",\"$(share 1)\"]")" = 200 ] && jq -e ".vault.restored == true and (.vault.recovery.shares | length) == 3" /tmp/rv.json >/dev/null'
+          jq -c '{restored, vault: (.vault | {restored, from, snapshot_created, warning: .recovery.warning})}' /tmp/rv.json || cat /tmp/rv.json
+          NK="$(jq -c .vault.recovery.shares /tmp/rv.json)"
+          nshare() { echo "$NK" | jq -r ".[$1]"; }
+          rm -f /tmp/rv.json
+          got="$(as_app python -c "import asyncio
+          from app import vault
+          from app.database import async_session
+          async def m():
+              async with async_session() as db:
+                  print((await vault.get(db, int('${sid%% *}')))['password'])
+          asyncio.run(m())" | tail -n1)"
+          check "Zugang aus dem Tresor wieder da"     '[ "$got" = Smoke-Zugang-Geheim ]'
+          check "Host-Helfer danach über mTLS (andere CA)" 'place "{\"kind\":\"manual\",\"share\":\"$(nshare 0)\",\"place\":\"Smoke nach Restore\"}" | jq -e ".recovery.stored | length == 1" >/dev/null'
+          check "Alter Wiederherstellungsschlüssel gilt nicht mehr" '[ "$(api -o /dev/null -w "%{http_code}" -X POST http://localhost/api/vault/openbao/recovery/place -d "{\"kind\":\"manual\",\"share\":\"$(share 2)\",\"place\":\"x\"}")" = 422 ]'
+          check "Datenbank-Konto aus dem zurückgespielten Tresor" '[ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost/api/health)" = 200 ] && api http://localhost/api/vault/openbao | jq -e ".logged_in == true" >/dev/null'
+          docker compose restart openbao >/dev/null 2>&1; sleep 3
+          check "Neustart entsperrt allein (neu gebunden)" 'sudo $H bao-unseal --boot --wait 60 >/dev/null && sealedp false'
+          check "Konsole: Sicherung des Tresors als Datei" 'sudo $H bao-snapshot --out /tmp/tresor.json && sudo jq -e ".kind == \"rimperio-openbao-snapshot\" and .threshold == 2" /tmp/tresor.json >/dev/null && [ "$(sudo stat -c %a /tmp/tresor.json)" = 600 ]'
+          sudo rm -f /tmp/tresor.json
           if [ "$fail" != 0 ]; then
             docker compose logs --no-color --tail 40 openbao backend || true
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true

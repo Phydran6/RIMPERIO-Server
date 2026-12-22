@@ -1,18 +1,19 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.23.10.00.00
+     Version:     2026.12.23.13.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - OpenBao: Entsperren beim Start (TPM), letzter
                    Versuch, Wiederherstellungsschluessel (1, 2 von 3, 3 von 5)
                    erzeugen und einmal anzeigen (Text, Datei, Ausdruck, QR),
                    Entsperren mit dem Wiederherstellungsschluessel (Stufe 5a);
                    Assistent: jeden Teil ablegen (Backup-Ort, GitHub privat
-                   und verschluesselt, rclone, selbst) und pruefen (5b)
+                   und verschluesselt, rclone, selbst) und pruefen (5b);
+                   mit "given" die Teile nach dem Zurueckspielen des Tresors (5c)
      ============================================================================== -->
 <template>
   <div class="obr">
-    <dl class="vs-facts">
+    <dl v-if="!given" class="vs-facts">
       <dt>Entsperren beim Start</dt><dd>{{ storeText }}<span v-if="seal.store_error" class="obr-warn"> – {{ seal.store_error }}</span></dd>
       <dt>Letztes Entsperren</dt><dd>{{ lastText }}</dd>
       <dt>Wiederherstellung</dt><dd :class="{ 'obr-warn': !rec.configured }">{{ recText }}</dd>
@@ -120,7 +121,11 @@
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 
-const props = defineProps({ bao: { type: Object, default: () => ({}) } })
+const props = defineProps({
+  bao: { type: Object, default: () => ({}) },
+  // Fertige Teile (Tresor aus der Sicherung zurückgespielt) - nur anzeigen und ablegen.
+  given: { type: Object, default: null },
+})
 const emit = defineEmits(['changed'])
 const auth = useAuthStore()
 
@@ -234,6 +239,14 @@ function done() {
   notice.value = 'Wiederherstellungsschlüssel ist eingerichtet.'
   emit('changed')
 }
+function adopt(given) {
+  if (!given?.shares?.length) return
+  result.value = given; stored.value = false
+  place.value = given.shares.map(() => ({ kind: 'manual', place: '', target_id: null, repo: '', token: '', rclone_config: '', rclone_dest: '', passphrase: '' }))
+  placed.value = given.shares.map(() => '')
+  loadTargets()
+}
+adopt(props.given)
 async function unseal() {
   busy.value = true; error.value = ''; notice.value = ''
   try {

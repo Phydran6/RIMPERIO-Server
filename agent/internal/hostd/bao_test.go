@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.11.00.00
+// Version:      2026.12.23.15.00.00
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
@@ -15,6 +15,7 @@
 package hostd
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/base64"
@@ -430,6 +431,120 @@ func TestBaoRealServer(t *testing.T) {
 	// 5a: Wiederherstellungsschlüssel - am selben OpenBao.
 	testUpgradeLevelReal(t, ctx, cfg)
 	testRecoveryReal(t, ctx, cfg)
+	if addr2 := os.Getenv("RIMPERIO_BAO_TEST_ADDR2"); addr2 != "" {
+		testSnapshotRestoreReal(t, ctx, cfg, addr2)
+	}
+}
+
+// backendRead: wie das Backend - AppRole mit verpackter secret_id, dann lesen.
+func backendRead(t *testing.T, ctx context.Context, cfg Config, path string) map[string]any {
+	t.Helper()
+	res, err := BaoLogin(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := newBao(cfg.BaoAddr, res["wrapped_secret_id"].(string)).do(ctx, http.MethodPost, "sys/wrapping/unwrap", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, err := newBao(cfg.BaoAddr, "").do(ctx, http.MethodPost, "auth/approle/login",
+		map[string]any{"role_id": res["role_id"], "secret_id": mapOf(out["data"])["secret_id"]}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := newBao(cfg.BaoAddr, mapOf(login["auth"])["client_token"].(string)).do(ctx, http.MethodGet, path, nil, nil)
+	if err != nil {
+		t.Fatalf("%s lesen: %v", path, err)
+	}
+	return mapOf(mapOf(got["data"])["data"])
+}
+
+// testSnapshotRestoreReal (5c): Server A sichert den ganzen Tresor, Server B
+// (frisch eingerichtet) spielt ihn mit dem Wiederherstellungsschlüssel zurück.
+func testSnapshotRestoreReal(t *testing.T, ctx context.Context, cfgA Config, addrB string) {
+	rec, err := BaoRecoverySetup(ctx, cfgA, "2of3", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares := rec["shares"].([]string)
+	if got := backendRead(t, ctx, cfgA, "rimperio/data/test/x"); got["a"] != "b" {
+		t.Fatalf("Ausgangslage: %v", got)
+	}
+	bd, err := BaoSnapshot(ctx, cfgA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(bd)
+	stA, _ := loadBao(cfgA)
+	if strings.Contains(string(raw), stA.Token) || strings.Contains(string(raw), shares[0]) {
+		t.Fatal("Token oder Teil im Klartext im Bündel")
+	}
+	if c := os.Getenv("RIMPERIO_BAO_TEST_CONTAINER2"); c != "" {
+		old := baoRestart
+		baoRestart = func(ctx context.Context, h *Host) error {
+			return exec.CommandContext(ctx, "docker", "restart", c).Run()
+		}
+		t.Cleanup(func() { baoRestart = old })
+	} else {
+		t.Log("RIMPERIO_BAO_TEST_CONTAINER2 fehlt - Neustart von OpenBao B nicht möglich")
+	}
+	cfgB := baoTestConfig(t, addrB)
+	if _, err := BaoLogin(ctx, cfgB); err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Cfg: cfgB}
+	if _, err := BaoRestore(ctx, h, raw, shares[:1], nil); err == nil || !strings.Contains(err.Error(), "braucht 2") {
+		t.Fatalf("1 Teil: %v", err)
+	}
+	foreign := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 33))
+	if _, err := BaoRestore(ctx, h, raw, []string{shares[0], foreign}, nil); err == nil || !strings.Contains(err.Error(), "gehört nicht") {
+		t.Fatalf("fremder Teil: %v", err)
+	}
+	bad := *bd
+	bad.TokenBox = bd.TokenBox[:len(bd.TokenBox)-8] + "AAAAAAA="
+	rawBad, _ := json.Marshal(&bad)
+	if _, err := BaoRestore(ctx, h, rawBad, shares[1:], nil); err == nil || !strings.Contains(err.Error(), "passen nicht") {
+		t.Fatalf("kaputtes Token-Kästchen: %v", err)
+	}
+	// Bis hier ist auf B nichts passiert.
+	if _, err := BaoLogin(ctx, cfgB); err != nil {
+		t.Fatalf("B nach den Fehlversuchen: %v", err)
+	}
+	res, err := BaoRestore(ctx, h, raw, []string{shares[2], shares[1]}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newRec := res["recovery"].(map[string]any)
+	newShares := newRec["shares"].([]string)
+	if len(newShares) != 3 {
+		t.Fatalf("neuer Wiederherstellungsschlüssel: %v", newRec)
+	}
+	if got := backendRead(t, ctx, cfgB, "rimperio/data/test/x"); got["a"] != "b" {
+		t.Fatalf("nach dem Zurückspielen: %v", got)
+	}
+	stB, _ := loadBao(cfgB)
+	if stB.Token != stA.Token || !stB.DBReset || !stB.PKI || stB.Setup != BaoSetupLevel {
+		t.Fatalf("Zustand auf B: token=%v dbreset=%v pki=%v setup=%d", stB.Token == stA.Token, stB.DBReset, stB.PKI, stB.Setup)
+	}
+	if _, err := os.Stat(res["kept"].(string)); err != nil {
+		t.Fatalf("bisherige Ablage nicht aufgehoben: %v", err)
+	}
+	// B entsperrt nach einem Neustart allein; der alte Wiederherstellungs-
+	// schlüssel gilt nicht mehr, der neue schon.
+	baoSealForTest(t, ctx, cfgB)
+	if _, err := BaoLogin(ctx, cfgB); err != nil {
+		t.Fatalf("B entsperrt nicht allein: %v", err)
+	}
+	baoSealForTest(t, ctx, cfgB)
+	if _, err := BaoUnsealRecovery(ctx, cfgB, shares[:2], nil); err == nil {
+		t.Fatal("alter Wiederherstellungsschlüssel öffnet B noch")
+	}
+	if _, err := BaoUnsealRecovery(ctx, cfgB, newShares[:2], nil); err != nil {
+		t.Fatalf("neuer Wiederherstellungsschlüssel: %v", err)
+	}
+	if got := backendRead(t, ctx, cfgB, "rimperio/data/test/x"); got["a"] != "b" {
+		t.Fatalf("nach dem Entsperren: %v", got)
+	}
 }
 
 // testUpgradeLevelReal: ein bestehender Server mit älterer Einrichtungsstufe

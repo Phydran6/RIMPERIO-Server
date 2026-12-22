@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.61.0 — Tresor aus der Sicherung
+
+### Added
+- `Backup.vue`: im Dialog *Zurückspielen* „Auch den ganzen Tresor zurückspielen“ mit Feldern für die Teile (so viele, wie die Sicherung braucht); danach der neue Wiederherstellungsschlüssel einmal – mit `OpenBaoRecovery.vue` (`given`) gleich ablegen und prüfen.
+
 ## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
 
 ### Added

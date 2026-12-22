@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.18.00.00
+# Version:     2026.12.23.13.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Client fuer den Host-Helfer rimperio-hostd
 # ==============================================================================
@@ -147,6 +147,22 @@ def _from_file() -> bool:
     return isinstance(data, dict) and float(data.get("until") or 0) - time.time() > RENEW_BEFORE and _adopt(data)
 
 
+def drop_tls() -> None:
+    """Ausweis verwerfen - etwa nach dem Zurückspielen des Tresors (andere CA).
+
+    Die Datei nur löschen, wenn sie noch den verworfenen Ausweis trägt (ein
+    anderer Prozess kann schon einen neuen abgelegt haben)."""
+    serial = _tls["serial"]
+    _tls.update(ctx=None, until=0.0, serial="", failed_at=0.0)
+    try:
+        with open(TLS_FILE, encoding="utf-8") as handle:
+            data = json.load(handle)
+        if not serial or str(data.get("serial") or "") == serial:
+            os.unlink(TLS_FILE)
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
 def _to_file(data: Dict[str, Any]) -> None:
     folder = os.path.dirname(TLS_FILE)
     try:
@@ -267,7 +283,19 @@ async def call(action: str, timeout: float = 60.0, **params: Any) -> Any:
     if ctx is None and not token and action not in BOOTSTRAP:
         raise HostdError(UNAVAILABLE if not _bao_enabled() else
                          f"Host-Helfer: kein Zertifikat aus OpenBao ({_tls['error'] or 'nicht erreichbar'}).")
-    response = await _post(action, params, timeout, ctx, token)
+    try:
+        response = await _post(action, params, timeout, ctx, token)
+    except HostdError as exc:
+        if ctx is None or not isinstance(exc.__cause__, (httpx.ConnectError, ssl.SSLError)):
+            raise
+        # Der Helfer zeigt ein Zertifikat einer anderen CA (Tresor aus der
+        # Sicherung zurückgespielt): Ausweis verwerfen und einmal neu holen.
+        logger.warning("hostd mTLS: %s - neuer Ausweis", exc)
+        drop_tls()
+        ctx = None if action in BOOTSTRAP else await tls_context(force=True)
+        if ctx is None and not token and action not in BOOTSTRAP:
+            raise
+        response = await _post(action, params, timeout, ctx, token)
     if response.status_code == 401 and action not in BOOTSTRAP and "mTLS" in response.text:
         # Der Helfer verlangt mTLS (Token zurueckgezogen) - Zertifikat holen.
         _tls["server"] = True

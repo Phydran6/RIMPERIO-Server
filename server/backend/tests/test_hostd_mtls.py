@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.01.00.00
+# Version:     2026.12.23.13.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: mTLS zum Host-Helfer (app/hostd.py, ab 0.54)
 #               gegen einen nachgebauten Helfer auf einem echten Unix-Socket
@@ -78,15 +78,8 @@ class FakeHostd:
         self.pki, self.token, self.mtls = pki, token, mtls
         self.enforced = False
         self.seen = []
-        cert, key, _, _ = pki.issue("rimperio-hostd", ExtendedKeyUsageOID.SERVER_AUTH, 24 * 30)
-        pair = os.path.join(folder, "server.pem")
-        with open(pair, "w") as fh:
-            fh.write(cert + key)
-        self.ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        self.ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-        self.ctx.load_cert_chain(pair)
-        self.ctx.load_verify_locations(cadata=_pem(pki.cert))
-        self.ctx.verify_mode = ssl.CERT_OPTIONAL
+        self.folder = folder
+        self.use(pki)
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -142,6 +135,20 @@ class FakeHostd:
         self.server = Server(self.path, Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+
+    def use(self, pki):
+        """Zertifikat und CA (wie nach dem Zurückspielen des Tresors: andere CA)."""
+        self.pki = pki
+        cert, key, _, _ = pki.issue("rimperio-hostd", ExtendedKeyUsageOID.SERVER_AUTH, 24 * 30)
+        pair = os.path.join(self.folder, "server.pem")
+        with open(pair, "w") as fh:
+            fh.write(cert + key)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        ctx.load_cert_chain(pair)
+        ctx.load_verify_locations(cadata=_pem(pki.cert))
+        ctx.verify_mode = ssl.CERT_OPTIONAL
+        self.ctx = ctx
 
     def close(self):
         self.server.shutdown()
@@ -275,6 +282,37 @@ class MTLS(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.bao.issued, 0)
         hostd._tls["failed_at"] -= hostd.RETRY_AFTER + 1
         self.assertEqual((await hostd.call("install.info"))["via"], "mtls")
+
+    async def test_other_ca_after_vault_restore(self):
+        # Tresor aus der Sicherung: der Helfer zeigt ein Zertifikat der alten
+        # CA. Der gespeicherte Ausweis passt nicht mehr - verwerfen, neu holen.
+        self.assertEqual((await hostd.call("install.info"))["via"], "mtls")
+        old_serial = hostd._tls["serial"]
+        other = PKI("RIMPERIO intern (aus der Sicherung)")
+        self.helper.use(other)
+        self.bao.pki = other
+        self.assertEqual((await hostd.call("install.info"))["via"], "mtls")
+        self.assertEqual(self.bao.issued, 2)
+        self.assertNotEqual(hostd._tls["serial"], old_serial)
+        with open(hostd.TLS_FILE) as fh:
+            self.assertEqual(json.load(fh)["serial"], hostd._tls["serial"])
+        # Bootstrap ohne gültigen Ausweis: über das Token.
+        self.helper.use(PKI("noch eine"))
+        self.assertEqual((await hostd.call("bao.login"))["via"], "bootstrap")
+
+    async def test_drop_tls_keeps_newer_file(self):
+        await hostd.call("install.info")
+        with open(hostd.TLS_FILE) as fh:
+            data = json.load(fh)
+        data["serial"] = "anderer-prozess"
+        with open(hostd.TLS_FILE, "w") as fh:
+            json.dump(data, fh)
+        hostd.drop_tls()
+        self.assertIsNone(hostd._tls["ctx"])
+        self.assertTrue(os.path.exists(hostd.TLS_FILE))
+        hostd._tls["serial"] = "anderer-prozess"
+        hostd.drop_tls()
+        self.assertFalse(os.path.exists(hostd.TLS_FILE))
 
     async def test_no_certificate_clear_error(self):
         self.helper.enforced = True
