@@ -2,11 +2,12 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.22.01.00.00
+# Version:     2026.12.22.18.00.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
 #               Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) jederzeit aendern oder
-#               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen
+#               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen;
+#               OpenBao: Zustand, Entsperren und Wiederherstellungsschluessel
 # ==============================================================================
 """
 `/api/vault/…` - nur Administratoren. Geheimnisse (Master-Passwort,
@@ -241,7 +242,10 @@ async def openbao_status(db: AsyncSession = Depends(get_db), _: User = Depends(g
             host = await hostd.call("bao.status", timeout=20.0) or {}
             out["host"] = {k: host.get(k) for k in ("key_on_host", "setup", "created", "shares")}
             out["db_host"] = host.get("db") or {}
-            out["host"].update(pki=host.get("pki"), ssh_ca=host.get("ssh_ca"), mtls=host.get("mtls") or {})
+            out["host"].update(pki=host.get("pki"), ssh_ca=host.get("ssh_ca"), mtls=host.get("mtls") or {},
+                               seal=host.get("seal") or {},
+                               recovery=host.get("recovery") or {"configured": False},
+                               sealed=host.get("sealed"), cluster=host.get("cluster"))
         except hostd.HostdError as exc:
             out["host"] = {"error": str(exc)}
     out["hostd"] = hostd.tls_status()
@@ -265,6 +269,59 @@ async def openbao_migrate(db: AsyncSession = Depends(get_db), user: User = Depen
     journal.fire(category="security", event="openbao.migrated", actor=user.username,
                  message=f"Nach OpenBao umgezogen: {moved} Zugänge, Einstellungen: {', '.join(settings) or 'keine'}.")
     return {"moved": moved, "settings": settings}
+
+
+class BaoUnsealIn(BaseModel):
+    keys: List[str] = Field(min_length=1, max_length=5)
+
+
+@router.post("/openbao/unseal")
+@limiter.limit("5/minute")
+async def openbao_unseal(request: Request, data: BaoUnsealIn, user: User = Depends(get_current_admin)) -> dict:
+    """OpenBao mit dem Wiederherstellungsschluessel entsperren (alle noetigen
+    Teile auf einmal). Konnte der Host allein nicht mehr entsperren (TPM
+    getauscht, PCR geaendert), bindet der Host-Helfer die Teile danach neu."""
+    try:
+        res = await hostd.call("bao.unseal", timeout=70.0, keys=[k.strip() for k in data.keys]) or {}
+    except hostd.HostdError as exc:
+        journal.fire(category="security", event="openbao.unseal_failed", actor=user.username, level="warning",
+                     message=f"OpenBao nicht entsperrt: {exc}")
+        raise HTTPException(status_code=422, detail=str(exc))
+    journal.fire(category="security", event="openbao.unsealed", actor=user.username, level="warning",
+                 message="OpenBao mit dem Wiederherstellungsschlüssel entsperrt"
+                         + (" – Teile des Hosts neu gebunden." if res.get("rebound") else "."))
+    bao.forget()
+    return {"sealed": bool(res.get("sealed")), "rebound": bool(res.get("rebound")),
+            "already": bool(res.get("already"))}
+
+
+class BaoRecoveryIn(BaseModel):
+    scheme: str = Field(pattern=r"^(1|2of3|3of5)$")
+    mfa_code: str = Field(default="", max_length=32)
+
+
+@router.post("/openbao/recovery")
+@limiter.limit("3/minute")
+async def openbao_recovery(request: Request, data: BaoRecoveryIn, db: AsyncSession = Depends(get_db),
+                           user: User = Depends(get_current_admin)) -> dict:
+    """Neuen Wiederherstellungsschluessel erzeugen. Die Teile kommen genau
+    einmal zurueck (danach kennt sie nur, wer sie abgelegt hat); ein
+    aelterer Wiederherstellungsschluessel gilt nicht mehr. Verlangt den
+    eigenen Zweitfaktor."""
+    await _require_mfa(db, user, data.mfa_code, "Wiederherstellungsschlüssel")
+    try:
+        res = await hostd.call("bao.recovery", timeout=130.0, scheme=data.scheme) or {}
+    except hostd.HostdError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    journal.fire(category="security", event="openbao.recovery_created", actor=user.username, level="warning",
+                 message=f"Neuer Wiederherstellungsschlüssel für OpenBao ({data.scheme}); der alte gilt nicht mehr. "
+                         f"Kennungen: {', '.join(res.get('ids') or [])}")
+    shares = res.get("shares") or []
+    from .mfa import _build_qr
+    return {"scheme": res.get("scheme"), "threshold": res.get("threshold"), "shares": shares,
+            "ids": res.get("ids") or [], "created": res.get("created"), "warning": res.get("warning") or "",
+            # Ablage als Ausdruck/QR (der QR-Code enthaelt nur den Teil selbst).
+            "qr": [_build_qr(x) for x in shares]}
 
 
 @router.post("/openbao/db")

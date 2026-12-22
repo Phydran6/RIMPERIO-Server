@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.59.0 — Wiederherstellungsschlüssel
+
+### Added
+- **`components/OpenBaoRecovery.vue`** in der OpenBao-Karte (Zugangsdaten): Ablage (TPM, Host-Schlüssel, Datei), letztes Entsperren, Wiederherstellungsschlüssel. Erzeugen (Modell wählen, Zweitfaktor) zeigt die Teile einmal – kopieren, als Datei, drucken, QR-Code. Ist OpenBao versiegelt: Felder für die Teile.
+
 ## 0.56.0 — Sicherung mit OpenBao
 
 ### Changed

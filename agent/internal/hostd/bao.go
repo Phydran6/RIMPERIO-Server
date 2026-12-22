@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.04.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
 //               einen Zugang geben - ohne dass irgendwo ein Passwort oder
@@ -13,8 +13,9 @@
 //               Standard http://127.0.0.1:18200 - der Container veröffentlicht
 //               seinen Port nur dort). Beim ersten Mal:
 //
-//                 1. sys/init (vorerst 1 Teil; Stufe 5 macht daraus
-//                    Recovery-Teile und bindet den Schlüssel an den TPM),
+//                 1. sys/init (1 Teil; ab 0.59 teilt bao_recovery.go ihn
+//                    in Host- und Wiederherstellungsteile, bao_seal.go legt
+//                    ihn mit systemd-creds/TPM verschlüsselt ab),
 //                 2. entsperren,
 //                 3. einrichten: KV v2 unter rimperio/, AppRole "backend"
 //                    mit Policy rimperio-backend, eigenes Token für den
@@ -55,7 +56,7 @@ import (
 )
 
 // BaoSetupLevel: Stand der Einrichtung. Höher = bei bao.login nachziehen.
-const BaoSetupLevel = 4
+const BaoSetupLevel = 5
 
 // BaoMount: KV v2 des Backends.
 const BaoMount = "rimperio"
@@ -86,6 +87,8 @@ path "sys/storage/raft/*"      { capabilities = ["create", "read", "update", "su
 # Cluster (4d-2): abgeben und beim Abschotten versiegeln.
 path "sys/step-down"           { capabilities = ["update", "sudo"] }
 path "sys/seal"                { capabilities = ["update", "sudo"] }
+# 5a: Wiederherstellungsschlüssel (Teile neu erzeugen, mit Prüfschritt).
+path "sys/rotate/root/*"       { capabilities = ["create", "read", "update", "delete"] }
 path "auth/approle/role/*"     { capabilities = ["create", "read", "update", "delete", "list"] }
 path "auth/token/lookup-self"  { capabilities = ["read"] }
 path "auth/token/renew-self"   { capabilities = ["update"] }
@@ -108,8 +111,8 @@ path "rimperio/metadata/config/jwt" { capabilities = ["read"] }
 
 // BaoState: was der Host über OpenBao weiß (openbao.json).
 type BaoState struct {
-	Keys    []string `json:"unseal_keys_b64"`
-	Token   string   `json:"token"`
+	Keys    []string `json:"unseal_keys_b64,omitempty"`
+	Token   string   `json:"token,omitempty"`
 	Root    bool     `json:"token_is_root,omitempty"`
 	Created string   `json:"created"`
 	Setup   int      `json:"setup"`
@@ -119,6 +122,17 @@ type BaoState struct {
 	// 4c: interne PKI (mTLS zum Socket) und SSH-CA des Terminals in OpenBao.
 	PKI      bool   `json:"pki,omitempty"`
 	SSHCAPub string `json:"ssh_ca_pub,omitempty"`
+	// 5a: Schlüssel und Token verschlüsselt (bao_seal.go), Wiederherstellungs-
+	// schlüssel (bao_recovery.go). Pending: neue Teile eines Schlüsselwechsels,
+	// der noch nicht bestätigt ist.
+	Pending    []string     `json:"pending_keys,omitempty"`
+	Store      string       `json:"store,omitempty"`
+	PCRs       string       `json:"tpm2_pcrs,omitempty"`
+	KeyID      string       `json:"key_id,omitempty"`
+	StoreError string       `json:"store_error,omitempty"`
+	Recovery   *BaoRecovery `json:"recovery,omitempty"`
+
+	keysErr error // Teile des Hosts nicht lesbar (loadBao)
 }
 
 func (c Config) baoFile() string { return filepath.Join(filepath.Dir(c.TokenFile), "openbao.json") }
@@ -273,7 +287,7 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 		return nil, fmt.Errorf("%w - läuft der Container openbao?", err)
 	}
 	path := cfg.baoFile()
-	st, err := loadBaoState(path)
+	st, err := loadBao(cfg)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -299,6 +313,9 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 			if err := os.Rename(path, old); err != nil {
 				return nil, err
 			}
+			for _, p := range []string{cfg.baoKeysCred(), cfg.baoTokenCred()} {
+				_ = os.Rename(p, p+strings.TrimPrefix(old, path))
+			}
 			say("OpenBao ist leer, der alte Schlüssel liegt jetzt in " + old)
 		}
 		out, err := b.do(ctx, http.MethodPut, "sys/init", map[string]any{"secret_shares": 1, "secret_threshold": 1}, nil)
@@ -318,7 +335,7 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 		st = &BaoState{Keys: keys, Token: root, Root: true, Created: time.Now().UTC().Format(time.RFC3339)}
 		// Zuerst sichern - ohne den Schlüssel ist OpenBao nach dem nächsten
 		// Neustart nicht mehr zu öffnen.
-		if err := saveBaoState(path, st); err != nil {
+		if err := saveBao(cfg, st); err != nil {
 			return nil, fmt.Errorf("Schlüssel nicht gespeichert: %w", err)
 		}
 		say("OpenBao initialisiert")
@@ -328,14 +345,8 @@ func BaoEnsure(ctx context.Context, cfg Config, say func(string)) (*BaoState, er
 		return nil, fmt.Errorf("OpenBao ist schon initialisiert, aber %s fehlt - ohne den Schlüssel kann der Host-Helfer es nicht öffnen", path)
 	}
 	if sealed {
-		for _, k := range st.Keys {
-			out, err := b.do(ctx, http.MethodPut, "sys/unseal", map[string]any{"key": k}, nil)
-			if err != nil {
-				return nil, fmt.Errorf("entsperren: %w", err)
-			}
-			if s, _ := out["sealed"].(bool); !s {
-				break
-			}
+		if err := baoUnsealHost(ctx, cfg, b, st); err != nil {
+			return nil, err
 		}
 		if _, s, _, err := b.SealStatus(ctx); err != nil || s {
 			return nil, errors.New("OpenBao bleibt versiegelt - passt der Schlüssel in " + path + "?")
@@ -436,7 +447,7 @@ func baoConfigure(ctx context.Context, cfg Config, st *BaoState, say func(string
 		}
 		root := st.Token
 		st.Token, st.Root = tok, false
-		if err := saveBaoState(cfg.baoFile(), st); err != nil {
+		if err := saveBao(cfg, st); err != nil {
 			return err
 		}
 		if _, err := newBao(cfg.BaoAddr, root).do(ctx, http.MethodPost, "auth/token/revoke-self", nil, nil); err != nil {
@@ -446,7 +457,7 @@ func baoConfigure(ctx context.Context, cfg Config, st *BaoState, say func(string
 		}
 	}
 	st.Setup = BaoSetupLevel
-	if err := saveBaoState(cfg.baoFile(), st); err != nil {
+	if err := saveBao(cfg, st); err != nil {
 		return err
 	}
 	say("OpenBao eingerichtet (KV rimperio/, AppRole backend)")
@@ -481,15 +492,22 @@ func BaoLogin(ctx context.Context, cfg Config) (map[string]any, error) {
 func BaoStatus(ctx context.Context, cfg Config) map[string]any {
 	res := map[string]any{"addr": cfg.BaoAddr, "reachable": false}
 	st, err := loadBaoState(cfg.baoFile())
-	res["key_on_host"] = err == nil && st != nil && len(st.Keys) > 0
+	res["key_on_host"] = err == nil && st != nil && st.hasKeys()
 	if st != nil {
 		res["setup"] = st.Setup
 		res["created"] = st.Created
 		res["shares"] = len(st.Keys)
+		if st.Store != StorePlain {
+			res["shares"] = 0 // verschlüsselt - ohne Entschlüsseln unbekannt
+		}
+		if st.Recovery != nil {
+			res["recovery"] = st.Recovery.public()
+		}
 		res["pki"] = st.PKI
 		res["ssh_ca"] = map[bool]string{true: "openbao", false: "host"}[st.SSHCAPub != ""]
 	}
 	res["mtls"] = map[string]any{"ready": cfg.MTLSReady(), "enforced": cfg.MTLSEnforced()}
+	res["seal"] = BaoSealStatus(cfg)
 	if bc, err := LoadBaoCluster(cfg); err == nil && bc != nil {
 		c := map[string]any{"node_id": bc.NodeID, "peer_id": bc.PeerID, "role": bc.Role, "db_role": cfg.clusterRole()}
 		if gate := baoUnsealGate(cfg, bc); gate != nil {

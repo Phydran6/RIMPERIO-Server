@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.01.00.00
+# Version:     2026.12.22.18.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Client fuer den Host-Helfer rimperio-hostd
 # ==============================================================================
@@ -68,7 +68,7 @@ RENEW_BEFORE = 8 * 3600
 RETRY_AFTER = 30          # nach einem Fehlschlag so lange kein neues Zertifikat versuchen
 TLS_FILE = os.getenv("RIMPERIO_HOSTD_TLS_FILE", "/tmp/.rimperio-hostd/client.json")
 # Gehen ohne Zertifikat (der Weg zum Zertifikat).
-BOOTSTRAP = frozenset({"ping", "bao.status", "bao.login"})
+BOOTSTRAP = frozenset({"ping", "bao.status", "bao.login", "bao.unseal"})
 
 _tls: Dict[str, Any] = {"ctx": None, "until": 0.0, "serial": "", "server": None, "checked": 0.0,
                         "error": "", "issued": 0, "failed_at": 0.0}

@@ -212,6 +212,12 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Nach einem Neustart wartet Vaultwarden aufs Entsperren (Master-Passwort nur im Arbeitsspeicher).",
         "default": True,
     },
+    "openbao_sealed": {
+        "label": "OpenBao versiegelt",
+        "hint": "Der Host konnte OpenBao nicht allein entsperren (TPM getauscht, Firmware geändert, Schlüssel "
+                "nicht lesbar) - entsperren mit dem Wiederherstellungsschlüssel.",
+        "default": True,
+    },
     "backup_done": {
         "label": "Sicherung erledigt",
         "hint": "Ein Backup-Auftrag ist erfolgreich durchgelaufen.",
@@ -591,7 +597,10 @@ async def dispatch(event: str, title: str, text: str, level: str = "warning",
         # kommt (notify.push setzt notification_id), landet dort - sonst sieht
         # das Handy Offline-Rechner, Checks oder volle Platten nie.
         if not (detail or {}).get("notification_id"):
-            await _to_app(config, event, title, text, level, key, detail)
+            try:
+                await _to_app(config, event, title, text, level, key, detail)
+            except Exception as exc:                                # defensiv: ohne Datenbank
+                logger.warning("Meldung '%s' nicht in die App: %s", event, exc)
         if not config["events"].get(event, False):
             return {}
         cooldown_key = key or event
@@ -619,7 +628,7 @@ _APP_CATEGORY = {
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
     "fritzbox_confirm": "fritzbox", "provider_fault": "fritzbox",
     "backup_failed": "backup", "backup_overdue": "backup", "backup_done": "backup",
-    "vault_locked": "system", "cluster_failover": "system",
+    "vault_locked": "system", "cluster_failover": "system", "openbao_sealed": "system",
 }
 
 

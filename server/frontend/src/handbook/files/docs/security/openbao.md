@@ -41,7 +41,9 @@ Backend ──(Netz "vault")──► OpenBao (Container, nur 127.0.0.1:18200 am
    │ "bao.login"                  │ entsperren, einrichten
    ▼                              │
 rimperio-hostd (Host) ────────────┘
-   /etc/rimperio-hostd/openbao.json  (root, 0600)
+   /etc/rimperio-hostd/openbao.json   Angaben, kein Geheimnis (ab 0.59)
+   /etc/rimperio-hostd/openbao.cred   Entsperr-Teile, an den TPM gebunden
+   /etc/rimperio-hostd/openbao-token.cred  Token des Helfers
 ```
 
 1. **OpenBao** läuft als eigener Container: als Benutzer `openbao`, Dateisystem
@@ -51,8 +53,9 @@ rimperio-hostd (Host) ────────────┘
 2. Der **Host-Helfer** (`rimperio-hostd`) richtet OpenBao beim ersten Mal ein
    (`bao-setup`): initialisieren, entsperren, KV-Speicher `rimperio/`,
    AppRole `backend`, Richtlinien. Danach wird das **Root-Token widerrufen**.
-   Der Schlüssel zum Entsperren und ein eigenes Token des Helfers liegen in
-   `/etc/rimperio-hostd/openbao.json` – nur für root lesbar.
+   Der Schlüssel zum Entsperren und ein eigenes Token des Helfers liegen ab
+   0.59 mit `systemd-creds` verschlüsselt neben `openbao.json`, an den TPM
+   gebunden ([Entsperren und Wiederherstellung](#entsperren-und-wiederherstellung-ab-059)).
 3. Das **Backend** hat keinen Schlüssel auf Platte. Es fragt den Helfer
    (`bao.login`); der entsperrt OpenBao bei Bedarf (etwa nach einem Neustart)
    und gibt eine **eingepackte, einmal nutzbare** Secret-ID zurück
@@ -252,6 +255,99 @@ geschrieben hat (neue oder geänderte Zugangsdaten), geht verloren. Die
 Abschottung beim Start und das Versiegeln beim Abschotten halten das Fenster
 klein.
 
+## Entsperren und Wiederherstellung (ab 0.59)
+
+Fünfter Schritt des Sicherheitsumbaus. Entsperr-Teile und Token liegen nicht
+mehr im Klartext; dazu kommt ein Wiederherstellungsschlüssel.
+
+**Ablage mit `systemd-creds`.** `openbao.json` enthält nur noch Angaben ohne
+Geheimnis (wo der Schlüssel liegt, Fingerabdruck, Modell des
+Wiederherstellungsschlüssels). Die Geheimnisse liegen daneben, je root 0600:
+
+| Datei | Inhalt | gebunden an |
+|---|---|---|
+| `openbao.cred` | Entsperr-Teile des Hosts | TPM **und** Host-Schlüssel (`host+tpm2`); ohne TPM nur Host-Schlüssel |
+| `openbao-token.cred` | Token des Host-Helfers | Host-Schlüssel (`/var/lib/systemd/credential.secret`) |
+
+Kopiert jemand die Dateien weg (Sicherung, Abzug der Platte, anderer
+Rechner), sind sie ohne diesen TPM bzw. Host-Schlüssel nutzlos. Das Token
+hängt bewusst nicht am TPM: fällt der TPM aus, bleibt der Helfer bedienbar,
+sobald OpenBao mit dem Wiederherstellungsschlüssel offen ist.
+
+Alte Installationen ziehen beim Update von selbst um (`install-hostd.sh` →
+`rimperio-hostd bao-seal bind`). Gibt es `systemd-creds` nicht oder klappt das
+Verschlüsseln nicht, bleibt der Schlüssel lesbar in `openbao.json` – nie
+ausgesperrt; der Zustand meldet dann `store_error`. Einstellung in
+`hostd.conf`: `BAO_SEAL=auto` (Standard: TPM, wenn da, sonst Host-Schlüssel),
+`tpm2`, `host` oder `off`.
+
+**Entsperren beim Start.** `rimperio-openbao-unseal.service` wartet nach dem
+Start auf OpenBao und entsperrt es mit den Teilen aus dem TPM
+(`rimperio-hostd bao-unseal --boot`); im Cluster nur mit Freigabe von
+`rimperio-cluster`. Der Helfer darf dafür `/dev/tpmrm0` nutzen (sonst nur die
+üblichen Geräte). Jedes Entsperren wird festgehalten (`bao-seal status`,
+`last_unseal`).
+
+**An PCRs binden (wahlweise).** `sudo rimperio-hostd bao-seal bind --pcrs 7`
+bindet die Teile zusätzlich an den Zustand von Secure Boot (PCR 7); `--pcrs
+none` löst das wieder. Ändert sich der Messwert (Firmware-Update, Secure-Boot-
+Schlüssel), entsperrt der Host nicht mehr allein – dann der
+Wiederherstellungsschlüssel, danach bindet der Host neu. Ohne PCR-Angabe ist
+der Schlüssel an den TPM gebunden, nicht an Firmware und Bootloader.
+
+**Wiederherstellungsschlüssel.** Er entsperrt nur OpenBao – kein SSH, kein root
+auf dem Host. Zur Wahl:
+
+| Modell | Teile | nötig |
+|---|---|---|
+| 2 von 3 (Standard) | 3 | 2 |
+| 3 von 5 | 5 | 3 |
+| 1 Teil | 1 | 1 |
+
+„2 von 2“ gibt es bewusst nicht – ein verlorener Teil sperrte für immer aus.
+Technisch teilt OpenBao seinen Schlüssel neu (`sys/rotate/root`) in n + t Teile
+mit Schwelle t: t davon behält der Host (TPM), die n übrigen sind der
+Wiederherstellungsschlüssel. Der Wechsel läuft mit Prüfschritt: die neuen
+Teile des Hosts liegen verschlüsselt bereit, *bevor* OpenBao sie gelten lässt –
+ein Abbruch dazwischen sperrt nicht aus. Ein neuer Wiederherstellungsschlüssel
+macht den alten ungültig.
+
+Erzeugen:
+
+- **Oberfläche:** *Einstellungen → Zugangsdaten → OpenBao →
+  Wiederherstellungsschlüssel erzeugen* (eigener Zweitfaktor nötig). Die Teile
+  erscheinen genau einmal – zum Kopieren, als Datei, zum Drucken und als
+  QR-Code. Im Protokoll stehen nur ihre Kennungen.
+- **Konsole:** `sudo rimperio-hostd bao-recovery setup --scheme 2of3`.
+
+Entsperren, wenn der Host es nicht allein schafft (TPM getauscht, Mainboard
+neu, PCR geändert):
+
+- **Oberfläche** (wenn das Backend läuft): dieselbe Karte zeigt die Felder für
+  die Teile.
+- **Konsole:** `sudo rimperio-hostd bao-unseal` fragt die Teile ab (ohne Echo;
+  Leerzeichen und Bindestriche sind egal).
+
+Danach bindet der Host die eingegebenen Teile neu an seinen TPM – der nächste
+Start entsperrt wieder allein. Ein Teil eines anderen Servers oder mit
+Tippfehler wird erkannt, bevor OpenBao den Versuch zählt.
+
+**Meldung.** Kann der Host OpenBao nicht allein entsperren, meldet RIMPERIO das
+über alle eingerichteten Wege (Mail, Telegram, Webhook, App; Ereignis
+*OpenBao versiegelt*) – auch ohne Datenbank, aus `alerts.json`.
+
+**Im Cluster** hat jeder Knoten seine eigene Ablage (eigener TPM). Den
+Wiederherstellungsschlüssel erzeugt der Knoten, auf dem OpenBao führt; er gilt
+für beide. Der Standby holt die neuen Teile des Hosts alle 15 Minuten nach.
+
+```bash
+sudo rimperio-hostd bao-seal status                 # wo der Schlüssel liegt, letztes Entsperren
+sudo rimperio-hostd bao-seal bind [--pcrs 7|none]   # neu verschlüsseln / an PCRs binden
+sudo rimperio-hostd bao-recovery setup --scheme 2of3
+sudo rimperio-hostd bao-recovery status
+sudo rimperio-hostd bao-unseal                      # mit dem Wiederherstellungsschlüssel
+```
+
 ## Ausfall und Rückfall
 
 - **OpenBao ist kurz weg** (Neustart, Update): das Backend meldet sich neu an,
@@ -274,16 +370,26 @@ klein.
   wieder öffnet. Ein neues Terminal-Zertifikat gibt es erst, wenn OpenBao
   wieder läuft. Notweg ohne OpenBao: `sudo rimperio-hostd mtls-reset` (Token
   gilt wieder).
-- **`openbao.json` verloren**: OpenBao lässt sich nicht mehr entsperren. Der
-  Helfer bricht ab, statt neu zu initialisieren. Ab Schritt 5 gibt es dafür den
-  Wiederherstellungsschlüssel; bis dahin bitte `openbao.json` sichern (beim
-  Entfernen des Helfers legt er eine Kopie unter `/root/rimperio-openbao-<Zeit>.json` ab).
+- **TPM getauscht, Teile nicht lesbar**: Meldung über alle Wege, Entsperren
+  mit dem Wiederherstellungsschlüssel (siehe oben), danach neu gebunden.
+- **`openbao.json` verloren**: OpenBao lässt sich vom Host nicht mehr
+  entsperren. Der Helfer bricht ab, statt neu zu initialisieren. Ab 0.59 hilft
+  der Wiederherstellungsschlüssel – ohne ihn ist der Tresor verloren. Beim
+  Entfernen des Helfers legt er eine Kopie unter
+  `/root/rimperio-openbao-<Zeit>/` ab (die `.cred`-Dateien lassen sich nur auf
+  diesem Server lesen).
 
-## Grenzen (Stand 0.58)
+## Grenzen (Stand 0.59)
 
-- Der Schlüssel zum Entsperren liegt noch als Datei beim Helfer (root, 0600).
-  Schritt 5 bindet ihn ans TPM und gibt dazu einen Wiederherstellungsschlüssel
-  (aufgeteilt, etwa 2 von 3).
+- Der Schlüssel zum Entsperren ist an den TPM gebunden, ohne TPM nur an den
+  Host-Schlüssel – root auf dem laufenden Server kommt weiter an beide.
+  An Firmware und Bootloader (PCRs) bindet er nur auf Wunsch (`--pcrs 7`);
+  vorab berechnete Werte für Update-Neustarts (`systemd-pcrlock`) kann das
+  `systemd-creds` von Ubuntu 24.04 (systemd 255) noch nicht.
+- Ist OpenBao versiegelt und die Datenbank nutzt kurzlebige Konten, startet das
+  Backend nicht – dann bleibt fürs Entsperren die Konsole (`bao-unseal`). Die
+  Teile ablegen (Cloud, GitHub, rclone) und das Entsperren ohne laufendes
+  Backend kommen mit Schritt 5b.
 - In der `.env` stehen noch die Startpasswörter der Zusatzdienste
   (Portainer, n8n, Open WebUI), das Startpasswort des Admins und der erste
   Sicherungsschlüssel – sie gelten nur bis zur ersten Anmeldung bzw. Änderung.
@@ -307,5 +413,5 @@ klein.
 - Das Relay-Passwort von Postfix (Zusatzdienst) steht weiter in dessen
   `settings.env`, weil der Postfix-Container es als Datei braucht.
 - Die Sicherung (ab 0.56) nimmt die Zugangsdaten aus OpenBao mit, nicht aber
-  den ganzen Tresor. Ein Raft-Snapshot samt Wiederherstellungsschlüssel kommt
-  mit Schritt 5.
+  den ganzen Tresor. Das Zurückspielen als Raft-Snapshot samt
+  Wiederherstellungsschlüssel kommt mit Schritt 5c.

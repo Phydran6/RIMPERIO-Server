@@ -114,6 +114,8 @@ Mit root (über sudo, zweite Prüfung):
 | `totp.setup`, `totp.confirm`, `totp.disable` | zweiter Faktor für sudo (pam_oath) | einschalten erst mit gültigem Code, abschalten nur mit gültigem Code |
 | `bao.status`, `bao.login` | OpenBao: Stand; entsperren und eine eingepackte, einmal nutzbare Secret-ID für das Backend (gehen auch ohne Zertifikat) | keine Parameter; Adresse nur aus `hostd.conf` (`BAO_ADDR`, nur 127.0.0.1); nie Schlüssel oder Token in der Antwort – siehe [OpenBao](openbao.md) |
 | `bao.db` | Datenbank auf kurzlebige Konten aus OpenBao umstellen: startet `rimperio-hostd bao-setup` als eigene Unit (Protokoll `bao-db.log`), weil Backend und Syslog dabei neu starten | keine Parameter; abgelehnt bei externer Datenbank, Cluster oder `RIMPERIO_DB_DYNAMIC=off` – siehe [OpenBao](openbao.md#datenbank-kurzlebige-konten-statt-passwort-ab-053) |
+| `bao.unseal` | OpenBao mit dem Wiederherstellungsschlüssel entsperren und die Teile des Hosts neu an den TPM binden; geht auch vor mTLS (versiegelt gibt es kein Zertifikat) | `keys`: 1–5 Teile – siehe [OpenBao](openbao.md#entsperren-und-wiederherstellung-ab-059) |
+| `bao.recovery` | Neuen Wiederherstellungsschlüssel erzeugen (der alte wird ungültig); im Cluster nur auf dem führenden Knoten | `scheme`: `1`, `2of3`, `3of5` |
 
 ### Was die Compose-Einstellungen nicht dürfen
 
@@ -169,7 +171,8 @@ Entfernen: `sudo sh agent/hostd/install-hostd.sh --uninstall`.
 | polkit | `/etc/polkit-1/rules.d/60-rimperio-hostd.rules` |
 | Dienst | `rimperio-hostd.service` |
 | Arbeitsordner | `/var/lib/rimperio-hostd` (root, 0700) |
-| OpenBao | `/etc/rimperio-hostd/openbao.json` – Schlüssel zum Entsperren und Token des Helfers (root, 0600) |
+| OpenBao | `/etc/rimperio-hostd/openbao.json` – nur Angaben; Entsperr-Teile in `openbao.cred` (TPM), Token in `openbao-token.cred` (je root, 0600, `systemd-creds`, ab 0.59) |
+| Entsperren beim Start | `rimperio-openbao-unseal.service` (`bao-unseal --boot`); der Helfer darf `/dev/tpmrm0` nutzen |
 
 **Eine Installation je Server.** Laufen zwei Instanzen auf einem Server
 (`install.sh --instance`), gehört der Helfer der ersten; die zweite läuft ohne

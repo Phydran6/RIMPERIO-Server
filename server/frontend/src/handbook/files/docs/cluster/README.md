@@ -401,6 +401,10 @@ Entfernen und Auflösen gibt es bewusst nur auf der Kommandozeile.
   beiden Knoten im Verbund steht und beide mindestens 0.58 laufen; bei Abgleich *von Hand* erst auf
   Befehl ([Details](../security/openbao.md#kurzlebige-datenbank-konten-im-cluster-ab-058)). Das
   Replikationskonto übernimmt dann den Zugriff des Cluster-Werkzeugs auf die Datenbank des Partners.
+- **Entsperren (ab 0.59):** Jeder Knoten legt seine Teile verschlüsselt mit dem eigenen TPM ab.
+  Den Wiederherstellungsschlüssel erzeugt der Knoten, auf dem OpenBao führt; er gilt für beide.
+  Der Standby holt die neuen Teile des Hosts alle 15 Minuten nach (`bao_key_refresh`)
+  ([Details](../security/openbao.md#entsperren-und-wiederherstellung-ab-059)).
 
 ### Abweichungen vom Konzept
 

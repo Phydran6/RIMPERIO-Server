@@ -2,10 +2,11 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.21.19.00.00
+# Version:     2026.12.22.18.00.00
 # Beschreibung: RIMPERIO - OpenBao: Anmeldung ueber den Host-Helfer (AppRole,
 #               verpackte secret_id), Token nur im Speicher, KV v2 unter
-#               rimperio/
+#               rimperio/; meldet, wenn der Host OpenBao nicht allein
+#               entsperren kann (Wiederherstellungsschluessel noetig)
 # ==============================================================================
 """
 OpenBao ist der Tresor des Stacks (Container ``openbao``, eigenes Netz
@@ -94,6 +95,8 @@ async def login(stale: str = "") -> str:
             res = await hostd.call("bao.login", timeout=90.0)
         except hostd.HostdError as exc:
             _fail(f"Host-Helfer: {exc}")
+            if SEALED_HINT in str(exc):
+                _alert_sealed(str(exc))
             raise BaoError(_state["error"]) from exc
         role_id = (res or {}).get("role_id") or ""
         wrapped = (res or {}).get("wrapped_secret_id") or ""
@@ -116,6 +119,25 @@ async def login(stale: str = "") -> str:
                       logins=_state["logins"] + 1)
         logger.info("OpenBao: angemeldet (AppRole backend)")
         return token
+
+
+# So beginnt der Hinweis des Host-Helfers, wenn er OpenBao nicht allein
+# entsperren kann (bao_seal.go): dann hilft nur der Wiederherstellungsschluessel.
+SEALED_HINT = "Wiederherstellungsschlüssel"
+
+
+def _alert_sealed(msg: str) -> None:
+    """Melden ueber alle Wege (Mail, Telegram, Webhook, App) - ohne Datenbank
+    (alerts.json); die Sperrfrist verhindert Dauerfeuer."""
+    from . import alerts, background
+    text = ("OpenBao ist versiegelt und der Host konnte es nicht allein entsperren: " + msg +
+            "\n\nEntsperren mit dem Wiederherstellungsschlüssel: in der Oberfläche unter Einstellungen → "
+            "Zugangsdaten → OpenBao, oder an der Konsole des Servers: sudo rimperio-hostd bao-unseal")
+    try:
+        background.spawn(alerts.dispatch("openbao_sealed", "OpenBao versiegelt – Wiederherstellungsschlüssel nötig",
+                                         text, level="critical", key="openbao_sealed"))
+    except RuntimeError:
+        pass
 
 
 def _fail(msg: str) -> None:

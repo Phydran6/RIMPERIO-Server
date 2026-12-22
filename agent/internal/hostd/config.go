@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.04.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
 //               /etc/rimperio-hostd/hostd.conf (root, vom Installer
@@ -59,6 +59,12 @@ type Config struct {
 	BaoAddr string
 	// ClusterRoleFile: Rolle im Cluster (siehe bao_cluster.go).
 	ClusterRoleFile string
+	// 5a (bao_seal.go): BaoSeal auto|tpm2|host|off; TPMDevice für
+	// systemd-creds --tpm2-device (leer = automatisch); TPMPCRs: PCRs, an die
+	// der Schlüssel zusätzlich gebunden wird (leer = keine).
+	BaoSeal   string
+	TPMDevice string
+	TPMPCRs   string
 }
 
 var (
@@ -66,6 +72,8 @@ var (
 	reRepo     = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._/-]+$`)
 	reBranch   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,100}$`)
 	reBaoAddr  = regexp.MustCompile(`^http://(127\.0\.0\.1|\[::1\]|localhost):[0-9]{1,5}$`)
+	// /dev/tpmrm0 oder swtpm:host=127.0.0.1,port=2321 (Test)
+	reTPMDevice = regexp.MustCompile(`^(/dev/tpm(rm)?[0-9]|swtpm:host=127\.0\.0\.1,port=[0-9]{1,5}|auto)$`)
 )
 
 // DefaultConfig: Werte, wenn die Datei etwas nicht nennt.
@@ -82,6 +90,7 @@ func DefaultConfig() Config {
 		BaoAddr:    DefaultBaoAddr,
 		// Rolle im Cluster (nur dort vorhanden).
 		ClusterRoleFile: DefaultClusterRoleFile,
+		BaoSeal:         "auto",
 	}
 }
 
@@ -130,6 +139,12 @@ func LoadConfig(path string) (Config, error) {
 			cfg.BaoAddr = value
 		case "CLUSTER_ROLE_FILE":
 			cfg.ClusterRoleFile = value
+		case "BAO_SEAL":
+			cfg.BaoSeal = value
+		case "TPM2_DEVICE":
+			cfg.TPMDevice = value
+		case "BAO_TPM_PCRS":
+			cfg.TPMPCRs = value
 		case "ALLOWED_UIDS":
 			cfg.AllowedUIDs = nil
 			for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -173,6 +188,17 @@ func (c Config) Validate() error {
 	}
 	if !reBaoAddr.MatchString(c.BaoAddr) {
 		return fmt.Errorf("BAO_ADDR %q ist ungültig (nur http://127.0.0.1:PORT)", c.BaoAddr)
+	}
+	switch c.BaoSeal {
+	case "", "auto", "tpm2", "host", "off":
+	default:
+		return fmt.Errorf("BAO_SEAL %q: erlaubt sind auto, tpm2, host, off", c.BaoSeal)
+	}
+	if c.TPMPCRs != "" && !rePCRs.MatchString(c.TPMPCRs) {
+		return fmt.Errorf("BAO_TPM_PCRS %q: erwartet etwa 7 oder 7+14", c.TPMPCRs)
+	}
+	if c.TPMDevice != "" && !reTPMDevice.MatchString(c.TPMDevice) {
+		return fmt.Errorf("TPM2_DEVICE %q ist ungültig", c.TPMDevice)
 	}
 	return nil
 }

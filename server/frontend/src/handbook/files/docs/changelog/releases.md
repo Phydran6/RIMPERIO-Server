@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.59.0 (2026-12-22) – TPM-Entsperren und Wiederherstellungsschlüssel
+
+Fünfter Schritt des Sicherheitsumbaus, erster Teil ([Entsperren und Wiederherstellung](../security/openbao.md#entsperren-und-wiederherstellung-ab-059)).
+
+- **Kein Klartext-Schlüssel mehr auf dem Host:** Der Schlüssel zum Entsperren von OpenBao und das Token des
+  Host-Helfers liegen mit `systemd-creds` verschlüsselt – an den TPM gebunden, ohne TPM an den Host-Schlüssel.
+  Eine kopierte Datei nützt auf einem anderen Rechner nichts. Bestehende Server ziehen beim Update von selbst um.
+- **Wiederherstellungsschlüssel** (2 von 3, 3 von 5 oder 1 Teil): erzeugen in der Oberfläche (mit Zweitfaktor) oder
+  an der Konsole, einmal anzeigen, kopieren, drucken, QR-Code. Er entsperrt nur OpenBao – kein SSH, kein root.
+- **TPM getauscht oder Firmware geändert:** Meldung über alle Wege, Entsperren mit den Teilen in der Oberfläche oder per
+  `sudo rimperio-hostd bao-unseal`; danach bindet der Host neu und entsperrt wieder allein.
+- **Entsperren beim Start** als eigener Dienst; wahlweise zusätzlich an Secure Boot gebunden (`bao-seal bind --pcrs 7`).
+- **Cluster:** jeder Knoten mit eigenem TPM, ein gemeinsamer Wiederherstellungsschlüssel.
+
 ## v0.58.0 (2026-12-22) – Kurzlebige Datenbank-Konten im Cluster
 
 Vierter Schritt des Sicherheitsumbaus, siebter Teil ([OpenBao](../security/openbao.md#kurzlebige-datenbank-konten-im-cluster-ab-058),

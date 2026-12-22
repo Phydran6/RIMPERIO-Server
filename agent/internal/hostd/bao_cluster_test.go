@@ -2,7 +2,7 @@
 // Datei:        agent/internal/hostd/bao_cluster_test.go
 // Projekt:      RIMPERIO
 // Autor:        Phydran6
-// Version:      2026.12.22.16.00.00
+// Version:      2026.12.22.18.00.00
 // Beschreibung: Tests für OpenBao im Cluster: Entsperr-Sperre nach Rolle,
 //
 //	Verbund-Prüfungen (leadsAlone, followsAsNonVoter),
@@ -30,6 +30,8 @@ func clusterTestConfig(t *testing.T) Config {
 	cfg := DefaultConfig()
 	cfg.TokenFile = filepath.Join(dir, "token")
 	cfg.ClusterRoleFile = filepath.Join(dir, "pg-role")
+	cfg.StateDir = filepath.Join(dir, "state")
+	cfg.BaoSeal = "off"
 	return cfg
 }
 

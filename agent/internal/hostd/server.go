@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.01.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: Der Dienst: HTTP über einen Unix-Socket. Das Backend hängt nur
 //               den Ordner des Sockets ein - kein Port im Netz, kein
@@ -16,7 +16,8 @@
 //               (CN rimperio-backend, aus der PKI in OpenBao). Hat es das
 //               einmal getan, gilt das alte Token nicht mehr; ohne Zertifikat
 //               gehen dann nur noch ping, bao.status und bao.login - die
-//               braucht das Backend, um an sein Zertifikat zu kommen.
+//               braucht das Backend, um an sein Zertifikat zu kommen -, und
+//               bao.unseal (versiegelt gibt es kein Zertifikat).
 //               Ohne OpenBao bleibt es beim Token (gemeinsames Geheimnis).
 //
 //               Jede Aktion steht im Journal (Name, UID, Ergebnis - nie die
@@ -84,7 +85,7 @@ type Server struct {
 
 // bootstrapActions: gehen ohne Zertifikat, auch wenn mTLS gilt - damit kommt
 // das Backend an OpenBao und damit an sein Zertifikat.
-var bootstrapActions = map[string]bool{"ping": true, "bao.status": true, "bao.login": true}
+var bootstrapActions = map[string]bool{"ping": true, "bao.status": true, "bao.login": true, "bao.unseal": true}
 
 // NewServer baut den Dienst (höchstens 8 Aufträge gleichzeitig).
 func NewServer(h *Host, token string, logger *log.Logger) *Server {

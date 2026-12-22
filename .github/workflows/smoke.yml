@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.03.00.00
+# Version:      2026.12.22.18.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -21,7 +21,9 @@
 #               Verweis in der Datenbank, Entsperren nach Neustart,
 #               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
 #               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao,
-#               Sicherung samt Inhalten aus OpenBao und Zurückspielen),
+#               Sicherung samt Inhalten aus OpenBao und Zurückspielen,
+#               Schlüssel verschlüsselt, Wiederherstellungsschlüssel 2 von 3:
+#               1 Teil reicht nicht, 2 entsperren und binden neu),
 #               Terminal ueber SSH als normaler Benutzer
 #               (Zertifikat vom Host-Helfer, sudo mit Passwort und TOTP,
 #               SSH-Haertung mit Probe); der Autopilot ist im
@@ -308,6 +310,40 @@ jobs:
           check "Backend kommt nicht an sys/"         'as_app python -c "import asyncio
           from app import bao
           r = asyncio.run(bao.request(\"GET\", \"sys/mounts\")); assert r.status_code == 403, r.status_code"'
+
+          # Stufe 5a: Schlüssel und Token verschlüsselt (systemd-creds; der Runner
+          # hat keinen TPM -> Host-Schlüssel), Wiederherstellungsschlüssel 2 von 3.
+          E=/etc/rimperio-hostd
+          check "Schlüssel verschlüsselt, nichts im Klartext" 'sudo jq -e ".store == \"host\" or .store == \"host+tpm2\"" $E/openbao.json >/dev/null && ! sudo grep -q "unseal_keys_b64\|\"token\"" $E/openbao.json'
+          check "Verschlüsselte Dateien nur für root"  '[ "$(sudo stat -c "%U %a" $E/openbao.cred) $(sudo stat -c "%U %a" $E/openbao-token.cred)" = "root 600 root 600" ]'
+          check "Entsperren beim Start eingerichtet"  'systemctl is-enabled --quiet rimperio-openbao-unseal.service'
+          check "Host-Helfer darf den TPM nutzen"     'systemctl show -p DeviceAllow rimperio-hostd | grep -q tpmrm0'
+          RK="$(sudo $H bao-recovery setup --scheme 2of3 --json)"
+          share() { echo "$RK" | jq -r ".shares[$1]"; }
+          check "Wiederherstellungsschlüssel 2 von 3" 'echo "$RK" | jq -e "(.shares | length) == 3 and .threshold == 2"'
+          check "Zustand nennt ihn, ohne Teile"       'api http://localhost/api/vault/openbao | jq -e ".host.recovery.configured and .host.recovery.threshold == 2 and .host.recovery.shares == 3" >/dev/null && ! api http://localhost/api/vault/openbao | grep -q "$(share 0)"'
+          check "2 von 2 gibt es nicht"               '! sudo $H bao-recovery setup --scheme 2of2 --json >/dev/null 2>&1'
+          sealedp() { curl -s http://127.0.0.1:18200/v1/sys/seal-status | jq -e ".sealed == $1" >/dev/null; }
+          # TPM "ausgefallen": die verschlüsselten Teile des Hosts sind nicht mehr lesbar.
+          sudo mv $E/openbao.cred /tmp/openbao.cred.smoke
+          docker compose restart openbao >/dev/null 2>&1; sleep 3
+          check "Ohne Teile bleibt OpenBao zu"        '! sudo $H bao-unseal --boot --wait 60 >/dev/null 2>&1 && sealedp true'
+          check "Fehlschlag festgehalten"             'sudo $H bao-seal status | jq -e ".last_unseal.ok == false"'
+          check "1 Teil reicht nicht (Konsole)"       '! share 0 | sudo $H bao-unseal >/dev/null 2>&1 && sealedp true'
+          check "1 Teil reicht nicht (Oberfläche)"    '[ "$(api -o /dev/null -w "%{http_code}" -X POST http://localhost/api/vault/openbao/unseal -d "{\"keys\":[\"$(share 0)\"]}")" = 422 ] && sealedp true'
+          check "2 Teile (Oberfläche): offen, neu gebunden" 'api -X POST http://localhost/api/vault/openbao/unseal -d "{\"keys\":[\"$(share 1)\",\"$(share 2)\"]}" | jq -e ".sealed == false and .rebound == true" && sealedp false'
+          check "Teile wieder verschlüsselt abgelegt" 'sudo test -f $E/openbao.cred'
+          docker compose restart openbao >/dev/null 2>&1; sleep 3
+          check "Nächster Start entsperrt wieder allein" 'sudo $H bao-unseal --boot --wait 60 >/dev/null && sealedp false'
+          got="$(as_app python -c "import asyncio
+          from app import vault
+          from app.database import async_session
+          async def m():
+              async with async_session() as db:
+                  print((await vault.get(db, int('${sid%% *}')))['password'])
+          asyncio.run(m())" | tail -n1)"
+          check "Zugang danach lesbar"                '[ "$got" = Smoke-Zugang-Geheim ]'
+          sudo rm -f /tmp/openbao.cred.smoke
           if [ "$fail" != 0 ]; then
             docker compose logs --no-color --tail 40 openbao backend || true
             sudo journalctl -u rimperio-hostd --no-pager -n 40 -o cat || true

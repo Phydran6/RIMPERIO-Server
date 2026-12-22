@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.01.00.00
+// Version:      2026.12.22.18.00.00
 //
 // Beschreibung: Stufe 4c: Zertifizierungsstellen in OpenBao statt auf dem Host.
 //
@@ -154,7 +154,7 @@ func baoPKI(ctx context.Context, cfg Config, st *BaoState, say func(string)) err
 		return errors.New("SSH-CA: OpenBao liefert keinen ed25519-Schlüssel")
 	}
 	st.PKI, st.SSHCAPub = true, pub
-	return saveBaoState(cfg.baoFile(), st)
+	return saveBao(cfg, st)
 }
 
 // SSHRole: Rolle der SSH-CA (nur der Prinzipal des Terminals, kurz gültig).
