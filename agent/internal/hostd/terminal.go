@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.20.16.00.00
+// Version:      2026.12.22.01.00.00
 //
 // Beschreibung: Terminal im Browser über SSH als normaler Benutzer
 //               (Stufe 3 des Sicherheitsumbaus).
@@ -403,6 +403,7 @@ func runTerminalStatus(ctx context.Context, h *Host, p Params) (any, error) {
 		}
 	}
 	out["totp"] = totpState(h)
+	out["ca"] = map[bool]string{true: "openbao", false: "host"}[sshFromBao(h.Cfg)]
 	out["problem"] = problem
 	out["available"] = problem == ""
 	return out, nil
@@ -479,13 +480,22 @@ func runTerminalCert(ctx context.Context, h *Host, p Params) (any, error) {
 		actor = "unbekannt"
 	}
 	keyID := "rimperio:" + strings.ReplaceAll(actor, " ", "_")
-	res := h.Runner.Run(ctx, dir, "", CertArgs(h.Cfg.caKey(), pub, keyID, now.UnixNano()/1000, bridgeNets())...)
-	if !res.OK {
-		return nil, fmt.Errorf("Zertifikat nicht erstellt: %s", lastChars(res.Output()+res.Error, 300))
-	}
-	cert, err := os.ReadFile(filepath.Join(dir, "key-cert.pub"))
-	if err != nil {
-		return nil, errors.New("Zertifikat nicht erstellt")
+	var cert []byte
+	if sshFromBao(h.Cfg) {
+		// 4c: die CA liegt in OpenBao - auf dem Host gibt es keinen Schlüssel.
+		signed, err := baoSignSSH(ctx, h.Cfg, strings.TrimSpace(str(p, "public_key")), keyID, bridgeNets())
+		if err != nil {
+			return nil, err
+		}
+		cert = []byte(signed)
+	} else {
+		res := h.Runner.Run(ctx, dir, "", CertArgs(h.Cfg.caKey(), pub, keyID, now.UnixNano()/1000, bridgeNets())...)
+		if !res.OK {
+			return nil, fmt.Errorf("Zertifikat nicht erstellt: %s", lastChars(res.Output()+res.Error, 300))
+		}
+		if cert, err = os.ReadFile(filepath.Join(dir, "key-cert.pub")); err != nil {
+			return nil, errors.New("Zertifikat nicht erstellt")
+		}
 	}
 	return map[string]any{
 		"certificate": strings.TrimSpace(string(cert)), "user": h.Cfg.TerminalUser,
@@ -841,18 +851,25 @@ func SetupSSH(ctx context.Context, cfg Config, r Runner, say func(string)) error
 		say("SSH: AuthorizedPrincipalsFile ist schon gesetzt (" + v + ") - das Terminal bleibt aus.")
 		return nil
 	}
-	ca := cfg.caKey()
-	if !fileExists(ca) {
-		res := r.Run(ctx, "/", "", "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "rimperio-terminal-ca", "-f", ca)
-		if !res.OK {
-			return fmt.Errorf("Zertifizierungsstelle nicht angelegt: %s", res.Output()+res.Error)
+	var pub []byte
+	if st, err := loadBaoState(cfg.baoFile()); err == nil && st.SSHCAPub != "" {
+		// 4c: CA in OpenBao - kein Schlüssel auf dem Host.
+		pub = []byte(st.SSHCAPub + "\n")
+		_ = os.Remove(cfg.caKey())
+		_ = os.Remove(cfg.caKey() + ".pub")
+	} else {
+		ca := cfg.caKey()
+		if !fileExists(ca) {
+			res := r.Run(ctx, "/", "", "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "rimperio-terminal-ca", "-f", ca)
+			if !res.OK {
+				return fmt.Errorf("Zertifizierungsstelle nicht angelegt: %s", res.Output()+res.Error)
+			}
+			say("Zertifizierungsstelle für das Terminal angelegt.")
 		}
-		say("Zertifizierungsstelle für das Terminal angelegt.")
-	}
-	_ = os.Chmod(ca, 0o600)
-	pub, err := os.ReadFile(ca + ".pub")
-	if err != nil {
-		return err
+		_ = os.Chmod(ca, 0o600)
+		if pub, err = os.ReadFile(ca + ".pub"); err != nil {
+			return err
+		}
 	}
 	if err := writeFileAtomic(sshCAPub, pub, 0o644); err != nil {
 		return err

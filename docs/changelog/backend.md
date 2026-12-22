@@ -2,10 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.53.1 — Aufträge nach einem Agent-Neustart
+## 0.54.1 — Aufträge nach einem Agent-Neustart
 
 ### Fixed
 - `POST /api/rmm/agent/wait`: nur die jüngste Warte-Anfrage eines Agents nimmt Aufträge und Weiterleitungen an, und nur bei bestehender Verbindung. Der erste Check-in nach einem Neustart löst die Anfrage des alten Prozesses ab. Vorher konnten Aufträge an den beendeten Prozess gehen und bis zur Frist auf „läuft“ stehen (`app/agentwake.py`: `begin_wait`, `is_current`; Tests in `tests/test_agentwait.py`).
+
+## 0.54.0 — mTLS zum Host-Helfer
+
+### Added
+- **`app/hostd.py`:** Client-Zertifikat aus OpenBao (`pki/issue/rimperio-backend`, 24 h, Erneuerung 8 h vor Ablauf); Aufrufe an den Host-Helfer über mTLS, sobald er es anbietet. `ping`, `bao.status`, `bao.login` gehen ohne. Nebenprozesse teilen das Zertifikat über `/tmp/.rimperio-hostd/client.json` (tmpfs, 0600); der Schlüssel ist nur zum Laden kurz eine eigene Datei. Ohne OpenBao oder mit älterem Helfer weiter das Token.
+- `GET /api/vault/openbao`: `hostd` (mTLS aktiv, Ablauf) und beim Helfer `pki`, `ssh_ca`, `mtls`.
+- Tests `test_hostd_mtls.py` (nachgebauter Helfer auf echtem Unix-Socket, nachgebaute PKI).
+
+### Changed
+- `rimperio-update.sh`: Rückfall auf einen Stand vor 0.54 ruft `rimperio-hostd mtls-reset`.
 
 ## 0.53.0 — Kurzlebige Datenbank-Konten aus OpenBao
 

@@ -17,11 +17,15 @@ nur im Notfall-Overlay als Root-Shell.
 
 1. Das Backend erzeugt für jede Sitzung ein neues Ed25519-Schlüsselpaar –
    **nur im Speicher**, nie auf Platte.
-2. Der Host-Helfer (`rimperio-hostd`, Aktion `terminal.cert`) unterschreibt den
-   öffentlichen Schlüssel mit der RIMPERIO-Zertifizierungsstelle. Das
-   Zertifikat
+2. Der Host-Helfer (`rimperio-hostd`, Aktion `terminal.cert`) lässt den
+   öffentlichen Schlüssel von der RIMPERIO-Zertifizierungsstelle unterschreiben.
+   Seit **0.54** liegt sie **in OpenBao** (SSH-Engine `ssh/`, Rolle `terminal`);
+   der private Schlüssel ist nie auf dem Host, der alte unter
+   `/etc/rimperio-hostd/ssh_user_ca` wird gelöscht. Unterschreiben darf nur der
+   Host-Helfer – das Backend nicht. Ohne OpenBao unterschreibt der Helfer wie
+   bisher selbst. Das Zertifikat
    - gilt **drei Minuten** (danach läuft die Sitzung weiter, eine neue Anmeldung
-     damit geht nicht mehr),
+     damit geht nicht mehr) – die Rolle in OpenBao lässt höchstens zehn zu,
    - gilt nur für den Principal `rimperio-terminal` – und den nimmt sshd nur
      beim **Terminal-Konto** an (`AuthorizedPrincipalsFile`), nie bei root,
    - erlaubt **keine Weiterleitungen** (Ports, Agent, X11) und kein `~/.ssh/rc`,
@@ -96,8 +100,8 @@ die Datei löschen und `sudo systemctl reload ssh`.
 Für Menschen gilt: **ein Schlüssel pro Person, mit Passphrase** (`ssh-keygen -t
 ed25519`, öffentlicher Teil in `~/.ssh/authorized_keys` des eigenen Kontos).
 Für andere Server im Netz zeigt RIMPERIO die SSH-Einstellungen in der
-Sicherheitsübersicht der Geräte (Agent); ausrollen kommt mit der
-Zertifizierungsstelle aus OpenBao (Stufe 4).
+Sicherheitsübersicht der Geräte (Agent); das Ausrollen der Härtung und der
+Zertifizierungsstelle aus OpenBao auf diese Server folgt (4c-2).
 
 ## Zweiter Faktor für sudo (TOTP)
 

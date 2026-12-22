@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.21.23.10.00
+     Version:     2026.12.22.01.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Integrationen -> Zugangsdaten -> Vaultwarden. Tresor
                    per HTTPS anbinden; NAS-Anmeldungen, Backup-Passwoerter und
@@ -118,6 +118,8 @@
             <dt>Einstellungen</dt><dd>{{ baoSettings }}</dd>
             <dt>Entsperrschlüssel</dt><dd>{{ bao.host?.key_on_host ? 'beim Host-Helfer (nur root)' : (bao.host?.error || '–') }}</dd>
             <dt>Datenbank</dt><dd>{{ baoDb }}</dd>
+            <dt>Host-Helfer</dt><dd>{{ baoHostd }}</dd>
+            <dt>Terminal (SSH-CA)</dt><dd>{{ bao.host?.ssh_ca === 'openbao' ? 'in OpenBao – kein Schlüssel auf dem Host' : 'auf dem Host' }}</dd>
           </dl>
           <div v-if="bao.secrets?.local || baoPending || baoDbPossible" class="rmm-actions">
             <button v-if="bao.secrets?.local || baoPending" class="btn btn-secondary btn-sm" :disabled="busy || !bao.logged_in && bao.sealed !== false" @click="baoMigrate">Jetzt nach OpenBao umziehen</button>
@@ -230,6 +232,16 @@ const baoDb = computed(() => {
   }
   if (h.static_reason) return `Passwort in der .env – ${h.static_reason}`
   return 'Passwort in der .env'
+})
+const baoHostd = computed(() => {
+  const t = bao.value.hostd || {}
+  const m = (bao.value.host || {}).mtls || {}
+  if (t.mtls) {
+    const until = t.until ? new Date(t.until * 1000).toLocaleString('de-DE') : ''
+    return `mTLS mit Zertifikat aus OpenBao${until ? ` (bis ${until})` : ''}${m.enforced ? ', Token abgeschaltet' : ''}`
+  }
+  if (m.ready) return 'mTLS bereit – das Backend holt sein Zertifikat beim nächsten Aufruf'
+  return t.error ? `Token (mTLS: ${t.error})` : 'Token (mTLS nach der Einrichtung von OpenBao)'
 })
 const baoDbPossible = computed(() => (bao.value.db || {}).source !== 'openbao' && bao.value.db_host && !bao.value.db_host.static_reason && bao.value.logged_in)
 async function baoDbSwitch() {
