@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.0 (2026-12-22) – Datenbankserver
+
+PostgreSQL-Datenbanken für andere Anwendungen auf einer eigenen VM ([Datenbankserver](../dbserver/README.md)).
+
+- **`rimperio-db`:** ein Skript richtet die VM ein und verwaltet sie – jede Datenbank in einem eigenen Container mit pgvector,
+  eigenem Namen und Port, nur per TLS und nur aus erlaubten Netzen.
+- **Geräte → Datenbankserver:** anlegen, Zugang anzeigen, neues Passwort, erlaubte Netze, starten und anhalten, sichern,
+  zurückspielen, löschen. Läuft über den Agent, der dort nur diese Befehle darf.
+- **Sicherung jede Nacht**, jede wird einmal ganz durchgelesen. Zurückspielen tauscht erst, wenn alles eingespielt ist.
+
 ## v0.61.1 (2026-12-22) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:

@@ -70,6 +70,7 @@ from .routes.backupcloud import router as backupcloud_router
 from .routes.vault import router as vault_router
 from .routes.chat import router as chat_router
 from .routes.compose import router as compose_router
+from .routes.dbserver import router as dbserver_router
 from .routes.remote import router as remote_router, agent_router as remote_agent_router
 from .routes.licensing import router as licensing_router
 from .routes.tenants import router as tenants_router
@@ -244,6 +245,7 @@ app.include_router(backupcloud_router)
 app.include_router(backup_upload_router)
 app.include_router(vault_router)
 app.include_router(compose_router)
+app.include_router(dbserver_router)
 app.include_router(remote_router)
 app.include_router(remote_agent_router)
 app.include_router(licensing_router)
