@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.11.00.00
 //
 // Beschreibung: OpenBao des Stacks einrichten, entsperren und dem Backend
 //               einen Zugang geben - ohne dass irgendwo ein Passwort oder
@@ -393,18 +393,25 @@ func baoConfigure(ctx context.Context, cfg Config, st *BaoState, say func(string
 	if err != nil {
 		return fmt.Errorf("Einrichtung: %w", err)
 	}
+	created := false
 	if mapOf(mounts[BaoMount+"/"]) == nil && mapOf(mapOf(mounts["data"])[BaoMount+"/"]) == nil {
 		if _, err := b.do(ctx, http.MethodPost, "sys/mounts/"+BaoMount, map[string]any{
 			"type": "kv", "description": "RIMPERIO: Zugangsdaten", "options": map[string]any{"version": "2"},
 		}, nil); err != nil {
 			return fmt.Errorf("KV anlegen: %w", err)
 		}
+		created = true
 	}
-	if _, err := b.do(ctx, http.MethodPost, BaoMount+"/config", map[string]any{"max_versions": 3}, nil); err != nil {
-		// Gleich nach dem Anlegen kann KV v2 noch kurz umbauen - einmal warten.
-		time.Sleep(2 * time.Second)
+	// max_versions nur beim ersten Mal: das Token des Helfers darf rimperio/
+	// nicht anfassen (auch nicht config). Beim Nachziehen einer neuen Stufe
+	// (Setup < BaoSetupLevel) liefe das sonst in "permission denied".
+	if created || st.Root {
 		if _, err := b.do(ctx, http.MethodPost, BaoMount+"/config", map[string]any{"max_versions": 3}, nil); err != nil {
-			return fmt.Errorf("KV einstellen: %w", err)
+			// Gleich nach dem Anlegen kann KV v2 noch kurz umbauen - einmal warten.
+			time.Sleep(2 * time.Second)
+			if _, err := b.do(ctx, http.MethodPost, BaoMount+"/config", map[string]any{"max_versions": 3}, nil); err != nil {
+				return fmt.Errorf("KV einstellen: %w", err)
+			}
 		}
 	}
 	auths, err := b.do(ctx, http.MethodGet, "sys/auth", nil, nil)

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.11.00.00
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
@@ -428,7 +428,27 @@ func TestBaoRealServer(t *testing.T) {
 	}
 
 	// 5a: Wiederherstellungsschlüssel - am selben OpenBao.
+	testUpgradeLevelReal(t, ctx, cfg)
 	testRecoveryReal(t, ctx, cfg)
+}
+
+// testUpgradeLevelReal: ein bestehender Server mit älterer Einrichtungsstufe
+// zieht mit dem Token des Helfers nach (kein Root mehr) - wie beim Update.
+func testUpgradeLevelReal(t *testing.T, ctx context.Context, cfg Config) {
+	st, err := loadBao(cfg)
+	if err != nil || st.Root {
+		t.Fatalf("Ausgangslage: root=%v %v", st != nil && st.Root, err)
+	}
+	st.Setup = BaoSetupLevel - 1
+	if err := saveBao(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BaoLogin(ctx, cfg); err != nil {
+		t.Fatalf("Nachziehen der Einrichtung mit dem Token des Helfers: %v", err)
+	}
+	if st, _ = loadBao(cfg); st.Setup != BaoSetupLevel {
+		t.Fatalf("Stufe nach dem Nachziehen: %d", st.Setup)
+	}
 }
 
 func baoSealForTest(t *testing.T, ctx context.Context, cfg Config) {
