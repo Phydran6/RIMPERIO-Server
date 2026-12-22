@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.12.00.00
+# Version:      2026.12.23.16.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -206,7 +206,8 @@ check_tpm() {
 # (agent/internal/hostd/bao_test.go, TestBaoRealServer).
 check_openbao() {
     command -v docker >/dev/null || { echo "(docker nicht da - übersprungen)"; return 0; }
-    local name=rimperio-baotest port=28200 rc=0 i
+    local name=rimperio-baotest port=28200 rc=0 i out
+    out="$(mktemp)"
     docker rm -f "$name" >/dev/null 2>&1
     docker run -d --name "$name" --user openbao --read-only --cap-drop ALL \
         --security-opt no-new-privileges:true --tmpfs /openbao/file:uid=100,gid=1000,mode=0700 --tmpfs /tmp:mode=1777 -p "127.0.0.1:$port:8200" \
@@ -228,8 +229,16 @@ check_openbao() {
     done
     (cd agent && RIMPERIO_BAO_TEST_ADDR="http://127.0.0.1:$port" RIMPERIO_BAO_TEST_ADDR2="http://127.0.0.1:$((port + 1))" \
         RIMPERIO_BAO_TEST_CONTAINER2="$name-b" go test -count=1 -run 'TestBao' -v ./internal/hostd) \
-        | grep -E '^(--- |ok|FAIL|PASS)' || rc=1
+        > "$out" 2>&1 || rc=1
+    # Ergebnisse - und bei einem Fehlschlag die Meldungen der Tests (sonst
+    # stünde in der CI nur "--- FAIL" ohne Grund) und das Ende beider Server.
+    grep -E '^(--- |ok|FAIL|PASS)' "$out"
+    if [ "$rc" != 0 ]; then
+        grep -E '_test\.go:[0-9]+:|^panic:' "$out" | head -n 40
+        for c in "$name" "$name-b"; do echo "--- $c"; docker logs --tail 25 "$c" 2>&1; done
+    fi
     docker rm -f "$name" "$name-b" >/dev/null 2>&1; docker volume rm "$name-b" >/dev/null 2>&1
+    rm -f "$out"
     return $rc
 }
 
