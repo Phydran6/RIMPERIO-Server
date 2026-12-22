@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.15.00.00
+# Version:      2026.12.23.16.30.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
@@ -632,6 +632,11 @@ jobs:
 
           TOKEN=$(curl -sS -X POST "$B/api/auth/login" --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           check "Anmeldung admin/admin" '[ -n "$TOKEN" ] && [ "$TOKEN" != null ]'
+          # Automatische Agent-Updates aus: Auf main gibt es zur Version des Servers
+          # schon das Release. Sonst hebt der Server den Test-Agent (0.0.0-dev)
+          # mitten im Lauf darauf, der Agent startet neu und laufende Aufträge
+          # (Patch-Suche, Befehle) brechen ab. In PRs fehlt das Release noch.
+          check "Automatische Agent-Updates aus" 'api -X PUT "$B/api/agent-update/config" -d "{\"auto\":false}" | jq -e ".auto==false" >/dev/null'
 
           # --- 0. /opt für alle beschreibbar: Die Runner-Images setzen es auf 777
           #        (runner-images: chmod -R 777 /opt). Darüber ließe sich das
