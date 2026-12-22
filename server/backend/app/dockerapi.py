@@ -168,6 +168,25 @@ async def logs(name: str, tail: int = 200) -> str:
     return _demux(response.content)
 
 
+async def startup_logs(name: str, seconds: int = 30) -> str:
+    """Protokoll der ersten Sekunden nach dem letzten Start des Containers."""
+    if not _NAME.match(name or ""):
+        raise DockerError("Unzulässiger Containername.")
+    try:
+        state = (await _get(f"/containers/{name}/json")).json().get("State") or {}
+        # Docker liefert Nanosekunden - auf ganze Sekunden gekuerzt.
+        started = datetime.strptime(str(state.get("StartedAt") or "")[:19], "%Y-%m-%dT%H:%M:%S")
+    except ValueError as exc:
+        raise DockerError("Startzeit nicht lesbar.") from exc
+    since = int(started.replace(tzinfo=timezone.utc).timestamp())
+    if since <= 0:
+        raise DockerError("Der Container lief noch nie.")
+    response = await _get(f"/containers/{name}/logs", timeout=30.0,
+                          params={"stdout": "1", "stderr": "1", "since": str(since),
+                                  "until": str(since + seconds)})
+    return _demux(response.content)
+
+
 async def lifecycle(name: str, action: str) -> None:
     """start / stop / restart - mehr laesst der Proxy ohnehin nicht zu."""
     if action not in ("start", "stop", "restart"):

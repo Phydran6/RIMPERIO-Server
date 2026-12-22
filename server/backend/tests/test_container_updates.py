@@ -124,6 +124,75 @@ class VersionInfoTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(info["newer"])
 
 
+class UnlabelledImageTests(unittest.IsolatedAsyncioTestCase):
+    """docker-proxy ("nightly") und guacd (gar keine Angabe)."""
+
+    def setUp(self):
+        containers._release_cache.clear()
+        containers._probe_cache.clear()
+
+    async def test_docker_proxy_shows_build_date_and_haproxy(self):
+        item = {"name": "rimperio-ext-docker-proxy", "component": "docker-proxy", "version_label": "",
+                "image": "tecnativa/docker-socket-proxy:latest", "source_repo": ""}
+        image = {"Created": "2026-12-20T02:55:58.795258389Z", "Config": {"Env": ["HAPROXY_VERSION=3.4.10"]}}
+        with mock.patch.object(containers.dockerapi, "image_inspect", mock.AsyncMock(return_value=image)):
+            info = await containers.version_info(item)
+        self.assertEqual(info["installed"], "")          # HAProxy ist nicht die Version des Images
+        self.assertEqual(info["base"], "HAProxy 3.4.10")
+        self.assertEqual(info["build_date"], image["Created"])
+        self.assertFalse(info["newer"])
+
+    async def test_guacd_version_from_startup_log(self):
+        line = b"guacd[1]: INFO:\tGuacamole proxy daemon (guacd) version 1.6.0 started\n"
+        seen = {}
+
+        def handler(req):
+            if req.url.path == "/containers/rimperio-ext-guacd/json":
+                return httpx.Response(200, json={"State": {"StartedAt": "2026-12-22T10:00:00.123456789Z"}})
+            if req.url.path == "/containers/rimperio-ext-guacd/logs":
+                seen.update(req.url.params)
+                return httpx.Response(200, content=b"\x02\x00\x00\x00" + len(line).to_bytes(4, "big") + line)
+            return httpx.Response(404)
+
+        def client(*_, **kwargs):
+            return _RealClient(transport=httpx.MockTransport(handler), base_url="http://docker")
+
+        item = {"name": "rimperio-ext-guacd", "component": "guacd", "version_label": "",
+                "image": "guacamole/guacd:latest", "source_repo": ""}
+        with mock.patch.object(containers.httpx, "AsyncClient", client):
+            info = await containers.version_info(item)
+        self.assertEqual(info["installed"], "1.6.0")
+        self.assertEqual(int(seen["until"]) - int(seen["since"]), 30)
+
+    def test_placeholder_build_date_is_ignored(self):
+        self.assertEqual(containers._build_date({"Created": "0001-01-01T00:00:00Z"}), "")
+        self.assertEqual(containers._build_date({"Created": "1970-01-01T00:00:00Z"}), "")
+
+
+class DockerProxyUpdateTests(unittest.IsolatedAsyncioTestCase):
+    async def _pull(self, available):
+        run = mock.AsyncMock(return_value=(True, "ok"))
+        with mock.patch.object(containers.hostd, "available", return_value=True), \
+                mock.patch.object(containers, "compose_run", run), \
+                mock.patch.object(containers.asyncio, "sleep", mock.AsyncMock()), \
+                mock.patch.object(containers.dockerapi, "available", available):
+            await containers.pull_and_recreate("docker-proxy")
+        return [call.args for call in run.call_args_list]
+
+    async def test_update_waits_for_the_proxy(self):
+        available = mock.AsyncMock(side_effect=[False, False, True])
+        self.assertEqual(await self._pull(available), [("pull", "docker-proxy"), ("up", "docker-proxy")])
+        self.assertEqual(available.await_count, 3)
+
+    async def test_proxy_that_stays_away_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            await self._pull(mock.AsyncMock(return_value=False))
+
+    async def test_stop_is_refused(self):
+        with self.assertRaises(ValueError):
+            await containers.lifecycle("docker-proxy", "stop")
+
+
 class JobTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         containers._jobs.clear()

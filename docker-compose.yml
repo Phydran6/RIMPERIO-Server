@@ -445,7 +445,7 @@ services:
       de.rimperio.origin: "upstream"
       de.rimperio.update: "image"
       de.rimperio.component: "docker-proxy"
-      de.rimperio.role: "Docker nur lesend (plus Start/Stopp) fuer das Backend"
+      de.rimperio.role: "Docker nur lesend (plus Start/Stopp) für das Backend"
       de.rimperio.critical: "true"
     # Mit userns-remap (server/deploy/rimperio-userns.sh) waere root im
     # Container kein root auf dem Host - und kaeme nicht an den Docker-Socket.

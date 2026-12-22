@@ -1074,6 +1074,8 @@ def _app_container(item: dict) -> dict:
         "update_error": upd.get("error") or "",
         "checked_at": upd.get("checked_at"),
         "installed": ver.get("installed") or item.get("version_label") or "",
+        "build_date": ver.get("build_date") or "",
+        "base": ver.get("base") or "",
         "latest": ver.get("latest") or "",
         "newer": bool(ver.get("newer")),
         "release_url": ver.get("release_url") or "",

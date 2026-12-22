@@ -19,6 +19,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Warnung** vor dem Ausführen bei allem, was Verbindung oder Einstellungen kosten kann.
 - **Antworten** in lesbaren Werten. Dieselben Texte nutzt die App ab 0.32.0.
 
+## v0.62.3 (2026-12-22) – Zusatzdienste: Version und Update von docker-proxy und guacd
+
+- **docker-proxy lässt sich aktualisieren.** Bisher meldete RIMPERIO ein neueres Image, bot aber keinen Knopf dafür an, und
+  auch der Autopilot scheiterte daran.
+- **Statt „Version unbekannt“:** guacd zeigt seine Version, docker-proxy das Baudatum und die HAProxy-Version. Die App zeigt
+  das Baudatum ab Version 0.31.1.
+- **Windows-Agent:** Das Tray-Programm zeigt „Anmeldung am Server läuft“ sofort nach der Installation, nicht erst nach der
+  ersten Inventur (auf langsamen Rechnern über 30 Sekunden).
+
 ## v0.62.2 (2026-12-22) – Datenbankserver: Aufträge verfallen
 
 - **Kein verspätetes Löschen:** Holt der Rechner einen Auftrag des Datenbankservers nicht binnen drei Minuten ab, verfällt er.
