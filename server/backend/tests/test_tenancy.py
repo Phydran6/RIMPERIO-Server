@@ -38,8 +38,13 @@ class PathRules(unittest.TestCase):
                      "/api/containers", "/api/journal", "/api/database/status", "/api/caddy/config",
                      "/api/network/dns", "/api/discovery/devices", "/api/rmm/settings/thresholds",
                      "/api/app/server/update", "/api/snmp/probe", "/api/snmp/discovered",
-                     "/api/agent-tokens/harden", "/api/log-handling/rules", "/api/stacks"):
+                     "/api/agent-tokens/harden", "/api/log-handling/rules", "/api/stacks",
+                     "/api/rmm/db-servers", "/api/rmm/db-servers/abc/databases/wiki/rotate"):
             self.assertFalse(tenancy.tenant_path_allowed(path, "POST"), path)
+
+    def test_db_servers_not_readable_either(self):
+        for path in ("/api/rmm/db-servers", "/api/rmm/db-servers/abc/databases/wiki/credentials"):
+            self.assertFalse(tenancy.tenant_path_allowed(path, "GET"), path)
 
     def test_read_only(self):
         self.assertTrue(tenancy.tenant_path_allowed("/api/patching/sources", "GET"))

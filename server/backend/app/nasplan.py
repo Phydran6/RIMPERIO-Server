@@ -78,7 +78,7 @@ DEFAULT_AUTOMATION: Dict[str, Any] = {
 # Container, die nie ohne Freigabe laufen (wie im Patchmanagement: Datenbanken,
 # Webserver/Reverse-Proxys, Anmeldung und Zugang).
 _RX_CRITICAL_IMAGE = re.compile(
-    r"(?i)(^|/)(postgres|postgresql|postgis|timescaledb|mariadb|mysql|percona-server|mongo|mongodb|redis|valkey|"
+    r"(?i)(^|/)(postgres|postgresql|postgis|pgvector|timescaledb|mariadb|mysql|percona-server|mongo|mongodb|redis|valkey|"
     r"keydb|influxdb|elasticsearch|opensearch|couchdb|clickhouse-server|cassandra|neo4j|nginx|nginx-proxy-manager|"
     r"httpd|caddy|traefik|haproxy|swag|zoraxy|cloudflared|keycloak|authelia|authentik|vaultwarden|lldap|openldap|"
     r"wg-easy|wireguard|openvpn|headscale|tailscale|guacamole|guacd)([:@/]|$)|goauthentik/|bitwarden/")

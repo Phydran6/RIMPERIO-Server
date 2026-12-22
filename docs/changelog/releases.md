@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.1 (2026-12-22) – Datenbankserver: Nachträge
+
+- **pgvector gilt jetzt überall als PostgreSQL.** Bisher erkannte RIMPERIO Container mit `pgvector/pgvector` nicht als
+  Datenbank; ein Update lief dort ohne Freigabe, Sicherung und Probelauf. Das betrifft auch die Container des neuen
+  Datenbankservers. Die Docker-Stacks erkennen außerdem `timescaledb-ha`, `bitnami/postgresql`, `percona-server` und `mongodb`.
+- **Datenbankserver nur für den Betreiber:** Konten eines Mandanten kommen nicht mehr an die Schnittstelle.
+- **Warnung**, wenn die letzte Sicherung einer Datenbank älter als 36 Stunden ist.
+
 ## v0.62.0 (2026-12-22) – Datenbankserver
 
 PostgreSQL-Datenbanken für andere Anwendungen auf einer eigenen VM ([Datenbankserver](../dbserver/README.md)).

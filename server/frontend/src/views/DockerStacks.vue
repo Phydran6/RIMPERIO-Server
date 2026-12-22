@@ -162,7 +162,8 @@ const result = ref(null)
 const area = ref(null)
 const opts = ref({ pull: true, rollback: true })
 
-const DB_RE = /(^|\/)(postgres|postgis|timescaledb|mariadb|mysql|percona|mongo|redis|valkey)(:|@|$)/i
+// Wie DB_IMAGE im Backend (app/dbmigrate.py).
+const DB_RE = /(^|\/)(postgres|postgresql|postgis|pgvector|timescaledb(-ha)?|mariadb|mysql|percona(-server)?|mongo|mongodb|redis|valkey)(:|@|$)/i
 const isDb = repo => DB_RE.test(repo + ':')
 
 async function loadHosts() {

@@ -148,9 +148,12 @@ _KEEP_DATA = ("_planned", "tier_rule", "rule_reason", "escalated", "db_migration
 # Voreinstellungen
 # -----------------------------------------------------------------------------
 _RX_DB_PKG = r"^(postgresql|mariadb-server|mysql-server|mongodb|redis-server|valkey|percona-server)"
-_RX_DB_IMAGE = (r"(^|/)(postgres|postgresql|postgis|timescaledb|timescale|mariadb|mysql|mysql-server|"
+_RX_DB_IMAGE = (r"(^|/)(postgres|postgresql|postgis|pgvector|timescaledb|timescale|mariadb|mysql|mysql-server|"
                 r"percona-server|mongo|mongodb|redis|redis-stack-server|valkey|keydb|influxdb|elasticsearch|"
                 r"opensearch|couchdb|clickhouse-server|cassandra|neo4j)([:@]|$)")
+# Bis 0.61 fehlte pgvector. Angepasste Richtlinien speichern alle Regeln - wer
+# diese eine nie geaendert hat, bekommt die neue Fassung (normalize_rule).
+_RX_DB_IMAGE_OLD = _RX_DB_IMAGE.replace("pgvector|", "")
 _RX_WEB_PKG = (r"^(nginx|apache2|httpd|caddy|haproxy|traefik|lighttpd|openresty|envoy|varnish|squid)(-|$)"
                r"|^libapache2-mod-|^mod_(ssl|security)")
 _RX_WEB_IMAGE = (r"(^|/)(nginx|nginx-unprivileged|httpd|caddy|traefik|haproxy|nginx-proxy-manager|nginx-proxy|"
@@ -327,6 +330,8 @@ def normalize_rule(rule: dict) -> dict:
     r.pop("action", None)
     r["urgency"] = r.get("urgency") or ""
     r["enabled"] = r.get("enabled", True) is not False
+    if r.get("value") == _RX_DB_IMAGE_OLD:
+        r["value"] = _RX_DB_IMAGE
     return r
 
 

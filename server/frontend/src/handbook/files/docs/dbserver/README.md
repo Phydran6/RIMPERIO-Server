@@ -61,6 +61,8 @@ mit `sslmode=verify-full` verbinden. Dann ist geprüft, dass am anderen Ende wir
 
 ## Sicherung
 
+Ist die letzte Sicherung einer Datenbank älter als 36 Stunden, warnt die Seite *Geräte → Datenbankserver*.
+
 Jede Nacht gegen 02:40 wird jede laufende Datenbank gesichert (`pg_dump`, Format *custom*) und die Sicherung einmal ganz
 durchgelesen. Alte werden erst gelöscht, wenn die neue gelungen ist. Angehaltene Datenbanken werden übersprungen.
 
