@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -322,4 +323,55 @@ func TestBaoSealSwtpm(t *testing.T) {
 		t.Fatalf("PCR geändert, Teile trotzdem lesbar? %+v", st)
 	}
 	_ = exec.Command("tpm2_pcrreset", "-T", tcti, "16").Run()
+}
+
+func TestBaoRecoveryMark(t *testing.T) {
+	cfg, _ := fakeCredsSetup(t)
+	if _, err := BaoRecoveryMark(cfg, "0011aabb", "Tresor"); err == nil {
+		t.Fatal("ohne Wiederherstellungsschlüssel angenommen")
+	}
+	st := &BaoState{Keys: []string{"k1"}, Token: "s.hostd", Setup: BaoSetupLevel,
+		Recovery: &BaoRecovery{Scheme: "2of3", Threshold: 2, Shares: 3, IDs: []string{"0011aabb", "22334455", "66778899"}}}
+	if err := saveBao(cfg, st); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := BaoRecoveryMark(cfg, "deadbeef", "Tresor"); err == nil || !strings.Contains(err.Error(), "gehört nicht") {
+		t.Fatalf("fremde Kennung: %v", err)
+	}
+	if _, err := BaoRecoveryMark(cfg, "0011aabb", "zwei\nZeilen"); err == nil {
+		t.Fatal("Zeilenumbruch angenommen")
+	}
+	res, err := BaoRecoveryMark(cfg, "0011AABB", "SharePoint › IT/rimperio-recovery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := res["stored"].(map[string]string)
+	if !strings.HasPrefix(stored["0011aabb"], "SharePoint › IT/rimperio-recovery (") {
+		t.Fatalf("Ort: %v", res)
+	}
+	back, err := loadBao(cfg)
+	if err != nil || back.Recovery.Stored["0011aabb"] == "" || len(back.Keys) != 1 {
+		t.Fatalf("nicht gespeichert oder Schlüssel verloren: %+v %v", back, err)
+	}
+	if _, err := BaoRecoveryMark(cfg, "0011aabb", ""); err != nil {
+		t.Fatal(err)
+	}
+	back, _ = loadBao(cfg)
+	if _, ok := back.Recovery.Stored["0011aabb"]; ok {
+		t.Fatal("leerer Ort nimmt den Eintrag nicht weg")
+	}
+}
+
+func TestNeedsRecoveryHint(t *testing.T) {
+	for _, m := range []string{"kein Entsperr-Teil auf dem Host", "OpenBao bleibt versiegelt - die Teile passen nicht",
+		"entsperren: 400 Unseal failed, invalid key", "Entsperr-Teile des Hosts nicht lesbar (host+tpm2)"} {
+		if !needsRecovery(errors.New(m)) {
+			t.Errorf("%q: Hinweis fehlt", m)
+		}
+	}
+	for _, m := range []string{"dial tcp 127.0.0.1:18200: connection refused", "OpenBao antwortet nicht"} {
+		if needsRecovery(errors.New(m)) {
+			t.Errorf("%q: kein Fall für den Wiederherstellungsschlüssel", m)
+		}
+	}
 }

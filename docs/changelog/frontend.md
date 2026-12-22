@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
+
+### Added
+- `OpenBaoRecovery.vue`: je Teil „Ablegen und prüfen“ – Backup-Ort, privates GitHub-Repository (verschlüsselt), rclone-Ziel oder selbst (mit Vermerk); „Fertig“ geht, sobald alle abgelegt sind. Der Zustand nennt je Kennung den Ort.
+- **`components/SealedUnseal.vue`** auf der Anmeldung: Ist OpenBao versiegelt und RIMPERIO startet deshalb nicht, Felder für die Teile; danach lädt die Seite, sobald RIMPERIO läuft.
+
 ## 0.59.0 — Wiederherstellungsschlüssel
 
 ### Added

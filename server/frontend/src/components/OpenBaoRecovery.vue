@@ -1,12 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.22.18.00.00
+     Version:     2026.12.23.10.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - OpenBao: Entsperren beim Start (TPM), letzter
                    Versuch, Wiederherstellungsschluessel (1, 2 von 3, 3 von 5)
                    erzeugen und einmal anzeigen (Text, Datei, Ausdruck, QR),
-                   Entsperren mit dem Wiederherstellungsschluessel (Stufe 5a)
+                   Entsperren mit dem Wiederherstellungsschluessel (Stufe 5a);
+                   Assistent: jeden Teil ablegen (Backup-Ort, GitHub privat
+                   und verschluesselt, rclone, selbst) und pruefen (5b)
      ============================================================================== -->
 <template>
   <div class="obr">
@@ -73,10 +75,40 @@
           </div>
         </div>
         <img v-if="result.qr?.[i]" :src="result.qr[i]" :alt="`QR-Code Teil ${i + 1}`" class="obr-qr" />
+        <div class="obr-place">
+          <div v-if="placed[i]" class="rmm-note is-ok">Abgelegt und geprüft: {{ placed[i] }}</div>
+          <template v-else>
+            <label :for="`obr-pk${i}`">Ablegen</label>
+            <select :id="`obr-pk${i}`" v-model="place[i].kind" class="form-input">
+              <option value="manual">selbst (Ausdruck, Datei, Person)</option>
+              <option value="target" :disabled="!targets.length">auf einen Backup-Ort</option>
+              <option value="github">privates GitHub-Repository (verschlüsselt)</option>
+              <option value="rclone">rclone-Ziel</option>
+            </select>
+            <input v-if="place[i].kind === 'manual'" v-model="place[i].place" class="form-input" placeholder="wo? z. B. Ausdruck im Tresor Büro" />
+            <select v-if="place[i].kind === 'target'" v-model="place[i].target_id" class="form-input">
+              <option v-for="t in targets" :key="t.id" :value="t.id" :disabled="usedTargets(i).includes(t.id)">{{ t.name }} – {{ t.kind_label }}</option>
+            </select>
+            <template v-if="place[i].kind === 'github'">
+              <input v-model="place[i].repo" class="form-input" placeholder="besitzer/repository (privat)" />
+              <input v-model="place[i].token" type="password" autocomplete="off" class="form-input" placeholder="Token (Contents: write) – wird nicht gespeichert" />
+            </template>
+            <template v-if="place[i].kind === 'rclone'">
+              <textarea v-model="place[i].rclone_config" rows="4" class="form-input" spellcheck="false" placeholder="[ziel]&#10;type = webdav&#10;url = …   (Abschnitt aus rclone.conf – wird nicht gespeichert)"></textarea>
+              <input v-model="place[i].rclone_dest" class="form-input" placeholder="ziel:ordner" />
+            </template>
+            <input v-if="place[i].kind !== 'manual'" v-model="place[i].passphrase" type="password" autocomplete="new-password" class="form-input"
+                   :placeholder="place[i].kind === 'github' ? 'Passphrase (Pflicht, mind. 12 Zeichen)' : 'Passphrase zum Verschlüsseln (wahlweise, mind. 12 Zeichen)'" />
+            <button class="btn btn-secondary btn-sm" :disabled="busy" @click="placeShare(i)">Ablegen und prüfen</button>
+          </template>
+        </div>
       </div>
-      <label class="obr-scheme"><input v-model="stored" type="checkbox" /> Ich habe alle Teile an getrennten Orten abgelegt.</label>
+      <p class="rmm-muted">Verschlüsselte Teile (.enc) öffnet jeder Rechner mit openssl:
+        <code>openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a -in teil.txt.enc</code>. Die Passphrase
+        gehört nicht an denselben Ort.</p>
+      <label v-if="!allPlaced" class="obr-scheme"><input v-model="stored" type="checkbox" /> Ich habe alle Teile an getrennten Orten abgelegt.</label>
       <div class="rmm-actions">
-        <button class="btn btn-primary btn-sm" :disabled="!stored" @click="done">Fertig – Teile ausblenden</button>
+        <button class="btn btn-primary btn-sm" :disabled="!stored && !allPlaced" @click="done">Fertig – Teile ausblenden</button>
       </div>
     </div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
@@ -106,6 +138,23 @@ const notice = ref('')
 const result = ref({})
 const shares = computed(() => result.value.shares || [])
 const stored = ref(false)
+const targets = ref([])
+const place = ref([])
+const placed = ref([])
+const allPlaced = computed(() => shares.value.length > 0 && placed.value.filter(Boolean).length === shares.value.length)
+function usedTargets(i) { return place.value.filter((p, j) => j !== i && placed.value[j] && p.kind === 'target').map(p => p.target_id) }
+async function loadTargets() {
+  targets.value = (await auth.api('/api/backups/targets').catch(() => [])).filter(t => t.enabled && t.kind !== 'local')
+}
+async function placeShare(i) {
+  busy.value = true; error.value = ''; notice.value = ''
+  try {
+    const r = await auth.api('/api/vault/openbao/recovery/place', { method: 'POST',
+      body: { ...place.value[i], share: shares.value[i], index: `${i + 1} von ${shares.value.length}` } })
+    placed.value[i] = r.place
+    place.value[i].token = ''; place.value[i].rclone_config = ''; place.value[i].passphrase = ''
+  } catch (e) { error.value = `Teil ${i + 1}: ${e.message}` } finally { busy.value = false }
+}
 
 const host = computed(() => props.bao.host || {})
 const seal = computed(() => host.value.seal || {})
@@ -135,7 +184,8 @@ const recText = computed(() => {
   const r = rec.value
   if (!r.configured) return 'noch keiner – fällt der TPM aus (Mainboard getauscht, Firmware geändert), wären die Geheimnisse ohne ihn verloren'
   const when = r.created ? new Date(r.created).toLocaleDateString('de-DE') : ''
-  return `${schemeLabel(r.scheme)}, erzeugt ${when}, Kennungen ${(r.ids || []).join(', ')}`
+  const where = (r.ids || []).map(id => `${id}: ${(r.stored || {})[id] || 'Ort nicht vermerkt'}`).join(' · ')
+  return `${schemeLabel(r.scheme)}, erzeugt ${when} – ${where}`
 })
 
 function group(s) { return s.replace(/(.{4})/g, '$1 ').trim() }
@@ -174,10 +224,13 @@ async function create() {
   try {
     result.value = await auth.api('/api/vault/openbao/recovery', { method: 'POST', body: { scheme: scheme.value, mfa_code: mfa.value.trim() } })
     mfa.value = ''; stored.value = false
+    place.value = result.value.shares.map(() => ({ kind: 'manual', place: '', target_id: null, repo: '', token: '', rclone_config: '', rclone_dest: '', passphrase: '' }))
+    placed.value = result.value.shares.map(() => '')
+    loadTargets()
   } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 function done() {
-  result.value = {}; creating.value = false
+  result.value = {}; creating.value = false; place.value = []; placed.value = []
   notice.value = 'Wiederherstellungsschlüssel ist eingerichtet.'
   emit('changed')
 }
@@ -202,5 +255,6 @@ async function unseal() {
 .obr-share-head { font-weight: 600; margin-bottom: 4px; }
 .obr-share code { font-size: 1rem; letter-spacing: .05em; word-break: break-all; }
 .obr-qr { width: 120px; height: 120px; image-rendering: pixelated; background: #fff; }
+.obr-place { display: flex; flex-direction: column; gap: 6px; min-width: 260px; max-width: 340px; }
 .obr-warn { color: var(--color-warning, #b45309); }
 </style>

@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
+
+### Added
+- **`app/recoveryshares.py`, `POST /api/vault/openbao/recovery/place`** (Admin): einen Teil ablegen – auf einen Backup-Ort (`rimperio-recovery/`), in ein privates GitHub-Repository (immer verschlüsselt, Token nur für den Aufruf), auf ein rclone-Ziel (Konfiguration nur für den Aufruf; `ssh`, `*_command` und lokale Arten abgelehnt) oder „selbst“. Danach zurücklesen und vergleichen, dann `bao.recovery.mark`. Verschlüsselung im `openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a`-Format.
+- **`app/sealed.py`: Entsperr-Seite.** Kann das Backend versiegelt nicht starten (`RIMPERIO_DB_SOURCE=openbao`), läuft auf seinem Port ein Zwischenserver mit `GET /api/health` (503), `GET /api/sealed`, `POST /api/sealed/unseal` (10 Versuche je Minute und Absender); nach dem Entsperren geht der Start sofort weiter (`dbcreds.prepare`), der Port wird vorher frei.
+- Image: `rclone` (Debian-Paket).
+- Tests: `tests/test_recovery_place.py` (openssl-Format auch gegen `openssl`, Backup-Ort mit Abweichung, GitHub mit nachgebauter API, rclone mit nachgebautem Programm, Route, Entsperr-Seite mit echtem Port, Begrenzung, Start danach).
+
 ## 0.59.0 — TPM-Entsperren und Wiederherstellungsschlüssel
 
 ### Added

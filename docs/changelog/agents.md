@@ -2,6 +2,14 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.60.0 — Assistent für den Wiederherstellungsschlüssel
+
+### Added
+- **`bao.recovery.mark`** und `bao-recovery mark --id --place`: vermerkt den Ort eines Teils (`stored`), nur für Kennungen des aktuellen Schlüssels.
+- **`bao-recovery assistant`**: geführt an der Konsole – Modell wählen, jeden Teil einzeln zeigen (QR mit `qrencode`, falls installiert), zur Kontrolle neu eingeben lassen, Ort vermerken, Bildschirm leeren.
+- Fehler, bei denen nur noch der Wiederherstellungsschlüssel hilft (kein Teil, Teile passen nicht, nicht lesbar), nennen ihn ausdrücklich (`RecoveryHint`) – daran erkennt das Backend, dass es die Entsperr-Seite zeigen und melden soll; „OpenBao noch nicht erreichbar“ nicht.
+- Tests: `TestBaoRecoveryMark`, `TestNeedsRecoveryHint`.
+
 ## 0.59.0 — TPM-Entsperren und Wiederherstellungsschlüssel
 
 ### Added

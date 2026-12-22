@@ -1,12 +1,13 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.20.10.00.00
+# Version:     2026.12.23.10.00.00
 # Beschreibung: RIMPERIO - Backend API Dockerfile; laeuft seit 0.46 ohne
 #               Sonderrechte (eigenes Konto UID 10020, siehe entrypoint.sh,
 #               schreibgeschuetztes Dateisystem) und bringt Claude Code
 #               (offizielles CLI aus Anthropics signiertem apt-Repository)
-#               fuer den KI-Weg "Claude-Abo" mit
+#               fuer den KI-Weg "Claude-Abo" mit; dazu rclone (Ablage des
+#               Wiederherstellungsschluessels, Rueckfall)
 # ==============================================================================
 
 FROM python:3.12-slim
@@ -15,9 +16,10 @@ COPY requirements.txt .
 # gcc wird nur zum Bauen der Python-Pakete gebraucht und fliegt danach wieder
 # raus: ein Compiler im laufenden Container ist ein Werkzeug fuer Angreifer,
 # nicht fuer uns. util-linux bringt setpriv (Wechsel auf das eigene Konto) und
-# nsenter (nur fuer das Notfall-Overlay server/deploy/privileged.yml).
+# nsenter (nur fuer das Notfall-Overlay server/deploy/privileged.yml). rclone:
+# Rueckfall-Ort fuer Teile des Wiederherstellungsschluessels (app/recoveryshares.py).
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends gcc util-linux && \
+    apt-get install -y --no-install-recommends gcc util-linux rclone && \
     pip install --no-cache-dir -r requirements.txt && \
     apt-get purge -y --auto-remove gcc && \
     rm -rf /var/lib/apt/lists/* && \

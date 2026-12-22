@@ -3,9 +3,10 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.10.00.00
 //
-// Beschreibung: Stufe 5a - Wiederherstellungsschlüssel für OpenBao.
+// Beschreibung: Stufe 5a/5b - Wiederherstellungsschlüssel für OpenBao
+//               (5b: Ort je Teil festhalten, bao.recovery.mark).
 //
 //               Der Wiederherstellungsschlüssel entsperrt nur OpenBao - kein
 //               SSH, kein root auf dem Host. Zur Wahl: 1 Teil, 2 von 3
@@ -404,7 +405,52 @@ func BaoUnsealBoot(ctx context.Context, cfg Config, wait time.Duration, say func
 	return nil
 }
 
+// BaoRecoveryMark: festhalten, wo ein Teil liegt (Assistent, 5b) - nur der
+// Ort, nie der Teil. Leerer Ort nimmt den Eintrag weg.
+func BaoRecoveryMark(cfg Config, id, place string) (map[string]any, error) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	place = strings.TrimSpace(place)
+	if len(place) > 200 || strings.ContainsFunc(place, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return nil, errors.New("Ort: höchstens 200 Zeichen, eine Zeile")
+	}
+	st, err := loadBao(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if st.Recovery == nil || st.Recovery.Scheme == "" {
+		return nil, errors.New("noch kein Wiederherstellungsschlüssel")
+	}
+	known := false
+	for _, x := range st.Recovery.IDs {
+		known = known || x == id
+	}
+	if !known {
+		return nil, fmt.Errorf("Teil %q gehört nicht zum aktuellen Wiederherstellungsschlüssel", id)
+	}
+	if st.Recovery.Stored == nil {
+		st.Recovery.Stored = map[string]string{}
+	}
+	if place == "" {
+		delete(st.Recovery.Stored, id)
+	} else {
+		st.Recovery.Stored[id] = place + " (" + time.Now().Format("2006-01-02") + ")"
+	}
+	if err := saveBao(cfg, st); err != nil {
+		return nil, err
+	}
+	return st.Recovery.public(), nil
+}
+
 func init() {
+	// bao.recovery.mark: Ort eines Teils festhalten (ohne den Teil).
+	Actions["bao.recovery.mark"] = Action{Privileged: true, Timeout: 20 * time.Second, Keys: []string{"id", "place"},
+		Run: func(ctx context.Context, h *Host, p Params) (any, error) {
+			id := str(p, "id")
+			if len(id) != 8 || strings.Trim(strings.ToLower(id), "0123456789abcdef") != "" {
+				return nil, errors.New("id: 8 Hex-Zeichen erwartet")
+			}
+			return BaoRecoveryMark(h.Cfg, id, str(p, "place"))
+		}}
 	// bao.unseal: Wiederherstellungsschlüssel aus der Oberfläche. Geht auch
 	// ohne Zertifikat (bootstrapActions) - ist OpenBao versiegelt, gibt es
 	// keines. Die Teile selbst sind der Ausweis.

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.23.10.00.00
 //
 // Beschreibung: Stufe 5a - Entsperrschlüssel und Token nicht mehr im
 //               Klartext. openbao.json enthält danach nur noch Angaben ohne
@@ -397,12 +397,28 @@ func saveUnsealRecord(c Config, u UnsealRecord) {
 // Erfolg übernommen. Hält das Ergebnis fest.
 func baoUnsealHost(ctx context.Context, cfg Config, b *baoClient, st *BaoState) error {
 	err := baoUnsealHostTry(ctx, cfg, b, st)
+	if err != nil && needsRecovery(err) && !strings.Contains(err.Error(), RecoveryHint) {
+		// Backend und Meldung erkennen daran, dass nur noch der
+		// Wiederherstellungsschlüssel hilft (app/bao.py SEALED_HINT).
+		err = fmt.Errorf("%w - mit dem %s entsperren (rimperio-hostd bao-unseal oder Oberfläche)", err, RecoveryHint)
+	}
 	rec := UnsealRecord{OK: err == nil, Method: "host", Store: st.Store}
 	if err != nil {
 		rec.Error = err.Error()
 	}
 	saveUnsealRecord(cfg, rec)
 	return err
+}
+
+// RecoveryHint steht in jedem Fehler, bei dem der Host allein nicht mehr
+// entsperren kann (nicht bei OpenBao "noch nicht erreichbar").
+const RecoveryHint = "Wiederherstellungsschlüssel"
+
+func needsRecovery(err error) bool {
+	m := strings.ToLower(err.Error())
+	return strings.Contains(m, "kein entsperr-teil") || strings.Contains(m, "teile passen nicht") ||
+		strings.Contains(m, "invalid key") || strings.Contains(m, "unseal failed") ||
+		strings.Contains(m, "nicht lesbar")
 }
 
 func baoUnsealHostTry(ctx context.Context, cfg Config, b *baoClient, st *BaoState) error {

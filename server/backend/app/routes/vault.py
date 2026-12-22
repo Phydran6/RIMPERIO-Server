@@ -2,12 +2,13 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.22.18.00.00
+# Version:     2026.12.23.10.00.00
 # Beschreibung: RIMPERIO - API Zugangsdaten / Vaultwarden (Integrationen):
 #               Tresor anbinden, Eintraege durchsuchen (alle, live) und den
 #               Zugang eines Systems (FRITZ!Box, NAS, Proxmox, VMware) jederzeit aendern oder
 #               zuordnen; Vorschlag des passenden Eintrags zum Bestaetigen;
 #               OpenBao: Zustand, Entsperren und Wiederherstellungsschluessel
+#               (erzeugen, Teile ablegen und pruefen)
 # ==============================================================================
 """
 `/api/vault/…` - nur Administratoren. Geheimnisse (Master-Passwort,
@@ -322,6 +323,67 @@ async def openbao_recovery(request: Request, data: BaoRecoveryIn, db: AsyncSessi
             "ids": res.get("ids") or [], "created": res.get("created"), "warning": res.get("warning") or "",
             # Ablage als Ausdruck/QR (der QR-Code enthaelt nur den Teil selbst).
             "qr": [_build_qr(x) for x in shares]}
+
+
+class BaoPlaceIn(BaseModel):
+    share: str = Field(min_length=40, max_length=200)
+    kind: str = Field(pattern=r"^(target|github|rclone|manual)$")
+    target_id: Optional[int] = None
+    repo: str = Field(default="", max_length=210)
+    token: str = Field(default="", max_length=400)
+    rclone_config: str = Field(default="", max_length=20000)
+    rclone_dest: str = Field(default="", max_length=400)
+    passphrase: str = Field(default="", max_length=400)
+    place: str = Field(default="", max_length=160)
+    index: str = Field(default="", max_length=20)
+
+
+@router.post("/openbao/recovery/place")
+@limiter.limit("20/minute")
+async def openbao_recovery_place(request: Request, data: BaoPlaceIn, db: AsyncSession = Depends(get_db),
+                                 user: User = Depends(get_current_admin)) -> dict:
+    """Einen Teil ablegen (Assistent): auf einen Backup-Ort, nach GitHub
+    (privat, verschluesselt) oder per rclone - jeweils zurueckgelesen und
+    verglichen. ``manual``: selbst abgelegt (Ausdruck, Datei, Person) - nur
+    der Ort wird vermerkt. RIMPERIO speichert weder den Teil noch Token oder
+    rclone-Konfiguration."""
+    from .. import recoveryshares as rs
+    try:
+        sid = rs.share_id(data.share)
+    except rs.ShareError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        st = await hostd.call("bao.status", timeout=20.0) or {}
+    except hostd.HostdError as exc:
+        raise HTTPException(status_code=503, detail=f"Host-Helfer: {exc}")
+    rec = st.get("recovery") or {}
+    if sid not in (rec.get("ids") or []):
+        raise HTTPException(status_code=422, detail="Dieser Teil gehört nicht zum aktuellen Wiederherstellungsschlüssel.")
+    server = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "rimperio").split(",")[0].strip()
+    meta = {"server": server, "scheme": {"1": "1 Teil", "2of3": "2 von 3", "3of5": "3 von 5"}.get(rec.get("scheme"), rec.get("scheme") or ""),
+            "threshold": int(rec.get("threshold") or 1), "index": data.index}
+    try:
+        if data.kind == "target":
+            if not data.target_id:
+                raise rs.ShareError("Backup-Ort fehlt.")
+            place = await rs.to_target(db, data.target_id, data.share, sid, meta, data.passphrase)
+        elif data.kind == "github":
+            place = await rs.to_github(data.repo, data.token, data.share, sid, meta, data.passphrase)
+        elif data.kind == "rclone":
+            place = await rs.to_rclone(data.rclone_config, data.rclone_dest, data.share, sid, meta, data.passphrase)
+        else:
+            if not data.place.strip():
+                raise rs.ShareError("Bitte angeben, wo der Teil liegt (etwa: Ausdruck im Tresor Büro).")
+            place = "selbst: " + data.place.strip()
+    except rs.ShareError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        res = await hostd.call("bao.recovery.mark", timeout=20.0, id=sid, place=place[:200]) or {}
+    except hostd.HostdError as exc:
+        raise HTTPException(status_code=409, detail=f"Abgelegt ({place}), aber nicht vermerkt: {exc}")
+    journal.fire(category="security", event="openbao.recovery_placed", actor=user.username, level="info",
+                 message=f"Teil {sid} des Wiederherstellungsschlüssels abgelegt: {place}")
+    return {"id": sid, "place": place, "recovery": res}
 
 
 @router.post("/openbao/db")
