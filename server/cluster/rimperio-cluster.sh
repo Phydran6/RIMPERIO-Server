@@ -3,7 +3,7 @@
 # Datei:        server/cluster/rimperio-cluster.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.10.00
+# Version:      2026.12.22.04.00.00
 # Beschreibung: RIMPERIO-Cluster - zwei Knoten, eine Cluster-IP.
 #
 #   Ein Werkzeug fuer alles rund um den Cluster, installiert als
@@ -45,6 +45,10 @@
 #                  Eigenes Konto ohne Passwort und Shell, Schluessel ed25519,
 #                  Host-Schluessel des Partners fest hinterlegt, jeder
 #                  Schluessel darf nur genau das, wofuer er da ist.
+#     OpenBao      (ab 0.57) ein Raft-Verbund durch denselben Tunnel: wo die
+#                  Datenbank Primary ist, fuehrt OpenBao (einziger Waehler),
+#                  der andere folgt als Nicht-Waehler; Uebernahme per
+#                  peers.json (rimperio-hostd bao-cluster, bao_reconcile).
 #
 #   Alles Weitere: docs/cluster/README.md
 # ---------------------------------------------------------------------------
@@ -120,7 +124,7 @@ SYNC_MAX_BYTES=$((64 * 1024 * 1024))
 SYNC_ITEMS="env secrets data appdata caddycerts caddydata"
 
 # Diese .env-Werte gehoeren dem einzelnen Knoten und werden nie abgeglichen.
-ENV_LOCAL_RE='^(PUBLISH_IP|CLUSTER_[A-Z0-9_]*|RIMPERIO_CLUSTER[A-Z0-9_]*|RIMPERIO_INSTALL_DIR|RIMPERIO_ADMIN_INITIAL_PASSWORD|POSTFIX_HOSTNAME|COMPOSE_FILE|POSTGRES_VERSION|DB_HOST_PORT|DB_BIND|HTTP_PORT|HTTPS_PORT)$'
+ENV_LOCAL_RE='^(PUBLISH_IP|CLUSTER_[A-Z0-9_]*|OPENBAO_(NODE_ID|HOST|PEER_HOST|HOST_PORT|CLUSTER_HOST_PORT)|RIMPERIO_CLUSTER[A-Z0-9_]*|RIMPERIO_INSTALL_DIR|RIMPERIO_ADMIN_INITIAL_PASSWORD|POSTFIX_HOSTNAME|COMPOSE_FILE|POSTGRES_VERSION|DB_HOST_PORT|DB_BIND|HTTP_PORT|HTTPS_PORT)$'
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'
 BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
@@ -845,6 +849,135 @@ action_unlock() { flock -u 8 2>/dev/null || true; }
 hold_set() { node_state_set hold_until "$(( $(now) + ${1:-180} ))"; }
 hold_active() { [ "$(now)" -lt "$(node_state_get hold_until || echo 0)" ] 2>/dev/null; }
 
+# ===========================================================================
+# OpenBao im Cluster (ab 0.57) - docs/security/openbao.md#cluster
+# ===========================================================================
+# Ein Raft-Verbund ueber beide Knoten (durch den Tunnel): wo die Datenbank
+# Primary ist, fuehrt OpenBao als einziger Waehler, der andere folgt als
+# dauerhafter Nicht-Waehler. Die Handgriffe macht der Host-Helfer
+# (rimperio-hostd bao-cluster); er entsperrt nur, was zur Rolle in
+# $SHARE/pg-role passt - ein alter Leader mit alten Daten wacht nie auf.
+# Die OpenBao-Nummer (BAO_NODE) bleibt, auch wenn der Knoten nach dem
+# Entfernen des Partners zu Knoten 1 wird (Raft kennt ihn unter ihr).
+HOSTD_BIN="/usr/local/lib/rimperio/rimperio-hostd"
+bao_node()      { local n; n="$(cget BAO_NODE)"; [[ "$n" =~ ^[12]$ ]] && echo "$n" || cget NODE_ID 1; }
+bao_peer_node() { [ "$(bao_node)" = "1" ] && echo 2 || echo 1; }
+bao_avail()     { [ -x "$HOSTD_BIN" ] && grep -q '^  openbao:' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; }
+bao_cl()        { timeout 600 "$HOSTD_BIN" bao-cluster "$@"; }
+declare -A BAO=()
+bao_read() {  # Zustand nach BAO[...]
+    BAO=()
+    local line
+    while IFS= read -r line; do
+        [[ "$line" =~ ^([a-z_]+)=(.*)$ ]] && BAO[${BASH_REMATCH[1]}]="${BASH_REMATCH[2]}"
+    done < <(bao_cl status --kv 2>/dev/null)
+}
+
+# Knoteneigene Werte in der .env (nicht abgeglichen, siehe ENV_LOCAL_RE).
+# Gibt 0 zurueck, wenn sich etwas geaendert hat.
+bao_env() {
+    local n p changed=1 k v kv
+    n="$(bao_node)"; p="$(bao_peer_node)"
+    for kv in "OPENBAO_NODE_ID=rimperio-$n" "OPENBAO_HOST=openbao-$n" "OPENBAO_PEER_HOST=openbao-$p" \
+              "CLUSTER_PEER_BAO_PORT=$(cget PEER_BAO_PORT 18200)" \
+              "CLUSTER_PEER_BAO_CLUSTER_PORT=$(cget PEER_BAO_CLUSTER_PORT 18201)"; do
+        k="${kv%%=*}"; v="${kv#*=}"
+        if [ "$(env_get "$k")" != "$v" ]; then env_set "$k" "$v"; changed=0; fi
+    done
+    return $changed
+}
+
+# Aeltere Cluster (vor 0.57): Tunnel und sudo-Regel kennen OpenBao noch nicht.
+bao_upgrade_links() {
+    local cp; cp="$(env_get OPENBAO_CLUSTER_HOST_PORT 18201)"
+    if ! grep -q "127.0.0.1:$cp" "$SVC_HOME/.ssh/authorized_keys" 2>/dev/null && [ -n "$(cget PEER_ADDR)" ]; then
+        write_authorized_keys
+    fi
+    if [ -f "$SSHD_DROPIN" ] && ! grep -q "127.0.0.1:$cp" "$SSHD_DROPIN"; then
+        ensure_sshd >/dev/null 2>&1 || true
+    fi
+    if [ -f "$SUDOERS" ] && ! grep -q "_remote bao-key" "$SUDOERS"; then
+        ensure_sudoers >/dev/null 2>&1 || true
+    fi
+}
+
+# Schluessel des Verbunds vom Partner holen (er fuehrt).
+bao_fetch_key() {
+    local out; out="$(peer_ctl bao-key 30 </dev/null)" || return 1
+    [ "$(head -n1 <<<"$out")" = "ok" ] || return 1
+    sed -n '2p' <<<"$out" | base64 -d 2>/dev/null | "$HOSTD_BIN" bao-cluster key-import
+}
+
+# OpenBao an die Rolle der Datenbank angleichen. Aus dem Dienst alle 30 s,
+# direkt nach einem Rollenwechsel mit "now".
+bao_reconcile() {  # bao_reconcile [now]
+    bao_avail || return 0
+    if [ "${1:-}" != "now" ]; then
+        local last; last="$(node_state_get bao_tick)"
+        [ $(( $(now) - ${last:-0} )) -ge 30 ] 2>/dev/null || return 0
+    fi
+    node_state_set bao_tick "$(now)"
+    # Nie zweimal zugleich (Dienst und Rollenwechsel); die Subshell gibt die
+    # Sperre auf jedem Weg wieder frei.
+    mkdir -p "$RUN_DIR"
+    ( flock -n 7 || exit 0; _bao_reconcile ) 7>"$RUN_DIR/bao.lock"
+}
+_bao_reconcile() {
+    if [ -z "$(cget BAO_NODE)" ]; then conf_set BAO_NODE "$(bao_node)"; conf_save; fi
+    bao_upgrade_links
+    if bao_env; then
+        compose up -d --no-deps openbao cluster-peer >/dev/null 2>&1 || true
+        sleep 3
+    fi
+    local role; role="$(get_role_file)"
+    bao_read
+    if [ "${BAO[cluster]:-}" != "true" ]; then
+        # Erstes Mal: ein Primary ohne Tresor legt ihn an (wie ein Einzelserver).
+        if [ "$role" = "primary" ] && [ "${BAO[key_on_host]:-}" != "true" ] && [ ! -f /etc/rimperio-hostd/openbao.json ]; then
+            timeout 300 "$HOSTD_BIN" bao-setup --no-db >/dev/null 2>&1 || true
+        fi
+        bao_cl set "rimperio-$(bao_node)" "rimperio-$(bao_peer_node)" || return 1
+        bao_read
+    fi
+    case "$role" in
+        primary)
+            if [ "${BAO[leads_alone]:-}" != "true" ]; then
+                if bao_cl lead >/dev/null 2>"$STATE_DIR/bao.err"; then
+                    event "openbao" "OpenBao fuehrt auf $(cget NODE_NAME)"
+                else
+                    dlog "OpenBao lead: $(tail -n1 "$STATE_DIR/bao.err")"
+                fi
+            fi ;;
+        standby)
+            if [ "${BAO[follows]:-}" != "true" ] && [ "${BAO[peer_leads]:-}" = "true" ]; then
+                # Ohne den Schluessel des Verbunds nicht beitreten (sonst lagen
+                # die eigenen Daten umsonst beiseite).
+                if ! bao_fetch_key; then
+                    dlog "OpenBao: Schluessel vom Partner nicht abrufbar (Partner noch vor 0.57?)"
+                elif bao_cl follow >/dev/null 2>"$STATE_DIR/bao.err"; then
+                    event "openbao" "OpenBao folgt $(cget PEER_NAME)"
+                else
+                    dlog "OpenBao follow: $(tail -n1 "$STATE_DIR/bao.err")"
+                fi
+            fi ;;
+        fenced|rebuild)
+            [ "${BAO[sealed]:-}" = "false" ] && bao_cl seal >/dev/null 2>&1 ;;
+    esac
+    # Backend auf OpenBao, sobald OpenBao hier im Verbund steht (einmal; danach
+    # bleibt es dabei - die Geheimnisse liegen dann dort).
+    if [ -z "$(env_get CLUSTER_OPENBAO_ADDR)" ]; then
+        bao_read
+        if [ "${BAO[leads_alone]:-}" = "true" ] || [ "${BAO[follows]:-}" = "true" ]; then
+            env_set CLUSTER_OPENBAO_ADDR "http://openbao:8200"
+            compose up -d --no-deps backend >/dev/null 2>&1 || true
+            event "openbao" "Backend nutzt OpenBao im Cluster"
+        fi
+    fi
+    return 0
+}
+# Nach einem Rollenwechsel: gleich angleichen, ohne den Wechsel aufzuhalten.
+bao_kick() { bao_avail || return 0; (bao_reconcile now </dev/null >/dev/null 2>&1 &); }
+
 # Eigene Datenbank zum Primary machen.
 do_promote() {  # do_promote GRUND [ART]
     local reason="$1" kind="${2:-takeover}" role last
@@ -859,6 +992,7 @@ do_promote() {  # do_promote GRUND [ART]
             node_state_set last_role primary
             ensure_slot_local
             event "promote" "Weiter als Primary ($reason)"
+            bao_kick
             return 0
         fi
         # Standby-Daten: erst als Standby hochfahren, dann richtig befoerdern
@@ -878,6 +1012,7 @@ do_promote() {  # do_promote GRUND [ART]
     psql_local "CHECKPOINT" >/dev/null
     ensure_slot_local
     record_takeover "$reason" "$kind"
+    bao_kick
     return 0
 }
 
@@ -887,6 +1022,7 @@ do_become_standby() {
     ensure_slot_on_peer || true
     set_role_file standby
     node_state_set last_role standby
+    bao_kick
 }
 
 # Baut die eigene Datenbank vom Partner neu auf: zuerst pg_rewind (schnell,
@@ -952,6 +1088,7 @@ do_rejoin() {  # do_rejoin [full]
     node_state_set last_role standby
     node_state_set clean_stepdown 0
     wait_pg_ready 180 || { event "error" "Standby startet nicht"; return 1; }
+    bao_kick
     return 0
 }
 
@@ -960,6 +1097,8 @@ do_rejoin() {  # do_rejoin [full]
 do_fence() {  # do_fence [GRUND]
     local mode="${1:-}"
     set_role_file fenced
+    # OpenBao zu - ohne Freigabe oeffnet ihn danach niemand (bao_reconcile).
+    bao_avail && timeout 30 "$HOSTD_BIN" bao-cluster seal >/dev/null 2>&1
     if container_running "$PG_C"; then
         psql_local "CHECKPOINT" >/dev/null 2>&1 || true   # kuerzerer Stopp
         docker restart -t 120 "$PG_C" >/dev/null 2>&1 || true
@@ -1024,7 +1163,10 @@ forget_peer() {  # forget_peer GRUND
     done
     # Knoten 1 nimmt Beitritte an - wer uebrig bleibt, wird Knoten 1.
     conf_set NODE_ID 1
+    # Die OpenBao-Nummer bleibt (Raft kennt diesen Knoten unter ihr).
+    conf_set BAO_NODE "$(bao_node)"
     conf_save
+    bao_avail && bao_cl lead --force --drop-peer >/dev/null 2>&1
     rm -f "$CONF_DIR/peer_keys"
     write_authorized_keys
     node_state_set failback_paused 0
@@ -2007,6 +2149,7 @@ cmd_daemon() {
         load_runtime
         process_requests || true
         reconcile_once || true
+        bao_reconcile || true
         sync_tick || true
         follow_update || true
         write_state || true
@@ -2065,7 +2208,7 @@ cmd_boot() {
 # ===========================================================================
 # Laeuft als Konto rimperio-cluster (erzwungener Befehl in authorized_keys).
 # Laesst nur feste Befehle durch; jeder steht einzeln in sudoers.
-REMOTE_VERBS="status manifest push export export-all step-down step-down-keep fence ping sync-mode-auto sync-mode-manual vip-yield takeover peer-left update failback-on failback-off failback-now"
+REMOTE_VERBS="status manifest push export export-all step-down step-down-keep fence ping bao-key sync-mode-auto sync-mode-manual vip-yield takeover peer-left update failback-on failback-off failback-now"
 cmd_ssh_gate() {
     local verb="${SSH_ORIGINAL_COMMAND:-}" v
     for v in $REMOTE_VERBS; do
@@ -2090,6 +2233,13 @@ cmd_remote() {  # als root, ueber sudo
     load_runtime
     case "${1:-}" in
         ping) echo "pong" ;;
+        bao-key)
+            # Schluessel des OpenBao-Verbunds fuer den Partner - nur vom Primary.
+            read_local_pg
+            [ "$L_PG" = "primary" ] && bao_avail || { echo "fehler: hier fuehrt OpenBao nicht"; exit 1; }
+            local key; key="$("$HOSTD_BIN" bao-cluster key-export 2>/dev/null | base64 -w0)"
+            [ -n "$key" ] || { echo "fehler: kein Schluessel"; exit 1; }
+            echo "ok"; echo "$key" ;;
         status)
             read_local_pg
             echo "cluster_id=$(cget CLUSTER_ID)"
@@ -2145,6 +2295,8 @@ cmd_remote() {  # als root, ueber sudo
             # Von Hand weggeholt: Knoten 1 holt sich die Rolle nicht von selbst zurueck.
             [ "$1" = "step-down" ] && [ "$(cget NODE_ID)" = "1" ] && node_state_set failback_paused 1
             node_state_set clean_stepdown 1
+            # OpenBao geordnet an den Partner (er wird gleich Primary).
+            bao_avail && bao_cl handover >/dev/null 2>&1
             do_fence stepdown >/dev/null 2>&1
             action_unlock
             local pgdata; pgdata="$(pg_container_pgdata)"
@@ -2225,6 +2377,15 @@ cmd_status() {
     echo "    Cluster-IP:   $(vrrp_state)"
     echo "    Datenbank:    $L_PG$( [ "$L_PG" = "standby" ] && echo " - empfaengt: $L_STREAM")  (Zeitleiste ${L_TL:-?}, Stand ${L_LSN:-?})"
     echo "    Pruefziele:   $(gateway_ok && echo ok || echo NICHT erreichbar)  ($(cget GW_TARGETS '-'))"
+    if bao_avail; then
+        bao_read
+        local bt="nicht im Verbund"
+        if [ "${BAO[sealed]:-}" = "true" ]; then bt="versiegelt${BAO[unseal_blocked]:+ (gesperrt: Rolle $(get_role_file))}"
+        elif [ "${BAO[leads_alone]:-}" = "true" ]; then bt="fuehrt (einziger Waehler)"
+        elif [ "${BAO[follows]:-}" = "true" ]; then bt="folgt $(cget PEER_NAME) (Nicht-Waehler)"
+        fi
+        echo "    OpenBao:      $bt - rimperio-$(bao_node)$( [ -n "$(env_get CLUSTER_OPENBAO_ADDR)" ] && echo ", Backend nutzt OpenBao" || echo ", Backend noch ohne OpenBao")"
+    fi
     echo "    Uhrzeit:      NTP $(timedatectl show -p NTPSynchronized --value 2>/dev/null | sed 's/yes/synchronisiert/;s/no/NICHT synchronisiert/')$( [ -n "$P_SKEW_MS" ] && echo ", Abweichung zum Partner ${P_SKEW_MS} ms")"
     echo ""
     echo -e "  ${BOLD}Partner${NC}        $(cget PEER_NAME) ($(cget PEER_ADDR), SSH-Port $(cget PEER_SSH_PORT 22))"
@@ -2392,7 +2553,7 @@ Match User $SVC_USER
     AuthenticationMethods publickey
     AuthorizedKeysFile .ssh/authorized_keys
     AllowTcpForwarding local
-    PermitOpen 127.0.0.1:$(env_get DB_HOST_PORT 5432) 127.0.0.1:$(cget API_PORT 18000)
+    PermitOpen 127.0.0.1:$(env_get DB_HOST_PORT 5432) 127.0.0.1:$(cget API_PORT 18000) 127.0.0.1:$(env_get OPENBAO_HOST_PORT 18200) 127.0.0.1:$(env_get OPENBAO_CLUSTER_HOST_PORT 18201)
     AllowAgentForwarding no
     AllowStreamLocalForwarding no
     X11Forwarding no
@@ -2515,7 +2676,7 @@ write_authorized_keys() {
         echo "# RIMPERIO-Cluster - von rimperio-cluster geschrieben"
         if [ -n "$ctl" ]; then
             echo "${from}restrict,command=\"$BIN _ssh\" $ctl"
-            echo "${from}restrict,port-forwarding,permitopen=\"127.0.0.1:$(env_get DB_HOST_PORT 5432)\",permitopen=\"127.0.0.1:$(cget API_PORT 18000)\",command=\"/bin/false\" $link"
+            echo "${from}restrict,port-forwarding,permitopen=\"127.0.0.1:$(env_get DB_HOST_PORT 5432)\",permitopen=\"127.0.0.1:$(cget API_PORT 18000)\",permitopen=\"127.0.0.1:$(env_get OPENBAO_HOST_PORT 18200)\",permitopen=\"127.0.0.1:$(env_get OPENBAO_CLUSTER_HOST_PORT 18201)\",command=\"/bin/false\" $link"
         fi
         exp="$(cat "$STATE_DIR/join/expires" 2>/dev/null)"
         if [ -f "$jk" ] && [[ "$exp" =~ ^[0-9]+$ ]] && [ "$exp" -gt "$(now)" ] && valid_pubkey "$(cat "$jk")"; then
@@ -2754,6 +2915,7 @@ apply_env_cluster() {
     env_set CLUSTER_SHARE_DIR "$SHARE"
     env_set CLUSTER_LINK_DIR "$LINK_DIR"
     env_set CLUSTER_PG_SECRET_DIR "$PG_SECRET_DIR"
+    bao_env || true
 }
 
 prepare_dirs() {
@@ -3093,6 +3255,9 @@ accept_join() {
     conf_set PEER_SSH_PORT "${R[ssh_port]}"
     conf_set PEER_DB_PORT "${R[db_port]}"
     conf_set PEER_API_PORT "${R[api_port]}"
+    valid_port "${R[bao_port]:-18200}" && valid_port "${R[bao_cluster_port]:-18201}" || die "Ungueltige OpenBao-Ports."
+    conf_set PEER_BAO_PORT "${R[bao_port]:-18200}"; conf_set PEER_BAO_CLUSTER_PORT "${R[bao_cluster_port]:-18201}"
+    conf_set BAO_NODE "$(bao_node)"
     local from="${R[sync_ip]}"
     [ "${R[lan_ip]}" != "${R[sync_ip]}" ] && from="$from,${R[lan_ip]}"
     valid_ipv4 "${R[client_ip]:-}" && [[ ",$from," != *",${R[client_ip]},"* ]] && from="$from,${R[client_ip]}"
@@ -3122,6 +3287,8 @@ accept_join() {
         "failover_timeout=$(cget FAILOVER_TIMEOUT 60)" "auto_failback=$(cget AUTO_FAILBACK yes)" \
         "ctl_key=$(cat "$CTL_KEY.pub")" "link_key=$(cat "$LINK_DIR/id_ed25519.pub")" \
         "host_key=$(host_pubkey)" "repl_password=$(tr -d '[:space:]' < "$PG_SECRET_DIR/repl_password")" \
+        "bao_node=$(bao_node)" "bao_port=$(env_get OPENBAO_HOST_PORT 18200)" \
+        "bao_cluster_port=$(env_get OPENBAO_CLUSTER_HOST_PORT 18201)" \
         "version=$myver"
 }
 
@@ -3136,7 +3303,7 @@ cmd_init() {
     conf_set INSTALL_DIR "$INSTALL_DIR"
     ensure_ntp
     local name; ask_valid name "Name dieses Knotens (a-z, 0-9, _)" "$(hostname -s | tr 'A-Z-' 'a-z_' | tr -cd 'a-z0-9_' | cut -c1-31)" valid_node_name "Kleinbuchstaben, Ziffern, _ (max. 31)."
-    conf_set NODE_NAME "$name"; conf_set NODE_ID 1
+    conf_set NODE_NAME "$name"; conf_set NODE_ID 1; conf_set BAO_NODE 1
     ask_mode
     ask_network "$(default_gw)"
     heading "Erreichbarkeit fuer Knoten 2"
@@ -3186,6 +3353,12 @@ cmd_init() {
     compose up -d --build --remove-orphans >/dev/null || die "docker compose up fehlgeschlagen - Ausgabe: cd $INSTALL_DIR && docker compose up -d"
     wait_pg_ready 120 || die "PostgreSQL kommt nicht hoch (docker logs $PG_C)."
     ensure_repl_user || die "Replikationskonto nicht angelegt."
+    if bao_avail; then
+        log_info "Richte OpenBao fuer den Cluster ein ..."
+        bao_reconcile now; bao_read
+        if [ "${BAO[leads_alone]:-}" = "true" ]; then log_ok "OpenBao fuehrt auf Knoten 1."
+        else log_warn "OpenBao noch nicht bereit - der Cluster-Dienst versucht es weiter (rimperio-cluster events)."; fi
+    fi
     ensure_units
     systemctl restart rimperio-cluster.service
     event "setup" "Cluster $(cget CLUSTER_ID) angelegt, Knoten 1 = $(cget NODE_NAME)"
@@ -3380,7 +3553,8 @@ cmd_join() {
         printf '%s\n' "token=${B[token]}" "name=$(cget NODE_NAME)" "lan_ip=$(cget LAN_IP)" "sync_ip=$(cget SYNC_IP)" \
             "addr=$(cget JOIN_ADDR)" "ssh_port=$(cget SSH_PORT)" "db_port=$(env_get DB_HOST_PORT 5432)" "api_port=$(cget API_PORT)" \
             "ctl_key=$(cat "$CTL_KEY.pub")" "link_key=$(cat "$LINK_DIR/id_ed25519.pub")" \
-            "host_key=$(host_pubkey)" "version=$myver" "net_mode=$(cget NET_MODE)"
+            "host_key=$(host_pubkey)" "version=$myver" "net_mode=$(cget NET_MODE)" \
+            "bao_port=$(env_get OPENBAO_HOST_PORT 18200)" "bao_cluster_port=$(env_get OPENBAO_CLUSTER_HOST_PORT 18201)"
         if [ "$(cget NET_MODE)" = "vip" ]; then
             printf '%s\n' "vip=$(cget VIP)" "vrid=$(cget VRID)"
         else
@@ -3424,6 +3598,12 @@ cmd_join() {
     conf_set PEER_NAME "${A[name]}"; conf_set PEER_LAN_IP "${A[lan_ip]}"; conf_set PEER_SYNC_IP "${A[sync_ip]}"
     conf_set PEER_ADDR "${B[addr]}"; conf_set PEER_SSH_PORT "${B[ssh_port]}"
     conf_set PEER_DB_PORT "${A[db_port]}"; conf_set PEER_API_PORT "${A[api_port]}"
+    # OpenBao: die andere Nummer als Knoten 1 (nach einem Entfernen kann der
+    # dort auch rimperio-2 heissen).
+    local bn=2; [ "${A[bao_node]:-1}" = "2" ] && bn=1
+    conf_set BAO_NODE "$bn"
+    valid_port "${A[bao_port]:-18200}" && valid_port "${A[bao_cluster_port]:-18201}" || die "Antwort von Knoten 1 ungueltig (OpenBao-Ports)."
+    conf_set PEER_BAO_PORT "${A[bao_port]:-18200}"; conf_set PEER_BAO_CLUSTER_PORT "${A[bao_cluster_port]:-18201}"
     conf_set HTTP_PORT "${A[http_port]}"; conf_set HTTPS_PORT "${A[https_port]}"
     local from="${A[sync_ip]}"; [ "${A[lan_ip]}" != "${A[sync_ip]}" ] && from="$from,${A[lan_ip]}"
     valid_ipv4 "${B[addr]}" && [[ ",$from," != *",${B[addr]},"* ]] && from="$from,${B[addr]}"
@@ -3453,6 +3633,18 @@ cmd_join() {
     wait_container_up "$PEER_C" || die "Tunnel-Container startet nicht."
     do_rejoin full || die "Abgleich der Datenbank fehlgeschlagen - Details: rimperio-cluster events"
     log_ok "Datenbank repliziert."
+    if bao_avail; then
+        log_info "Trete dem OpenBao-Verbund bei ..."
+        sleep 2   # bao_kick aus do_rejoin abwarten bzw. selbst angleichen
+        local i
+        for ((i = 0; i < 24; i++)); do   # bis 2 min (Beitritt, Herabstufen)
+            bao_reconcile now; bao_read
+            [ "${BAO[follows]:-}" = "true" ] && break
+            sleep 5
+        done
+        if [ "${BAO[follows]:-}" = "true" ]; then log_ok "OpenBao folgt Knoten 1."
+        else log_warn "OpenBao ist noch nicht im Verbund - der Cluster-Dienst versucht es weiter (rimperio-cluster events)."; fi
+    fi
 
     if [ "$(cget NET_MODE)" = "vip" ]; then
         write_keepalived
@@ -3497,9 +3689,15 @@ _dissolve_local() {  # _dissolve_local stop|standalone
     systemctl reload ssh >/dev/null 2>&1 || systemctl reload sshd >/dev/null 2>&1 || true
     if [ "$1" = "stop" ]; then
         compose stop >/dev/null 2>&1 || true
+        bao_avail && "$HOSTD_BIN" bao-cluster unset >/dev/null 2>&1
     else
         set_role_file primary
         compose up -d --remove-orphans >/dev/null 2>&1 || true
+        # OpenBao allein weiter: einziger Waehler, Partner raus, kein Cluster.
+        if bao_avail; then
+            bao_cl lead --force --drop-peer >/dev/null 2>&1 || log_warn "OpenBao: allein fuehren fehlgeschlagen (rimperio-hostd bao-cluster status)"
+            "$HOSTD_BIN" bao-cluster unset >/dev/null 2>&1
+        fi
     fi
 }
 

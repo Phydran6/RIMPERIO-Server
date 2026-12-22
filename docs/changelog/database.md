@@ -3,6 +3,13 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.57.0 — OpenBao im Cluster
+
+### Added
+- **`server/deploy/cluster.yml`:** OpenBao je Knoten mit eigenem Namen (`openbao-<n>`) und Raft-Port `127.0.0.1:18201`; der Tunnel-Container trägt im Netz `vault` den Namen des Partners und leitet `8200`/`8201` weiter (`peer/link.sh`). Das Backend nutzt OpenBao, sobald `CLUSTER_OPENBAO_ADDR` gesetzt ist.
+- **`rimperio-cluster`:** gleicht OpenBao an die Rolle der Datenbank an (alle 30 s und nach jedem Wechsel): Primary führt, Standby folgt, abgeschottet wird versiegelt; geplanter Wechsel übergibt die Führung; Entfernen des Partners und Auflösen lassen OpenBao allein weiterlaufen. Beitritt mit dem Schlüssel des Verbunds (Fernbefehl `bao-key`), `BAO_NODE` in der Konfiguration, OpenBao-Zeile in `status`. Bestehende Cluster stellen Tunnel, `PermitOpen` und sudo-Regel selbst um.
+- **`docker-compose.yml`:** OpenBao bekommt `BAO_RAFT_NODE_ID`, `BAO_API_ADDR`, `BAO_CLUSTER_ADDR` aus `OPENBAO_NODE_ID`/`OPENBAO_HOST` (Vorgabe `rimperio-1`/`openbao`).
+
 ## 0.53.0 — Kurzlebige Datenbank-Konten
 
 ### Added

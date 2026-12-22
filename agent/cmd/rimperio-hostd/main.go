@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.22.01.00.00
+// Version:      2026.12.22.04.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -25,6 +25,10 @@
 //                 mtls-reset   Token wieder annehmen und die Kopie für das
 //                              Backend neu anlegen (root; Rückfall des Updates
 //                              auf einen Stand ohne mTLS)
+//                 bao-cluster  OpenBao im Zwei-Knoten-Cluster (root; nur
+//                              rimperio-cluster): status [--kv] | set <ich> <partner>
+//                              | unset | lead [--force] [--drop-peer] | follow
+//                              | handover | seal | key-export | key-import
 //
 //               Der Host-Helfer ersetzt den früheren Weg des Backends auf den
 //               Host (privileged, pid:host, nsenter). Das Backend kann nur
@@ -37,6 +41,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -84,6 +89,8 @@ func main() {
 		os.Exit(dbStatic(configFile))
 	case "mtls-reset":
 		os.Exit(mtlsReset(configFile))
+	case "bao-cluster":
+		os.Exit(baoCluster(configFile, os.Args[2:]))
 	case "bao-status":
 		cfg, err := hostd.LoadConfig(configFile)
 		if err != nil {
@@ -130,7 +137,81 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|db-static|mtls-reset")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db]|bao-status|bao-cluster ...|db-static|mtls-reset")
+}
+
+func baoCluster(configFile string, args []string) int {
+	if os.Geteuid() != 0 {
+		fmt.Fprintln(os.Stderr, "Bitte als root (sudo).")
+		return 1
+	}
+	if len(args) == 0 {
+		usage()
+		return 2
+	}
+	cfg, err := hostd.LoadConfig(configFile)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	h := &hostd.Host{Cfg: cfg, Runner: hostd.ExecRunner{}, Now: time.Now}
+	say := func(s string) { fmt.Fprintln(os.Stderr, "[rimperio-hostd] "+s) }
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	flag := func(name string) bool {
+		for _, a := range args[1:] {
+			if a == name {
+				return true
+			}
+		}
+		return false
+	}
+	switch args[0] {
+	case "status":
+		res := hostd.BaoClusterStatus(ctx, h)
+		if flag("--kv") {
+			for _, line := range hostd.StatusKV(res) {
+				fmt.Println(line)
+			}
+			return 0
+		}
+		_ = json.NewEncoder(os.Stdout).Encode(res)
+		return 0
+	case "set":
+		if len(args) != 3 {
+			usage()
+			return 2
+		}
+		err = hostd.BaoClusterSet(cfg, args[1], args[2])
+	case "unset":
+		err = hostd.BaoClusterUnset(cfg)
+	case "lead":
+		err = hostd.BaoClusterLead(ctx, h, flag("--force"), flag("--drop-peer"), say)
+	case "follow":
+		err = hostd.BaoClusterFollow(ctx, h, say)
+	case "handover":
+		err = hostd.BaoClusterHandover(ctx, h, say)
+	case "seal":
+		err = hostd.BaoClusterSeal(ctx, cfg)
+	case "key-export":
+		var raw []byte
+		if raw, err = hostd.BaoKeyExport(cfg); err == nil {
+			_, err = os.Stdout.Write(append(raw, '\n'))
+		}
+	case "key-import":
+		var raw []byte
+		if raw, err = io.ReadAll(io.LimitReader(os.Stdin, 1<<16)); err == nil {
+			err = hostd.BaoKeyImport(cfg, raw)
+		}
+	default:
+		usage()
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "[rimperio-hostd] FEHLER: "+err.Error())
+		return 1
+	}
+	return 0
 }
 
 func sshSetup(configFile string) int {

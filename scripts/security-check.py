@@ -3,7 +3,7 @@
 # Datei:        scripts/security-check.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.55.00
+# Version:      2026.12.22.04.00.00
 # Beschreibung: Sicherheitsregeln der Compose-Dateien (CI-Job "security",
 #               scripts/check.sh security). Liest die von docker compose
 #               zusammengesetzte Konfiguration - Grundeinstellung mit jedem
@@ -19,7 +19,8 @@
 #                 * das Docker-Netz des Proxys: intern (ohne Ausgang),
 #                 * OpenBao: read_only, cap_drop ALL, no-new-privileges,
 #                   Port nur auf 127.0.0.1, im Netz "vault" nur mit
-#                   Backend und PostgreSQL,
+#                   Backend und PostgreSQL (im Cluster dazu der Tunnel
+#                   cluster-peer ohne eigene Ports),
 #                 * das Volume dbcreds (Datenbank-Konto des Syslog-
 #                   Empfängers): tmpfs, nur bei Backend und Syslog (dort
 #                   nur lesend).
@@ -174,8 +175,17 @@ def check(cfg: dict, workdir: str) -> list:
         if set(bao.get("networks") or {}) != {"vault"}:
             problems.append(f"openbao: Netze {sorted(bao.get('networks') or {})} statt nur vault")
         members = sorted(n for n, svc in services.items() if "vault" in (svc.get("networks") or {}))
-        if members != ["backend", "openbao", "postgres"]:
-            problems.append(f"Netz vault: {members} statt nur backend, openbao und postgres")
+        # Im Cluster (ab 0.57) kommt der Tunnel zum Partner dazu: er traegt den
+        # Namen des Partner-OpenBao (Raft und Weiterleitung), leitet nur 8200
+        # und 8201 an dessen 127.0.0.1 weiter und hat keine Ports nach aussen.
+        allowed = ["backend", "openbao", "postgres"]
+        peer = services.get("cluster-peer")
+        if peer is not None and "vault" in (peer.get("networks") or {}):
+            allowed = ["backend", "cluster-peer", "openbao", "postgres"]
+            if peer.get("ports"):
+                problems.append("cluster-peer: veröffentlichte Ports")
+        if members != allowed:
+            problems.append(f"Netz vault: {members} statt nur {', '.join(allowed)}")
 
     vol = (cfg.get("volumes") or {}).get("dbcreds")
     if vol is not None:

@@ -2,11 +2,12 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.22.02.00.00
+# Version:      2026.12.22.04.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
-#               Failover-Entscheidung, Compose-Overlay) und die Skripte des
+#               Failover-Entscheidung, Compose-Overlay, OpenBao-Verbund mit
+#               zwei echten OpenBao) und die Skripte des
 #               Appliance-ISO (shellcheck, Plattenauswahl, Web-Assistent).
 #               Agent: dazu das Hilfsskript mit ssh-harden gegen einen
 #               echten sshd im Container (test-ssh-harden.sh).
@@ -137,7 +138,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Cluster-Skripte, Failover-Entscheidung, Compose-Overlay
+      - uses: actions/setup-go@v7
+        with:
+          go-version: 'stable'
+          cache-dependency-path: agent/go.sum
+      - name: Cluster-Skripte, Failover-Entscheidung, Compose-Overlay, OpenBao-Verbund
         run: bash scripts/check.sh cluster
       - name: ISO-/Appliance-Skripte, Plattenauswahl, Web-Assistent
         run: bash scripts/check.sh iso

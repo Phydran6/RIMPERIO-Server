@@ -344,6 +344,12 @@ Knoten 1 aktualisieren, Knoten 2 neu beitreten lassen.
   PROXY-Protokoll weiter; Caddy nimmt das nur von den Knoten selbst an. Ein fremder Absender
   kann so keine Adresse vortäuschen (wichtig für Anmeldesperren und das Tagebuch).
 - **Der Prüfport 8099** beantwortet nur `/api/health` und `/api/cluster/leader` (ja/nein).
+- **OpenBao (ab 0.57)** läuft auf beiden Knoten als ein Verbund durch denselben Tunnel (dazu
+  die Ports `8200`/`8201` in `PermitOpen` und am Tunnelschlüssel). Es führt, wo die Datenbank
+  Primary ist; der andere spiegelt als Nicht-Wähler. Ein abgeschotteter oder zurückkehrender
+  alter Leader bleibt versiegelt. Einzelheiten: [OpenBao im Cluster](../security/openbao.md#im-cluster-ab-057).
+  Bestehende Cluster stellen das Cluster-Werkzeug nach dem Update selbst um (Tunnel, sudo-Regel,
+  Beitritt des Standby).
 - Der Datenbank-Umzug auf einen externen Server ist im Cluster gesperrt – er würde den Cluster
   stillschweigend auflösen.
 
@@ -387,6 +393,10 @@ Entfernen und Auflösen gibt es bewusst nur auf der Kommandozeile.
   bleibt, wenn sich die Knoten gegenseitig nicht sehen, beide aber ihre Prüfziele erreichen.
 - Die Cluster-Adresse ist **IPv4**.
 - Aufbewahrte Sicherungen (`backup_data`) bleiben je Knoten lokal.
+- **OpenBao mit zwei Knoten** hat keine Raft-Mehrheit: Führen bei einer Spaltung beide, gewinnt
+  beim Zusammenführen der Knoten, der Primary bleibt – Änderungen an Zugangsdaten auf der
+  anderen Seite gehen verloren ([Details](../security/openbao.md#im-cluster-ab-057)).
+- Die Datenbank nutzt im Cluster weiter das feste Passwort (kurzlebige Konten folgen).
 
 ### Abweichungen vom Konzept
 

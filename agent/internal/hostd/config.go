@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.19.00.00
+// Version:      2026.12.22.04.00.00
 //
 // Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
 //               /etc/rimperio-hostd/hostd.conf (root, vom Installer
@@ -36,6 +36,9 @@ const (
 	DefaultStateDir   = "/var/lib/rimperio-hostd"
 	DefaultBinary     = "/usr/local/lib/rimperio/rimperio-hostd"
 	DefaultBaoAddr    = "http://127.0.0.1:18200"
+	// Rolle der Datenbank im Cluster (rimperio-cluster schreibt sie):
+	// primary | standby | fenced | rebuild. Gibt das Entsperren frei.
+	DefaultClusterRoleFile = "/var/lib/rimperio-cluster/share/pg-role"
 )
 
 // Config sind die festen Einstellungen.
@@ -54,6 +57,8 @@ type Config struct {
 	TerminalUser string
 	// BaoAddr: OpenBao des Stacks, nur über Loopback (siehe bao.go).
 	BaoAddr string
+	// ClusterRoleFile: Rolle im Cluster (siehe bao_cluster.go).
+	ClusterRoleFile string
 }
 
 var (
@@ -75,6 +80,8 @@ func DefaultConfig() Config {
 		StateDir:   DefaultStateDir,
 		Binary:     DefaultBinary,
 		BaoAddr:    DefaultBaoAddr,
+		// Rolle im Cluster (nur dort vorhanden).
+		ClusterRoleFile: DefaultClusterRoleFile,
 	}
 }
 
@@ -121,6 +128,8 @@ func LoadConfig(path string) (Config, error) {
 			cfg.TerminalUser = value
 		case "BAO_ADDR":
 			cfg.BaoAddr = value
+		case "CLUSTER_ROLE_FILE":
+			cfg.ClusterRoleFile = value
 		case "ALLOWED_UIDS":
 			cfg.AllowedUIDs = nil
 			for _, part := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -145,7 +154,7 @@ func (c Config) Validate() error {
 	if !filepath.IsAbs(dir) || dir == "/" || strings.Count(dir, "/") < 1 || len(dir) < 4 {
 		return fmt.Errorf("INSTALL_DIR %q ist kein brauchbarer Installationsordner", c.InstallDir)
 	}
-	for _, p := range []string{c.Socket, c.TokenFile, c.StateDir, c.Binary} {
+	for _, p := range []string{c.Socket, c.TokenFile, c.StateDir, c.Binary, c.ClusterRoleFile} {
 		if !filepath.IsAbs(p) {
 			return fmt.Errorf("Pfad %q ist nicht absolut", p)
 		}
