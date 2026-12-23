@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.62.5 — Schwachstellen: wer ist dran?
+
+### Added
+- `SecurityPanel.vue`: Lücken nach Stand filtern (fehlgeschlagen, braucht dich, läuft automatisch, abgelehnt).
+
 ## 0.62.3 — Zusatzdienste: docker-proxy und guacd
 
 ### Fixed

@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.5 (2026-12-23) – Schwachstellen: nur der laufende Kernel zählt
+
+- **Alte Kernel zählen nicht mehr mit.** Ubuntu, Debian und Rocky behalten nach einem Update den vorherigen Kernel. RIMPERIO
+  meldete dessen Lücken weiter, obwohl der neue längst lief – mit schlechter Kennzahl und „braucht dich“.
+- **Kernel-Updates werden zugeordnet.** Bisher stand dort „Update noch nicht gefunden“, auch wenn es im Patch-Center lag. Ist
+  der neue Kernel installiert und fehlt nur der Neustart, steht das jetzt dabei. Bei Rocky und Alma betraf der Fehler alle Pakete.
+- **Wer ist dran?** Die Lücken eines Rechners lassen sich nach *Fehlgeschlagen*, *Braucht dich*, *Läuft automatisch* und
+  *Abgelehnt* filtern.
+
 ## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
 
 - **Modelle laden** zeigt bei Gemini nur noch, was der eigene Schlüssel wirklich benutzen kann. Abgeschaltete, gesperrte und in
