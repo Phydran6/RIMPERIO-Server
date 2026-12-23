@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.62.5 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
+
+- **Zurückspielen des Tresors** endete selten mit „neue Teile fehlen“: Der Host-Helfer erzeugte den neuen
+  Wiederherstellungsschlüssel, bevor OpenBao ganz bereit war. Jetzt wartet er darauf und versucht es bei einer Ablehnung noch
+  bis zu zweimal. Die Fehlermeldung nennt den Grund.
+
 ## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
 
 - **Modelle laden** zeigt bei Gemini nur noch, was der eigene Schlüssel wirklich benutzen kann. Abgeschaltete, gesperrte und in

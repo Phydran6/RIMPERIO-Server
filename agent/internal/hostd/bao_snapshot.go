@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.15.00.00
+// Version:      2026.12.23.13.22.52
 //
 // Beschreibung: Stufe 5c - der ganze Tresor in der Sicherung und zurück.
 //
@@ -314,9 +314,9 @@ func BaoRestore(ctx context.Context, h *Host, raw []byte, shares []string, say f
 	if err := saveBao(cfg, st); err != nil {
 		return nil, err
 	}
-	rec, err := BaoRecoverySetup(ctx, cfg, bd.Scheme, say)
+	rec, err := baoRecoverySetupRetry(ctx, cfg, bd.Scheme, say)
 	if err != nil {
-		return nil, fmt.Errorf("zurückgespielt und entsperrt, aber neue Teile fehlen (%v) - der Wiederherstellungsschlüssel der Sicherung gilt weiter", err)
+		return nil, fmt.Errorf("zurückgespielt und entsperrt, aber neue Teile fehlen (%w) - der Wiederherstellungsschlüssel der Sicherung gilt weiter", err)
 	}
 	// 5. Einrichtung nachziehen. Zertifikat des Helfers: die PKI ist jetzt die
 	// des alten Servers - neu ausstellen.

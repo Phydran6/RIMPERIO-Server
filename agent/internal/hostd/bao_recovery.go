@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.10.00.00
+// Version:      2026.12.23.13.22.52
 //
 // Beschreibung: Stufe 5a/5b - Wiederherstellungsschlüssel für OpenBao
 //               (5b: Ort je Teil festhalten, bao.recovery.mark).
@@ -151,9 +151,11 @@ func BaoRecoverySetup(ctx context.Context, cfg Config, scheme string, say func(s
 	if scheme == "1" {
 		total = 1
 	}
-	if bc, err := LoadBaoCluster(cfg); err != nil {
+	bc, err := LoadBaoCluster(cfg)
+	if err != nil {
 		return nil, err
-	} else if bc != nil && bc.Role != "leader" {
+	}
+	if bc != nil && bc.Role != "leader" {
 		return nil, errors.New("Cluster: den Wiederherstellungsschlüssel erzeugt der Knoten, auf dem OpenBao führt")
 	}
 	st, err := loadBao(cfg)
@@ -173,6 +175,14 @@ func BaoRecoverySetup(ctx context.Context, cfg Config, scheme string, say func(s
 	}
 	if sealed {
 		return nil, errors.New("OpenBao ist versiegelt - erst entsperren")
+	}
+	// Direkt nach dem Entsperren ist OpenBao kurz nur Standby: es antwortet
+	// schon, lädt beim Aktivwerden aber alles neu und vergisst einen bis dahin
+	// begonnenen Wechsel. Im Cluster führt evtl. gerade ein anderer Knoten.
+	if bc == nil {
+		if err := b.waitActive(ctx, 30*time.Second); err != nil {
+			return nil, err
+		}
 	}
 	if len(st.Keys) < tOld {
 		return nil, fmt.Errorf("der Host hat %d Teile, OpenBao braucht %d", len(st.Keys), tOld)
@@ -227,9 +237,11 @@ func BaoRecoverySetup(ctx context.Context, cfg Config, scheme string, say func(s
 		return nil, fmt.Errorf("neue Teile nicht gespeichert, nichts geändert: %w", err)
 	}
 	verified := false
+	reason := errors.New("OpenBao verlangt weitere Teile")
 	for _, k := range host {
 		out, err := b.do(ctx, http.MethodPut, "sys/rotate/root/verify", map[string]any{"key": k, "nonce": vnonce}, nil)
 		if err != nil {
+			reason = err
 			break
 		}
 		if c, _ := dataOf(out)["complete"].(bool); c {
@@ -241,7 +253,7 @@ func BaoRecoverySetup(ctx context.Context, cfg Config, scheme string, say func(s
 		cancel()
 		st.Pending, st.Recovery = nil, prev
 		_ = saveBao(cfg, st)
-		return nil, errors.New("Schlüsselwechsel nicht bestätigt - der bisherige Schlüssel gilt weiter")
+		return nil, fmt.Errorf("Schlüsselwechsel nicht bestätigt (%w) - der bisherige Schlüssel gilt weiter", reason)
 	}
 	st.Keys, st.Pending, st.Recovery = host, nil, meta
 	res := map[string]any{"scheme": scheme, "threshold": t, "shares": rec, "ids": ids, "created": meta.Created}
@@ -251,6 +263,26 @@ func BaoRecoverySetup(ctx context.Context, cfg Config, scheme string, say func(s
 	}
 	say(fmt.Sprintf("Wiederherstellungsschlüssel erzeugt: %d Teil(e), %d nötig", n, t))
 	return res, nil
+}
+
+// recoveryRetryPause: Abstand der Versuche (Tests verkürzen ihn).
+var recoveryRetryPause = 2 * time.Second
+
+// baoRecoverySetupRetry: wie BaoRecoverySetup, bis zu drei Versuche - aber nur,
+// wenn OpenBao den Wechsel abgelehnt hat. Dann gilt sicher noch der bisherige
+// Schlüssel. Bricht die Verbindung ab, ist das offen: kein neuer Versuch.
+func baoRecoverySetupRetry(ctx context.Context, cfg Config, scheme string, say func(string)) (map[string]any, error) {
+	for i := 1; ; i++ {
+		res, err := BaoRecoverySetup(ctx, cfg, scheme, say)
+		var be *BaoError
+		if err == nil || i == 3 || !errors.As(err, &be) {
+			return res, err
+		}
+		say("Neuer Versuch: " + err.Error())
+		if err := sleepCtx(ctx, recoveryRetryPause); err != nil {
+			return nil, err
+		}
+	}
 }
 
 // BaoUnsealRecovery: mit Teilen des Wiederherstellungsschlüssels entsperren
