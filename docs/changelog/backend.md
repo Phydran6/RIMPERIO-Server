@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.63.2 — Schwachstellen: laufender Kernel
+
+### Fixed
+- `vulns.scan_agent` wertet nur den laufenden Kernel (`specs.os.kernel`, `split_kernels`); ohne Zuordnung bleibt es bei allen. Lücken darin tragen `kernel`, mit bereits installiertem neuerem Kernel `kernel_ready`. Ein Neustart in einen anderen Kernel löst einen neuen Abgleich aus.
+- `vulnfix.cve_plan`: Kernel-Lücken folgen dem Update des Metapakets (`linux-image-generic`, `kernel` …); neuer Stand `reboot`. dnf/yum-Updates werden trotz Architektur im Schlüssel gefunden (`patch_states`).
+- Tests: `tests/test_vulns.py`, `tests/test_vulnfix.py`.
+
 ## 0.63.1 — Claude-Abo: Anmeldung hängt nicht mehr
 
 ### Fixed

@@ -242,6 +242,31 @@ class CveTest(unittest.TestCase):
         states, _, _ = vulnfix.cve_plan(self.ITEMS, {"zlib": {"status": "needs_approval"}}, seen, NOW)
         self.assertEqual(states["zlib|CVE-3"]["state"], "approval")
 
+    def test_kernel(self):
+        it = {"id": "CVE-9", "package": "linux", "binaries": ["linux-image-7.0.0-22-generic"], "kernel": True,
+              "severity": "critical", "kev": False}
+
+        def state(patches, item=it, now=NOW, seen=None):
+            states, esc, _ = vulnfix.cve_plan([item], patches, seen or {}, now)
+            return states["linux|CVE-9"], esc
+        self.assertEqual(state({"linux-image-generic": {"status": "auto"}})[0]["state"], "patching")
+        self.assertEqual(state({"linux-generic-hwe-24.04": {"status": "needs_approval"}})[0]["state"], "approval")
+        # ein früher erledigtes Kernel-Update zählt nicht als installiert
+        self.assertEqual(state({"linux-image-generic": {"status": "installed"}})[0]["state"], "waiting")
+        self.assertEqual(state({"linux-firmware": {"status": "auto"}})[0]["state"], "waiting")
+        ready = {**it, "kernel_ready": "7.0.0-25.25"}
+        st, esc = state({"linux-image-generic": {"status": "installed"}}, ready)
+        self.assertEqual((st["state"], esc), ("reboot", []))
+        self.assertIn("7.0.0-25.25", st["note"])
+        _, esc = state({}, ready, NOW + timedelta(hours=49), {"linux|CVE-9": rmm.iso(NOW)})
+        self.assertEqual(esc, ["linux|CVE-9"])               # Neustart bleibt aus: melden
+
+    def test_patch_states_rpm_arch(self):
+        st = vulnfix.patch_states([("openssl-libs.x86_64", "installed", None), ("openssl-libs.i686", "failed", "x"),
+                                   ("kernel.x86_64", "auto", None), ("python3.12", "auto", None)])
+        self.assertEqual(set(st), {"openssl-libs", "kernel", "python3.12"})
+        self.assertEqual(st["openssl-libs"]["status"], "failed")
+
     def test_alerts_only_when_escalated(self):
         cve = {"items": self.ITEMS}
         cfg = {"checks": [SMB, BITLOCKER, dict(BITLOCKER, key="secure_boot", severity="high")],

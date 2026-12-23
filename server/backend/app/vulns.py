@@ -184,8 +184,71 @@ def queries_for(software: Iterable[dict], kind: str) -> Dict[Tuple[str, str], Li
     return out
 
 
-def software_signature(software: Iterable[dict]) -> str:
-    h = hashlib.sha1()
+# Kernelpakete mit Version im Namen bleiben nach einem Update nebeneinander liegen
+# (linux-image-6.8.0-50-generic, linux-hwe-6.8-headers-6.8.0-50 …). Metapakete wie
+# linux-image-generic-6.8 oder linux-libc-dev gehören nicht dazu.
+_DEB_KERNEL = re.compile(r"^linux-.*?-(\d+\.\d+\.\d+.*)$")
+_RPM_KERNEL = re.compile(r"^kernel(-(core|modules|modules-core|modules-extra|devel|uek|rt))*$")
+
+
+def running_kernel(inv: dict) -> str:
+    specs = inv.get("specs") if isinstance(inv.get("specs"), dict) else {}
+    return str((specs.get("os") or {}).get("kernel") or "").strip()
+
+
+def _abi(release: str) -> str:
+    """6.8.0-50-generic → 6.8.0-50; 6.1.0-27-common → 6.1.0-27 (ohne Variante)."""
+    return re.sub(r"-[a-z].*$", "", release)
+
+
+def _release_key(release: str) -> List[int]:
+    return [int(x) for x in re.findall(r"\d+", release)]
+
+
+def _kernel_release(s: dict, kind: str) -> Optional[str]:
+    """Kernelstand eines installierten Pakets - None, wenn es keins mit eigenem Stand ist."""
+    name = str(s.get("name") or "")
+    if kind == "deb":
+        m = _DEB_KERNEL.match(name)
+        return _abi(m.group(1)) if m else None
+    if _RPM_KERNEL.match(name):
+        return str(s.get("full") or s.get("version") or "").split(":", 1)[-1] or None
+    return None
+
+
+def split_kernels(software: Iterable[dict], kind: str, running: str) -> Tuple[List[dict], List[dict], List[dict]]:
+    """(übrige Pakete, laufender Kernel, neuere installierte Kernel).
+
+    Angreifbar ist nur der laufende Kernel: ältere, die der Paketmanager als
+    Rückfall behält, fallen weg; neuere wirken erst nach dem Neustart. Ist der
+    laufende Kernel unbekannt oder keinem Paket zuzuordnen (Container, eigener
+    Kernel), bleibt alles in der ersten Liste."""
+    items = [s for s in software or [] if isinstance(s, dict)]
+    run = _abi(running) if kind == "deb" else re.sub(r"\.(x86_64|aarch64|ppc64le|s390x)$", "", running)
+    rel = [(s, _kernel_release(s, kind)) for s in items]
+    if not run or not any(r == run for _, r in rel):
+        return items, [], []
+    return ([s for s, r in rel if r is None], [s for s, r in rel if r == run],
+            [s for s, r in rel if r and r != run and _release_key(r) > _release_key(run)])
+
+
+def mark_kernel(items: List[dict], current: Iterable[Tuple[str, str]], newer: Iterable[Tuple[str, str]],
+                hits: Dict[Tuple[str, str], List[str]]) -> None:
+    """Lücken im laufenden Kernel kennzeichnen; ``kernel_ready``: ein bereits
+    installierter neuerer Kernel hat sie nicht mehr (fehlt nur der Neustart)."""
+    current, newer = set(current), set(newer)
+    for i in items:
+        if (i["package"], i["installed"]) not in current:
+            continue
+        i["kernel"] = True
+        ready = [k for k in newer if k[0] == i["package"] and k in hits and i["osv"] not in hits[k]]
+        if ready:
+            i["kernel_ready"] = max((k[1] for k in ready), key=_release_key)
+
+
+def software_signature(software: Iterable[dict], kernel: str = "") -> str:
+    """Ändert sich mit den Paketen und mit dem laufenden Kernel (Neustart)."""
+    h = hashlib.sha1(kernel.encode("utf-8", "replace"))
     for s in sorted((f"{x.get('name')}={x.get('src_version') or x.get('full') or x.get('version')}"
                      for x in software or [] if isinstance(x, dict))):
         h.update(s.encode("utf-8", "replace"))
@@ -620,14 +683,18 @@ async def scan_agent(db: AsyncSession, agent: Agent, client: httpx.AsyncClient, 
     inv, _ = _specs(agent)
     eco, kind = ecosystem_for(inv)
     software = inv.get("software") or []
-    sig = software_signature(software)
+    running = running_kernel(inv)
+    sig = software_signature(software, running)
     if eco is None:
         cur = _store(agent, cve={"supported": False, "reason": kind, "items": [], "unfixed": 0,
                                  "scanned_at": rmm.iso(datetime.utcnow()), "sig": sig})
         await apply_all_alerts(db, agent, cur, cfg)
         return cur["cve"]
-    queries = queries_for(software, kind)
-    keys = list(queries)
+    rest, current, newer = split_kernels(software, kind, running)
+    kernel_q, newer_q = queries_for(current, kind), queries_for(newer, kind)
+    # Der laufende Kernel zuletzt: bei gleicher Lücke zählt sein Stand
+    queries = dict(sorted(queries_for(rest + current, kind).items(), key=lambda q: q[0] in kernel_q))
+    keys = list(dict.fromkeys([*queries, *newer_q]))
     cached = await _cache_get(db, [_qkey(eco, n, v) for n, v in keys], QUERY_TTL)
     hits: Dict[Tuple[str, str], List[str]] = {}
     missing = []
@@ -651,7 +718,8 @@ async def scan_agent(db: AsyncSession, agent: Agent, client: httpx.AsyncClient, 
         await _cache_put(db, {f"v|{k}": _slim(v) for k, v in got.items()})
         raw.update({f"v|{k}": _slim(v) for k, v in got.items()})
     details = {i: parse_vuln(raw[f"v|{i}"], eco) for i in ids if isinstance(raw.get(f"v|{i}"), dict)}
-    items, unfixed = build_items(queries, {k: v for k, v in hits.items() if v}, details, kev)
+    items, unfixed = build_items(queries, {k: hits[k] for k in queries if hits.get(k)}, details, kev)
+    mark_kernel(items, kernel_q, newer_q, hits)
     cve = {"supported": True, "ecosystem": eco, "packages": len(queries), "items": items, "unfixed": unfixed,
            "scanned_at": rmm.iso(datetime.utcnow()), "sig": sig,
            "incomplete": len(details) < len(ids)}
@@ -676,7 +744,7 @@ def due(agent: Agent, cfg: dict, now: Optional[datetime] = None) -> bool:
     inv, _ = _specs(agent)
     if not inv.get("software"):
         return False
-    if cve.get("sig") != software_signature(inv.get("software") or []):
+    if cve.get("sig") != software_signature(inv.get("software") or [], running_kernel(inv)):
         return True
     try:
         last = datetime.fromisoformat(str(cve.get("scanned_at") or "").replace("Z", ""))

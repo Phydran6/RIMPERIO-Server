@@ -89,6 +89,11 @@
           {{ cve.packages }} Pakete gegen OSV ({{ cve.ecosystem }}) geprüft.
           {{ cve.items.length }} Lücken lassen sich per Update beheben<template v-if="cve.unfixed">; {{ cve.unfixed }} weitere ohne Update vom Hersteller (nicht aufgeführt)</template>.
         </p>
+        <div v-if="hasGroups" class="sp-groups">
+          <button v-for="g in groups" :key="g.key" type="button" class="btn btn-sm" :aria-pressed="group === g.key"
+                  :class="group === g.key ? 'btn-primary' : 'btn-secondary'" @click="group = group === g.key ? '' : g.key">
+            {{ g.label }} ({{ g.count }})</button>
+        </div>
         <input v-if="cve.items.length > 10" v-model="q" class="input sp-filter" type="search" placeholder="Paket oder CVE filtern" />
         <table v-if="cve.items.length" class="table">
           <thead><tr><th>Schwere</th><th>Lücke</th><th>Paket</th><th>Installiert</th><th>Behoben in</th><th>Automatisch</th></tr></thead>
@@ -146,9 +151,21 @@ const updates = computed(() => props.data?.config?.updates || [])
 const checks = computed(() => props.data?.checks || [])
 const sortedChecks = computed(() => [...checks.value].sort((a, b) =>
   Number(a.ok) - Number(b.ok) || (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0)))
+// Wer ist dran? Fehlgeschlagen, wartet auf einen Menschen, läuft von selbst, abgelehnt
+const GROUPS = [['failed', 'Fehlgeschlagen'], ['you', 'Braucht dich'], ['auto', 'Läuft automatisch'], ['declined', 'Abgelehnt']]
+const group = ref('')
+function groupOf (i) {
+  const f = i.fix || {}
+  if (f.state === 'failed' || f.state === 'declined') return f.state
+  return f.state === 'approval' || f.escalated ? 'you' : 'auto'
+}
+const hasGroups = computed(() => (cve.value?.items || []).some(i => i.fix))
+const groups = computed(() => GROUPS
+  .map(([key, label]) => ({ key, label, count: (cve.value?.items || []).filter(i => groupOf(i) === key).length }))
+  .filter(g => g.count || g.key === group.value))
 const filtered = computed(() => {
   const n = q.value.trim().toLowerCase()
-  const items = cve.value?.items || []
+  const items = (cve.value?.items || []).filter(i => !group.value || !hasGroups.value || groupOf(i) === group.value)
   return n ? items.filter(i => [i.id, i.package, ...(i.binaries || [])].some(v => String(v).toLowerCase().includes(n))) : items
 })
 const shownItems = computed(() => filtered.value.slice(0, limit.value))
@@ -196,6 +213,7 @@ async function scan () {
 .sp-kev { color: var(--color-danger); font-size: .8rem; font-weight: 600; }
 .sp-list { margin: 0 0 .5rem 1.2rem; }
 .sp-filter { max-width: 20rem; margin-bottom: .5rem; }
+.sp-groups { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .5rem; }
 .sp-fix { margin-top: .25rem; }
 .sp-fix .badge { margin-right: .35rem; }
 .sp-act { width: 1%; white-space: nowrap; text-align: right; }
