@@ -11,11 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.62.4 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+## v0.62.5 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
 
 - **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
   abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
   Das gilt für App und Weboberfläche, die App braucht kein Update.
+
+## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
+
+- **Modelle laden** zeigt bei Gemini nur noch, was der eigene Schlüssel wirklich benutzen kann. Abgeschaltete, gesperrte und in
+  der kostenlosen Stufe nicht enthaltene Modelle fallen weg, ebenso Bild- (Nano Banana) und Decision-Modelle.
+- Ist ein Modell nur gerade überlastet (HTTP 503), bleibt es in der Liste; die Fehlermeldung sagt jetzt, was zu tun ist.
 
 ## v0.62.3 (2026-12-22) – Zusatzdienste: Version und Update von docker-proxy und guacd
 

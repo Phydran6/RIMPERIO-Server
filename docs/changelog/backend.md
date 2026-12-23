@@ -2,11 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.62.4 — Claude-Abo: Anmeldung hängt nicht mehr
+## 0.62.5 — Claude-Abo: Anmeldung hängt nicht mehr
 
 ### Fixed
 - `claude_code.LoginSession`: Code und Enter gingen in einem Schreibvorgang an `claude setup-token`. Claude Code 2.1.x wertet das als eingefügten Text, das Enter blieb im Eingabefeld und `/api/ai/claude-login/finish` lief in die Zeitgrenze (90 s). Jetzt erst der Code, dann – sobald er angezeigt wird – Enter allein.
 - Test: das Ersatz-Skript in `tests/test_ai_claude_code.py` verhält sich beim Einfügen wie das Original.
+
+## 0.62.4 — Gemini: nur nutzbare Modelle
+
+### Changed
+- `ai.list_models` (Gemini) probiert jedes Text-Modell mit einer winzigen Anfrage (gleichzeitig, höchstens 10 s, Ergebnis gilt je Schlüssel eine Stunde). 403, 404, Kontingent 0 und „nicht unterstützt“ blenden das Modell aus; Überlastung, Ratenlimit und Zeitüberschreitung nicht. `nano-banana` und `decision` zählen nicht mehr als Text-Modelle.
+- Fehlermeldung bei HTTP 503 mit Hinweis, kein doppelter Punkt am Ende.
+- Tests: `tests/test_ai_gemini.py`.
 
 ## 0.62.3 — Zusatzdienste: docker-proxy und guacd
 

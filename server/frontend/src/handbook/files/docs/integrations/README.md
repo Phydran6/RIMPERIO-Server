@@ -241,7 +241,10 @@ Ein Schlüssel aus Google AI Studio (<https://aistudio.google.com/api-keys>, beg
 `AIza…`). RIMPERIO spricht Googles OpenAI-kompatible Schnittstelle
 (`generativelanguage.googleapis.com/v1beta/openai/`), eine Adresse muss man nicht eintragen.
 Vorgabemodell ist `gemini-helium`; *Modelle laden* zeigt die Text-Modelle des Schlüssels
-(Gemini und Gemma, ohne Sprach-, Bild-, Live- und Einbettungsmodelle).
+(Gemini und Gemma, ohne Sprach-, Bild-, Live-, Decision- und Einbettungsmodelle). Google listet
+auch Modelle, die der Schlüssel nicht (mehr) benutzen darf; RIMPERIO probiert deshalb jedes mit
+einer winzigen Anfrage (nur „ok“, keine Logs) und blendet gesperrte aus. Das Ergebnis gilt eine
+Stunde. Modelle, die nur gerade überlastet sind (HTTP 503), bleiben in der Liste.
 
 - **Kostenlose Stufe:** geht ohne Abrechnung, mit Ratenlimits. Google darf die Eingaben dort aber
   zur Verbesserung seiner Produkte nutzen – bei Logdaten mit Benutzernamen und internen Adressen
