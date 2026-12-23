@@ -11,11 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.63.1 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
+## v0.63.2 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
 
 - **Zurückspielen des Tresors** endete selten mit „neue Teile fehlen“: Der Host-Helfer erzeugte den neuen
   Wiederherstellungsschlüssel, bevor OpenBao ganz bereit war. Jetzt wartet er darauf und versucht es bei einer Ablehnung noch
   bis zu zweimal. Die Fehlermeldung nennt den Grund.
+
+## v0.63.1 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+
+- **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
+  abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
+  Das gilt für App und Weboberfläche, die App braucht kein Update.
 
 ## v0.63.0 (2026-12-22) – FRITZ!Box: Alle Funktionen verständlich
 

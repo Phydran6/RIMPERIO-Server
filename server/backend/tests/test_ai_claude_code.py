@@ -31,7 +31,7 @@ CFG = {**ai.DEFAULT_CONFIG, "provider": "claude_code", "api_key": TOKEN, "model"
 
 FAKE = textwrap.dedent(f"""\
     #!{sys.executable}
-    import json, os, sys, time
+    import json, os, sys, time, tty
     args = sys.argv[1:]
     mode_file = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "mode")
     mode = open(mode_file).read().strip() if os.path.exists(mode_file) else ""
@@ -39,11 +39,21 @@ FAKE = textwrap.dedent(f"""\
         print(json.dumps(obj), flush=True)
     if args[:1] == ["setup-token"]:
         # Wie Claude Code: Link als OSC-8-Verweis, dann auf den Code warten.
+        tty.setraw(0)        # vor der Aufforderung - das Umschalten verwirft wartende Eingaben
         url = "https://claude.ai/oauth/authorize?code=true&state=abc"
         sys.stdout.write("Opening browser to sign in\\r\\n\\x1b]8;id=1;" + url + "\\x07" + url
                          + "\\x1b]8;;\\x07\\r\\n\\x1b[2CPaste code here if prompted > ")
         sys.stdout.flush()
-        code = sys.stdin.readline().strip()
+        # Kommt Enter zusammen mit dem Code an, ist es (wie im Original seit 2.1.x)
+        # nur eingefuegter Text - abgeschickt wird erst mit einem Enter fuer sich.
+        code = ""
+        while True:
+            chunk = os.read(0, 4096).decode()
+            if chunk == "\\r":
+                break
+            code += chunk
+            sys.stdout.write("*" * len(chunk))
+            sys.stdout.flush()
         if code == "gut#abc":
             sys.stdout.write("\\r\\nYour OAuth token (valid for 1 year):\\r\\n\\r\\n"
                              "sk-ant-oat01-" + "A" * 90 + "\\r\\n\\r\\nStore this token securely.\\r\\n")
