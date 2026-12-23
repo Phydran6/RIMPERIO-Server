@@ -17,7 +17,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   `X_AVM-DE_SetWLANGlobalEnable` steht da „Gesamtes WLAN ein- oder ausschalten“.
 - **Formulare** zeigen den jetzigen Stand der Box, benannte Felder mit Beispielen und Auswahl in Worten (Ein/Aus, WPA2 + WPA3).
 - **Warnung** vor dem Ausführen bei allem, was Verbindung oder Einstellungen kosten kann.
-- **Antworten** in lesbaren Werten. Dieselben Texte nutzt die App ab 0.32.0.
+- **Antworten** in lesbaren Werten. Dieselben Texte nutzt die App ab 0.33.0.
 
 ## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
 
