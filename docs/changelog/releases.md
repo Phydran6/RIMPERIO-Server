@@ -11,11 +11,19 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.62.5 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+## v0.63.1 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
 
 - **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
   abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
   Das gilt für App und Weboberfläche, die App braucht kein Update.
+
+## v0.63.0 (2026-12-22) – FRITZ!Box: Alle Funktionen verständlich
+
+- **Alle Funktionen** ist nach Themen sortiert. Jede Funktion hat einen deutschen Titel und, wo nötig, eine Erklärung; statt
+  `X_AVM-DE_SetWLANGlobalEnable` steht da „Gesamtes WLAN ein- oder ausschalten“.
+- **Formulare** zeigen den jetzigen Stand der Box, benannte Felder mit Beispielen und Auswahl in Worten (Ein/Aus, WPA2 + WPA3).
+- **Warnung** vor dem Ausführen bei allem, was Verbindung oder Einstellungen kosten kann.
+- **Antworten** in lesbaren Werten. Dieselben Texte nutzt die App ab 0.33.0.
 
 ## v0.62.4 (2026-12-22) – Gemini: nur nutzbare Modelle
 

@@ -2,11 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.62.5 — Claude-Abo: Anmeldung hängt nicht mehr
+## 0.63.1 — Claude-Abo: Anmeldung hängt nicht mehr
 
 ### Fixed
 - `claude_code.LoginSession`: Code und Enter gingen in einem Schreibvorgang an `claude setup-token`. Claude Code 2.1.x wertet das als eingefügten Text, das Enter blieb im Eingabefeld und `/api/ai/claude-login/finish` lief in die Zeitgrenze (90 s). Jetzt erst der Code, dann – sobald er angezeigt wird – Enter allein.
 - Test: das Ersatz-Skript in `tests/test_ai_claude_code.py` verhält sich beim Einfügen wie das Original.
+
+## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
+
+### Added
+- **`app/fritzlabels.py`**: Texte zu den TR-064-Diensten, -Aktionen und -Feldern, lesbare Werte und welche lesende Aktion den jetzigen Stand liefert (`prefill`).
+- `GET /api/fritzbox/{id}/tr064` ergänzt `title`, `desc`, `group`, `hint`, `warn`, `label`, `options`, `secret`, `prefill`; `POST` ergänzt `rows`. Die bisherigen Felder bleiben. Fähigkeit `fritzbox-labels`.
+- Tests: `tests/test_fritzlabels.py`.
+
+### Fixed
+- `X_AVM-DE_DialGetConfig` gilt als lesend. Das Tagebuch nennt den Titel der ausgeführten Funktion.
 
 ## 0.62.4 — Gemini: nur nutzbare Modelle
 
