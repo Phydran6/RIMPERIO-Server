@@ -2,12 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.63.1 — Schwachstellen: laufender Kernel
+## 0.63.2 — Schwachstellen: laufender Kernel
 
 ### Fixed
 - `vulns.scan_agent` wertet nur den laufenden Kernel (`specs.os.kernel`, `split_kernels`); ohne Zuordnung bleibt es bei allen. Lücken darin tragen `kernel`, mit bereits installiertem neuerem Kernel `kernel_ready`. Ein Neustart in einen anderen Kernel löst einen neuen Abgleich aus.
 - `vulnfix.cve_plan`: Kernel-Lücken folgen dem Update des Metapakets (`linux-image-generic`, `kernel` …); neuer Stand `reboot`. dnf/yum-Updates werden trotz Architektur im Schlüssel gefunden (`patch_states`).
 - Tests: `tests/test_vulns.py`, `tests/test_vulnfix.py`.
+
+## 0.63.1 — Claude-Abo: Anmeldung hängt nicht mehr
+
+### Fixed
+- `claude_code.LoginSession`: Code und Enter gingen in einem Schreibvorgang an `claude setup-token`. Claude Code 2.1.x wertet das als eingefügten Text, das Enter blieb im Eingabefeld und `/api/ai/claude-login/finish` lief in die Zeitgrenze (90 s). Jetzt erst der Code, dann – sobald er angezeigt wird – Enter allein.
+- Test: das Ersatz-Skript in `tests/test_ai_claude_code.py` verhält sich beim Einfügen wie das Original.
+
 ## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
 
 ### Added

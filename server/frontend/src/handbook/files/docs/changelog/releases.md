@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.63.1 (2026-12-23) – Schwachstellen: nur der laufende Kernel zählt
+## v0.63.2 (2026-12-23) – Schwachstellen: nur der laufende Kernel zählt
 
 - **Alte Kernel zählen nicht mehr mit.** Ubuntu, Debian und Rocky behalten nach einem Update den vorherigen Kernel. RIMPERIO
   meldete dessen Lücken weiter, obwohl der neue längst lief – mit schlechter Kennzahl und „braucht dich“.
@@ -19,6 +19,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   der neue Kernel installiert und fehlt nur der Neustart, steht das jetzt dabei. Bei Rocky und Alma betraf der Fehler alle Pakete.
 - **Wer ist dran?** Die Lücken eines Rechners lassen sich nach *Fehlgeschlagen*, *Braucht dich*, *Läuft automatisch* und
   *Abgelehnt* filtern.
+
+## v0.63.1 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+
+- **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
+  abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
+  Das gilt für App und Weboberfläche, die App braucht kein Update.
+
 ## v0.63.0 (2026-12-22) – FRITZ!Box: Alle Funktionen verständlich
 
 - **Alle Funktionen** ist nach Themen sortiert. Jede Funktion hat einen deutschen Titel und, wo nötig, eine Erklärung; statt
