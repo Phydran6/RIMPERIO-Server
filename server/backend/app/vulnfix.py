@@ -228,6 +228,11 @@ _PATCH_STATE = {
     "needs_approval": "approval",
     "installed": "installed", "superseded": "installed",
 }
+# Kernel: das Update heißt linux-image-generic, linux-generic-hwe-24.04, kernel …,
+# installiert ist linux-image-<Version>-generic - über den Namen nicht zu finden.
+_KERNEL_UPDATE = re.compile(r"^(linux-(image|generic|virtual|signed|kvm|aws|azure|gcp|oracle|raspi|lowlatency)|kernel)"
+                            r"(-|$)")
+_RPM_ARCH = re.compile(r"\.(x86_64|aarch64|noarch|i686|ppc64le|s390x)$")
 _STATE_RANK = {"failed": 5, "approval": 4, "waiting": 3, "patching": 2, "installed": 1, "declined": 0}
 
 
@@ -244,6 +249,8 @@ def cve_plan(items: Iterable[dict], patches: Dict[str, dict], first_seen: Dict[s
     nur, wenn das Update fehlgeschlagen ist oder die Lücke nach der Frist (KEV
     ``kev_grace_hours``, kritisch ``cve_grace_hours``) noch offen ist. Ein vom
     Menschen abgelehntes Update wird nicht erneut gemeldet.
+    Beim Kernel zählt das Update des Metapakets; liegt der neue Kernel schon
+    bereit, ist der Stand ``reboot``.
     Ergebnis: (Stand je Schlüssel, eskalierte Schlüssel, neue first_seen)."""
     cfg = cfg or {}
     kev_grace = timedelta(hours=int(cfg.get("kev_grace_hours") or 12))
@@ -251,24 +258,31 @@ def cve_plan(items: Iterable[dict], patches: Dict[str, dict], first_seen: Dict[s
     states: Dict[str, dict] = {}
     escalated: List[str] = []
     seen: Dict[str, str] = {}
+    # Frühere, erledigte Kernel-Updates sagen nichts über das jetzt nötige
+    kernel_updates = [n for n, p in patches.items() if _KERNEL_UPDATE.match(n)
+                      and _PATCH_STATE.get(p.get("status") or "") != "installed"]
     for it in items or []:
         key = cve_key(it)
         first = _dt(first_seen.get(key)) or now
         seen[key] = _iso(first)
         state, note, error = "waiting", "Update noch nicht gefunden – Patch-Suche ist angestoßen.", None
-        for name in [*(it.get("binaries") or []), it.get("package")]:
+        names = kernel_updates if it.get("kernel") else [*(it.get("binaries") or []), it.get("package")]
+        for name in names:
             p = patches.get(str(name))
             if not p:
                 continue
             s = _PATCH_STATE.get(p.get("status") or "", "patching")
             if state == "waiting" or _STATE_RANK[s] > _STATE_RANK[state]:
                 state, error = s, p.get("error")
+        if it.get("kernel_ready"):
+            state, error = "reboot", None
         note = {
             "failed": "Update fehlgeschlagen" + (f": {str(error)[:200]}" if error else "") + ".",
             "declined": "Update im Patch-Center abgelehnt oder ausgenommen – keine automatische Behebung.",
             "approval": "Wartet auf Freigabe im Patch-Center.",
             "patching": "Wird über das Patchmanagement installiert.",
             "installed": "Update installiert – wirkt evtl. erst nach einem Neustart.",
+            "reboot": f"Neuer Kernel ({it.get('kernel_ready')}) ist installiert – wirkt nach dem Neustart.",
         }.get(state, note)
         urgent = bool(it.get("kev")) or it.get("severity") == "critical"
         grace = kev_grace if it.get("kev") else crit_grace
@@ -320,15 +334,23 @@ async def _inventory_pending(db: AsyncSession, agent: Agent) -> bool:
         Command.status.in_(("pending", "running"))))).first())
 
 
-async def _patch_states(db: AsyncSession, agent: Agent, names: List[str]) -> Dict[str, dict]:
-    """Paketname → Stand des Updates im Patchmanagement."""
+def patch_states(rows: Iterable[Tuple[str, str, Optional[str]]]) -> Dict[str, dict]:
+    """(Schlüssel, Stand, Fehler) → je Paketname. dnf/yum führen die Architektur
+    im Schlüssel (openssl-libs.x86_64), die Inventur nicht."""
     out: Dict[str, dict] = {}
-    for i in range(0, len(names), 500):
-        for p in (await db.execute(select(PatchItem).where(
-                PatchItem.agent_id == agent.id, PatchItem.kind == "os",
-                PatchItem.key.in_(names[i:i + 500])))).scalars():
-            out[p.key] = {"status": p.status, "error": p.error}
+    for key, status, error in rows:
+        name = _RPM_ARCH.sub("", key)
+        old = out.get(name)
+        if old is None or _STATE_RANK[_PATCH_STATE.get(status or "", "patching")] > \
+                _STATE_RANK[_PATCH_STATE.get(old["status"] or "", "patching")]:
+            out[name] = {"status": status, "error": error}
     return out
+
+
+async def _patch_states(db: AsyncSession, agent: Agent) -> Dict[str, dict]:
+    """Paketname → Stand des Updates im Patchmanagement."""
+    return patch_states((await db.execute(select(PatchItem.key, PatchItem.status, PatchItem.error).where(
+        PatchItem.agent_id == agent.id, PatchItem.kind == "os"))).all())
 
 
 def _reboot_window(settings: dict, now: datetime) -> Tuple[bool, str]:
@@ -478,8 +500,7 @@ async def process_agent(db: AsyncSession, agent: Agent, cfg: dict, settings: dic
     items = [i for i in cve.get("items") or [] if isinstance(i, dict)]
     cve_states, escalated, seen = {}, [], {}
     if items and cfg.get("autofix", True):
-        names = sorted({str(n) for i in items for n in [*(i.get("binaries") or []), i.get("package")] if n})
-        patches = await _patch_states(db, agent, names)
+        patches = await _patch_states(db, agent)
         cve_states, escalated, seen = cve_plan(items, patches, (fix.get("cves_seen") or {}), now, cfg)
         last_scan = _dt(fix.get("scan_at"))
         waiting = any(s["state"] == "waiting" for s in cve_states.values())

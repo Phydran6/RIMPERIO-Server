@@ -19,6 +19,10 @@ Aufgeführt werden nur Lücken, für die es **ein Update gibt** – die übrigen
 stuft sie als unwichtig ein) werden nur gezählt. Schwere nach CVSS 3.x; aktiv ausgenutzte Lücken zählen immer als
 kritisch. Windows-Lücken zeigen sich als fehlende Sicherheitsupdates.
 
+**Kernel:** Gewertet wird nur der **laufende** Kernel. Ältere, die Ubuntu, Debian oder Rocky nach einem Update als Rückfall
+behalten, zählen nicht. Ist der neue Kernel installiert, läuft aber noch der alte, steht bei der Lücke „wirkt nach dem
+Neustart“. Lässt sich der laufende Kernel keinem Paket zuordnen (Container, eigener Kernel), zählen alle.
+
 ### Prüfungen des Agents
 
 - **Windows:** SMBv1 aus, Remotedesktop nur mit NLA, Benutzerkontensteuerung an, keine automatische Anmeldung (mit
@@ -36,7 +40,7 @@ Was sich ohne Menschen beheben lässt, behebt RIMPERIO selbst – und meldet sic
 |---|---|
 | **Windows-Konfiguration:** SMBv1 an, RDP ohne NLA, UAC aus, Gastkonto aktiv, Virenschutz/Defender aus, Echtzeitschutz aus, Signaturen veraltet, Firewall aus, Windows-Update-Dienst abgeschaltet | Auftrag an den Agent (PowerShell als SYSTEM), danach sofort eine frische Inventur zur Nachprüfung |
 | **Neustart ausstehend** (Windows und Linux) | Neustart im **Wartungsfenster** der Patch-Richtlinie (Standard 02:00–05:00), mit 2 Minuten Vorwarnung, nie während eines Patch-Laufs. Ist in der Richtlinie „Neustart: nie“ gesetzt, bleibt es dir überlassen |
-| **Lücken in Paketen** (Linux) | über das [Patchmanagement](patching.md): RIMPERIO stößt eine Patch-Suche an, Sicherheitsupdates laufen dort als Grundpatch (Linux „sofort“). Je Lücke steht dabei, wie weit das Update ist (gefunden, wartet auf Freigabe, installiert, fehlgeschlagen) |
+| **Lücken in Paketen** (Linux) | über das [Patchmanagement](patching.md): RIMPERIO stößt eine Patch-Suche an, Sicherheitsupdates laufen dort als Grundpatch (Linux „sofort“). Je Lücke steht dabei, wie weit das Update ist (gefunden, wartet auf Freigabe, installiert, Neustart fehlt, fehlgeschlagen) – filterbar nach *Fehlgeschlagen*, *Braucht dich*, *Läuft automatisch*, *Abgelehnt* |
 | **Fehlende Windows-Sicherheitsupdates** | wie bisher über das Patchmanagement |
 
 **Braucht dich** (wird nie automatisch geändert, weil es aussperren kann oder eine Entscheidung ist): BitLocker
