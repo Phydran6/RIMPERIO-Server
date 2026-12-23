@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
+
+### Changed
+- `FritzTr064.vue`: nach Themen gruppiert, Titel, Erklärungen und Feldnamen vom Server, Filter Alle/Ansehen/Ändern, jetziger Stand vorausgefüllt, Kennwortfelder verdeckt, Warnung in der Rückfrage. Technische Namen unter „Technische Angaben“.
+
 ## 0.62.3 — Zusatzdienste: docker-proxy und guacd
 
 ### Fixed
