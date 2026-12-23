@@ -2,10 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.62.5 — Schwachstellen: wer ist dran?
+## 0.63.1 — Schwachstellen: wer ist dran?
 
 ### Added
 - `SecurityPanel.vue`: Lücken nach Stand filtern (fehlgeschlagen, braucht dich, läuft automatisch, abgelehnt).
+## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
+
+### Changed
+- `FritzTr064.vue`: nach Themen gruppiert, Titel, Erklärungen und Feldnamen vom Server, Filter Alle/Ansehen/Ändern, jetziger Stand vorausgefüllt, Kennwortfelder verdeckt, Warnung in der Rückfrage. Technische Namen unter „Technische Angaben“.
 
 ## 0.62.3 — Zusatzdienste: docker-proxy und guacd
 

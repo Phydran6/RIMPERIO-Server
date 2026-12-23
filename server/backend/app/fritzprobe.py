@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.11.18.11.09
+# Version:     2026.12.22.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
@@ -77,7 +77,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import journal, relay, vault
+from . import fritzlabels, journal, relay, vault
 from .models import Agent, FritzDevice
 
 logger = logging.getLogger("rimperio.fritzbox")
@@ -471,6 +471,8 @@ def parse_scpd(text: str) -> dict:
                     var = vars_.get(f.get("relatedStateVariable", ""), {})
                     arg = {"name": f.get("name", ""), "type": var.get("type", "string"),
                            "allowed": var.get("allowed", []), "default": var.get("default", "")}
+                    if var.get("range"):
+                        arg["range"] = var["range"]
                     (args_out if f.get("direction", "in").lower() == "out" else args_in).append(arg)
         if name:
             actions.append({"name": name, "in": args_in, "out": args_out, "readonly": is_readonly(name)})
@@ -479,9 +481,9 @@ def parse_scpd(text: str) -> dict:
 
 
 def is_readonly(action: str) -> bool:
-    """Liest die Aktion nur? (Get…, X_AVM-DE_Get…) - alles andere aendert etwas."""
+    """Liest die Aktion nur? (Get…, X_AVM-DE_Get…, DialGetConfig) - alles andere aendert etwas."""
     bare = re.sub(r"^X_(AVM-DE_|AVM_)?", "", action or "")
-    return bare.startswith("Get")
+    return bare.startswith(("Get", "DialGet"))
 
 
 CALL_TYPES = {"1": "eingehend", "2": "verpasst", "3": "ausgehend", "9": "eingehend (aktiv)",
@@ -1562,6 +1564,19 @@ async def catalog(db: AsyncSession, dev: FritzDevice, fresh: bool = False) -> Li
     return cat
 
 
+async def readable_catalog(db: AsyncSession, dev: FritzDevice, fresh: bool = False) -> List[dict]:
+    """Katalog mit Titeln, Erklaerungen und Gruppen (``fritzlabels``)."""
+    return fritzlabels.annotate(await catalog(db, dev, fresh=fresh), (dev.state or {}).get("wlan"))
+
+
+async def readable_result(db: AsyncSession, dev: FritzDevice, service: str, action_name: str,
+                          result: Dict[str, str]) -> List[dict]:
+    """Antwort einer Aktion als Zeilen mit Bezeichnung und lesbarem Wert."""
+    svc = next((s for s in await catalog(db, dev) if s["service"] == service), None)
+    act = next((a for a in (svc or {}).get("actions", []) if a["name"] == action_name), None)
+    return fritzlabels.describe_result(svc["name"], act, result) if svc and act else []
+
+
 async def call(db: AsyncSession, dev: FritzDevice, service: str, action_name: str, args: Dict[str, Any],
                actor: str) -> Dict[str, str]:
     """Eine beliebige TR-064-Aktion - nur, was die Box selbst beschreibt."""
@@ -1581,7 +1596,8 @@ async def call(db: AsyncSession, dev: FritzDevice, service: str, action_name: st
         res = await box.soap(service, action_name, send)
     if not act["readonly"]:
         journal.fire(category="rmm", event="fritzbox.tr064", actor=actor,
-                     message=f"FRITZ!Box „{dev.name}“: {svc['name']}#{action_name} ausgeführt.")
+                     message=f"FRITZ!Box „{dev.name}“: {fritzlabels.action(svc['name'], action_name)['title']} "
+                             f"({svc['name']}#{action_name}) ausgeführt.")
     return res
 
 

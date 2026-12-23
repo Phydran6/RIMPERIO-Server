@@ -2,12 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.62.5 — Schwachstellen: laufender Kernel
+## 0.63.1 — Schwachstellen: laufender Kernel
 
 ### Fixed
 - `vulns.scan_agent` wertet nur den laufenden Kernel (`specs.os.kernel`, `split_kernels`); ohne Zuordnung bleibt es bei allen. Lücken darin tragen `kernel`, mit bereits installiertem neuerem Kernel `kernel_ready`. Ein Neustart in einen anderen Kernel löst einen neuen Abgleich aus.
 - `vulnfix.cve_plan`: Kernel-Lücken folgen dem Update des Metapakets (`linux-image-generic`, `kernel` …); neuer Stand `reboot`. dnf/yum-Updates werden trotz Architektur im Schlüssel gefunden (`patch_states`).
 - Tests: `tests/test_vulns.py`, `tests/test_vulnfix.py`.
+## 0.63.0 — FRITZ!Box: Alle Funktionen verständlich
+
+### Added
+- **`app/fritzlabels.py`**: Texte zu den TR-064-Diensten, -Aktionen und -Feldern, lesbare Werte und welche lesende Aktion den jetzigen Stand liefert (`prefill`).
+- `GET /api/fritzbox/{id}/tr064` ergänzt `title`, `desc`, `group`, `hint`, `warn`, `label`, `options`, `secret`, `prefill`; `POST` ergänzt `rows`. Die bisherigen Felder bleiben. Fähigkeit `fritzbox-labels`.
+- Tests: `tests/test_fritzlabels.py`.
+
+### Fixed
+- `X_AVM-DE_DialGetConfig` gilt als lesend. Das Tagebuch nennt den Titel der ausgeführten Funktion.
 
 ## 0.62.4 — Gemini: nur nutzbare Modelle
 

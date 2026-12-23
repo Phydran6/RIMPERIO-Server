@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.08.22.35.00
+# Version:     2026.12.22.23.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: FRITZ!Box-Einstellungen, TR-064-Katalog,
 #               Konfigurationssicherung, Anrufliste und Weboberflaeche im
@@ -170,6 +170,7 @@ class ParserTests(unittest.TestCase):
         self.assertTrue(fritzprobe.is_readonly("GetInfo"))
         self.assertTrue(fritzprobe.is_readonly("X_AVM-DE_GetWLANHybridMode"))
         self.assertFalse(fritzprobe.is_readonly("X_AVM-DE_SetWLANHybridMode"))
+        self.assertTrue(fritzprobe.is_readonly("X_AVM-DE_DialGetConfig"))
         self.assertFalse(fritzprobe.is_readonly("Reboot"))
         self.assertFalse(fritzprobe.is_readonly("ForceTermination"))
 
