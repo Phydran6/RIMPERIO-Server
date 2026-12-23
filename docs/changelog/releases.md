@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.63.1 (2026-12-22) – Claude-Abo: Anmeldung hängt nicht mehr
+
+- **„Bei Claude anmelden“ blieb bei „Prüfe …“ stehen.** Neuere Versionen von Claude Code nahmen den Code entgegen, ohne ihn
+  abzusenden. RIMPERIO schickt das Enter jetzt getrennt; die Anmeldung ist nach wenigen Sekunden fertig.
+  Das gilt für App und Weboberfläche, die App braucht kein Update.
+
 ## v0.63.0 (2026-12-22) – FRITZ!Box: Alle Funktionen verständlich
 
 - **Alle Funktionen** ist nach Themen sortiert. Jede Funktion hat einen deutschen Titel und, wo nötig, eine Erklärung; statt
