@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.63.3 — Tresor zurückspielen: Schlüsselwechsel zuverlässig
+
+### Fixed
+- `BaoRecoverySetup` (Einzelserver) wartet, bis OpenBao aktiv ist. Direkt nach dem Entsperren ist es kurz Standby, beantwortet `lookup-self` schon, vergisst beim Aktivwerden aber einen begonnenen Schlüsselwechsel.
+- `bao.restore`: bis zu drei Versuche, wenn OpenBao den Wechsel ablehnt (nicht bei abgebrochener Verbindung). Die Meldung „nicht bestätigt“ nennt den Grund.
+- Tests: `TestBaoRecoverySetupTiming`.
+
 ## 0.61.0 — Tresor aus der Sicherung, ISO mit TPM
 
 ### Added

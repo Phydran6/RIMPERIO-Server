@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.15.00.00
+// Version:      2026.12.23.13.22.52
 //
 // Beschreibung: Tests für bao.go - gegen ein nachgebautes OpenBao (immer)
 //               und gegen ein echtes (RIMPERIO_BAO_TEST_ADDR, z. B.
@@ -48,6 +48,14 @@ type fakeBao struct {
 	dbRoles     map[string]map[string]any
 	rotated     int
 	jwt         bool
+	// Schlüsselwechsel: standby = so viele Abfragen von sys/health lang noch
+	// nicht aktiv; beim Aktivwerden geht ein begonnener Wechsel verloren.
+	standby  int
+	rot      map[string]any // laufender Wechsel
+	rotInits int
+	verified int
+	rotLose  int  // so viele Wechsel vor der Bestätigung vergessen
+	rotCut   bool // Verbindung beim Bestätigen abbrechen
 }
 
 func newFakeBao() *fakeBao {
@@ -77,6 +85,12 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "sys/health":
 		if !f.initialized || f.sealed {
 			reply(503, nil)
+			return
+		}
+		if f.standby > 0 {
+			f.standby--
+			f.rot = nil
+			reply(429, nil)
 			return
 		}
 		reply(200, map[string]any{})
@@ -113,6 +127,35 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case path == "sys/rotate/root/init" && r.Method == http.MethodDelete:
+		f.rot = nil
+		reply(204, nil)
+	case path == "sys/rotate/root/init":
+		f.rot, f.verified, f.rotInits = body, 0, f.rotInits+1
+		reply(200, map[string]any{"data": map[string]any{"nonce": "n"}})
+	case strings.HasPrefix(path, "sys/rotate/root/"):
+		if strings.HasSuffix(path, "/verify") {
+			if f.rotCut {
+				panic(http.ErrAbortHandler)
+			}
+			if f.rotLose > 0 || f.standby > 0 {
+				f.rotLose, f.rot = f.rotLose-1, nil
+			}
+		}
+		if f.rot == nil {
+			fail(400, "no rotation in progress")
+			return
+		}
+		if strings.HasSuffix(path, "/verify") {
+			f.verified++
+			reply(200, map[string]any{"data": map[string]any{"complete": f.verified == int(f.rot["secret_threshold"].(float64))}})
+			return
+		}
+		keys := []string{}
+		for i := 0; i < int(f.rot["secret_shares"].(float64)); i++ {
+			keys = append(keys, base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{byte(f.rotInits), byte(i + 1)}, 17)[:33]))
+		}
+		reply(200, map[string]any{"data": map[string]any{"complete": true, "keys_base64": keys, "verification_nonce": "v"}})
 	case path == "sys/mounts" && r.Method == http.MethodGet:
 		out := map[string]any{}
 		for m := range f.mounts {
@@ -253,6 +296,56 @@ func TestBaoFirstLoginInitialisesAndRevokesRoot(t *testing.T) {
 	}
 	if b, _ := json.Marshal(stat); strings.Contains(string(b), "S0VZ") || strings.Contains(string(b), "s.hostd") {
 		t.Fatal("Status verrät Schlüssel oder Token")
+	}
+}
+
+// Der Schlüsselwechsel wartet, bis OpenBao aktiv ist, und wird beim
+// Zurückspielen wiederholt - aber nur nach einer klaren Ablehnung.
+func TestBaoRecoverySetupTiming(t *testing.T) {
+	old := recoveryRetryPause
+	recoveryRetryPause = time.Millisecond
+	t.Cleanup(func() { recoveryRetryPause = old })
+	for _, tc := range []struct {
+		name  string
+		prep  func(*fakeBao)
+		inits int
+		fails string
+	}{
+		{"gerade entsperrt", func(f *fakeBao) { f.standby = 2 }, 1, ""},
+		{"einmal vergessen", func(f *fakeBao) { f.rotLose = 1 }, 2, ""},
+		{"immer abgelehnt", func(f *fakeBao) { f.rotLose = 99 }, 3, "no rotation in progress"},
+		{"Verbindung weg", func(f *fakeBao) { f.rotCut = true }, 1, "nicht bestätigt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeBao()
+			srv := httptest.NewServer(f)
+			defer srv.Close()
+			cfg := baoTestConfig(t, srv.URL)
+			ctx := context.Background()
+			if _, err := BaoLogin(ctx, cfg); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			tc.prep(f)
+			f.mu.Unlock()
+			res, err := baoRecoverySetupRetry(ctx, cfg, "2of3", func(string) {})
+			st, _ := loadBao(cfg)
+			if f.rotInits != tc.inits {
+				t.Errorf("%d Versuche statt %d (%v)", f.rotInits, tc.inits, err)
+			}
+			if tc.fails == "" {
+				if err != nil || len(res["shares"].([]string)) != 3 || len(st.Keys) != 2 || len(st.Pending) != 0 {
+					t.Fatalf("%v %v %+v", res, err, st)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.fails) {
+				t.Fatalf("bekam %v", err)
+			}
+			if len(st.Keys) != 1 || st.Keys[0] != "S0VZ" {
+				t.Fatalf("bisheriger Schlüssel weg: %+v", st)
+			}
+		})
 	}
 }
 

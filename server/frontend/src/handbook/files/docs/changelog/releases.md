@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.63.3 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
+
+- **Zurückspielen des Tresors** endete selten mit „neue Teile fehlen“: Der Host-Helfer erzeugte den neuen
+  Wiederherstellungsschlüssel, bevor OpenBao ganz bereit war. Jetzt wartet er darauf und versucht es bei einer Ablehnung noch
+  bis zu zweimal. Die Fehlermeldung nennt den Grund.
+
 ## v0.63.2 (2026-12-23) – Schwachstellen: nur der laufende Kernel zählt
 
 - **Alte Kernel zählen nicht mehr mit.** Ubuntu, Debian und Rocky behalten nach einem Update den vorherigen Kernel. RIMPERIO
