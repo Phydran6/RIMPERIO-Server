@@ -36,7 +36,19 @@ Die Detailseite hat fünf Reiter und oben den Knopf **Oberfläche der Box öffne
 | **Protokolle** | Ereignisprotokoll (Filter nach Stufe, Bereich, Text; „Jetzt von der Box holen“) und **Anrufliste** live von der Box |
 | **Einstellungen** | WLAN je Funknetz (an/aus, Name, Schlüssel, Kanal, sichtbar), **Portfreigaben** (anlegen, an/aus, entfernen) |
 | **Sicherung** | Konfiguration sichern und herunterladen, Kennwort der Sicherung, Backup-Aufträge und Läufe, Wiederherstellen |
-| **Alle Funktionen** | jede Funktion, die die Box über TR-064 anbietet – aus ihrer eigenen Beschreibung, mit Formular |
+| **Alle Funktionen** | jede Funktion, die die Box über TR-064 anbietet – nach Themen, mit verständlichen Titeln und Feldern |
+
+### Alle Funktionen
+
+Sortiert nach Themen (Internet, WLAN, Heimnetz, Telefonie …) und getrennt nach **Ansehen** und **Ändern**. Die Suche
+findet Titel, Erklärungen, Feldnamen und technische Namen.
+
+- **Ansehen** ohne weitere Angaben zeigt das Ergebnis sofort, mit lesbaren Werten (Ein/Aus, Mbit/s, Tage und Stunden).
+- **Ändern** füllt das Formular mit dem jetzigen Stand der Box, soweit sie ihn nennt. Braucht es dafür erst eine Nummer
+  oder Adresse, lädt *Jetzigen Stand laden* den Rest. Kennwörter nennt die Box meist nicht – bitte neu eingeben.
+- Bei heiklen Funktionen steht vorher da, was passiert, noch einmal in der Rückfrage.
+- Der technische Name steht unter *Technische Angaben*. Kommt mit einem FRITZ!OS-Update eine Funktion dazu, die RIMPERIO
+  noch nicht kennt, bildet es den Titel aus dem technischen Namen.
 
 ### Oberfläche der Box
 
@@ -156,7 +168,7 @@ n8n-Sammler (`server/n8n/rimperio.json`) liefert weiterhin nur das Ereignisproto
 | `GET /api/fritzbox/{id}/calls` | Anrufliste live von der Box (Admin) |
 | `GET /api/fritzbox/{id}/wlan` · `PUT …/wlan/{n}` | Funknetze lesen (`?keys=true` mit Schlüssel) bzw. `{enabled, ssid, passphrase, channel, visible}` ändern (Admin) |
 | `GET /api/fritzbox/{id}/ports` · `POST …/ports` · `POST …/ports/delete` | Portfreigaben lesen, anlegen/ändern, entfernen (Admin) |
-| `GET /api/fritzbox/{id}/tr064` · `POST …/tr064` | alle TR-064-Dienste und -Aktionen; `{service, action, args, confirm}` ausführen (Admin) |
+| `GET /api/fritzbox/{id}/tr064` · `POST …/tr064` | alle TR-064-Dienste und -Aktionen mit Titeln, Feldnamen und Gruppen; `{service, action, args, confirm}` ausführen, Antwort roh (`result`) und lesbar (`rows`) (Admin) |
 | `POST /api/fritzbox/{id}/export` | Konfiguration als `.export`-Datei (Admin) |
 | `GET /api/fritzbox/{id}/export-password` | Kennwort der Sicherungen (Admin, im Systemtagebuch) |
 | `GET /api/fritzbox/{id}/backups` | Backup-Aufträge der Box und ihre Läufe |
