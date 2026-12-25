@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
+from ..family import engine as family
 from ..limiter import client_ip
 from ..schemas import LogIngestEntry
 from ..models import (Agent, AgentToken, Check, CheckResult, Command, Log, PatchItem,
@@ -115,6 +116,8 @@ class CheckinIn(BaseModel):
     hypervisor: Optional[Dict[str, Any]] = None
     # Was der Rauschfilter im Agent weggelassen hat (ab 0.64.0) - app/noisefilter.py
     log_noise: Optional[Dict[str, Any]] = None
+    # Kindersicherung (Agent ab 0.67.0): Benutzer und Minuten - app/family/engine.py
+    family: Optional[Dict[str, Any]] = None
 
 
 class CommandResultIn(BaseModel):
@@ -488,8 +491,13 @@ async def wait(request: Request, payload: Optional[Dict[str, Any]] = Body(None),
         commands = await _claim_pending(db, agent_id, live=True)
         await db.commit()
         forwards = relay.take(agent_id) if relay.capable(agent_id) or relay.speedtest_capable(agent_id) else []
-        if commands or forwards:
-            return {"commands": commands, "relay": forwards}
+        news = family.take_pc_news(agent_id)
+        if commands or forwards or news:
+            answer: Dict[str, Any] = {"commands": commands, "relay": forwards}
+            if news:
+                answer["family"] = await family.for_pc(db, agent_id)
+                await db.commit()
+            return answer
         left = deadline - loop.time()
         if left <= 0:
             return {"commands": [], "relay": []}
@@ -542,6 +550,13 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
             except Exception as exc:                                # defensiv: Check-in geht vor
                 logger.warning("Hypervisor-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
+    effects, plans = None, None
+    if data.family is not None:
+        try:
+            effects = await family.from_pc(db, agent, data.family)
+            plans = await family.for_pc(db, agent.id)
+        except Exception as exc:                                    # defensiv: Check-in geht vor
+            logger.warning("Familien-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
     if data.restarted:
         agentwake.begin_wait(agent.id)      # Warte-Anfrage des alten Prozesses ablösen
         await _abandon_running(db, agent.id)
@@ -555,12 +570,17 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
             checks.append({"id": ck.id, "type": ck.type, "params": ck.params or {},
                            "interval": ck.interval_sec})
     await db.commit()
+    if effects is not None:
+        effects.pcs.discard(agent.id)       # bekommt den neuen Plan mit dieser Antwort
+        effects.fire()
     snmp_tasks = await snmpmon.tasks_for_agent(db, agent)
     if data.log_noise:
         noisefilter.reported(agent.id, data.log_noise)
     logs = rmm.logs_for_agent(agent, await rmm.get_log_shipping(db))
     result = {"interval": rmm.CHECKIN_INTERVAL, "offline_after": th["offline_after"],
               "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
+    if plans is not None:
+        result["family"] = plans
     # Cluster: beide Knoten als Ausweichziele (der Agent probiert sie der Reihe
     # nach, wenn die Cluster-Adresse nicht antwortet).
     nodes = cluster.agent_endpoints()
@@ -616,7 +636,8 @@ async def inventory(payload: dict = Body(...), agent: Agent = Depends(current_ag
     """Vollständige Inventur (OS, Hardware, Software, Dienste, Netzwerk)."""
     if len(json.dumps(payload, default=str)) > MAX_INVENTORY_BYTES:
         raise HTTPException(status_code=413, detail="Inventur zu groß.")
-    agent.inventory = payload
+    # Namen der Benutzer für die Kindersicherung kommen mit dem Check-in, nicht mit der Inventur.
+    agent.inventory = {**payload, **{k: v for k, v in (agent.inventory or {}).items() if k == "family_users"}}
     agent.rmm_last_seen = _now()
     for key in ("os", "platform", "arch"):
         val = payload.get(key)

@@ -171,15 +171,16 @@ SCOPES: Dict[str, dict] = {
         "sensitive": True,
     },
     "mdm": {
-        "label": "Mobilgeräte (MDM)",
-        "label_en": "Mobile devices (MDM)",
+        "label": "Mobilgeräte (MDM) & Familie",
+        "label_en": "Mobile devices (MDM) & family",
         "hint": "Geräte, Richtlinien, Apps, Gruppen, Push-Zertifikat und die eigene Zertifizierungsstelle. Ohne sie "
                 "müssten nach einem Totalausfall alle iPhones neu registriert werden. Eigene App-Dateien (.ipa, .apk) "
-                "sind nicht enthalten.",
+                "sind nicht enthalten. Dazu die Kindersicherung: Kinder, Regeln, Nutzungszeiten.",
         "tables": ["mdm_orgs", "mdm_secrets", "mdm_devices", "mdm_groups", "mdm_group_members", "mdm_profiles",
                    "mdm_apps", "mdm_assignments", "mdm_device_profiles", "mdm_device_apps", "mdm_commands",
                    "mdm_events", "mdm_enrollments", "mdm_certificates", "mdm_challenges", "mdm_push_certs",
-                   "mdm_compliance", "mdm_update_plans", "mdm_connections", "mdm_ade_profiles", "mdm_ade_devices"],
+                   "mdm_compliance", "mdm_update_plans", "mdm_connections", "mdm_ade_profiles", "mdm_ade_devices",
+                   "family_children", "family_devices", "family_usage", "family_events"],
         "order": 59,
         "sensitive": True,
     },

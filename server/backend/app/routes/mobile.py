@@ -71,6 +71,7 @@ CAPABILITIES = [
     "log-handling",      # /api/log-handling: Rauschen, Sperrregeln, Aufbewahrung
     "log-tail",          # Nachlaufen ohne vollstaendiges Neuladen
     "device-summary",
+    "family",            # ab 0.67.0: Kindersicherung - /api/family (Kinder, Regeln, Pause, Extrazeit, Wuensche)
     "mdm",               # ab 0.65.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)
     "severity-filter",
     "search",
@@ -537,18 +538,19 @@ def _app_item(it, agent) -> dict:
 @router.get("/notifications")
 async def app_notifications(since_id: Optional[int] = Query(None), unread: bool = Query(False),
                             limit: int = Query(50, ge=1, le=200),
-                            db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+                            db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
     """Neue Meldungen seit `since_id` - die App fragt in Ruhe nach."""
     from ..models import Notification
     from .. import notify
-    q = select(Notification)
+    allowed = await notify.visible(db, user)
+    q = select(Notification).where(allowed)
     if since_id:
         q = q.where(Notification.id > since_id)
     if unread:
         q = q.where(Notification.read_at.is_(None))
     rows = (await db.execute(q.order_by(desc(Notification.id)).limit(limit))).scalars().all()
     unread_count = (await db.execute(select(func.count()).select_from(Notification)
-                                     .where(Notification.read_at.is_(None)))).scalar_one()
+                                     .where(Notification.read_at.is_(None), allowed))).scalar_one()
     return {"items": [notify.public(n) for n in rows], "unread": unread_count,
             "newest_id": rows[0].id if rows else since_id}
 
@@ -819,12 +821,13 @@ async def push_poll(request: Request, since_id: Optional[int] = Query(None),
     if not dev.last_seen_at or (now - dev.last_seen_at).total_seconds() > 60:
         dev.last_seen_at, dev.last_ip = now, _client_ip(request)
         await db.commit()
-    q = select(Notification)
+    allowed = await notify.visible(db, owner)
+    q = select(Notification).where(allowed)
     if since_id:
         q = q.where(Notification.id > since_id)
     rows = (await db.execute(q.order_by(desc(Notification.id)).limit(limit))).scalars().all()
     unread = (await db.execute(select(func.count()).select_from(Notification)
-                               .where(Notification.read_at.is_(None)))).scalar_one()
+                               .where(Notification.read_at.is_(None), allowed))).scalar_one()
     # Ohne data, aber mit dem Ziel (welches System) - die Benachrichtigung auf
     # dem Handy fuehrt beim Antippen dorthin.
     return {"items": [{k: v for k, v in notify.public(n).items() if k != "data"} for n in rows],

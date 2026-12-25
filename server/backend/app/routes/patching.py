@@ -950,8 +950,9 @@ async def websearch_test(data: SearchTestIn, db: AsyncSession = Depends(get_db),
 async def list_notifications(unread: bool = False, open_only: bool = False,
                              since_id: Optional[int] = None, category: Optional[str] = None,
                              limit: int = Query(50, ge=1, le=500), db: AsyncSession = Depends(get_db),
-                             _: User = Depends(get_current_user)) -> dict:
-    query = select(Notification)
+                             user: User = Depends(get_current_user)) -> dict:
+    allowed = await notify.visible(db, user)
+    query = select(Notification).where(allowed)
     if unread:
         query = query.where(Notification.read_at.is_(None))
     if open_only:
@@ -962,7 +963,7 @@ async def list_notifications(unread: bool = False, open_only: bool = False,
         query = query.where(Notification.category == category)
     rows = (await db.execute(query.order_by(desc(Notification.id)).limit(limit))).scalars().all()
     unread_count = (await db.execute(select(func.count()).select_from(Notification)
-                                     .where(Notification.read_at.is_(None)))).scalar_one()
+                                     .where(Notification.read_at.is_(None), allowed))).scalar_one()
     return {"items": [notify.public(n) for n in rows], "unread": unread_count,
             "newest_id": rows[0].id if rows else since_id}
 

@@ -22,9 +22,9 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import alerts, tenancy
@@ -51,6 +51,7 @@ _LINK_TARGETS = (
     (re.compile(r"^/devices/fritzbox/(\d+)"), "fritzbox"),
     (re.compile(r"^/rmm/snmp/(\d+)"), "snmp"),
     (re.compile(r"^/mdm/devices/(\d+)"), "mdm"),
+    (re.compile(r"^/family/(\d+)"), "family"),
     (re.compile(r"^/rmm/agents/([A-Za-z0-9_-]+)"), "agent"),
 )
 
@@ -59,7 +60,7 @@ def target_of(category: str, action: str, link: str, data: Optional[dict]) -> Op
     """Worum geht es? Ein System (Rechner, NAS, FRITZ!Box, SNMP-Gerät) oder ein
     Vorgang (Patch-Lauf, DB-Update, Sicherung, Server-Update) - damit App und
     Oberfläche beim Antippen direkt dorthin führen, nicht nur zur Liste.
-    ``kind`` ist eines von agent, nas, fritzbox, snmp, mdm, patch_run, db_update,
+    ``kind`` ist eines von agent, nas, fritzbox, snmp, mdm, family, patch_run, db_update,
     backup, server, proxmox, logs; dazu ``id`` und, wo bekannt, ``name`` und
     ``agent_uid`` (der Rechner hinter einem Vorgang)."""
     d = data or {}
@@ -167,7 +168,9 @@ async def push(db: AsyncSession, *, category: str, title: str, body: str = "",
     else:
         await db.flush()
     try:
-        bus.publish(NOTIFICATION_EVENT, {"id": n.id, "title": n.title, "level": level,
+        # Das geht an alle Angemeldeten - was ein Kind möchte, nur an seine Eltern (visible).
+        bus.publish(NOTIFICATION_EVENT, {"id": n.id, "level": level,
+                                         "title": "Neuer Wunsch" if category == "family" else n.title,
                                          "category": category}, sticky=False)
     except Exception:                                               # defensiv
         pass
@@ -180,6 +183,15 @@ async def push(db: AsyncSession, *, category: str, title: str, body: str = "",
                               key=key, detail={"category": category, "action": action,
                                                "notification_id": n.id, **(data or {})})
     return n
+
+
+async def visible(db: AsyncSession, user: Any):
+    """Bedingung für Abfragen: Meldungen aus „Familie“ sehen nur Admins und die Eltern des Kindes."""
+    if user.role == "admin":
+        return true()
+    from .models import FamilyChild
+    mine = [f"/family/{c.id}" for c in (await db.execute(select(FamilyChild))).scalars() if user.id in (c.guardians or [])]
+    return or_(Notification.category != "family", Notification.link.in_(mine))
 
 
 async def resolve(db: AsyncSession, *, action: str, match: dict, commit: bool = True) -> int:

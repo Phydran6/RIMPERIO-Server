@@ -216,6 +216,7 @@ TENANT_PATHS = [
     r"/api/linechecks(/.*)?",                # Provider-Check der eigenen Leitungen
     r"/api/backups(/.*)?",                   # eigene Sicherungen (Ziele/Auftraege: Betreiber)
     r"/api/mdm(/.*)?",                       # eigene Mobilgeraete
+    r"/api/family(/.*)?",                    # Kindersicherung
 ]
 # Ausnahmen innerhalb der erlaubten Bereiche: Einstellungen, die fuer die
 # ganze Instanz gelten, und Wege, die den Server selbst betreffen.
@@ -429,6 +430,9 @@ def install() -> None:
     _via_parent.extend([(m.MdmGroupMember, "group_id", m.MdmGroup), (m.MdmDeviceProfile, "device_id", m.MdmDevice),
                         (m.MdmDeviceApp, "device_id", m.MdmDevice), (m.MdmCommand, "device_id", m.MdmDevice),
                         (m.MdmEvent, "device_id", m.MdmDevice)])
+    # Familie (seit 0.67.0): Geraete, Zeiten und Wuensche haengen am Kind.
+    _strict.append(m.FamilyChild)
+    _via_parent.extend([(x, "child_id", m.FamilyChild) for x in (m.FamilyDevice, m.FamilyUsage, m.FamilyEvent)])
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
     event.listen(Session, "before_flush", _before_flush)

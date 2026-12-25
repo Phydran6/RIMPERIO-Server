@@ -76,6 +76,7 @@ from .routes.compose import router as compose_router
 from .routes.dbserver import router as dbserver_router
 from .routes.remote import router as remote_router, agent_router as remote_agent_router
 from .routes.licensing import router as licensing_router
+from .routes.family import router as family_router
 from .routes.mdm import router as mdm_router
 from .routes.mdm_device import router as mdm_device_router, wellknown as mdm_wellknown_router
 from .routes.tenants import router as tenants_router
@@ -257,6 +258,7 @@ app.include_router(licensing_router)
 app.include_router(mdm_device_router)
 app.include_router(mdm_wellknown_router)
 app.include_router(mdm_router)
+app.include_router(family_router)
 app.include_router(tenants_router)
 app.include_router(caddy_router.router)
 app.include_router(network_router.router)
@@ -1258,6 +1260,9 @@ async def _start_background_tasks_now():
     # Mobilgeraete (app/mdm): Tabellen vor dem Umschluesseln der Geheimnisse.
     from . import mdm
     await mdm.ensure_schema()
+    # Familie (app/family): Kindersicherung, haengt an den Mobilgeraeten.
+    from . import family
+    await family.ensure_schema()
     # Lokale Geheimnisse: Klartext-Altbestand verschluesseln und alles, was noch
     # mit dem alten Schluessel im Volume liegt, auf den externen umschreiben.
     try:
@@ -1294,6 +1299,9 @@ async def _start_background_tasks_now():
     # erneuern (app/mdm/engine.py).
     from .mdm import engine as mdm_engine
     background.spawn(mdm_engine.loop())
+    # Kindersicherung: Zeiten umschalten, Internet sperren (app/family/engine.py).
+    from .family import engine as family_engine
+    background.spawn(family_engine.loop())
     # Lizenz: Geraete zaehlen und lizenzieren, Lizenz pruefen, Monatsabrechnung
     # festschreiben (app/licensing.py, app/billing.py). Ohne Lizenz: Community.
     await licensing.ensure_schema()

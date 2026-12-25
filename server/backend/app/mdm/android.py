@@ -39,6 +39,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import agentwake, tenancy
+from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
 from . import agentapk, androidpolicy, apps, catalog, commands, groups, inventory, links, pki, profiles, store
@@ -265,7 +266,10 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
         policy["updates"] = assigned.update.config or {}
     policy["org"] = {"name": orgs.display_name(org), "phone": org.phone or "", "email": org.email or "",
                      "support_url": settings["support_url"], "note": org.note or ""}
-    policy["report"] = {"apps": "all" if inventory.personal_apps_allowed(device, org) else "managed",
+    child = await family.for_android(db, device)
+    if child is not None:
+        policy["family"] = child
+    policy["report"] = {"apps": "all" if child is not None or inventory.personal_apps_allowed(device, org) else "managed",
                         "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES}
     agent = await agentapk.info(db)
     if agent.get("sha256"):
@@ -400,6 +404,7 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
         if state.get("apply_again") and state["apply_again"] == data.get("applied"):
             state.pop("apply_again")
         device.state = state
+    effects = await family.from_android(db, device, data.get("family"))
     if device.os_version != before:
         commands.event(db, device, "os", f"Jetzt Android {device.os_version}.")
     await engine.reconcile(db, device, org=org)
@@ -416,6 +421,8 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     if device.inventory_at is None or now - device.inventory_at > timedelta(hours=hours):
         out["want"] = ["apps"]
     await db.commit()
+    effects.mdm.discard(device.id)              # bekommt den neuen Stand mit dieser Antwort
+    effects.fire()
     return out
 
 
@@ -524,7 +531,7 @@ async def _apply_info(db: AsyncSession, device: MdmDevice, org: MdmOrg, info: Di
 async def _apply_apps(db: AsyncSession, device: MdmDevice, org: MdmOrg, items: List[Any]) -> None:
     from . import engine
     rows, ids, seen = {r.identifier: r for r in await engine.app_rows(db, device)}, await inventory.catalog_ids(db, device), set()
-    everything = inventory.personal_apps_allowed(device, org)
+    everything = inventory.personal_apps_allowed(device, org) or await family.link_of(db, device.id) is not None
     for item in items[:5000]:
         if not isinstance(item, dict):
             continue

@@ -837,6 +837,8 @@ async def put_assignments(kind: str, object_id: int, data: List[AssignmentIn], d
     if kind not in MODELS or len(data) > 500:
         raise HTTPException(status_code=404, detail="Unbekannt")
     row = await _get(db, MODELS[kind][0], object_id, MODELS[kind][1])
+    if kind == "profile":
+        _free(row)
     try:
         await groups.set_assignments(db, row.tenant_id, kind, row.id, [a.model_dump() for a in data])
     except ValueError as exc:
@@ -845,6 +847,13 @@ async def put_assignments(kind: str, object_id: int, data: List[AssignmentIn], d
     count = await engine.touch_tenant(db, row.tenant_id)
     _log(admin, "assignment.updated", f"{MODELS[kind][1]} „{row.name}“: Zuweisung geändert")
     return {"assignments": (await views.assignments(db, kind, [row.id])).get(row.id, []), "devices": count}
+
+
+def _free(profile: MdmProfile) -> MdmProfile:
+    """Richtlinien einer Kindersicherung schreibt nur app/family."""
+    if (profile.options or {}).get("family"):
+        raise HTTPException(status_code=409, detail="Diese Richtlinie gehört zu „Familie“. Bitte dort die Regeln des Kindes ändern.")
+    return profile
 
 
 async def _drop(db: AsyncSession, kind: str, row) -> None:
@@ -943,7 +952,7 @@ async def list_profiles(db: AsyncSession = Depends(get_db), user: User = Depends
     assigned = await views.assignments(db, "profile")
     state = await views.counts(db, MdmDeviceProfile.profile_id, MdmDeviceProfile)
     return [{**views.profile_row(p), "assignments": assigned.get(p.id, []), "state": state.get(p.id, {})}
-            for p in (await db.execute(select(MdmProfile).order_by(MdmProfile.name))).scalars()]
+            for p in (await db.execute(select(MdmProfile).order_by(MdmProfile.name))).scalars() if not (p.options or {}).get("family")]
 
 
 @router.get("/profiles/{profile_id}")
@@ -977,7 +986,7 @@ async def create_profile(data: ProfileIn, db: AsyncSession = Depends(get_db), ad
 @router.put("/profiles/{profile_id}")
 async def update_profile(profile_id: int, data: ProfileIn, db: AsyncSession = Depends(get_db),
                          admin: User = Depends(get_current_admin)):
-    row = await _get(db, MdmProfile, profile_id, "Richtlinie")
+    row = _free(await _get(db, MdmProfile, profile_id, "Richtlinie"))
     if data.version is not None and data.version != row.version:
         raise HTTPException(status_code=409, detail="Jemand hat die Richtlinie inzwischen geändert. Bitte neu laden.")
     try:
@@ -997,7 +1006,7 @@ async def update_profile(profile_id: int, data: ProfileIn, db: AsyncSession = De
 
 @router.post("/profiles/{profile_id}/copy")
 async def copy_profile(profile_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
-    old = await _get(db, MdmProfile, profile_id, "Richtlinie")
+    old = _free(await _get(db, MdmProfile, profile_id, "Richtlinie"))
     row = MdmProfile(tenant_id=old.tenant_id, uuid=str(uuid.uuid4()), platform=old.platform, version=1,
                      name=f"{old.name[:115]} (Kopie)", description=old.description, content=old.content,
                      priority=old.priority, options=old.options, enabled=old.enabled, created_by=admin.username)
@@ -1012,7 +1021,7 @@ async def copy_profile(profile_id: int, db: AsyncSession = Depends(get_db), admi
 
 @router.delete("/profiles/{profile_id}")
 async def delete_profile(profile_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
-    row = await _get(db, MdmProfile, profile_id, "Richtlinie")
+    row = _free(await _get(db, MdmProfile, profile_id, "Richtlinie"))
     name = row.name
     await _drop(db, "profile", row)
     _log(admin, "profile.deleted", f"Richtlinie „{name}“ gelöscht", level="warning")

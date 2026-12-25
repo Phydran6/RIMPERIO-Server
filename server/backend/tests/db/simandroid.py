@@ -91,7 +91,7 @@ class SimAndroid:
                                   "play_protect": True}, **info}
         self.token, self.policy, self.results, self.seen = "", {}, [], []
         self.fail, self.apps, self.states, self.location = {}, {}, {}, {"lat": 52.5, "lon": 13.4, "accuracy": 12.0}
-        self.released = False
+        self.released, self.family = False, None                    # family: Meldung zur Kindersicherung (ab 1.1.0)
 
     async def post(self, path, body=None, status=200):
         response = await self.http.post(f"/api/mdm/android/{path}", json=body if body is not None else {},
@@ -122,6 +122,8 @@ class SimAndroid:
                         report={k: self.fail.get(k, "") for k in self.keys()})
         if apps:
             body["apps"] = [{"package": p, **a} for p, a in self.apps.items()]
+        if self.family is not None:
+            body["family"] = self.family
         self.results = []
         response = await self.post("checkin", body, None)
         if response.status_code == 410:

@@ -1734,3 +1734,74 @@ MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGro
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
               MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,
               MdmAdeProfile.__table__, MdmAdeDevice.__table__]
+
+
+# ==============================================================================
+# Familie: Kindersicherung (app/family)
+# ==============================================================================
+class FamilyChild(Base):
+    """Ein Kind mit seinen Regeln. Eltern (``guardians``) steuern es ohne Admin-Rechte."""
+    __tablename__ = "family_children"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(100), nullable=False)
+    color = Column(String(16), default="")
+    timezone = Column(String(64), default="Europe/Berlin")
+    guardians = Column(JSON, default=list)                   # Benutzer-IDs
+    rules = Column(JSON, default=dict)                       # app/family/plan.py: DEFAULT_RULES
+    state = Column(JSON, default=dict)                       # Pause, Extrazeit, Ferien ...
+    applied = Column(JSON, default=dict)                     # zuletzt an die Geräte gegeben
+    ask_token = Column(String(64), unique=True, nullable=False)  # Seite des Kindes: „Mehr Zeit“
+    profiles = Column(JSON, default=dict)                    # {"apple": id, "android": id} in mdm_profiles
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FamilyDevice(Base):
+    """Ein Gerät des Kindes: verwaltetes Handy, Benutzer an einem PC oder Gerät an der FRITZ!Box."""
+    __tablename__ = "family_devices"
+    __table_args__ = (UniqueConstraint("mdm_device_id", name="ux_family_mdm"),
+                      UniqueConstraint("agent_id", "os_user", name="ux_family_pc"),
+                      UniqueConstraint("fritz_id", "mac", name="ux_family_fritz"))
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(8), nullable=False)                 # mdm | pc | fritz
+    label = Column(String(200), default="")
+    mdm_device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), nullable=True)
+    # Ohne Fremdschlüssel: Rechner und FRITZ!Boxen gehören zu anderen Teilen der Sicherung.
+    agent_id = Column(Integer, nullable=True, index=True)
+    os_user = Column(String(200), nullable=True)
+    fritz_id = Column(Integer, nullable=True)
+    mac = Column(String(17), nullable=True)
+    state = Column(JSON, default=dict)                       # Rückmeldung des Geräts
+    seen_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FamilyUsage(Base):
+    """Benutzte Minuten je Gerät und Tag."""
+    __tablename__ = "family_usage"
+    __table_args__ = (UniqueConstraint("device_id", "day", name="ux_family_usage"),)
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id = Column(Integer, ForeignKey("family_devices.id", ondelete="CASCADE"), nullable=False)
+    day = Column(String(10), nullable=False, index=True)
+    minutes = Column(Integer, default=0)
+    apps = Column(JSON, default=dict)                        # {Name: Minuten}
+
+
+class FamilyEvent(Base):
+    """Wünsche des Kindes (mehr Zeit, neue App) und was Eltern entschieden haben."""
+    __tablename__ = "family_events"
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)                # time | app | action | device
+    status = Column(String(12), default="info", index=True)  # open | approved | denied | expired | info
+    text = Column(Text, default="")
+    data = Column(JSON, default=dict)
+    actor = Column(String(100), default="")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    decided_at = Column(DateTime, nullable=True)
+
+
+FAMILY_TABLES = [FamilyChild.__table__, FamilyDevice.__table__, FamilyUsage.__table__, FamilyEvent.__table__]
