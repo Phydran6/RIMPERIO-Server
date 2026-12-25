@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.4 — Schneller bei vielen Geräten
+
+### Changed
+- `models.AGENT_SLIM` / `AGENT_NO_INVENTORY`: Abfragen über viele Geräte lassen `inventory` und `docker_inventory` weg. `GET /api/patching/systems` liest die Systemlisten in einer Abfrage statt einer je Gerät.
+
 ## 0.64.2 — Server-Sicherung ohne Lücken
 
 ### Fixed

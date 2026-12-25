@@ -25,8 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import advisories, journal, notify, patchmgmt as pm, pve, systemlist, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import (Advisory, Agent, Notification, PatchItem, PatchPolicy, PatchRun,
-                      PveHost, PveLink, UpdateSource, User)
+from ..models import (AGENT_NO_INVENTORY, AGENT_SLIM, Advisory, Agent, Notification, PatchItem, PatchPolicy, PatchRun,
+                      PveHost, PveLink, SystemList, UpdateSource, User)
 from ..rmm import is_online
 
 logger = logging.getLogger("rimperio.patching")
@@ -154,7 +154,7 @@ def _bad(exc: Exception) -> HTTPException:
 @router.get("/overview")
 async def overview(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
     agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
-                               .order_by(Agent.hostname))).scalars().all()
+                               .order_by(Agent.hostname).options(*AGENT_NO_INVENTORY))).scalars().all()
     pols = await pm.policies(db)
     counts: Dict[int, Dict[str, int]] = {}
     for agent_id, status, n in (await db.execute(
@@ -211,7 +211,7 @@ async def list_items(status: Optional[str] = None, agent_uid: Optional[str] = No
                      q: Optional[str] = None, tier: Optional[str] = None,
                      urgency: Optional[str] = None, limit: int = Query(500, ge=1, le=5000),
                      db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
-    query = select(PatchItem, Agent).join(Agent, Agent.id == PatchItem.agent_id)
+    query = select(PatchItem, Agent).join(Agent, Agent.id == PatchItem.agent_id).options(*AGENT_SLIM)
     if status:
         query = query.where(PatchItem.status.in_(status.split(",")))
     if agent_uid:
@@ -315,11 +315,12 @@ async def docker_inventory(uid: str, db: AsyncSession = Depends(get_db),
 async def systems_overview(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
     """Alle Rechner mit dem Stand ihrer Systemliste (unbestätigte zuerst)."""
     agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
-                               .order_by(Agent.hostname))).scalars().all()
+                               .order_by(Agent.hostname).options(*AGENT_SLIM))).scalars().all()
     pols = await pm.policies(db)
+    lists = {s.agent_id: s for s in (await db.execute(select(SystemList))).scalars()}
     out = []
     for a in agents:
-        d = systemlist.public(await systemlist.get(db, a), a)
+        d = systemlist.public(lists.get(a.id), a)
         settings = pm.effective_settings(pm.pick_policy(a, pols))
         d["required"] = systemlist.required(settings)
         d["online"] = is_online(a, 300)
@@ -555,7 +556,7 @@ async def policy_preview(policy_id: int, db: AsyncSession = Depends(get_db),
     if p is None:
         raise HTTPException(status_code=404, detail="Unbekannte Richtlinie.")
     pols = await pm.policies(db)
-    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
     applies = [a.hostname for a in agents if (pm.pick_policy(a, pols) or PatchPolicy(id=-1)).id == p.id]
     settings = pm.effective_settings(p)
     is_open, begin, end = pm.window_state(settings)

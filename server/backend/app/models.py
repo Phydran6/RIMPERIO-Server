@@ -1,14 +1,14 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.12.40.57
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
 from datetime import datetime
 from sqlalchemy import BigInteger, Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, JSON, Float, UniqueConstraint, func
 from sqlalchemy.ext.hybrid import hybrid_property
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import defer, relationship
 from .database import Base
 
 
@@ -1298,3 +1298,10 @@ class LineSample(Base):
 
 
 LINE_TABLES = [LineCheck.__table__, LineSample.__table__]
+
+# Fuer Abfragen ueber viele Geraete: select(Agent).options(*AGENT_SLIM).
+# Inventur und Docker-Stand sind je Geraet schnell 50-500 KB gross; eine Liste
+# lud und zerlegte sie fuer alle, ohne sie zu brauchen. Wer sie danach doch
+# liest, bekommt einen Fehler (kein Nachladen in async) - dort also weglassen.
+AGENT_NO_INVENTORY = (defer(Agent.inventory),)
+AGENT_SLIM = (defer(Agent.inventory), defer(Agent.docker_inventory))

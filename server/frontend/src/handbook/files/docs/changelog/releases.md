@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.64.4 (2026-12-25) – Schneller bei vielen Geräten
+
+- **Listen laden nur noch, was sie zeigen.** Bisher las der Server für fast jede Übersicht die komplette Inventur aller Geräte
+  mit. Gemessen mit 300 Rechnern: offene Updates in der App 1,4 s → 0,2 s, Ergebnisse der Checks 0,8 s → 0,06 s,
+  Rechnerliste und Zahlen der Übersicht 90 ms → 15 ms.
+- Auch der Wächter für Offline-Alarme und das Patchmanagement im Hintergrund arbeiten damit sparsamer.
+
 ## v0.64.3 (2026-12-25) – Weniger Last durch offene Tabs
 
 - **Offene Browser-Tabs im Hintergrund** fragen den Server nicht mehr laufend ab (Übersicht, Geräte, Patches, Alarme,

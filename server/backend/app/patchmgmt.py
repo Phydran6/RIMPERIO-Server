@@ -82,7 +82,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import advisories, agentwake, ai, journal, notify, pve, schema, systemlist
 from .database import Base, async_session, engine
-from .models import (PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
+from .models import (AGENT_NO_INVENTORY, AGENT_SLIM, PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
 
 logger = logging.getLogger("rimperio.patch")
@@ -1036,7 +1036,8 @@ async def reclassify(db: AsyncSession) -> int:
     nachtragen, falls sie fehlen - die Entscheidung bleibt."""
     now = datetime.utcnow()
     pols = await policies(db)
-    agents = {a.id: a for a in (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars()}
+    agents = {a.id: a for a in (await db.execute(
+        select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars()}
     failed = await failed_fingerprints(db)
     rows = (await db.execute(select(PatchItem).where(
         PatchItem.status.in_(("auto", "needs_approval", "ignored", "monitor", "review")),
@@ -2290,7 +2291,8 @@ async def tick() -> None:
         from .rmm import is_online
         now = datetime.utcnow()
         pols = await policies(db)
-        agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+        agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
+                                   .options(*AGENT_NO_INVENTORY))).scalars().all()
         active_agents = {r.agent_id for r in (await db.execute(
             select(PatchRun).where(PatchRun.status.in_(ACTIVE_RUN)))).scalars()}
         for agent in agents:

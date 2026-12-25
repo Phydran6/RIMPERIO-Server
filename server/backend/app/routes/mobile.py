@@ -42,7 +42,7 @@ from ..auth import get_current_admin, get_current_user
 from ..branding import load_config as load_branding
 from ..config import settings
 from ..database import get_db
-from ..models import Agent, Log, Setting
+from ..models import AGENT_SLIM, Agent, Log, Setting
 
 logger = logging.getLogger("rimperio.mobile")
 
@@ -463,7 +463,7 @@ async def devices(
             pass
     cutoff = datetime.utcnow() - timedelta(seconds=offline_timeout)
 
-    query = select(Agent).order_by(desc(Agent.last_seen)).limit(limit)
+    query = select(Agent).order_by(desc(Agent.last_seen)).limit(limit).options(*AGENT_SLIM)
     if only_offline:
         query = query.where((Agent.last_seen < cutoff) | (Agent.last_seen.is_(None)))
 
@@ -861,7 +861,8 @@ async def app_patch_open(db: AsyncSession = Depends(get_db), _=Depends(get_curre
     rows = (await db.execute(select(PatchItem, Agent).join(Agent, Agent.id == PatchItem.agent_id)
                              .where(PatchItem.status.in_(("review", "auto", "needs_approval", "approved",
                                                           "installing", "failed")))
-                             .order_by(Agent.hostname, desc(PatchItem.security), PatchItem.title))).all()
+                             .order_by(Agent.hostname, desc(PatchItem.security), PatchItem.title)
+                             .options(*AGENT_SLIM))).all()
     active = {r.agent_id: r for r in (await db.execute(select(PatchRun).where(
         PatchRun.status.in_(pm.ACTIVE_RUN)))).scalars()}
     linked = {l.agent_id for l in (await db.execute(select(PveLink))).scalars()}

@@ -33,7 +33,7 @@ from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
 from ..schemas import LogIngestEntry
-from ..models import (Agent, AgentToken, Check, CheckResult, Command, Log, PatchItem,
+from ..models import (AGENT_SLIM, Agent, AgentToken, Check, CheckResult, Command, Log, PatchItem,
                       PatchReport, PatchRun, PveLink, RmmAlert, Script, Telemetry, User)
 
 router = APIRouter(prefix="/api/rmm", tags=["RMM"])
@@ -762,7 +762,7 @@ async def _queue(db: AsyncSession, agent: Agent, user: User, *, shell: str, comm
 async def list_agents(site: Optional[str] = None, db: AsyncSession = Depends(get_db),
                       _: User = Depends(get_current_user)) -> List[dict]:
     th = await rmm.get_thresholds(db)
-    q = select(Agent).where(Agent.agent_uid.is_not(None)).order_by(Agent.hostname)
+    q = select(Agent).where(Agent.agent_uid.is_not(None)).order_by(Agent.hostname).options(*AGENT_SLIM)
     if site:
         q = q.where(Agent.site == site)
     pending = await _uninstall_pending(db)
@@ -1015,7 +1015,7 @@ async def check_results_overview(uid: Optional[str] = None, db: AsyncSession = D
     q = (select(CheckResult, Check, Agent)
          .join(Check, Check.id == CheckResult.check_id)
          .join(Agent, Agent.id == CheckResult.agent_id)
-         .order_by(Agent.hostname, Check.name))
+         .order_by(Agent.hostname, Check.name).options(*AGENT_SLIM))
     if uid:
         q = q.where(Agent.agent_uid == uid)
     return [{"check_id": c.id, "agent_uid": a.agent_uid, "hostname": a.hostname, "name": c.name,
@@ -1040,7 +1040,7 @@ def _patch(report: Optional[PatchReport]) -> dict:
 async def patches_overview(db: AsyncSession = Depends(get_db),
                            _: User = Depends(get_current_user)) -> List[dict]:
     rows = (await db.execute(select(PatchReport, Agent).join(Agent, Agent.id == PatchReport.agent_id)
-                             .order_by(PatchReport.count.desc(), Agent.hostname))).all()
+                             .order_by(PatchReport.count.desc(), Agent.hostname).options(*AGENT_SLIM))).all()
     return [{"agent_uid": a.agent_uid, "hostname": a.hostname, "platform": a.platform,
              "site": a.site or "Standard", **_patch(r)} for r, a in rows]
 
@@ -1252,7 +1252,7 @@ async def raid_overview(db: AsyncSession = Depends(get_db),
     th = await rmm.get_thresholds(db)
     out = []
     for agent in (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
-                                   .order_by(Agent.hostname))).scalars():
+                                   .order_by(Agent.hostname).options(*AGENT_SLIM))).scalars():
         info = raid.public(agent)
         if not info or not (info["arrays"] or info["unmonitored"] or info["missing"]):
             continue
@@ -1291,7 +1291,7 @@ async def vulns_overview(db: AsyncSession = Depends(get_db),
                          _: User = Depends(get_current_user)) -> dict:
     """Alle Rechner (Zählung je Schwere) und alle Lücken mit betroffenen Rechnern."""
     agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None))
-                               .order_by(Agent.hostname))).scalars().all()
+                               .order_by(Agent.hostname).options(*AGENT_SLIM))).scalars().all()
     return {"hosts": [vulns.fleet_row(a) for a in agents], "cves": vulns.by_cve(agents)[:1000],
             "status": vulns.status(), "fix_status": vulnfix.status(), "config": await vulns.load_config(db),
             "autofix_catalog": vulnfix.catalog(),
@@ -1346,7 +1346,7 @@ async def vulns_config(data: VulnConfigIn, db: AsyncSession = Depends(get_db),
 async def summary(db: AsyncSession = Depends(get_db),
                   _: User = Depends(get_current_user)) -> dict:
     th = await rmm.get_thresholds(db)
-    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+    agents = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
     online = sum(1 for a in agents if rmm.is_online(a, th["offline_after"]))
     # Ausgeschaltete Arbeitsplätze & Co.: weg, aber kein Problem
     expected = sum(1 for a in agents

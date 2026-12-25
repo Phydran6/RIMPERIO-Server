@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.12.00.00
+# Version:     2026.12.25.12.40.57
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API Provider-Check: Leistung der Internetleitung je
 #               Modem (FRITZ!Box, Digitalisierungsbox), Verlauf, Einstellungen
@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import journal, linecheck, relay
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import Agent, FritzDevice, LineCheck, LineSample, SnmpDevice, User
+from ..models import AGENT_SLIM, Agent, FritzDevice, LineCheck, LineSample, SnmpDevice, User
 
 router = APIRouter(prefix="/api/linechecks", tags=["Provider-Check"])
 
@@ -121,7 +121,7 @@ async def summary(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
 @router.get("/agents")
 async def agents(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> List[dict]:
     """Agents, die messen können - bereite zuerst."""
-    rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+    rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
     out = [{"id": a.id, "hostname": a.hostname, "site": a.site or "Standard", "ip": a.ip_address,
             "version": a.agent_version, "platform": a.platform, "live": linecheck._live(a.id),
             "capable": relay.speedtest_capable(a.id)} for a in rows]
