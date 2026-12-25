@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.71.0 — Einzelne Apps steuern
+
+### Added
+- `components/mdm/MdmAppControl.vue`: Dialog „Verwalten“ an jeder App eines Android-Geräts.
+
 ## 0.70.0 — Enterprise und Family, App-Sicherungen
 
 ### Added

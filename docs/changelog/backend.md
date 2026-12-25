@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.71.0 — Einzelne Apps steuern
+
+### Added
+- `mdm/appcontrol.py`, Spalte `mdm_devices.app_rules`; `PUT /api/mdm/devices/{id}/apps/{package}` (`intent`, `lock`, `keep`). `GET /api/mdm/devices/{id}/apps` liefert auf Android je App `control`.
+
 ## 0.70.0 — Enterprise und Family, App-Sicherungen
 
 ### Added

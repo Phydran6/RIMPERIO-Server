@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.26.00.20.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -42,7 +42,7 @@ from .. import agentwake, tenancy
 from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
-from . import agentapk, androidpolicy, appbackup, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
+from . import agentapk, androidpolicy, appbackup, appcontrol, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
 from . import org as orgs
 
 ALL = tenancy.ALL_TENANTS
@@ -300,6 +300,7 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     builder, errors = await _build(db, device, org, assigned)
     policy, settings = builder.policy(), orgs.settings(org)
     policy["apps"] = await _apps(db, device, org, assigned)
+    appcontrol.merge(policy, device)
     if assigned.update is not None and device.channel == "owner":
         policy["updates"] = assigned.update.config or {}
     policy["org"] = {"name": orgs.display_name(org), "phone": org.phone or "", "email": org.email or "",

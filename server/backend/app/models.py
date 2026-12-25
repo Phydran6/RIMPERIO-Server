@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.26.00.20.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1394,6 +1394,7 @@ class MdmDevice(Base):
     token_hash = Column(String(64), default="", index=True)  # Android: Geräteschlüssel
     enrollment_id = Column(Integer, nullable=True)
     state = Column(JSON, default=dict)                       # Soll-Stände: ddm_token, policy, renew ...
+    app_rules = Column(JSON, nullable=True)                  # Android, je App: siehe mdm/appcontrol.py
     compliance = Column(String(16), default="unknown", index=True)  # unknown | ok | grace | violation
     compliance_detail = Column(JSON, default=list)
     violation_since = Column(DateTime, nullable=True)
