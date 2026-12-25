@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.12.40.57
+# Version:     2026.12.25.13.32.11
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
 #               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,

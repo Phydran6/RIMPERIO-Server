@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.19.45.00
+# Version:     2026.12.25.13.32.11
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: Geheimnisse in Einstellungen und Zugaenge in
 #               OpenBao (app/secretstore.py, app/vault.py, app/bao.py) - mit
@@ -130,10 +130,13 @@ class SecretFields(_Base):
         self.assertEqual(rows[2].value["password"], "bleibt")
 
     async def test_mirror_file_never_plain(self):
-        cfg = {"smtp_password": "pw", "smtp_host": "h"}
+        # Leer- und Satzzeichen kommen im Chiffrat (Base64) nie vor; "pw" stand
+        # dort in gut einem von hundert Läufen zufällig.
+        password = "kennwort: streng geheim!"
+        cfg = {"smtp_password": password, "smtp_host": "h"}
         sealed = secretstore.seal_local("mail_config", cfg)
-        self.assertNotIn("pw", json.dumps(sealed))
-        self.assertEqual(secretstore.open_local("mail_config", sealed)["smtp_password"], "pw")
+        self.assertNotIn(password, json.dumps(sealed))
+        self.assertEqual(secretstore.open_local("mail_config", sealed)["smtp_password"], password)
         self.assertEqual(secretstore.seal_local("mail_config", {"smtp_password": secretstore.UNREADABLE})
                          ["smtp_password"], "")
 

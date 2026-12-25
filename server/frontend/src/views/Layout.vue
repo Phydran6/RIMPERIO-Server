@@ -414,7 +414,17 @@ const roleLabel = computed(() => (
 // =============================================================================
 // Menü
 // =============================================================================
-const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider }))
+// „Familie“ nur, wo es passt. Nach dem Anlegen des ersten Kindes neu fragen.
+const family = ref(false)
+async function askFamily() {
+  try {
+    const data = await auth.api('/api/family')
+    family.value = data.children.length > 0 || (data.can_manage && data.mode === 'home')
+  } catch { /* älterer Server oder gerade nicht erreichbar */ }
+}
+watch(() => route.name, name => { if (/^(Family|MdmSetup)/.test(String(name))) askFamily() })
+askFamily()
+const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, family: family.value }))
 const active = computed(() => findActive(sections.value, route))
 
 const searching = computed(() => query.value.trim().length > 0)

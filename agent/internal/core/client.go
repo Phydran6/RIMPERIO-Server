@@ -29,6 +29,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/family"
 )
 
 type Client struct {
@@ -103,11 +105,14 @@ type CheckinRequest struct {
 	Hypervisor *HvReport `json:"hypervisor,omitempty"`
 	// Was der Rauschfilter seit dem letzten Check-in weggelassen hat (Regel → Zeilen)
 	LogNoise map[string]int `json:"log_noise,omitempty"`
+	// Kindersicherung: Benutzer und Minuten (internal/family)
+	Family *family.Report `json:"family,omitempty"`
 }
 
 type WaitResponse struct {
 	Commands []PendingCommand `json:"commands"`
-	Relay    []RelayRequest   `json:"relay"` // ab Server 0.5.0: weitergeleitete HTTP-Anfragen
+	Relay    []RelayRequest   `json:"relay"`  // ab Server 0.5.0: weitergeleitete HTTP-Anfragen
+	Family   *family.Orders   `json:"family"` // ab Server 0.67.0: neuer Plan der Kindersicherung
 }
 
 // waitRequest kündigt an, was der Agent kann (z. B. "relay").
@@ -143,6 +148,8 @@ type CheckinResponse struct {
 	Logs *LogSettings `json:"logs"`
 	// Cluster: Adressen beider Knoten als Ausweichziele. Fehlt ohne Cluster.
 	Cluster *ClusterInfo `json:"cluster,omitempty"`
+	// Kindersicherung. Fehlt bei älteren Servern — dann gilt der letzte Plan.
+	Family *family.Orders `json:"family"`
 }
 
 // ClusterInfo kommt mit dem Check-in, wenn der Server ein Cluster ist.

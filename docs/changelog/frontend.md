@@ -2,6 +2,27 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.0 — Familie (Kindersicherung)
+
+### Added
+- `views/family/*`, `components/family/*`: Übersicht mit einer Karte je Kind und Schnellknöpfen, Seite je Kind (Heute, Regeln, Geräte, Verlauf), Bildschirmzeit als Balken je Tag.
+- Menüpunkt *Familie* nur zu Hause oder wenn es Kinder gibt (`when` in `navigation.js`).
+
+## 0.66.0 — Mobilgeräte: Android
+
+### Added
+- Android in allen Seiten unter *Mobilgeräte*: Registrieren (QR-Code für den Startbildschirm, Befehle fürs USB-Kabel, Arbeitsprofil), Richtlinien-Editor mit eigenem Katalog, Apps aus Google Play und `.apk`, Update-Pläne mit Zeitfenster und Sperrzeiten, Gerätedetail mit Sicherheitsstand und Netz.
+- `components/mdm/MdmAndroid.vue`: Stand der Verwaltungs-App in der Einrichtung.
+
+### Changed
+- Das Push-Zertifikat von Apple ist kein Pflichtschritt mehr, wenn nur Android verwaltet wird. „iOS-Updates“ heißt jetzt „Updates“.
+
+## 0.65.0 — Mobilgeräte (MDM)
+
+### Added
+- Bereich **Mobilgeräte** (`views/mdm/*`): Übersicht mit Einrichtungsliste, Geräte und Gerätedetail, Registrieren (Link, QR-Code), Richtlinien samt Editor, Apps, Gruppen, Regeln, Updates, Freigaben, Einrichtung (Firma/Zuhause, Push-Zertifikat, Apple Business).
+- `components/mdm/MdmField.vue`/`MdmFields.vue` zeichnen jede Einstellung aus dem Katalog des Servers; „nicht festgelegt“ ist ein eigener Zustand.
+
 ## 0.64.3 — Abfragen nur bei sichtbarer Seite
 
 ### Added

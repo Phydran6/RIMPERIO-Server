@@ -21,7 +21,7 @@ Aufbau einer Sicherungsdatei (immer eine ganz normale ZIP-Datei):
 
 Im Payload: ``data/<bereich>/<tabelle>.jsonl.gz``, ``files/<bereich>/...`` und
 ab 0.56 ``openbao/<bereich>.json`` - die Geheimnisse, die in OpenBao liegen
-(nur settings und nas_backup, siehe app/backupsecrets.py). Ab 0.61 mit dem
+(settings, nas_backup und mdm, siehe app/backupsecrets.py). Ab 0.61 mit dem
 Bereich settings auch ``openbao/vault.json``: der ganze Tresor als
 Raft-Snapshot vom Host-Helfer, samt seinem Token in einer Box, die nur der
 Wiederherstellungsschlüssel öffnet (zurück nur mit dessen Teilen).
@@ -171,6 +171,20 @@ SCOPES: Dict[str, dict] = {
         "order": 58,
         "sensitive": True,
     },
+    "mdm": {
+        "label": "Mobilgeräte (MDM) & Familie",
+        "label_en": "Mobile devices (MDM) & family",
+        "hint": "Geräte, Richtlinien, Apps, Gruppen, Push-Zertifikat und die eigene Zertifizierungsstelle. Ohne sie "
+                "müssten nach einem Totalausfall alle iPhones neu registriert werden. Eigene App-Dateien (.ipa, .apk) "
+                "sind nicht enthalten. Dazu die Kindersicherung: Kinder, Regeln, Nutzungszeiten.",
+        "tables": ["mdm_orgs", "mdm_secrets", "mdm_devices", "mdm_groups", "mdm_group_members", "mdm_profiles",
+                   "mdm_apps", "mdm_assignments", "mdm_device_profiles", "mdm_device_apps", "mdm_commands",
+                   "mdm_events", "mdm_enrollments", "mdm_certificates", "mdm_challenges", "mdm_push_certs",
+                   "mdm_compliance", "mdm_update_plans", "mdm_connections", "mdm_ade_profiles", "mdm_ade_devices",
+                   "family_children", "family_devices", "family_usage", "family_events"],
+        "order": 59,
+        "sensitive": True,
+    },
     "logs": {
         "label": "Logdaten",
         "label_en": "Log data",
@@ -181,7 +195,8 @@ SCOPES: Dict[str, dict] = {
 }
 
 # Bereiche, die standardmaessig angehakt sind, wenn vor einem Eingriff gefragt wird.
-DEFAULT_SCOPES = ["settings", "branding", "users", "agents", "webhooks", "rmm", "patching", "snmp", "nas_backup"]
+DEFAULT_SCOPES = ["settings", "branding", "users", "agents", "webhooks", "rmm", "patching", "snmp", "nas_backup",
+                  "mdm"]
 
 
 def scope_catalog() -> List[dict]:

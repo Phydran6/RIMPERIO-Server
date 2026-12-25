@@ -1,0 +1,163 @@
+<!-- ==============================================================================
+     Name:        Phydran6
+     Kontakt:     Phydran6
+     Version:     2026.12.25.15.00.00
+     Changelog:   docs/changelog/frontend.md
+     Beschreibung: RIMPERIO - Mobilgeraete -> Registrieren: Einladung mit Link und QR-Code.
+     ============================================================================== -->
+<template>
+  <div class="page">
+    <div class="page-header"><div><h1 class="page-title">Geräte registrieren</h1>
+      <p class="page-subtitle">Eine Einladung anlegen und den Link auf dem Gerät öffnen – oder den QR-Code mit der Kamera lesen. Die Seite erklärt der Person, was die Verwaltung sieht und was nicht.</p></div></div>
+    <p v-if="error" class="rmm-note is-error">{{ error }}</p>
+
+    <form v-if="auth.isAdmin" class="card en-gap" @submit.prevent="create">
+      <div class="card-header"><h2 class="card-title">Neue Einladung</h2></div>
+      <div class="card-body space-y-3 text-sm">
+        <fieldset class="en-kinds"><legend class="sr-only">Was für ein Gerät?</legend>
+          <label v-for="k in kinds" :key="k.key" class="en-kind" :class="{ 'is-on': form.kind === k.key }">
+            <input v-model="form.kind" type="radio" :value="k.key" /><span><strong>{{ k.title }}</strong><span class="rmm-muted">{{ k.text }}</span></span></label></fieldset>
+        <template v-if="form.kind === 'owner'"><p class="rmm-muted">Das Gerät muss neu oder zurückgesetzt sein. Für den QR-Code auf dem Startbildschirm braucht es ein WLAN – hier eintragen spart das Tippen am Gerät. Das Kennwort steht nur im QR-Code, RIMPERIO speichert es nicht.</p>
+          <div class="rmm-form"><label>WLAN (freiwillig)<input v-model="wifi.wifi_ssid" class="input" maxlength="32" placeholder="Name des WLANs" /></label><label>WLAN-Kennwort<input v-model="wifi.wifi_password" class="input" type="password" autocomplete="new-password" maxlength="64" /></label>
+            <label class="en-check"><span><input v-model="wifi.system_apps" type="checkbox" /> mitgelieferte Apps des Herstellers behalten</span></label></div></template>
+        <div class="rmm-form">
+          <label>Name der Person<input v-model="form.user_name" class="input" placeholder="freiwillig" /></label>
+          <label>{{ form.kind === 'private' ? 'Verwalteter Apple-Account *' : 'Mailadresse' }}<input v-model="form.user_email" class="input" type="email" :required="form.kind === 'private'" /></label>
+          <label>Für wie viele Geräte?<select v-model.number="form.max_uses" class="select"><option :value="1">eines</option><option :value="5">bis zu 5</option><option :value="25">bis zu 25</option><option :value="0">beliebig viele</option></select></label>
+          <label>Gültig<select v-model.number="form.days" class="select"><option :value="1">einen Tag</option><option :value="7">eine Woche</option><option :value="30">30 Tage</option><option :value="365">ein Jahr</option></select></label>
+        </div>
+        <fieldset v-if="groups.length" class="rmm-actions"><legend class="label">Gleich in diese Gruppen</legend>
+          <label v-for="g in groups" :key="g.id"><input v-model="form.group_ids" type="checkbox" :value="g.id" /> {{ g.name }}</label></fieldset>
+        <label v-if="form.user_email"><input v-model="form.send_mail" type="checkbox" /> Link gleich per E-Mail schicken</label>
+        <div class="rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy">{{ busy ? 'Lege an …' : 'Einladung anlegen' }}</button></div>
+        <p v-if="problem" class="rmm-note is-error">{{ problem }} <router-link v-if="problem.includes('Einrichtung')" to="/mdm/setup">Zur Einrichtung</router-link></p>
+      </div>
+    </form>
+
+    <section v-if="fresh" class="card en-gap" aria-live="polite">
+      <div class="card-header"><h2 class="card-title">Einladung ist fertig</h2></div>
+      <div class="card-body en-fresh">
+        <img :src="fresh.provisioning_qr || fresh.qr" :alt="fresh.provisioning_qr ? 'QR-Code für den Startbildschirm des Android-Geräts' : 'QR-Code mit dem Link zur Registrierung'" :width="fresh.provisioning_qr ? 320 : 220" :height="fresh.provisioning_qr ? 320 : 220" />
+        <div class="space-y-3 text-sm">
+          <p><strong>Jetzt kopieren</strong> – Link und Code zeigt RIMPERIO nur dieses eine Mal.</p>
+          <p class="rmm-code en-url">{{ fresh.url }}</p>
+          <div class="rmm-actions"><button class="btn btn-primary btn-sm" @click="copy">{{ copied ? 'Kopiert' : 'Link kopieren' }}</button></div>
+          <p v-if="fresh.mailed" class="rmm-note is-ok">Der Link ist per E-Mail unterwegs.</p>
+          <p v-else-if="fresh.mail_error" class="rmm-note is-warning">{{ fresh.mail_error }}</p>
+          <template v-if="fresh.channel === 'owner'">
+            <ol><li>Neues oder zurückgesetztes Gerät einschalten und auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen.</li><li>Den QR-Code links scannen und den Schritten am Gerät folgen.</li><li>Das Gerät erscheint danach unter <router-link to="/mdm/devices">Geräte</router-link>.</li></ol>
+            <p class="rmm-note is-warning"><strong>Lehnt das Gerät die App ab?</strong> Google lässt bei dieser Einrichtung nur Verwaltungs-Apps zu, die es geprüft hat. Bis RIMPERIO freigegeben ist, können Geräte mit Google Play Protect den QR-Code ablehnen. Dann geht es über das USB-Kabel – das klappt auch bei einem Gerät, das schon läuft, solange kein Konto darauf eingerichtet ist:</p>
+            <details><summary class="label">Einrichten über das USB-Kabel (adb)</summary><ol><li><a class="link" href="/api/mdm/android/agent.apk">Verwaltungs-App laden</a> und am Gerät USB-Debugging einschalten.</li><li>Am Computer nacheinander ausführen:<pre class="rmm-code en-url">{{ fresh.adb.join('\n') }}</pre></li><li>Am Gerät auf „Anmelden“ tippen.</li></ol></details>
+          </template>
+          <ol v-else-if="fresh.channel === 'work'"><li>Link auf dem Android-Gerät öffnen und die Verwaltungs-App laden. Android fragt, ob der Browser Apps installieren darf.</li><li>Danach auf derselben Seite „Jetzt anmelden“ antippen. Das Gerät richtet ein Arbeitsprofil ein.</li><li>Firmen-Apps tragen danach einen kleinen Koffer im Symbol.</li></ol>
+          <ol v-else-if="fresh.channel === 'user'"><li>Auf dem iPhone: Einstellungen → Allgemein → VPN und Geräteverwaltung.</li><li>„Beim Arbeits- oder Schulaccount anmelden“ antippen und den Account {{ fresh.user_email }} eingeben.</li><li>Code eingeben: <strong class="rmm-code">{{ fresh.token }}</strong></li></ol>
+          <ol v-else><li>Link in Safari öffnen (oder QR-Code mit der Kamera lesen) und das Profil laden.</li><li>In den Einstellungen „Profil geladen“ antippen und installieren.</li><li>Das Gerät erscheint nach etwa einer Minute unter <router-link to="/mdm/devices">Geräte</router-link>.</li></ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="card en-gap"><div class="card-header"><h2 class="card-title">Einladungen</h2></div>
+      <div class="rmm-table-wrap"><table class="table">
+        <thead><tr><th>Für</th><th>Art</th><th>Benutzt</th><th>Gültig bis</th><th></th></tr></thead>
+        <tbody><tr v-for="e in rows" :key="e.id"><td>{{ e.label || e.user_name || e.user_email || `Nr. ${e.id}` }}<div class="rmm-muted">{{ e.user_email }}</div></td>
+          <td>{{ e.channel_label }}</td><td>{{ e.uses }}{{ e.max_uses ? ` von ${e.max_uses}` : '' }}</td>
+          <td>{{ day(e.expires_at) }}<div v-if="e.blocked" class="rmm-muted">{{ e.blocked }}</div></td>
+          <td class="en-right"><button v-if="auth.isAdmin" class="btn btn-ghost btn-sm" @click="revoke(e)">{{ e.blocked.includes('zurückgezogen') ? 'Löschen' : 'Zurückziehen' }}</button></td></tr>
+          <tr v-if="!rows.length"><td colspan="5" class="rmm-muted">Noch keine Einladung.</td></tr></tbody></table></div></section>
+
+    <section class="card"><div class="card-header"><h2 class="card-title">Welche Registrierung kann was?</h2></div>
+      <div class="rmm-table-wrap"><table class="table"><thead><tr><th>iPhone und iPad</th><th>Profil von Hand</th><th>Betreut (Apple Business oder Configurator)</th><th>Privates iPhone</th></tr></thead>
+        <tbody><tr v-for="r in MATRIX" :key="r[0]"><th scope="row">{{ r[0] }}</th><td v-for="(c, i) in r.slice(1)" :key="i">{{ c }}</td></tr></tbody></table></div>
+      <div class="card-body text-sm"><p><strong>Betreut</strong> ist ein iPhone nur, wenn es so eingerichtet wurde: entweder über <strong>Apple Business</strong> (kostenlos für Firmen) oder einmal am Mac mit dem <strong>Apple Configurator</strong>. Der setzt das Gerät dabei zurück – vorher sichern. Als Server dort den Link aus einer Einladung eintragen.</p></div>
+      <div class="rmm-table-wrap"><table class="table"><thead><tr><th>Android</th><th>Vollständig verwaltet</th><th>Arbeitsprofil</th></tr></thead>
+        <tbody><tr v-for="r in ANDROID_MATRIX" :key="r[0]"><th scope="row">{{ r[0] }}</th><td v-for="(c, i) in r.slice(1)" :key="i">{{ c }}</td></tr></tbody></table></div></section>
+  </div>
+</template>
+
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useAuthStore } from '../../stores/auth'
+import { day } from '../../utils/mdm'
+
+const MATRIX = [
+  ['WLAN, Mail, VPN, Code-Vorgaben', 'ja', 'ja', 'ja (Code eingeschränkt)'],
+  ['Apps installieren', 'mit Rückfrage', 'von selbst', 'mit Rückfrage'],
+  ['Kamera, App Store, Safari sperren', 'teils', 'ja', 'nein'],
+  ['Kiosk, Verloren-Modus, Standort', 'nein', 'ja', 'nein'],
+  ['Alles löschen', 'ja', 'ja', 'nein, nur Firmendaten'],
+  ['Person kann die Verwaltung entfernen', 'ja', 'abschaltbar', 'ja'],
+]
+const ANDROID_MATRIX = [
+  ['Gedacht für', 'Geräte, die uns gehören', 'private Geräte mit Firmen-Apps'],
+  ['Einrichten', 'beim ersten Einschalten (QR-Code) oder per USB-Kabel', 'jederzeit, per Link'],
+  ['WLAN, Zertifikate, Code-Vorgaben', 'ja', 'ja'],
+  ['Eigene Apps still installieren', 'ja', 'ja, nur im Arbeitsprofil'],
+  ['Kiosk, Verloren-Modus, Standort, Systemupdates', 'ja', 'nein'],
+  ['Private Apps und Daten sichtbar', 'Liste der Apps, wenn eingeschaltet', 'nie'],
+  ['Alles löschen', 'ja', 'nein, nur das Arbeitsprofil'],
+]
+const auth = useAuthStore()
+const rows = ref([])
+const groups = ref([])
+const home = ref(false)
+const fresh = ref(null)
+const copied = ref(false)
+const busy = ref(false)
+const error = ref('')
+const problem = ref('')
+const blank = { kind: 'own', user_name: '', user_email: '', max_uses: 1, days: 7, group_ids: [], send_mail: false }
+const form = reactive({ ...blank })
+const wifi = reactive({ wifi_ssid: '', wifi_password: '', system_apps: true })
+const kinds = computed(() => (home.value
+  ? [{ key: 'own', title: 'iPhone oder iPad', text: 'Gehört uns. RIMPERIO darf alles einstellen, was Apple erlaubt.' },
+     { key: 'owner', title: 'Android, vollständig verwaltet', text: 'Handy oder Tablet, das neu eingerichtet wird: Kindergerät, Wandtablet, Zweithandy.' },
+     { key: 'work', title: 'Android, eigener Bereich', text: 'Gerät in Benutzung: RIMPERIO verwaltet nur ein getrenntes Arbeitsprofil.' }]
+  : [{ key: 'own', title: 'iPhone der Firma', text: 'iPhone oder iPad, das der Firma gehört.' },
+     { key: 'person', title: 'iPhone der Person, voll verwaltet', text: 'Gehört der Person; sie stimmt der Verwaltung des ganzen Geräts zu.' },
+     { key: 'private', title: 'Privates iPhone, nur der Arbeitsbereich', text: 'Firmendaten liegen getrennt, Privates bleibt unsichtbar. Braucht einen verwalteten Apple-Account aus Apple Business.' },
+     { key: 'owner', title: 'Android der Firma', text: 'Vollständig verwaltet. Wird beim ersten Einschalten eingerichtet.' },
+     { key: 'work', title: 'Privates Android, nur der Arbeitsbereich', text: 'Firmen-Apps in einem getrennten Arbeitsprofil, Privates bleibt unsichtbar.' }]))
+
+async function load() {
+  try {
+    const [list, g, org] = await Promise.all([auth.api('/api/mdm/enrollments'), auth.api('/api/mdm/groups'), auth.api('/api/mdm/org')])
+    rows.value = list
+    groups.value = g.filter(x => x.kind === 'static')
+    home.value = org.settings.mode === 'home'
+  } catch (e) { error.value = e.message }
+}
+async function create() {
+  busy.value = true; problem.value = ''; fresh.value = null; copied.value = false
+  const { kind, ...rest } = form
+  try {
+    fresh.value = await auth.api('/api/mdm/enrollments', { method: 'POST', body: { ...rest, platform: ['owner', 'work'].includes(kind) ? 'android' : 'apple',
+      channel: { private: 'user', owner: 'owner', work: 'work' }[kind] || 'device', ownership: ['own', 'owner'].includes(kind) ? 'company' : 'personal',
+      options: kind === 'owner' ? { ...wifi } : {}, send_mail: form.send_mail && !!form.user_email } })
+    Object.assign(form, { ...blank, kind, group_ids: [] })
+    await load()
+  } catch (e) { problem.value = e.message } finally { busy.value = false }
+}
+async function copy() {
+  try { await navigator.clipboard.writeText(fresh.value.url); copied.value = true } catch { problem.value = 'Der Browser erlaubt das Kopieren hier nicht – bitte den Link markieren.' }
+}
+async function revoke(e) {
+  try { await auth.api(`/api/mdm/enrollments/${e.id}`, { method: 'DELETE' }); await load() } catch (err) { error.value = err.message }
+}
+onMounted(load)
+</script>
+
+<style scoped>
+.en-gap { margin-bottom: 1rem; }
+.en-kinds { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
+.en-kind { display: flex; gap: .6rem; border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; cursor: pointer; }
+.en-kind.is-on { border-color: var(--color-primary); background: var(--primary-soft); }
+.en-kind span span { display: block; }
+.en-fresh { display: flex; flex-wrap: wrap; gap: 1.5rem; }
+.en-fresh img { flex: none; align-self: flex-start; max-width: 100%; height: auto; background: #fff; padding: .5rem; border-radius: var(--radius); }
+.en-fresh > div { flex: 1 1 20rem; }
+.en-fresh ol { padding-left: 1.2rem; list-style: decimal; }
+.en-url { overflow-wrap: anywhere; }
+.en-check { align-self: end; }
+.en-fresh pre { white-space: pre-wrap; }
+.en-right { text-align: right; }
+</style>

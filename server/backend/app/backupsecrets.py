@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.03.00.00
+# Version:     2026.12.25.08.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Geheimnisse aus OpenBao in der Sicherung (ab 0.56):
 #               mitnehmen beim Sichern, zurücklegen beim Zurückspielen - in
@@ -45,7 +45,7 @@ from . import bao, secretstore
 
 logger = logging.getLogger("rimperio.backupsecrets")
 
-SCOPES = ("settings", "nas_backup")
+SCOPES = ("settings", "nas_backup", "mdm")
 
 
 def entry(scope: str) -> str:
@@ -111,6 +111,11 @@ async def collect(session: AsyncSession, scope: str) -> Tuple[Dict[str, Any], Li
     if scope == "nas_backup":
         rows = (await session.execute(select(StoredSecret).where(StoredSecret.backend == "openbao"))).scalars().all()
         return await export_secrets(rows)
+    if scope == "mdm":
+        from .mdm import store
+        from .models import MdmSecret
+        rows = (await session.execute(select(MdmSecret).where(MdmSecret.backend == "openbao"))).scalars().all()
+        return await store.export_all(rows)
     return {}, []
 
 
@@ -169,6 +174,11 @@ async def apply(session: AsyncSession, scope: str, data: Dict[str, Any], mode: s
         rows = (await session.execute(select(StoredSecret).where(StoredSecret.id.in_(ids)))).scalars().all() \
             if ids else []
         done = await import_secrets(session, rows, data, mode)
+    elif scope == "mdm":
+        from .mdm import store
+        from .models import MdmSecret
+        rows = (await session.execute(select(MdmSecret).where(MdmSecret.name.in_(list(data))))).scalars().all()
+        done = await store.import_all(rows, data, mode)
     else:
         return 0
     return len(done)
@@ -211,4 +221,9 @@ async def dangling(session: AsyncSession, scopes: Iterable[str]) -> List[str]:
     if "nas_backup" in scopes:
         rows = (await session.execute(select(StoredSecret).where(StoredSecret.backend == "openbao"))).scalars().all()
         out += await dangling_secrets(rows)
+    if "mdm" in scopes:
+        from .mdm import store
+        from .models import MdmSecret
+        rows = (await session.execute(select(MdmSecret).where(MdmSecret.backend == "openbao"))).scalars().all()
+        out += (await store.export_all(rows))[1]
     return out

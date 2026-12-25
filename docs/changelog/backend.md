@@ -2,10 +2,38 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.64.4 — Schneller bei vielen Geräten
+## 0.67.1 — Schneller bei vielen Geräten
 
 ### Changed
 - `models.AGENT_SLIM` / `AGENT_NO_INVENTORY`: Abfragen über viele Geräte lassen `inventory` und `docker_inventory` weg. `GET /api/patching/systems` liest die Systemlisten in einer Abfrage statt einer je Gerät.
+
+## 0.67.0 — Familie (Kindersicherung)
+
+### Added
+- **Paket `app/family/`**: `plan.py` (Regeln → Plan für acht Tage, reine Rechnung), `policies.py` (Regeln → Richtlinien für Apple und Android), `engine.py` (Nutzung zählen, Geräte umschalten, Wünsche, FRITZ!Box über TR-064 `X_AVM-DE_HostFilter`), `page.py` (Seite des Kindes, ohne JavaScript).
+- Routen `/api/family/*`; `/api/family/ask/{token}` ohne Anmeldung, begrenzt. `POST /api/mdm/android/family/ask` für die Verwaltungs-App. Check-in und `wait` des Agents nehmen und liefern `family`. Fähigkeit `family`.
+- Richtlinien der Familie laufen über `app/mdm`, sind in der Liste ausgeblendet und dort nicht änderbar.
+- `tests/family_cases.json`: gemeinsame Fälle für Server, PC-Agent und Verwaltungs-App; `tests/db/test_family.py`.
+
+## 0.66.0 — Mobilgeräte: Android
+
+### Added
+- **`app/mdm/android.py`, `androidpolicy.py`**: Schnittstelle der Verwaltungs-App. Alle Richtlinien eines Geräts werden zu einem Soll-Zustand vereint (strengste Einstellung gewinnt), die App meldet je Teil Erfolg oder Grund. Offene Verbindung für sofortige Befehle.
+- **`apk.py`**: liest eigene `.apk` (Paket, Version, Symbol, Signatur v2/v3) ohne fremde Werkzeuge. **`agentapk.py`**: holt die Verwaltungs-App aus dem Release von RIMPERIO-App, prüft Paket, Version und gleichbleibende Signatur.
+- Katalog `schema/android.json` und acht Vorlagen; Katalog-Routen mit `platform`.
+- Routen `/api/mdm/android/*` (Gerät), `/api/mdm/android-agent*` (Verwaltung), `/api/mdm/enroll/{code}/ca`.
+- Regeln `no_root`, `security_patch_days`, `min_os_android`; Update-Pläne für Android.
+- Tests `tests/db/test_android.py` mit nachgebautem Gerät.
+
+## 0.65.0 — Mobilgeräte (MDM) für iPhone und iPad
+
+### Added
+- **Paket `app/mdm/`**: Grunddaten und Zertifizierungsstelle je Mandant (`org`, `pki`), Registrierung (`enroll`, `links`, `pages`), SCEP (`scep`), Push über HTTP/2 (`apns`), Protokoll und Befehle (`apple`, `commands`), Profile und deklarative Verwaltung (`profiles`, `ddm`), Bestand (`inventory`), Gruppen und Zuweisungen (`groups`), Apps und Lizenzen (`apps`, `vpp`), Apple Business (`ade`), Regeln (`compliance`), Updates (`osupdates`), Abgleich im Hintergrund (`engine`), Vorlagen (`templates`).
+- **Katalog** `app/mdm/schema/apple.json`, erzeugt aus Apples `device-management` (MIT) mit `scripts/mdm-catalog.py`; deutsche Texte in `de.json`, eigene Bausteine in `rimperio.json`.
+- **Routen** `/api/mdm/*` (Verwaltung) und `/api/mdm/enroll|apple|scep…` (Geräte, ohne Sitzung – geprüft über Einladung, Gerätezertifikat und Signatur). Fähigkeit `mdm`.
+- 21 Tabellen (`mdm_*`, Mandantenschutz per RLS), Sicherungsteil `mdm`, Lizenzklasse `mobile`, Tagebuch-Kategorie `mdm`, Alarme `mdm:*`.
+- Pakete `h2` (Push) und `asn1crypto` (CMS).
+- Tests: `tests/test_mdm_core.py`; `tests/db/` mit simuliertem iPhone und Push-Dienst gegen eine echte Datenbank (`RIMPERIO_TEST_DATABASE_URL`, in der CI PostgreSQL als Dienst).
 
 ## 0.64.2 — Server-Sicherung ohne Lücken
 

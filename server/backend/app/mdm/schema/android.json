@@ -1,0 +1,1374 @@
+{
+ "_hinweis": "Einstellungen der Android-Verwaltungs-App. Aufbau wie rimperio.json; os = ab Android-Version, s = nur vollständig verwaltet, w = nur im Arbeitsprofil. x = Einschränkung, die „Nein“ setzt (xv: die „Ja“ setzt), kg = Funktion des Sperrbildschirms. Übersetzt wird in app/mdm/androidpolicy.py.",
+ "groups": [
+  [
+   "security",
+   "Sicherheit"
+  ],
+  [
+   "network",
+   "Netzwerk"
+  ],
+  [
+   "certs",
+   "Zertifikate"
+  ],
+  [
+   "apps",
+   "Apps"
+  ],
+  [
+   "kiosk",
+   "Kiosk"
+  ],
+  [
+   "device",
+   "Gerät"
+  ]
+ ],
+ "items": {
+  "android.passcode": {
+   "kind": "policy",
+   "group": "security",
+   "title": "Gerätecode und Sperrbildschirm",
+   "text": "Wie sicher der Code sein muss, wann das Gerät sperrt und was auf dem Sperrbildschirm geht.",
+   "keys": [
+    {
+     "k": "Complexity",
+     "t": "string",
+     "l": "Code des Geräts",
+     "d": "Fehlt der Code, fordert das Gerät dazu auf. Unter Android 12 setzt die App eine gleichwertige Regel.",
+     "e": [
+      "none",
+      "low",
+      "medium",
+      "high"
+     ],
+     "ev": {
+      "none": "Keine Vorgabe",
+      "low": "Muster oder PIN",
+      "medium": "PIN ohne Reihen (4 Ziffern) oder Kennwort (4 Zeichen)",
+      "high": "PIN ohne Reihen (8 Ziffern) oder Kennwort (6 Zeichen)"
+     }
+    },
+    {
+     "k": "WorkComplexity",
+     "t": "string",
+     "l": "Code des Arbeitsprofils",
+     "w": 1,
+     "e": [
+      "none",
+      "low",
+      "medium",
+      "high"
+     ],
+     "ev": {
+      "none": "Keine Vorgabe",
+      "low": "Muster oder PIN",
+      "medium": "PIN ohne Reihen (4 Ziffern) oder Kennwort (4 Zeichen)",
+      "high": "PIN ohne Reihen (8 Ziffern) oder Kennwort (6 Zeichen)"
+     }
+    },
+    {
+     "k": "LockAfter",
+     "t": "integer",
+     "l": "Sperren nach (Sekunden ohne Benutzung)",
+     "min": 15,
+     "max": 3600
+    },
+    {
+     "k": "StrongAuthHours",
+     "t": "integer",
+     "l": "Code verlangen nach (Stunden)",
+     "d": "So lange genügen Fingerabdruck oder Gesicht.",
+     "min": 1,
+     "max": 72
+    },
+    {
+     "k": "MaxFailed",
+     "t": "integer",
+     "l": "Zurücksetzen nach Fehlversuchen",
+     "d": "Löscht das Gerät - im Arbeitsprofil nur das Profil.",
+     "min": 4,
+     "max": 50
+    },
+    {
+     "k": "ExpireDays",
+     "t": "integer",
+     "l": "Code läuft ab nach (Tagen)",
+     "min": 1,
+     "max": 730
+    },
+    {
+     "k": "allowFingerprint",
+     "t": "boolean",
+     "l": "Fingerabdruck",
+     "kg": "fingerprint"
+    },
+    {
+     "k": "allowFace",
+     "t": "boolean",
+     "l": "Gesichtserkennung",
+     "kg": "face",
+     "os": "9.0"
+    },
+    {
+     "k": "allowSmartLock",
+     "t": "boolean",
+     "l": "Smart Lock (Entsperrt lassen)",
+     "kg": "trust_agents"
+    },
+    {
+     "k": "allowLockCamera",
+     "t": "boolean",
+     "l": "Kamera auf dem Sperrbildschirm",
+     "kg": "camera",
+     "s": 1
+    },
+    {
+     "k": "allowLockNotifications",
+     "t": "boolean",
+     "l": "Benachrichtigungen auf dem Sperrbildschirm",
+     "kg": "notifications",
+     "s": 1
+    },
+    {
+     "k": "allowLockContent",
+     "t": "boolean",
+     "l": "Inhalt der Benachrichtigungen auf dem Sperrbildschirm",
+     "kg": "unredacted"
+    }
+   ]
+  },
+  "android.restrictions": {
+   "kind": "policy",
+   "group": "security",
+   "title": "Einschränkungen",
+   "text": "Was auf dem Gerät erlaubt ist: Apps, Kamera, WLAN, USB, Bluetooth, Telefon, Zurücksetzen und mehr.",
+   "keys": [
+    {
+     "k": "allowCamera",
+     "t": "boolean",
+     "l": "Kamera",
+     "d": "Im Arbeitsprofil: nur für Firmen-Apps.",
+     "x": "camera"
+    },
+    {
+     "k": "allowScreenshot",
+     "t": "boolean",
+     "l": "Bildschirmfotos und Bildschirmübertragung",
+     "x": "screen_capture"
+    },
+    {
+     "k": "allowInstallApps",
+     "t": "boolean",
+     "l": "Apps installieren",
+     "d": "Gilt nicht für Apps, die RIMPERIO verteilt.",
+     "x": "no_install_apps"
+    },
+    {
+     "k": "allowUninstallApps",
+     "t": "boolean",
+     "l": "Apps deinstallieren",
+     "x": "no_uninstall_apps"
+    },
+    {
+     "k": "allowUnknownSources",
+     "t": "boolean",
+     "l": "Apps aus unbekannten Quellen",
+     "x": "no_install_unknown_sources_globally",
+     "os": "10.0"
+    },
+    {
+     "k": "allowAppsControl",
+     "t": "boolean",
+     "l": "App-Einstellungen ändern (beenden, Daten löschen)",
+     "x": "no_control_apps"
+    },
+    {
+     "k": "allowAccounts",
+     "t": "boolean",
+     "l": "Konten hinzufügen und entfernen",
+     "x": "no_modify_accounts"
+    },
+    {
+     "k": "allowFactoryReset",
+     "t": "boolean",
+     "l": "Zurücksetzen in den Einstellungen",
+     "d": "Der Weg über die Tasten beim Einschalten bleibt - davor schützt „Schutz nach dem Zurücksetzen“.",
+     "x": "no_factory_reset",
+     "s": 1
+    },
+    {
+     "k": "allowSafeBoot",
+     "t": "boolean",
+     "l": "Abgesicherter Modus",
+     "x": "no_safe_boot",
+     "s": 1
+    },
+    {
+     "k": "allowDebugging",
+     "t": "boolean",
+     "l": "Entwickleroptionen und USB-Debugging",
+     "x": "no_debugging_features"
+    },
+    {
+     "k": "allowUsbTransfer",
+     "t": "boolean",
+     "l": "Dateien über USB übertragen",
+     "x": "no_usb_file_transfer",
+     "s": 1
+    },
+    {
+     "k": "allowUsbData",
+     "t": "boolean",
+     "l": "USB nur zum Laden erlauben: Datenleitung",
+     "d": "Nein schaltet die Datenleitung ganz ab.",
+     "x": "usb_data",
+     "os": "12.0",
+     "s": 1
+    },
+    {
+     "k": "allowSdCard",
+     "t": "boolean",
+     "l": "Speicherkarten und USB-Sticks",
+     "x": "no_physical_media",
+     "s": 1
+    },
+    {
+     "k": "allowWifiConfig",
+     "t": "boolean",
+     "l": "WLAN einstellen",
+     "x": "no_config_wifi",
+     "s": 1
+    },
+    {
+     "k": "allowWifiAdd",
+     "t": "boolean",
+     "l": "Neue WLANs hinzufügen",
+     "x": "no_add_wifi_config",
+     "os": "13.0",
+     "s": 1
+    },
+    {
+     "k": "allowWifiState",
+     "t": "boolean",
+     "l": "WLAN ein- und ausschalten",
+     "x": "no_change_wifi_state",
+     "os": "13.0",
+     "s": 1
+    },
+    {
+     "k": "allowWifiDirect",
+     "t": "boolean",
+     "l": "Wi-Fi Direct",
+     "x": "no_wifi_direct",
+     "os": "13.0",
+     "s": 1
+    },
+    {
+     "k": "allowWifiSharing",
+     "t": "boolean",
+     "l": "WLAN-Kennwort der Verwaltung weitergeben",
+     "x": "no_sharing_admin_configured_wifi",
+     "os": "13.0",
+     "s": 1
+    },
+    {
+     "k": "allowTethering",
+     "t": "boolean",
+     "l": "Hotspot",
+     "x": "no_config_tethering",
+     "s": 1
+    },
+    {
+     "k": "allowMobileConfig",
+     "t": "boolean",
+     "l": "Mobilfunk einstellen",
+     "x": "no_config_mobile_networks",
+     "s": 1
+    },
+    {
+     "k": "allowRoaming",
+     "t": "boolean",
+     "l": "Datenroaming",
+     "x": "no_data_roaming",
+     "s": 1
+    },
+    {
+     "k": "allow2G",
+     "t": "boolean",
+     "l": "Verbindungen über 2G",
+     "d": "2G lässt sich abhören und fälschen.",
+     "x": "no_cellular_2g",
+     "os": "14.0",
+     "s": 1
+    },
+    {
+     "k": "allowVpnConfig",
+     "t": "boolean",
+     "l": "VPN einstellen",
+     "x": "no_config_vpn"
+    },
+    {
+     "k": "allowPrivateDns",
+     "t": "boolean",
+     "l": "Privates DNS ändern",
+     "x": "disallow_config_private_dns",
+     "os": "10.0",
+     "s": 1
+    },
+    {
+     "k": "allowNetworkReset",
+     "t": "boolean",
+     "l": "Netzwerkeinstellungen zurücksetzen",
+     "x": "no_network_reset",
+     "s": 1
+    },
+    {
+     "k": "allowBluetooth",
+     "t": "boolean",
+     "l": "Bluetooth",
+     "x": "no_bluetooth",
+     "s": 1
+    },
+    {
+     "k": "allowBluetoothConfig",
+     "t": "boolean",
+     "l": "Bluetooth-Geräte koppeln",
+     "x": "no_config_bluetooth",
+     "s": 1
+    },
+    {
+     "k": "allowBluetoothSharing",
+     "t": "boolean",
+     "l": "Dateien über Bluetooth senden",
+     "x": "no_bluetooth_sharing"
+    },
+    {
+     "k": "allowNfcBeam",
+     "t": "boolean",
+     "l": "Daten über NFC senden",
+     "x": "no_outgoing_beam"
+    },
+    {
+     "k": "allowNfc",
+     "t": "boolean",
+     "l": "NFC",
+     "x": "no_near_field_communication_radio",
+     "os": "15.0",
+     "s": 1
+    },
+    {
+     "k": "allowUwb",
+     "t": "boolean",
+     "l": "Ultrabreitband (UWB)",
+     "x": "no_ultra_wideband_radio",
+     "os": "14.0",
+     "s": 1
+    },
+    {
+     "k": "allowAirplaneMode",
+     "t": "boolean",
+     "l": "Flugmodus",
+     "x": "no_airplane_mode",
+     "s": 1
+    },
+    {
+     "k": "allowCalls",
+     "t": "boolean",
+     "l": "Anrufe tätigen",
+     "d": "Notrufe gehen immer.",
+     "x": "no_outgoing_calls",
+     "s": 1
+    },
+    {
+     "k": "allowSms",
+     "t": "boolean",
+     "l": "SMS",
+     "x": "no_sms",
+     "s": 1
+    },
+    {
+     "k": "allowMicrophone",
+     "t": "boolean",
+     "l": "Mikrofon",
+     "x": "no_unmute_microphone",
+     "s": 1
+    },
+    {
+     "k": "allowVolume",
+     "t": "boolean",
+     "l": "Lautstärke ändern",
+     "d": "Nein schaltet den Ton stumm.",
+     "x": "no_adjust_volume",
+     "s": 1
+    },
+    {
+     "k": "allowLocationSharing",
+     "t": "boolean",
+     "l": "Standort für Apps",
+     "x": "no_share_location"
+    },
+    {
+     "k": "allowLocationConfig",
+     "t": "boolean",
+     "l": "Standort ein- und ausschalten",
+     "x": "no_config_location",
+     "s": 1
+    },
+    {
+     "k": "allowDateTime",
+     "t": "boolean",
+     "l": "Datum und Uhrzeit ändern",
+     "d": "Nein ist Voraussetzung für verlässliche Sperrzeiten.",
+     "x": "no_config_date_time",
+     "s": 1
+    },
+    {
+     "k": "allowLocale",
+     "t": "boolean",
+     "l": "Sprache ändern",
+     "x": "no_config_locale",
+     "s": 1
+    },
+    {
+     "k": "allowBrightness",
+     "t": "boolean",
+     "l": "Helligkeit ändern",
+     "x": "no_config_brightness",
+     "s": 1
+    },
+    {
+     "k": "allowScreenTimeout",
+     "t": "boolean",
+     "l": "Zeit bis zum Ausschalten des Bildschirms ändern",
+     "x": "no_config_screen_timeout",
+     "s": 1
+    },
+    {
+     "k": "allowAmbientDisplay",
+     "t": "boolean",
+     "l": "Always-on-Display",
+     "x": "no_ambient_display",
+     "s": 1
+    },
+    {
+     "k": "allowWallpaper",
+     "t": "boolean",
+     "l": "Hintergrundbild ändern",
+     "x": "no_set_wallpaper",
+     "s": 1
+    },
+    {
+     "k": "allowStatusBar",
+     "t": "boolean",
+     "l": "Statusleiste und Schnelleinstellungen aufziehen",
+     "x": "status_bar",
+     "s": 1
+    },
+    {
+     "k": "allowMultiUser",
+     "t": "boolean",
+     "l": "Weitere Benutzer anlegen",
+     "x": "no_add_user",
+     "s": 1
+    },
+    {
+     "k": "allowUserSwitch",
+     "t": "boolean",
+     "l": "Benutzer wechseln",
+     "x": "no_user_switch",
+     "s": 1
+    },
+    {
+     "k": "allowPrivateSpace",
+     "t": "boolean",
+     "l": "Vertrauliches Profil (Private Space)",
+     "x": "no_add_private_profile",
+     "os": "15.0",
+     "s": 1
+    },
+    {
+     "k": "allowCredentials",
+     "t": "boolean",
+     "l": "Zertifikate und Schlüssel ändern",
+     "x": "no_config_credentials"
+    },
+    {
+     "k": "allowAutofill",
+     "t": "boolean",
+     "l": "Automatisches Ausfüllen",
+     "x": "no_autofill"
+    },
+    {
+     "k": "allowPrinting",
+     "t": "boolean",
+     "l": "Drucken",
+     "x": "no_printing"
+    },
+    {
+     "k": "allowOverlay",
+     "t": "boolean",
+     "l": "Fenster über anderen Apps",
+     "x": "no_create_windows",
+     "s": 1
+    },
+    {
+     "k": "allowContentCapture",
+     "t": "boolean",
+     "l": "Bildschirminhalte an Dienste geben (Circle to Search u. a.)",
+     "x": "no_content_capture",
+     "os": "10.0"
+    },
+    {
+     "k": "allowAssist",
+     "t": "boolean",
+     "l": "Bildschirminhalte an den Assistenten geben",
+     "x": "no_assist_content",
+     "os": "15.0"
+    },
+    {
+     "k": "allowGames",
+     "t": "boolean",
+     "l": "Versteckte Spiele (Easter Eggs)",
+     "x": "no_fun",
+     "s": 1
+    },
+    {
+     "k": "allowErrorDialogs",
+     "t": "boolean",
+     "l": "Fehlermeldungen abgestürzter Apps",
+     "x": "no_system_error_dialogs",
+     "s": 1
+    },
+    {
+     "k": "allowDefaultApps",
+     "t": "boolean",
+     "l": "Standard-Apps ändern",
+     "x": "disallow_config_default_apps",
+     "os": "14.0"
+    },
+    {
+     "k": "allowGrantAdmin",
+     "t": "boolean",
+     "l": "Anderen Apps Administratorrechte geben",
+     "x": "no_grant_admin",
+     "os": "14.0"
+    },
+    {
+     "k": "allowBackup",
+     "t": "boolean",
+     "l": "Google-Sicherung",
+     "d": "Bei der Verwaltung ist sie ab Werk aus.",
+     "x": "backup_service",
+     "s": 1
+    },
+    {
+     "k": "forceVerifyApps",
+     "t": "boolean",
+     "l": "Google Play Protect erzwingen",
+     "x": "ensure_verify_apps",
+     "xv": true
+    },
+    {
+     "k": "allowCopyToPersonal",
+     "t": "boolean",
+     "l": "Arbeitsprofil: Kopieren in private Apps",
+     "x": "no_cross_profile_copy_paste",
+     "w": 1
+    },
+    {
+     "k": "allowShareIntoWork",
+     "t": "boolean",
+     "l": "Arbeitsprofil: Private Dateien in Firmen-Apps teilen",
+     "x": "no_sharing_into_profile",
+     "w": 1
+    },
+    {
+     "k": "allowWorkContactsSearch",
+     "t": "boolean",
+     "l": "Arbeitsprofil: Firmenkontakte in der privaten Telefon-App suchen",
+     "x": "work_contacts_search",
+     "w": 1
+    },
+    {
+     "k": "allowWorkCallerId",
+     "t": "boolean",
+     "l": "Arbeitsprofil: Namen aus Firmenkontakten bei Anrufen",
+     "x": "work_caller_id",
+     "w": 1
+    },
+    {
+     "k": "allowSamePassword",
+     "t": "boolean",
+     "l": "Arbeitsprofil: Derselbe Code für Gerät und Profil",
+     "x": "no_unified_password",
+     "w": 1
+    }
+   ]
+  },
+  "android.frp": {
+   "kind": "policy",
+   "group": "security",
+   "title": "Schutz nach dem Zurücksetzen",
+   "os": "11.0",
+   "s": 1,
+   "text": "Wird das Gerät über die Tasten zurückgesetzt, lässt es sich nur mit einem dieser Google-Konten wieder einrichten.",
+   "keys": [
+    {
+     "k": "Accounts",
+     "t": "array",
+     "l": "Google-Konten (Nummern)",
+     "d": "Nicht die Mailadresse, sondern die 21-stellige Kennung des Google-Kontos. Sie steht unter people.googleapis.com („people/me“).",
+     "r": true,
+     "keys": [
+      {
+       "k": "Account",
+       "t": "string",
+       "l": "Kennung",
+       "fmt": "^\\d{15,25}$"
+      }
+     ]
+    }
+   ]
+  },
+  "android.wifi": {
+   "kind": "policy",
+   "group": "network",
+   "title": "WLAN",
+   "multi": true,
+   "text": "WLAN samt Kennwort oder Anmeldung einrichten.",
+   "keys": [
+    {
+     "k": "SSID",
+     "t": "string",
+     "l": "Name (SSID)",
+     "r": true
+    },
+    {
+     "k": "Security",
+     "t": "string",
+     "l": "Sicherheit",
+     "e": [
+      "none",
+      "wpa",
+      "wpa3",
+      "eap"
+     ],
+     "ev": {
+      "none": "Offen",
+      "wpa": "WPA2 / WPA3 (Kennwort)",
+      "wpa3": "Nur WPA3 (Kennwort)",
+      "eap": "Anmeldung (WPA2/WPA3 Enterprise)"
+     },
+     "def": "wpa"
+    },
+    {
+     "k": "Password",
+     "t": "string",
+     "l": "Kennwort",
+     "secret": true
+    },
+    {
+     "k": "Hidden",
+     "t": "boolean",
+     "l": "Verstecktes Netz"
+    },
+    {
+     "k": "RandomMac",
+     "t": "boolean",
+     "l": "Zufällige MAC-Adresse",
+     "d": "Nein: echte MAC-Adresse, zum Beispiel für feste Adressen im Router.",
+     "os": "13.0"
+    },
+    {
+     "k": "EapMethod",
+     "t": "string",
+     "l": "Verfahren",
+     "e": [
+      "peap",
+      "ttls",
+      "tls"
+     ],
+     "ev": {
+      "peap": "PEAP",
+      "ttls": "TTLS",
+      "tls": "TLS (Zertifikat)"
+     }
+    },
+    {
+     "k": "Phase2",
+     "t": "string",
+     "l": "Innere Anmeldung",
+     "e": [
+      "mschapv2",
+      "pap",
+      "gtc"
+     ]
+    },
+    {
+     "k": "Identity",
+     "t": "string",
+     "l": "Anmeldename",
+     "d": "Platzhalter wie {{user.email}} sind erlaubt."
+    },
+    {
+     "k": "AnonymousIdentity",
+     "t": "string",
+     "l": "Anonymer Name"
+    },
+    {
+     "k": "UserPassword",
+     "t": "string",
+     "l": "Kennwort der Anmeldung",
+     "secret": true
+    },
+    {
+     "k": "Domain",
+     "t": "string",
+     "l": "Name des Anmeldeservers",
+     "d": "Muss zum Zertifikat passen, zum Beispiel radius.firma.de. Android verlangt ihn für PEAP und TTLS."
+    },
+    {
+     "k": "ServerCA",
+     "t": "data",
+     "l": "Zertifizierungsstelle des Anmeldeservers",
+     "file": ".pem,.crt,.cer"
+    },
+    {
+     "k": "ClientCert",
+     "t": "string",
+     "l": "Zertifikat des Geräts",
+     "d": "Baustein „Gerätezertifikat“ oder „Zertifikat mit Schlüssel“ in dieser Richtlinie.",
+     "ref": [
+      "android.device-cert",
+      "android.client-cert"
+     ]
+    }
+   ]
+  },
+  "android.dns": {
+   "kind": "policy",
+   "group": "network",
+   "title": "Privates DNS",
+   "os": "10.0",
+   "s": 1,
+   "text": "Verschlüsseltes DNS für das ganze Gerät - auch unterwegs. Zum Beispiel ein eigener AdGuard Home oder ein Filter für Kinder.",
+   "keys": [
+    {
+     "k": "Host",
+     "t": "string",
+     "l": "Server (DNS over TLS)",
+     "d": "Zum Beispiel dns.adguard-dns.com oder die Adresse des eigenen Servers. Leer: automatisch.",
+     "fmt": "^[A-Za-z0-9.-]+$"
+    }
+   ]
+  },
+  "android.vpn": {
+   "kind": "policy",
+   "group": "network",
+   "title": "Dauerhaftes VPN",
+   "text": "Eine VPN-App (zum Beispiel WireGuard oder Tailscale) immer verbunden halten. Die App selbst verteilt man unter Apps.",
+   "keys": [
+    {
+     "k": "Package",
+     "t": "string",
+     "l": "Paketname der VPN-App",
+     "d": "Zum Beispiel com.tailscale.ipn.",
+     "r": true
+    },
+    {
+     "k": "Lockdown",
+     "t": "boolean",
+     "l": "Ohne VPN kein Internet",
+     "d": "Vorsicht: Klappt die Verbindung nicht, erreicht das Gerät auch RIMPERIO nur, solange die Verwaltung ausgenommen ist (ab Android 10 automatisch)."
+    }
+   ]
+  },
+  "android.proxy": {
+   "kind": "policy",
+   "group": "network",
+   "title": "Proxy",
+   "s": 1,
+   "text": "Proxy für alle Verbindungen, die sich daran halten (Browser und die meisten Apps).",
+   "keys": [
+    {
+     "k": "Host",
+     "t": "string",
+     "l": "Server"
+    },
+    {
+     "k": "Port",
+     "t": "integer",
+     "l": "Port",
+     "min": 1,
+     "max": 65535
+    },
+    {
+     "k": "Exclude",
+     "t": "array",
+     "l": "Ausnahmen",
+     "keys": [
+      {
+       "k": "Host",
+       "t": "string",
+       "l": "Name"
+      }
+     ]
+    },
+    {
+     "k": "Pac",
+     "t": "string",
+     "l": "Adresse der PAC-Datei"
+    }
+   ]
+  },
+  "android.ca": {
+   "kind": "policy",
+   "group": "certs",
+   "title": "Zertifizierungsstelle",
+   "multi": true,
+   "text": "Eigener Stelle vertrauen, zum Beispiel der des Homelabs. Browser nutzen sie; manche Apps vertrauen nur den Stellen von Android.",
+   "keys": [
+    {
+     "k": "File",
+     "t": "data",
+     "l": "Zertifikat",
+     "file": ".pem,.crt,.cer",
+     "r": true
+    }
+   ]
+  },
+  "android.device-cert": {
+   "kind": "policy",
+   "group": "certs",
+   "title": "Gerätezertifikat (eigene Zertifizierungsstelle)",
+   "multi": true,
+   "text": "Das Gerät erzeugt seinen Schlüssel selbst und bekommt ein Zertifikat von RIMPERIO - für WLAN oder VPN statt eines Kennworts. Wird vor Ablauf erneuert.",
+   "keys": [
+    {
+     "k": "CommonName",
+     "t": "string",
+     "l": "Name im Zertifikat (CN)",
+     "d": "Platzhalter wie {{device.serial}} sind erlaubt.",
+     "def": "{{device.name}}"
+    },
+    {
+     "k": "Email",
+     "t": "string",
+     "l": "Mailadresse (SAN)"
+    },
+    {
+     "k": "UPN",
+     "t": "string",
+     "l": "Anmeldename (UPN, SAN)"
+    },
+    {
+     "k": "DNS",
+     "t": "string",
+     "l": "DNS-Name (SAN)"
+    },
+    {
+     "k": "Days",
+     "t": "integer",
+     "l": "Gültig (Tage)",
+     "min": 30,
+     "max": 825,
+     "def": 365
+    }
+   ]
+  },
+  "android.client-cert": {
+   "kind": "policy",
+   "group": "certs",
+   "title": "Zertifikat mit Schlüssel (.p12)",
+   "multi": true,
+   "text": "Ein fertiges Zertifikat samt Schlüssel einspielen.",
+   "keys": [
+    {
+     "k": "File",
+     "t": "data",
+     "l": "Datei",
+     "file": ".p12,.pfx",
+     "secret": true,
+     "r": true
+    },
+    {
+     "k": "Password",
+     "t": "string",
+     "l": "Kennwort der Datei",
+     "secret": true
+    }
+   ]
+  },
+  "android.apps": {
+   "kind": "policy",
+   "group": "apps",
+   "title": "Apps sperren und schützen",
+   "text": "Welche Apps benutzt werden dürfen, welche bleiben müssen und welche Rechte sie bekommen.",
+   "keys": [
+    {
+     "k": "Mode",
+     "t": "string",
+     "l": "Benutzen darf man",
+     "e": [
+      "block",
+      "allow"
+     ],
+     "ev": {
+      "block": "alles außer den gesperrten Apps",
+      "allow": "nur die erlaubten Apps"
+     },
+     "def": "block"
+    },
+    {
+     "k": "Blocked",
+     "t": "array",
+     "l": "Gesperrte Apps",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ]
+    },
+    {
+     "k": "Allowed",
+     "t": "array",
+     "l": "Erlaubte Apps",
+     "d": "Telefon, Einstellungen und Startbildschirm bleiben immer nutzbar.",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ]
+    },
+    {
+     "k": "Hide",
+     "t": "boolean",
+     "l": "Gesperrte Apps ausblenden",
+     "d": "Nein: Das Symbol bleibt grau sichtbar."
+    },
+    {
+     "k": "Keep",
+     "t": "array",
+     "l": "Nicht deinstallierbar",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ]
+    },
+    {
+     "k": "StayAwake",
+     "t": "array",
+     "l": "Nicht beendbar",
+     "d": "Lässt sich nicht beenden und nicht zurücksetzen.",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ],
+     "os": "11.0",
+     "s": 1
+    },
+    {
+     "k": "System",
+     "t": "array",
+     "l": "System-Apps einschalten",
+     "d": "Bei der Verwaltung sind manche mitgelieferten Apps ab Werk aus.",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ]
+    },
+    {
+     "k": "Permissions",
+     "t": "string",
+     "l": "Neue Berechtigungen",
+     "e": [
+      "prompt",
+      "grant",
+      "deny"
+     ],
+     "ev": {
+      "prompt": "Person fragen",
+      "grant": "immer erlauben",
+      "deny": "immer ablehnen"
+     }
+    },
+    {
+     "k": "PermissionRules",
+     "t": "array",
+     "l": "Berechtigungen je App",
+     "keys": [
+      {
+       "k": "Rule",
+       "t": "dictionary",
+       "l": "Regel",
+       "keys": [
+        {
+         "k": "Package",
+         "t": "string",
+         "l": "Paketname",
+         "r": true
+        },
+        {
+         "k": "Permission",
+         "t": "string",
+         "l": "Berechtigung",
+         "d": "Zum Beispiel android.permission.CAMERA",
+         "r": true
+        },
+        {
+         "k": "State",
+         "t": "string",
+         "l": "Stand",
+         "e": [
+          "grant",
+          "deny",
+          "prompt"
+         ],
+         "ev": {
+          "grant": "erlaubt",
+          "deny": "verboten",
+          "prompt": "fragen"
+         },
+         "r": true
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "k": "Accounts",
+     "t": "array",
+     "l": "Diese Kontoarten nicht hinzufügen",
+     "d": "Zum Beispiel com.google",
+     "keys": [
+      {
+       "k": "Type",
+       "t": "string",
+       "l": "Kontoart"
+      }
+     ]
+    }
+   ]
+  },
+  "android.web": {
+   "kind": "policy",
+   "group": "apps",
+   "title": "Webfilter und Chrome",
+   "text": "Vorgaben für Google Chrome. Andere Browser am besten sperren.",
+   "keys": [
+    {
+     "k": "Block",
+     "t": "array",
+     "l": "Gesperrte Seiten",
+     "d": "„*“ sperrt alles, was nicht erlaubt ist.",
+     "keys": [
+      {
+       "k": "URL",
+       "t": "string",
+       "l": "Adresse"
+      }
+     ]
+    },
+    {
+     "k": "Allow",
+     "t": "array",
+     "l": "Erlaubte Seiten",
+     "keys": [
+      {
+       "k": "URL",
+       "t": "string",
+       "l": "Adresse"
+      }
+     ]
+    },
+    {
+     "k": "SafeSites",
+     "t": "boolean",
+     "l": "Seiten für Erwachsene sperren"
+    },
+    {
+     "k": "SafeSearch",
+     "t": "boolean",
+     "l": "Sichere Google-Suche erzwingen"
+    },
+    {
+     "k": "YouTube",
+     "t": "string",
+     "l": "YouTube-Einschränkung",
+     "e": [
+      "off",
+      "moderate",
+      "strict"
+     ],
+     "ev": {
+      "off": "keine",
+      "moderate": "mittel",
+      "strict": "streng"
+     }
+    },
+    {
+     "k": "allowIncognito",
+     "t": "boolean",
+     "l": "Inkognito-Modus"
+    },
+    {
+     "k": "allowPasswords",
+     "t": "boolean",
+     "l": "Kennwörter speichern"
+    },
+    {
+     "k": "Homepage",
+     "t": "string",
+     "l": "Startseite"
+    }
+   ]
+  },
+  "android.kiosk": {
+   "kind": "policy",
+   "group": "kiosk",
+   "title": "Kiosk",
+   "s": 1,
+   "text": "Das Gerät zeigt nur diese Apps - oder dauerhaft eine Webseite, zum Beispiel ein Dashboard von Home Assistant oder Grafana.",
+   "keys": [
+    {
+     "k": "Apps",
+     "t": "array",
+     "l": "Apps",
+     "keys": [
+      {
+       "k": "Package",
+       "t": "string",
+       "l": "Paketname",
+       "fmt": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$"
+      }
+     ]
+    },
+    {
+     "k": "Url",
+     "t": "string",
+     "l": "Webseite",
+     "d": "Statt einer App. Sie läuft im Vollbild und wird nach einem Fehler neu geladen.",
+     "fmt": "^https?://"
+    },
+    {
+     "k": "Reload",
+     "t": "integer",
+     "l": "Webseite neu laden alle (Minuten)",
+     "min": 1,
+     "max": 1440
+    },
+    {
+     "k": "AutoStart",
+     "t": "boolean",
+     "l": "Erste App von selbst öffnen"
+    },
+    {
+     "k": "ScreenOn",
+     "t": "boolean",
+     "l": "Bildschirm am Ladegerät anlassen"
+    },
+    {
+     "k": "ExitCode",
+     "t": "string",
+     "l": "Code zum Verlassen",
+     "d": "Siebenmal schnell auf die Uhr tippen, dann diesen Code eingeben. Leer: nur über RIMPERIO.",
+     "secret": true
+    },
+    {
+     "k": "showHome",
+     "t": "boolean",
+     "l": "Home-Taste"
+    },
+    {
+     "k": "showOverview",
+     "t": "boolean",
+     "l": "Letzte Apps"
+    },
+    {
+     "k": "showNotifications",
+     "t": "boolean",
+     "l": "Benachrichtigungen"
+    },
+    {
+     "k": "showStatus",
+     "t": "boolean",
+     "l": "Uhr und Akku in der Statusleiste"
+    },
+    {
+     "k": "showPower",
+     "t": "boolean",
+     "l": "Menü der Einschalttaste"
+    },
+    {
+     "k": "useLock",
+     "t": "boolean",
+     "l": "Sperrbildschirm mit Code"
+    }
+   ]
+  },
+  "android.device": {
+   "kind": "policy",
+   "group": "device",
+   "title": "Gerät und Anzeige",
+   "text": "Zeitzone, Bildschirm, Hintergrundbild und Hinweise der Verwaltung.",
+   "keys": [
+    {
+     "k": "LockText",
+     "t": "string",
+     "l": "Text auf dem Sperrbildschirm",
+     "d": "Zum Beispiel: Gefunden? Bitte 0170 1234567 anrufen.",
+     "s": 1
+    },
+    {
+     "k": "SupportShort",
+     "t": "string",
+     "l": "Kurzer Hinweis bei gesperrten Funktionen"
+    },
+    {
+     "k": "SupportLong",
+     "t": "string",
+     "l": "Ausführlicher Hinweis"
+    },
+    {
+     "k": "Wallpaper",
+     "t": "data",
+     "l": "Hintergrundbild",
+     "file": "image/png,image/jpeg",
+     "s": 1
+    },
+    {
+     "k": "WallpaperWhere",
+     "t": "integer",
+     "l": "Bild zeigen auf",
+     "e": [
+      1,
+      2,
+      3
+     ],
+     "ev": {
+      "1": "Startbildschirm",
+      "2": "Sperrbildschirm",
+      "3": "Beide"
+     },
+     "def": 3
+    },
+    {
+     "k": "AutoTime",
+     "t": "boolean",
+     "l": "Uhrzeit aus dem Netz",
+     "s": 1
+    },
+    {
+     "k": "TimeZone",
+     "t": "string",
+     "l": "Zeitzone",
+     "d": "Zum Beispiel Europe/Berlin. Leer: aus dem Netz.",
+     "s": 1
+    },
+    {
+     "k": "ScreenTimeout",
+     "t": "integer",
+     "l": "Bildschirm aus nach (Sekunden)",
+     "min": 15,
+     "max": 3600,
+     "s": 1
+    },
+    {
+     "k": "Brightness",
+     "t": "integer",
+     "l": "Feste Helligkeit (1 bis 255)",
+     "min": 1,
+     "max": 255,
+     "s": 1
+    },
+    {
+     "k": "Location",
+     "t": "boolean",
+     "l": "Standort eingeschaltet",
+     "os": "11.0",
+     "s": 1
+    }
+   ]
+  },
+  "android.custom": {
+   "kind": "policy",
+   "group": "device",
+   "title": "Eigene Schalter",
+   "text": "Für alles, was hier noch keinen Schalter hat: Einschränkungen (UserManager) und Einstellungen von Android beim Namen genannt.",
+   "keys": [
+    {
+     "k": "Restrictions",
+     "t": "array",
+     "l": "Einschränkungen",
+     "d": "Zum Beispiel no_config_wifi",
+     "keys": [
+      {
+       "k": "Name",
+       "t": "string",
+       "l": "Name",
+       "fmt": "^[a-z0-9_]{3,64}$"
+      }
+     ]
+    },
+    {
+     "k": "Settings",
+     "t": "array",
+     "l": "Einstellungen (Settings.Global / System)",
+     "keys": [
+      {
+       "k": "Setting",
+       "t": "dictionary",
+       "l": "Einstellung",
+       "keys": [
+        {
+         "k": "Where",
+         "t": "string",
+         "l": "Bereich",
+         "e": [
+          "global",
+          "system",
+          "secure"
+         ],
+         "def": "global"
+        },
+        {
+         "k": "Name",
+         "t": "string",
+         "l": "Name",
+         "r": true
+        },
+        {
+         "k": "Value",
+         "t": "string",
+         "l": "Wert",
+         "r": true
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

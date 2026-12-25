@@ -3,6 +3,16 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.0 — Familie (Kindersicherung)
+
+### Added
+- Tabellen `family_children`, `family_devices`, `family_usage`, `family_events` mit Zeilenschutz je Mandant, Teil der Sicherung *Mobilgeräte*.
+
+## 0.65.0 — Mobilgeräte (MDM)
+
+### Added
+- Tabellen `mdm_*` (21, legt der Backend-Start an) mit Zeilenschutz je Mandant. Caddy leitet die Wege der Geräte weiter; eigene App-Dateien liegen im Datenverzeichnis des Backends (`mdm/apps`).
+
 ## 0.64.0 — Rauschfilter
 
 ### Added

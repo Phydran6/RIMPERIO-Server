@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.22.22.30.00
+// Version:     2026.12.25.10.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Inhalt des Handbuchs (Hilfe -> Handbuch).
 //
@@ -37,6 +37,7 @@ const GROUPS = [
   { key: 'install', title: 'Einrichten', match: s => /^(install|tenants|cluster|concept)(\/|$)/.test(s) },
   { key: 'operate', title: 'Betrieb & Updates', match: s => /^(operate|updates|security)(\/|$)/.test(s) },
   { key: 'rmm', title: 'Geräte & Fernwartung', match: s => /^(rmm|agent|dbserver)(\/|$)/.test(s) },
+  { key: 'mdm', title: 'Mobilgeräte', match: s => /^mdm(\/|$)/.test(s) },
   { key: 'backup', title: 'Backup', match: s => /^backup(\/|$)/.test(s) },
   { key: 'integrations', title: 'Integrationen & API', match: s => /^(integrations|api)(\/|$)/.test(s) },
   { key: 'license', title: 'Lizenz & Abrechnung', match: s => /^(license|licensing)(\/|$)/.test(s) },

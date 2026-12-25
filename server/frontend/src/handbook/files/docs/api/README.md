@@ -245,6 +245,26 @@ nicht dadurch umgehen, dass man die Oberfläche wegläßt.
 
 ---
 
+## Mobilgeräte (MDM)
+
+Alle Wege unter `/api/mdm`; lesen darf jede angemeldete Person des Mandanten, ändern nur ein Admin. Die vollständige Liste mit
+Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/README.md).
+
+| Weg | Zweck |
+|-----|-------|
+| `GET /api/mdm/overview` | Zahlen, offene Einrichtungsschritte, letzte Ereignisse |
+| `GET /api/mdm/devices[?q=&status=&platform=&compliance_state=&group=]` | Geräte |
+| `GET /api/mdm/devices/{id}`, `…/apps`, `…/history` | ein Gerät mit Richtlinien, Apps, Verlauf |
+| `POST /api/mdm/devices/{id}/commands` | Befehl (`kind`, `values`); `wipe` und `unenroll` verlangen den Gerätenamen in `confirm` |
+| `GET /api/mdm/approvals`, `POST …/{id}/approve\|reject` | Freigaben durch eine zweite Person |
+| `POST /api/mdm/enrollments` | Einladung; Link und QR-Code stehen nur in dieser Antwort |
+| `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
+| `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
+| `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |
+| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android (nur Betreiber) |
+
+Die Wege `/api/mdm/enroll`, `/api/mdm/apple`, `/api/mdm/android` und `/api/mdm/scep` benutzen nur die Geräte selbst.
+
 ## Proxmox verwalten
 
 Unter `/api/pve/manage` lässt sich Proxmox VE komplett steuern – die App nutzt dieselben Wege
