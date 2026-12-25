@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-RESTRICTIONS, PASSCODE, WIFI = "com.apple.applicationaccess", "com.apple.mobiledevice.passwordpolicy", "com.apple.wifi.managed"
+RESTRICTIONS, PASSCODE, WIFI = "com.apple.applicationaccess", "com.apple.configuration.passcode.settings", "com.apple.wifi.managed"
 
 
 def _part(kind: str, values: Dict[str, Any], name: str = "") -> Dict[str, Any]:
@@ -32,8 +32,9 @@ TEMPLATES: List[Dict[str, Any]] = [
      "name": "Grundschutz", "text": "Sechsstelliger Code, Sperre nach fünf Minuten, verschlüsselte Sicherung, keine "
                                     "Warnungen bei unsicheren Servern wegklicken.",
      "content": [
-         _part(PASSCODE, {"forcePIN": True, "allowSimple": False, "minLength": 6, "maxInactivity": 5,
-                          "maxGracePeriod": 0, "maxFailedAttempts": 10}),
+         _part(PASSCODE, {"RequirePasscode": True, "RequireComplexPasscode": False, "MinimumLength": 6,
+                          "MaximumInactivityInMinutes": 5, "MaximumGracePeriodInMinutes": 0,
+                          "MaximumFailedAttempts": 10}),
          _part(RESTRICTIONS, {"forceEncryptedBackup": True, "allowUntrustedTLSPrompt": False,
                               "allowDiagnosticSubmission": False, "forceLimitAdTracking": True}),
      ]},
@@ -82,7 +83,7 @@ TEMPLATES: List[Dict[str, Any]] = [
     {"key": "home-base", "mode": "home", "kind": "profile", "platform": "apple", "recommended": True,
      "name": "Grundschutz für Zuhause",
      "text": "Ein Code muss sein, die Sicherung am Computer ist verschlüsselt. Mehr nicht.",
-     "content": [_part(PASSCODE, {"forcePIN": True, "minLength": 6}), _part(RESTRICTIONS, {"forceEncryptedBackup": True})]},
+     "content": [_part(PASSCODE, {"RequirePasscode": True, "MinimumLength": 6}), _part(RESTRICTIONS, {"forceEncryptedBackup": True})]},
     {"key": "home-wifi", "mode": "home", "kind": "profile", "platform": "apple", "recommended": True,
      "name": "Unser WLAN", "needs": "Name und Kennwort des WLANs",
      "text": "Alle Geräte verbinden sich von selbst - auch Gäste-iPads, ohne das Kennwort zu verraten.",

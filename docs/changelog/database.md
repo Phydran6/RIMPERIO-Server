@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Mobilgeräte (MDM)
+
+### Added
+- Tabellen `mdm_*` (21, legt der Backend-Start an) mit Zeilenschutz je Mandant. Caddy leitet die Wege der Geräte weiter; eigene App-Dateien liegen im Datenverzeichnis des Backends (`mdm/apps`).
+
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 
 ### Added

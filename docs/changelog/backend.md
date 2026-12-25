@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Mobilgeräte (MDM) für iPhone und iPad
+
+### Added
+- **Paket `app/mdm/`**: Grunddaten und Zertifizierungsstelle je Mandant (`org`, `pki`), Registrierung (`enroll`, `links`, `pages`), SCEP (`scep`), Push über HTTP/2 (`apns`), Protokoll und Befehle (`apple`, `commands`), Profile und deklarative Verwaltung (`profiles`, `ddm`), Bestand (`inventory`), Gruppen und Zuweisungen (`groups`), Apps und Lizenzen (`apps`, `vpp`), Apple Business (`ade`), Regeln (`compliance`), Updates (`osupdates`), Abgleich im Hintergrund (`engine`), Vorlagen (`templates`).
+- **Katalog** `app/mdm/schema/apple.json`, erzeugt aus Apples `device-management` (MIT) mit `scripts/mdm-catalog.py`; deutsche Texte in `de.json`, eigene Bausteine in `rimperio.json`.
+- **Routen** `/api/mdm/*` (Verwaltung) und `/api/mdm/enroll|apple|scep…` (Geräte, ohne Sitzung – geprüft über Einladung, Gerätezertifikat und Signatur). Fähigkeit `mdm`.
+- 21 Tabellen (`mdm_*`, Mandantenschutz per RLS), Sicherungsteil `mdm`, Lizenzklasse `mobile`, Tagebuch-Kategorie `mdm`, Alarme `mdm:*`.
+- Pakete `h2` (Push) und `asn1crypto` (CMS).
+- Tests: `tests/test_mdm_core.py`; `tests/db/` mit simuliertem iPhone und Push-Dienst gegen eine echte Datenbank (`RIMPERIO_TEST_DATABASE_URL`, in der CI PostgreSQL als Dienst).
+
 ## 0.63.2 — Schwachstellen: laufender Kernel
 
 ### Fixed

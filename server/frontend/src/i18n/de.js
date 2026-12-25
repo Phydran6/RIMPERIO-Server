@@ -60,6 +60,7 @@ export default {
   nav: {
     // Bereiche des linken Menüs (siehe src/navigation.js)
     secDevices: 'Geräte',
+    secMdm: 'Mobilgeräte',
     secLogs: 'Logs',
     secMonitoring: 'Überwachung',
     secIntegrations: 'Integrationen',
@@ -83,6 +84,15 @@ export default {
     overview: 'Übersicht',
     computers: 'Rechner',
     snmp: 'Netzwerkgeräte (SNMP)',
+    mdmDevices: 'Geräte',
+    mdmEnroll: 'Registrieren',
+    mdmPolicies: 'Richtlinien',
+    mdmApps: 'Apps',
+    mdmGroups: 'Gruppen',
+    mdmCompliance: 'Regeln (Compliance)',
+    mdmUpdates: 'iOS-Updates',
+    mdmApprovals: 'Freigaben',
+    mdmSetup: 'Einrichtung',
     logSources: 'Log-Quellen',
     discovery: 'Netzwerksuche',
     agentTokens: 'Zugangsschlüssel',

@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.64.0 (2026-12-25) – Mobilgeräte: iPhones und iPads verwalten
+
+- **Neuer Bereich „Mobilgeräte“.** Geräte per Link oder QR-Code registrieren, über Apple Business von selbst einrichten lassen
+  oder private iPhones getrennt von privaten Daten anbinden.
+- **Für Firma und Zuhause.** Beim Einrichten wählt man, wofür es gedacht ist – mit passenden Vorlagen und Vorgaben. In Firmen
+  gibt auf Wunsch eine zweite Person frei, bevor ein Gerät zurückgesetzt wird.
+- **Richtlinien** aus Apples vollständigem Katalog, auf Deutsch durchsuchbar: Code, WLAN, Mail, VPN, Kiosk, Webfilter und über
+  170 Einschränkungen. Jedes Gerät bekommt auf Wunsch ein eigenes Zertifikat.
+- **Apps** aus dem App Store und eigene Apps verteilen, vorkonfigurieren, Lizenzen aus Apple Business vergeben.
+- **Regeln** mit abgestuften Folgen und **iOS-Updates** mit Frist.
+- **Fernbefehle:** sperren, Verloren-Modus mit Standort und Ton, Code zurücksetzen, neu starten, alles löschen.
+- **Nötig:** eine von außen erreichbare HTTPS-Adresse und das kostenlose Push-Zertifikat von Apple – [Anleitung](../mdm/README.md).
+- Verwaltete Geräte zählen in *Lizenz & Abrechnung* als „Mobilgerät“. Android folgt.
+
 ## v0.63.3 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
 
 - **Zurückspielen des Tresors** endete selten mit „neue Teile fehlen“: Der Host-Helfer erzeugte den neuen

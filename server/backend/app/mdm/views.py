@@ -36,6 +36,7 @@ def online(device: MdmDevice, now: Optional[datetime] = None) -> bool:
 
 def device_row(device: MdmDevice) -> Dict[str, Any]:
     return {"id": device.id, "tenant_id": device.tenant_id, "platform": device.platform, "name": device.name or "",
+            "display_name": device.name or device.model or device.serial or f"Gerät {device.id}",
             "model": device.model or device.product or "", "product": device.product or "", "serial": device.serial or "",
             "os_version": device.os_version or "", "status": device.status,
             "status_label": STATUS.get(device.status, device.status), "status_reason": device.status_reason or "",

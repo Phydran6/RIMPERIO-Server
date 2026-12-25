@@ -42,7 +42,7 @@ solange das Kontingent reicht.
 - *Nicht abrechnen* (am Gerät oder für eine ganze Geräteklasse) – das Gerät
   belegt dann auch keinen Lizenzplatz.
 
-Geräteklassen: Windows-Server, Windows-Arbeitsplatz, Linux, macOS,
+Geräteklassen: Windows-Server, Windows-Arbeitsplatz, Linux, macOS, Mobilgerät,
 Netzwerkgerät (SNMP), Proxmox-Host, Log-Quelle (nur Logs), Sonstiges. Die
 Klasse wird erkannt und lässt sich je Gerät überschreiben, ebenso der Mandant.
 
