@@ -223,7 +223,10 @@ das eine geschwätzige Gerät, das sonst alles zumüllt.
 **Archivierung:** Einstellungen → Archivierung. Alte Logs gepackt auf SFTP,
 FTPS, FTP, SMB oder in einen eingebundenen Ordner — täglich zur festgelegten
 Stunde oder auf Knopfdruck, auf Wunsch mit anschließendem Löschen. Mit
-Verbindungstest und Verlauf.
+Verbindungstest und Verlauf. Ohne Löschen überträgt jeder Lauf nur, was seit dem
+letzten dazukam; nach einem Wechsel des Ziels einmal alles. Archiviert wird nur,
+was die Aufbewahrung bis dahin nicht gelöscht hat: Info-Zeilen bleiben ab Werk
+7 Tage. Die Seite nennt betroffene Stufen.
 
 ### Platte läuft voll
 

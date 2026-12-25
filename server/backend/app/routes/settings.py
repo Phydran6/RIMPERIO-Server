@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.20.09.00.00
+# Version:     2026.12.25.11.47.27
 # Beschreibung: RIMPERIO - Settings API Endpoints (allgemeine Einstellungen;
 #              Nicht-Admins sehen nur die allgemeinen Werte)
 # ==============================================================================
@@ -28,7 +28,7 @@ router = APIRouter(prefix="/api/settings", tags=["Settings"])
 # SMTP-Passwort, KI-API-Schluessel und den Telegram-Bot-Token auslesen. Und
 # ein Schreiben hier ginge an der Pruefung der zustaendigen Seite vorbei.
 PROTECTED_KEYS = frozenset({
-    "ai_config", "alert_config", "archiving", "archiving_history",
+    "ai_config", "alert_config", "archiving", "archiving_history", "archiving_state",
     "discovery_config", "discovery_state", "ldap", "mail_config",
     "rmm_thresholds", "sso_config", "update_channel", "dns_config",
     "caddy_caddyfile", "caddy_config", "caddy_settings",

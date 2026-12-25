@@ -51,7 +51,8 @@ Der Assistent fragt auch die **Domain für HTTPS** ab und zeigt vor dem Start de
 Einzeiler – direkt geht es so ([alle Optionen](docs/install/README.md#https-gleich-bei-der-installation)):
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/install.sh \n  | sudo bash -s -- --domain rmm.example.de --email du@example.de --yes
+curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/install.sh \
+  | sudo bash -s -- --domain rmm.example.de --email du@example.de --yes
 ```
 
 Danach: Oberfläche unter `https://DOMAIN` bzw. `http://SERVER-IP` (Anmeldung `admin` mit dem

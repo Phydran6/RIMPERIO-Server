@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.08.02.16.00.00
+# Version:     2026.12.25.11.47.27
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Archivierung alter Logs auf externe Ziele (FTP/SFTP/SMB)
 # ==============================================================================
@@ -17,6 +17,8 @@ Ablauf eines Laufs:
   2. Logs älter als der Stichtag blockweise lesen und als `.ndjson.gz` schreiben
      (eine JSON-Zeile pro Eintrag, gut für Wiedereinspielung und grep).
   3. Datei auf das Ziel übertragen.
+     Ohne Löschen nur, was seit dem letzten Lauf dazukam - sonst ginge jede
+     Nacht der ganze Bestand noch einmal auf die Reise (siehe `_already_archived`).
   4. Optional: genau diese Zeilen löschen (über die gemerkten IDs, nicht über
      den Zeitstempel — sonst könnten inzwischen eingetroffene Zeilen mit
      älterem Datum ungesichert verschwinden).
@@ -32,18 +34,21 @@ import logging
 import os
 import posixpath
 import tempfile
+from array import array
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, delete
+from sqlalchemy import and_, not_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import secretstore
+from . import loghandling, secretstore, tenancy
 from .models import Log, Setting
 
 logger = logging.getLogger("rimperio.archiving")
 
 SETTING_KEY = "archiving"
 HISTORY_KEY = "archiving_history"
+# Wohin der letzte gelungene Lauf ging und bis wohin er reichte.
+STATE_KEY = "archiving_state"
 HISTORY_LIMIT = 20
 
 # Wie viele Zeilen auf einmal aus der Datenbank geholt werden.
@@ -103,28 +108,31 @@ def public_config(config: dict) -> dict:
     return safe
 
 
+async def _load_value(db: AsyncSession, key: str):
+    row = (await db.execute(select(Setting).where(Setting.key == key))).scalar_one_or_none()
+    return row.value if row else None
+
+
+async def _save_value(db: AsyncSession, key: str, value, description: str) -> None:
+    row = (await db.execute(select(Setting).where(Setting.key == key))).scalar_one_or_none()
+    if row:
+        row.value = value
+    else:
+        db.add(Setting(key=key, value=value, description=description))
+    await db.commit()
+
+
 async def load_history(db: AsyncSession) -> list:
-    row = (await db.execute(select(Setting).where(Setting.key == HISTORY_KEY))).scalar_one_or_none()
-    if row and isinstance(row.value, list):
-        return row.value
-    return []
+    value = await _load_value(db, HISTORY_KEY)
+    return value if isinstance(value, list) else []
 
 
 async def add_history(db: AsyncSession, entry: dict) -> None:
     """Schreibt einen Lauf in die Historie (neueste zuerst, begrenzt)."""
-    # Kopie: load_history gibt die Liste der geladenen Zeile zurueck. An Ort und
-    # Stelle geaendert, sieht SQLAlchemy beim Zuweisen keinen Unterschied und
-    # schreibt nichts - die Historie blieb dann beim ersten Eintrag stehen.
-    history = list(await load_history(db))
-    history.insert(0, entry)
-    history = history[:HISTORY_LIMIT]
-
-    row = (await db.execute(select(Setting).where(Setting.key == HISTORY_KEY))).scalar_one_or_none()
-    if row:
-        row.value = history
-    else:
-        db.add(Setting(key=HISTORY_KEY, value=history, description="Letzte Archivierungsläufe"))
-    await db.commit()
+    # Neue Liste: an Ort und Stelle geaendert, sieht SQLAlchemy beim Zuweisen
+    # keinen Unterschied und schreibt nichts.
+    history = [entry, *await load_history(db)][:HISTORY_LIMIT]
+    await _save_value(db, HISTORY_KEY, history, "Letzte Archivierungsläufe")
 
 
 # =============================================================================
@@ -300,43 +308,59 @@ async def test_target(config: dict) -> dict:
 # Lauf
 # =============================================================================
 
-async def _write_archive(db: AsyncSession, cutoff: datetime, temp_path: str) -> tuple:
-    """Schreibt alle Logs älter als `cutoff` nach `temp_path`. Gibt (Anzahl, IDs) zurück."""
-    written = 0
-    ids: list = []
-    last_id = 0
+def _target(config: dict) -> list:
+    """Woran man das Ziel erkennt: ein neues Ziel bekommt wieder alles."""
+    return [config.get(k) for k in ("protocol", "host", "share", "remote_path")]
+
+
+async def _already_archived(db: AsyncSession, config: dict):
+    """Bedingung: Zeilen, die der letzte Lauf schon an dieses Ziel gebracht hat (None = keine).
+
+    Was danach erst ankam, gehoert nicht dazu, auch wenn es ein altes Datum
+    traegt: ein Agent, der lange offline war, liefert seine Logs nach.
+    """
+    state = await _load_value(db, STATE_KEY)
+    if tenancy.current() is not None or not isinstance(state, dict) or state.get("target") != _target(config):
+        return None
+    return and_(Log.timestamp < datetime.fromisoformat(state["until"]),
+                Log.created_at < datetime.fromisoformat(state["started"]))
+
+
+async def deleted_earlier(db: AsyncSession, config: dict) -> dict:
+    """Stufen, die geloescht werden, bevor sie alt genug fuer das Archiv sind: {Stufe: Tage}."""
+    from .diskguard import _retention_days
+    limit = await _retention_days(db)
+    tiers = await loghandling.load_tiers(db)
+    days = {name: min(tiers.get(name) or limit, limit) for name in loghandling.LEVEL_GROUPS}
+    return {name: n for name, n in days.items() if n <= int(config.get("age_days") or 0)}
+
+
+ARCHIVE_COLUMNS = ("id", "timestamp", "hostname", "ip_address", "facility", "level", "source",
+                   "message", "raw_message", "extra_data")
+
+
+def _pack(out, rows) -> None:
+    for row in rows:
+        item = dict(zip(ARCHIVE_COLUMNS, row))
+        item["timestamp"] = item["timestamp"].isoformat() if item["timestamp"] else None
+        out.write(json.dumps(item, ensure_ascii=False) + "\n")
+
+
+async def _write_archive(db: AsyncSession, cutoff: datetime, temp_path: str, done=None) -> array:
+    """Schreibt alle Logs älter als `cutoff` nach `temp_path`, außer `done`. Gibt die IDs zurück."""
+    ids = array("q")
+    query = select(*(getattr(Log, name) for name in ARCHIVE_COLUMNS)).where(Log.timestamp < cutoff)
+    if done is not None:
+        query = query.where(not_(done))
 
     with gzip.open(temp_path, "wt", encoding="utf-8") as out:
         while True:
             rows = (await db.execute(
-                select(Log)
-                .where(Log.timestamp < cutoff, Log.id > last_id)
-                .order_by(Log.id)
-                .limit(BATCH_SIZE)
-            )).scalars().all()
-
+                query.where(Log.id > (ids[-1] if ids else 0)).order_by(Log.id).limit(BATCH_SIZE))).all()
             if not rows:
-                break
-
-            for row in rows:
-                out.write(json.dumps({
-                    "id": row.id,
-                    "timestamp": row.timestamp.isoformat() if row.timestamp else None,
-                    "hostname": row.hostname,
-                    "ip_address": row.ip_address,
-                    "facility": row.facility,
-                    "level": row.level,
-                    "source": row.source,
-                    "message": row.message,
-                    "raw_message": row.raw_message,
-                    "extra_data": row.extra_data,
-                }, ensure_ascii=False) + "\n")
-                ids.append(row.id)
-
-            written += len(rows)
-            last_id = rows[-1].id
-
-    return written, ids
+                return ids
+            await asyncio.to_thread(_pack, out, rows)               # packen kostet Rechenzeit
+            ids.extend(row.id for row in rows)
 
 
 async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "manuell") -> dict:
@@ -359,12 +383,14 @@ async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "man
     handle.close()
 
     try:
-        written, ids = await _write_archive(db, cutoff, temp_path)
+        done = None if config.get("delete_after") else await _already_archived(db, config)
+        ids = await _write_archive(db, cutoff, temp_path, done)
+        written = len(ids)
 
         if not written:
             result = {
                 "success": True,
-                "message": f"Nichts zu archivieren (keine Logs älter als {age_days} Tage)",
+                "message": f"Nichts zu archivieren (keine {'neuen ' if done is not None else ''}Logs älter als {age_days} Tage)",
                 "archived": 0,
                 "deleted": 0,
             }
@@ -380,10 +406,13 @@ async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "man
             # Zeilen mit altem Zeitstempel wären sonst nicht in der Datei,
             # würden aber gelöscht.
             for start in range(0, len(ids), BATCH_SIZE):
-                chunk = ids[start:start + BATCH_SIZE]
-                await db.execute(delete(Log).where(Log.id.in_(chunk)))
-                deleted += len(chunk)
-            await db.commit()
+                removed = await db.execute(text("DELETE FROM logs WHERE id = ANY(CAST(:ids AS bigint[]))"),
+                                           {"ids": list(ids[start:start + BATCH_SIZE])})
+                await db.commit()
+                deleted += removed.rowcount or 0
+        elif tenancy.current() is None:                             # sonst waere es nur ein Teil der Logs
+            await _save_value(db, STATE_KEY, {"target": _target(config), "until": cutoff.isoformat(),
+                                              "started": started.isoformat()}, "Stand der Archivierung")
 
         result = {
             "success": True,
