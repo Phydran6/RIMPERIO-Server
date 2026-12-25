@@ -96,6 +96,13 @@ Worten, was die Verwaltung sieht und was nicht.
 RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO Verwaltung*, Quelltext im Repository der App). Der Server holt sie
 aus dem jüngsten Release, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
 
+**Warum eine zweite App?** Android gibt Verwaltungsrechte nur einer App, die auf dem verwalteten Gerät selbst sitzt und das
+Arbeitsprofil angelegt hat. Die RIMPERIO-App ist die Fernbedienung für die Administration; *RIMPERIO Verwaltung* gehört auf die
+Geräte der anderen und kommt ohne Anmeldung am Server aus.
+
+**Stand der Anmeldung:** Unter *Registrieren* und *Geräte* steht, wie weit ein eingeladenes Gerät ist und woran es hängt. Dafür
+meldet die App Modell und Android-Version, sobald jemand die Einladung darin öffnet.
+
 **QR-Code:** Neues oder zurückgesetztes Gerät einschalten, auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen,
 Code scannen. Ein WLAN lässt sich in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 
@@ -199,5 +206,7 @@ Datenschutz.
 | App „wartet auf die Person“ | keine Lizenz aus Apple Business oder App aus Google Play; die Person muss zustimmen |
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
+| „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
+| Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
 | Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |

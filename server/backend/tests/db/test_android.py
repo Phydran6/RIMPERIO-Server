@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.15.00.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -83,6 +83,41 @@ class TestEnroll(AndroidCase):
         self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["status"], "unenrolled")
         await phone.checkin()
         self.assertTrue(phone.released)
+
+    async def test_progress_is_visible_before_the_device_exists(self):
+        await self.ready()
+        out = await self.api("POST", "/enrollments", {"platform": "android", "channel": "work", "max_uses": 1})
+
+        async def state():
+            return (await self.api("GET", "/enrollments"))[0]["progress"]
+
+        async def report(step, status=200, code=out["token"], **more):
+            answer = await self.http.post("/api/mdm/android/progress", json={"code": code, "step": step, **more})
+            self.assertEqual(answer.status_code, status, answer.text)
+            return answer.json()
+        self.assertEqual((await state())["step"], "waiting")
+        await self.http.get(out["url"], headers={"User-Agent": "Mailvorschau"})
+        self.assertEqual((await state())["step"], "waiting")
+        phone_browser = {"User-Agent": "Mozilla/5.0 (Linux; Android 16; SM-S931B)"}
+        await self.http.get(out["url"], headers=phone_browser)
+        self.assertEqual((await state())["step"], "opened")
+        info = {"manufacturer": "samsung", "model": "SM-S931B", "os_version": "16"}
+        self.assertEqual((await report("blocked", text="Es gibt schon ein Arbeitsprofil", info=info))["org"], "Beispiel GmbH")
+        await self.http.get(out["url"], headers=phone_browser)      # noch einmal geöffnet: der Grund bleibt stehen
+        now = await state()
+        self.assertEqual((now["step"], now["level"], now["device"]), ("blocked", "error", "Samsung SM-S931B · Android 16"))
+        self.assertIn("schon ein", now["text"])
+        await report("done", 400)
+        await report("app", 403, code="FALSCH")
+        await SimAndroid(self.http, mode="owner").enroll(out["token"], 403)
+        now = await state()
+        self.assertEqual(now["step"], "failed")
+        self.assertIn("Arbeitsprofil", now["text"])
+        await SimAndroid(self.http, mode="work").enroll(out["token"])
+        self.assertEqual((await state())["step"], "done")
+        await SimAndroid(self.http, mode="work").enroll(out["token"], 403)   # verbraucht - ändert nichts mehr
+        await report("failed", 403)
+        self.assertEqual((await state())["step"], "done")
 
     async def test_foreign_tokens(self):
         await self.ready()

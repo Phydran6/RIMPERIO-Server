@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.68.0 — Stand der Anmeldung
+
+### Added
+- `mdm_enrollments.progress` und `mdm/enroll.py: track/progress`: letzter Schritt, Gerät und Grund je Einladung; `GET /api/mdm/enrollments` liefert `progress`.
+- `POST /api/mdm/android/progress`: Die Verwaltungs-App meldet Schritte vor der Registrierung (Ausweis: Einladungscode). 403, wenn die Einladung nicht mehr gilt.
+- Abgewiesene Registrierungen (`/android/enroll`) vermerken ihren Grund an der Einladung.
+
 ## 0.67.2 — Log-Nummern mit 64 Bit
 
 ### Changed

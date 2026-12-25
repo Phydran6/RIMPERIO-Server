@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.15.00.00
+// Version:     2026.12.25.23.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - gemeinsame Helfer der Seiten unter "Mobilgeraete"
 // ==============================================================================
@@ -30,6 +30,9 @@ export const COMMAND = {
   canceled: ['badge-neutral', 'abgebrochen'],
 }
 export const INTENT = { required: 'Pflicht', available: 'freiwillig', remove: 'entfernen' }
+
+// Wie weit ist ein eingeladenes Gerät? (progress.level einer Einladung)
+export const PROGRESS = { none: 'badge-neutral', info: 'badge-primary', ok: 'badge-success', error: 'badge-danger' }
 
 export const badge = (map, key) => map[key] || ['badge-neutral', key || '–']
 

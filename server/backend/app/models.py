@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.13.54.01
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1581,6 +1581,7 @@ class MdmEnrollment(Base):
     expires_at = Column(DateTime, nullable=True)
     revoked = Column(Boolean, default=False)
     last_used_at = Column(DateTime, nullable=True)
+    progress = Column(JSON, nullable=True)                   # wie weit das letzte Gerät kam (mdm/enroll.py: track)
     created_by = Column(String(64), default="")
     created_at = Column(DateTime, default=datetime.utcnow)
 

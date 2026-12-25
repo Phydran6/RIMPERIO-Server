@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.15.00.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -198,7 +198,7 @@ def enrollment_row(row: MdmEnrollment) -> Dict[str, Any]:
             "user_name": row.user_name or "", "user_email": row.user_email or "", "group_ids": row.group_ids or [],
             "max_uses": row.max_uses, "uses": row.uses or 0, "expires_at": iso(row.expires_at),
             "last_used_at": iso(row.last_used_at), "created_at": iso(row.created_at), "created_by": row.created_by or "",
-            "blocked": enroll.usable(row)}
+            "blocked": enroll.usable(row), "progress": enroll.progress(row)}
 
 
 def connection_row(row: MdmConnection) -> Dict[str, Any]:

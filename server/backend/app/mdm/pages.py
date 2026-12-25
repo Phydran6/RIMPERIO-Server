@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.00.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Seiten, die auf dem Handy bei der Registrierung erscheinen
 # ==============================================================================
 """
@@ -116,7 +116,11 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
           f"<a class=\"go\" href=\"/api/mdm/android/agent.apk\">App laden</a>"
           f"<h2>2. Anmelden</h2><p>Die App richtet ein Arbeitsprofil ein: einen getrennten Bereich für {name}.</p>"
           f"<a class=\"go\" href=\"{escape(android.link(org, token), quote=True)}\">Jetzt anmelden</a>"
-          f"<h2>3. Fertig</h2><p>Firmen-Apps tragen danach einen kleinen Koffer im Symbol.</p></div>")
+          f"<h2>3. Fertig</h2><p>Firmen-Apps tragen danach einen kleinen Koffer im Symbol.</p></div>"
+          f"<div class=\"card\"><h2>Es klappt nicht?</h2><p>Android erlaubt je Gerät nur ein Arbeitsprofil. Zeigt die App, dass "
+          f"es schon eines gibt: App hier noch einmal laden und über die alte installieren - eine angefangene Anmeldung läuft "
+          f"dann von selbst weiter. Bleibt es dabei, das alte Arbeitsprofil in den Einstellungen des Geräts entfernen (im "
+          f"Suchfeld „Arbeitsprofil“ eingeben).</p></div>")
     return _shell(title, head + _privacy(org, "work", "personal", "android") + go + contact)
 
 

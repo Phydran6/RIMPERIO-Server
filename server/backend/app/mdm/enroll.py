@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.20.30.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -97,6 +97,40 @@ def usable(row: Optional[MdmEnrollment]) -> str:
 async def find(db: AsyncSession, token: str) -> Optional[MdmEnrollment]:
     return (await db.execute(select(MdmEnrollment).where(MdmEnrollment.token_hash == pki.digest(normalize(token)))
                              .execution_options(**tenancy.ALL_TENANTS))).scalar_one_or_none()
+
+
+# -----------------------------------------------------------------------------
+# Wie weit ist das Gerät gekommen?
+# -----------------------------------------------------------------------------
+# Schritt -> (Text in der Oberfläche, Farbe). Ohne das sähe man im Web nichts, bis alles geklappt hat.
+STEPS: Dict[str, Tuple[str, str]] = {
+    "opened": ("Link geöffnet", "info"),
+    "app": ("Verwaltungs-App geöffnet", "info"),
+    "blocked": ("Gerät lässt kein Arbeitsprofil zu", "error"),
+    "provisioning": ("Arbeitsprofil wird angelegt", "info"),
+    "profile": ("Arbeitsprofil ist da, Anmeldung läuft", "info"),
+    "failed": ("Anmeldung gescheitert", "error"),
+    "done": ("Angemeldet", "ok"),
+}
+FROM_APP = ("app", "blocked", "provisioning", "profile", "failed")
+
+
+def track(row: MdmEnrollment, step: str, text: str = "", device: str = "") -> None:
+    """Stand an der Einladung vermerken (ohne commit). Ein erneutes Öffnen des Links verdeckt keinen späteren Schritt."""
+    before = row.progress or {}
+    if step == "opened" and before.get("step") not in (None, "opened"):
+        return
+    row.progress = {"step": step, "text": text[:500], "device": device[:120] or before.get("device") or "",
+                    "at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def progress(row: MdmEnrollment) -> Dict[str, str]:
+    known = row.progress or {}
+    if known.get("step") not in STEPS:
+        known = {"step": "done" if row.uses else "waiting"}
+    label, level = STEPS.get(known["step"], ("Link noch nicht geöffnet", "none"))
+    return {"step": known["step"], "label": label, "level": level, "text": known.get("text") or "",
+            "device": known.get("device") or "", "at": known.get("at") or ""}
 
 
 async def _org(db: AsyncSession, tenant_id: Optional[int]) -> MdmOrg:

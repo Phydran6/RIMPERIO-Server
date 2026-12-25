@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.15.00.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -161,6 +161,7 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         if (await db.execute(select(MdmGroupMember.id).where(MdmGroupMember.group_id == int(group_id),
                                                              MdmGroupMember.device_id == device.id))).first() is None:
             db.add(MdmGroupMember(group_id=int(group_id), device_id=device.id))
+    enroll.track(row, "done", device=device.name)
     commands.event(db, device, "enroll", "Registrierung abgeschlossen.")
     await engine.reconcile(db, device, org=org)
     await db.commit()
@@ -168,6 +169,38 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
     journal.fire(category="mdm", event="device.enrolled", actor=device.user_name or "Gerät",
                  message=f"{device.name}{who} ist jetzt verwaltet.")
     return {"device_id": device.id, "token": token, "org": orgs.display_name(org), "ownership": device.ownership}
+
+
+async def note_failure(db: AsyncSession, code: str, text: str, info: Any = None) -> None:
+    """Abgewiesene Anmeldung an der Einladung vermerken, damit der Grund im Web steht."""
+    from . import enroll
+    row = await enroll.find(db, code)
+    if not enroll.usable(row):
+        enroll.track(row, "failed", text, _named(info))
+        await db.commit()
+
+
+def _named(info: Any) -> str:
+    info = info if isinstance(info, dict) else {}
+    maker, model, version = (_text(info.get(k), 60) for k in ("manufacturer", "model", "os_version"))
+    name = model if model.lower().startswith(maker.lower()) else f"{maker[:1].upper()}{maker[1:]} {model}".strip()
+    return f"{name} · Android {version}" if name and version else name
+
+
+async def progress(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any]:
+    """Die Verwaltungs-App meldet, wie weit sie ist - lange bevor es ein Gerät gibt. Ausweis ist der Einladungscode."""
+    from . import enroll
+    row = await enroll.find(db, str(data.get("code") or ""))
+    reason = enroll.usable(row)
+    if reason:
+        raise Refused(403, reason)
+    step = str(data.get("step") or "")
+    if step not in enroll.FROM_APP:
+        raise Refused(400, "Unbekannter Schritt")
+    enroll.track(row, step, _text(data.get("text"), 500), _named(data.get("info")))
+    org = await orgs.ensure(db, row.tenant_id)
+    await db.commit()
+    return {"org": orgs.display_name(org)}
 
 
 async def _release_token(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> None:

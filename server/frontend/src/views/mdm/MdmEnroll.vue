@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.23.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Registrieren: Einladung mit Link und QR-Code.
      ============================================================================== -->
@@ -42,6 +42,7 @@
           <p><strong>Jetzt kopieren</strong> – Link und Code zeigt RIMPERIO nur dieses eine Mal.</p>
           <p class="rmm-code en-url">{{ fresh.url }}</p>
           <div class="rmm-actions"><button class="btn btn-primary btn-sm" @click="copy">{{ copied ? 'Kopiert' : 'Link kopieren' }}</button></div>
+          <div v-if="current" class="en-live"><strong>Stand am Gerät</strong><MdmProgress :row="current" /></div>
           <p v-if="fresh.mailed" class="rmm-note is-ok">Der Link ist per E-Mail unterwegs.</p>
           <p v-else-if="fresh.mail_error" class="rmm-note is-warning">{{ fresh.mail_error }}</p>
           <template v-if="fresh.channel === 'owner'">
@@ -58,12 +59,12 @@
 
     <section class="card en-gap"><div class="card-header"><h2 class="card-title">Einladungen</h2></div>
       <div class="rmm-table-wrap"><table class="table">
-        <thead><tr><th>Für</th><th>Art</th><th>Benutzt</th><th>Gültig bis</th><th></th></tr></thead>
+        <thead><tr><th>Für</th><th>Art</th><th>Stand</th><th>Benutzt</th><th>Gültig bis</th><th></th></tr></thead>
         <tbody><tr v-for="e in rows" :key="e.id"><td>{{ e.label || e.user_name || e.user_email || `Nr. ${e.id}` }}<div class="rmm-muted">{{ e.user_email }}</div></td>
-          <td>{{ e.channel_label }}</td><td>{{ e.uses }}{{ e.max_uses ? ` von ${e.max_uses}` : '' }}</td>
+          <td>{{ e.channel_label }}</td><td class="en-state"><MdmProgress :row="e" /></td><td>{{ e.uses }}{{ e.max_uses ? ` von ${e.max_uses}` : '' }}</td>
           <td>{{ day(e.expires_at) }}<div v-if="e.blocked" class="rmm-muted">{{ e.blocked }}</div></td>
           <td class="en-right"><button v-if="auth.isAdmin" class="btn btn-ghost btn-sm" @click="revoke(e)">{{ e.blocked.includes('zurückgezogen') ? 'Löschen' : 'Zurückziehen' }}</button></td></tr>
-          <tr v-if="!rows.length"><td colspan="5" class="rmm-muted">Noch keine Einladung.</td></tr></tbody></table></div></section>
+          <tr v-if="!rows.length"><td colspan="6" class="rmm-muted">Noch keine Einladung.</td></tr></tbody></table></div></section>
 
     <section class="card"><div class="card-header"><h2 class="card-title">Welche Registrierung kann was?</h2></div>
       <div class="rmm-table-wrap"><table class="table"><thead><tr><th>iPhone und iPad</th><th>Profil von Hand</th><th>Betreut (Apple Business oder Configurator)</th><th>Privates iPhone</th></tr></thead>
@@ -75,9 +76,11 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
+import MdmProgress from '../../components/mdm/MdmProgress.vue'
 import { day } from '../../utils/mdm'
+import { every } from '../../utils/poll'
 
 const MATRIX = [
   ['WLAN, Mail, VPN, Code-Vorgaben', 'ja', 'ja', 'ja (Code eingeschränkt)'],
@@ -102,6 +105,8 @@ const groups = ref([])
 const home = ref(false)
 const fresh = ref(null)
 const copied = ref(false)
+const current = computed(() => fresh.value && rows.value.find(r => r.id === fresh.value.id))
+let timer = null
 const busy = ref(false)
 const error = ref('')
 const problem = ref('')
@@ -143,7 +148,11 @@ async function copy() {
 async function revoke(e) {
   try { await auth.api(`/api/mdm/enrollments/${e.id}`, { method: 'DELETE' }); await load() } catch (err) { error.value = err.message }
 }
-onMounted(load)
+async function watchProgress() {
+  try { rows.value = await auth.api('/api/mdm/enrollments') } catch { /* beim nächsten Mal */ }
+}
+onMounted(() => { load(); timer = every(watchProgress, 5000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>
@@ -156,6 +165,8 @@ onMounted(load)
 .en-fresh img { flex: none; align-self: flex-start; max-width: 100%; height: auto; background: #fff; padding: .5rem; border-radius: var(--radius); }
 .en-fresh > div { flex: 1 1 20rem; }
 .en-fresh ol { padding-left: 1.2rem; list-style: decimal; }
+.en-state { min-width: 14rem; }
+.en-live { border: 1px solid var(--color-border); border-radius: var(--radius); padding: .75rem; display: grid; gap: .4rem; }
 .en-url { overflow-wrap: anywhere; }
 .en-check { align-self: end; }
 .en-fresh pre { white-space: pre-wrap; }
