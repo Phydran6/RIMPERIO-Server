@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.69.0 (2026-12-25) – Mobilgeräte: alle Gerätedaten und Logs
+
+- **Neuer Reiter „Alle Daten“** bei Android-Geräten: System, Prozessor, Akku, Speicher, Netzwerk, SIM, Sensoren, Kameras, Konten,
+  Fähigkeiten und sämtliche lesbaren Einstellungen – durchsuchbar. Nur auf Geräten der Firma bzw. des Haushalts, abschaltbar.
+- **Neuer Reiter „Logs“** (vollständig verwaltete Geräte, nur für Admins): Entsperren und Fehlversuche, App-Starts, Installationen,
+  USB, WLAN, Zertifikate und das Protokoll der Verwaltungs-App. Auf Wunsch jede Netzwerkverbindung.
+  **Von Haus aus aus** – einschalten unter *Mobilgeräte → Einrichtung → Vorgaben*.
+- **Apps** zeigen, woher sie kommen, seit wann sie da sind und welche Rechte sie haben.
+- Braucht „RIMPERIO Verwaltung“ 1.3.0 (kommt mit RIMPERIO-App 0.40.0).
+
 ## v0.68.0 (2026-12-25) – Mobilgeräte: sehen, wo die Anmeldung hängt
 
 - **Das Web zeigt den Stand schon vor der Anmeldung.** Bisher blieb alles leer, bis ein Gerät fertig angemeldet war – scheiterte es

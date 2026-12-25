@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -42,7 +42,7 @@ from .. import agentwake, tenancy
 from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
-from . import agentapk, androidpolicy, apps, catalog, commands, groups, inventory, links, pki, profiles, store
+from . import agentapk, androidpolicy, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
 from . import org as orgs
 
 ALL = tenancy.ALL_TENANTS
@@ -303,7 +303,8 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     if child is not None:
         policy["family"] = child
     policy["report"] = {"apps": "all" if child is not None or inventory.personal_apps_allowed(device, org) else "managed",
-                        "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES}
+                        "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES,
+                        **devicelogs.wanted(device, settings)}
     agent = await agentapk.info(db)
     if agent.get("sha256"):
         policy["agent"] = {k: agent[k] for k in ("version", "version_code", "sha256", "size")}
@@ -427,6 +428,8 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
         await _apply_info(db, device, org, data["info"])
     if isinstance(data.get("apps"), list):
         await _apply_apps(db, device, org, data["apps"])
+    if isinstance(data.get("details"), list):
+        await devicelogs.save_details(db, device, org, data["details"])
     if isinstance(data.get("app_states"), dict):
         await _apply_app_states(db, device, data["app_states"])
     state = dict(device.state or {})
@@ -453,6 +456,8 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     hours = orgs.settings(org)["inventory_hours"]
     if device.inventory_at is None or now - device.inventory_at > timedelta(hours=hours):
         out["want"] = ["apps"]
+    if "details" in (data.get("can") or []) and await devicelogs.details_due(db, device, org, now - timedelta(hours=hours)):
+        out["want"] = [*out.get("want", []), "details"]
     await db.commit()
     effects.mdm.discard(device.id)              # bekommt den neuen Stand mit dieser Antwort
     effects.fire()
@@ -583,6 +588,8 @@ async def _apply_apps(db: AsyncSession, device: MdmDevice, org: MdmOrg, items: L
         row.managed = bool(item.get("managed")) or bool(row.managed)
         row.app_id = row.app_id or ids.get(identifier)
         row.size_mb = _number(item.get("size_mb")) or row.size_mb
+        if isinstance(item.get("details"), dict):
+            row.details = devicelogs.app_details(item["details"])
         if row.status in ("missing", "pending"):
             row.status, row.error = "installed", ""
     for identifier, row in rows.items():

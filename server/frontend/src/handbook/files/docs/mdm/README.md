@@ -182,6 +182,19 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
 > iPhones geben ihren **Standort** nur im Verloren-Modus heraus. Das legt Apple fest, kein MDM kann es ändern. Bei Android gilt
 > dasselbe als Voreinstellung; unter *Einrichtung* lässt es sich ändern.
 
+## Alle Daten und Logs (Android)
+
+- **Alle Daten** zeigt, was Android über das Gerät herausgibt: Hardware, Akku, Netzwerk, SIM, Sensoren, Konten, Fähigkeiten und
+  lesbare Einstellungen. Nur auf Geräten der Firma bzw. des Haushalts, abschaltbar unter *Einrichtung → Vorgaben*.
+- **Logs** sind von Haus aus **aus** und gehen nur auf vollständig verwalteten Geräten. Dort stehen Entsperren und Fehlversuche,
+  App-Starts, Installationen, USB, WLAN und das Protokoll der Verwaltungs-App; auf Wunsch jede Netzwerkverbindung. Sehen dürfen
+  sie nur Admins. Android gibt sie gebündelt heraus, das kann einige Stunden dauern.
+- **Nicht dabei:** Meldungen, die Apps in Androids internes Protokoll (logcat) schreiben – das lässt Android Verwaltungs-Apps
+  nicht dauerhaft lesen. Auch Nachrichten, Fotos, Passwörter und Inhalte von Apps bleiben außen vor.
+- Solange es weitere Benutzer oder einen „sicheren Ordner“ (Samsung) gibt, kann Android das Mitschreiben verweigern. Der Grund
+  steht dann im Protokoll des Agents.
+- Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
+
 ## Datenschutz
 
 Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten

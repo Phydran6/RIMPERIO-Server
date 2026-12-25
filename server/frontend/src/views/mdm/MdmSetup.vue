@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.21.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Einrichtung: Firma oder Zuhause, Adresse, Push, Apple Business, Vorgaben.
      ============================================================================== -->
@@ -38,8 +38,11 @@
           <p><label><input v-model="s.android_instant" type="checkbox" /> Android-Geräte halten eine Verbindung offen, damit Befehle sofort ankommen</label><br /><span class="rmm-muted">Kostet etwas Akku. Aus: Die Geräte melden sich etwa alle 15 Minuten.</span></p>
           <p><label><input v-model="s.company_apps" type="checkbox" /> auf eigenen Geräten alle installierten Apps auflisten</label></p>
           <p><label><input v-model="s.personal_apps" type="checkbox" /> auch auf Geräten der Personen alle Apps auflisten</label><br /><span class="rmm-muted">Sagt etwas über das Privatleben. In Firmen vorher mit Betriebsrat oder Datenschutz klären.</span></p>
+          <p><label><input v-model="s.details" type="checkbox" /> auf eigenen Android-Geräten alles einlesen, was das Gerät hergibt</label><br /><span class="rmm-muted">Netz, SIM, Sensoren, Akku, Einstellungen, Konten, Rechte der Apps. Keine Nachrichten, Fotos oder Passwörter.</span></p>
+          <p><label><input v-model="s.device_logs" type="checkbox" /> Logs von vollständig verwalteten Android-Geräten mitschreiben</label><br /><span class="rmm-muted">Entsperren, App-Starts, Installationen, USB, Zertifikate und das Protokoll der Verwaltungs-App. Zeigt, wann jemand das Gerät benutzt – in Firmen vorher klären.</span></p>
+          <p v-if="s.device_logs"><label><input v-model="s.network_logs" type="checkbox" /> dazu jede Netzwerkverbindung: welche App spricht mit welcher Adresse</label><br /><span class="rmm-muted">Verrät, was jemand aufruft. Android weist die Person am Gerät darauf hin.</span></p>
           <p><label><input v-model="s.notify_unenroll" type="checkbox" /> melden, wenn sich ein Gerät abmeldet</label></p>
-          <div class="rmm-form"><label>Bestand abfragen alle … Stunden<input v-model.number="s.inventory_hours" class="input" type="number" min="1" max="168" /></label><label>Alarm ohne Kontakt nach … Tagen<input v-model.number="s.offline_days" class="input" type="number" min="1" max="90" /></label><label>Verlauf aufheben (Tage)<input v-model.number="s.events_days" class="input" type="number" min="30" max="3650" /></label></div>
+          <div class="rmm-form"><label>Bestand abfragen alle … Stunden<input v-model.number="s.inventory_hours" class="input" type="number" min="1" max="168" /></label><label>Alarm ohne Kontakt nach … Tagen<input v-model.number="s.offline_days" class="input" type="number" min="1" max="90" /></label><label v-if="s.device_logs">Logs aufheben (Tage)<input v-model.number="s.logs_days" class="input" type="number" min="1" max="365" /></label><label>Verlauf aufheben (Tage)<input v-model.number="s.events_days" class="input" type="number" min="30" max="3650" /></label></div>
           <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="busy">Speichern</button></fieldset></form>
     </template>
   </div>

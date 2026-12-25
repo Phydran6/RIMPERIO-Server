@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Adressen, die Mobilgeräte selbst aufrufen (ohne Anmeldung am Portal)
 # ==============================================================================
 """
@@ -35,11 +35,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, tenancy
+from .. import agentwake, diskguard, tenancy
 from ..database import async_session, get_db
 from ..family import engine as family
 from ..limiter import limiter
-from ..mdm import ade, agentapk, android, apple, apps, ddm, enroll, links, pages, pki, profiles, scep, store
+from ..mdm import ade, agentapk, android, apple, apps, ddm, devicelogs, enroll, links, pages, pki, profiles, scep, store
 from ..mdm import org as orgs
 from ..models import MdmAdeProfile, MdmApp, MdmCertificate, MdmChallenge, MdmDevice, MdmOrg, MdmProfile
 
@@ -463,6 +463,22 @@ async def android_checkin(request: Request, db: AsyncSession = Depends(get_db)):
         data = await _json(request)
         device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
         return await android.checkin(db, device, org, data)
+    except android.Refused as exc:
+        await db.rollback()
+        return _refused(exc)
+
+
+@router.post("/android/logs", include_in_schema=False)
+@limiter.limit("120/minute")
+async def android_logs(request: Request, db: AsyncSession = Depends(get_db)):
+    """Protokollzeilen des Geräts. Erst nach der Antwort löscht die App sie bei sich."""
+    try:
+        await android.identify(db, request.headers.get("authorization") or "")
+        if diskguard.ingest_blocked():
+            raise android.Refused(503, "Der Speicher des Servers ist fast voll")
+        data = await _json(request, 4 * 1024 * 1024)
+        device, org = await android.identify(db, request.headers.get("authorization") or "")
+        return {"stored": await devicelogs.store(db, device, org, data.get("lines"))}
     except android.Refused as exc:
         await db.rollback()
         return _refused(exc)
