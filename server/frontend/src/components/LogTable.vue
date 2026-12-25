@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.21.10.00.00
+     Version:     2026.12.25.11.29.05
      Beschreibung: RIMPERIO - Wiederverwendbare Log-Liste (Filter, Tabelle, Detail,
                    Export). Wird von der allgemeinen Log-Ansicht und von der
                    Geraete-Ansicht (auf einen Host fixiert) genutzt.
@@ -222,7 +222,7 @@
       <div class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2" :style="{ borderColor: 'var(--color-border)' }">
         <span class="text-sm" :style="{ color: 'var(--color-text-secondary)' }">
           <template v-if="loading">Lade…</template>
-          <template v-else>{{ total.toLocaleString('de-DE') }} Einträge</template>
+          <template v-else>{{ total === null ? 'Einträge werden gezählt …' : `${total.toLocaleString('de-DE')} Einträge` }}</template>
         </span>
         <div class="flex items-center gap-4">
           <!-- Lesbar oder roh.
@@ -359,13 +359,13 @@
       <!-- Pagination -->
       <div class="px-4 py-3 border-t flex flex-wrap items-center justify-between gap-2" :style="{ borderColor: 'var(--color-border)' }">
         <span class="text-sm" :style="{ color: 'var(--color-text-secondary)' }">
-          Seite {{ page }} von {{ Math.max(1, Math.ceil(total / pageSize)) }}
+          Seite {{ page }}<template v-if="total !== null"> von {{ Math.max(1, Math.ceil(total / pageSize)) }}</template>
         </span>
         <div class="flex gap-1">
           <button @click="goToPage(1)" :disabled="page <= 1" class="px-2 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">«</button>
           <button @click="goToPage(page - 1)" :disabled="page <= 1" class="px-3 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">‹ Zurück</button>
-          <button @click="goToPage(page + 1)" :disabled="page * pageSize >= total" class="px-3 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">Weiter ›</button>
-          <button @click="goToPage(Math.ceil(total / pageSize))" :disabled="page * pageSize >= total" class="px-2 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">»</button>
+          <button @click="goToPage(page + 1)" :disabled="!hasNextPage" class="px-3 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">Weiter ›</button>
+          <button @click="goToPage(Math.ceil(total / pageSize))" :disabled="total === null || !hasNextPage" class="px-2 py-1 rounded text-sm disabled:opacity-40" :style="buttonSecondaryStyle">»</button>
         </div>
       </div>
     </div>
@@ -525,6 +525,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore, tenantHeaders } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({
   // Fixiert die Liste auf genau ein Geraet (exakter Hostname-Vergleich).
@@ -539,7 +540,7 @@ const route = useRoute()
 const router = useRouter()
 
 const logs = ref([])
-const total = ref(0)
+const total = ref(0)            // null = wird noch gezählt
 const page = ref(1)
 const pageSize = ref(100)
 const loading = ref(false)
@@ -606,6 +607,11 @@ const quickRanges = [
 ]
 
 // ── Computed ─────────────────────────────────────────────────────────────────
+
+// Solange die Gesamtzahl fehlt: eine volle Seite heißt, es geht wohl weiter.
+const hasNextPage = computed(() => (
+  total.value === null ? logs.value.length === pageSize.value : page.value * pageSize.value < total.value
+))
 
 const columnCount = computed(() => (props.lockedHostname ? 4 : 5))
 
@@ -761,24 +767,52 @@ function buildFilterParams() {
   return p
 }
 
+// Nur die jüngste Anfrage zählt: Kommt eine ältere später zurück, würde sie
+// sonst die Zeilen des neuen Filters überschreiben.
+let request = 0
+let countedFor = null           // Filter, zu dem `total` gehört
+
 async function loadLogs() {
+  const mine = ++request
   loading.value = true
   error.value = ''
   try {
     const p = buildFilterParams()
+    const filter = p.toString()
     p.append('page', page.value)
     p.append('page_size', pageSize.value)
     // Nur anfordern, wenn es auch etwas bringt: ueber 300 Zeilen liefert der
     // Server die lesbare Fassung ohnehin nicht mehr mit.
     if (readable.value && pageSize.value <= 300) p.append('readable', 'true')
 
+    // Zählen dauert auf Millionen Zeilen länger als die Seite selbst - darum getrennt.
+    p.append('total', 'false')
+
     const data = await authStore.api(`/api/logs?${p}`)
-    logs.value  = data.items
-    total.value = data.total
+    if (mine !== request) return
+    logs.value = data.items
+    if (data.total !== null) {                  // letzte Seite: steht schon fest
+      total.value = data.total
+      countedFor = filter
+    } else {
+      if (filter !== countedFor) total.value = null
+      loadTotal(filter, mine)
+    }
   } catch (e) {
-    error.value = e.message
+    if (mine === request) error.value = e.message
   } finally {
-    loading.value = false
+    if (mine === request) loading.value = false
+  }
+}
+
+async function loadTotal(filter, mine) {
+  try {
+    const data = await authStore.api(`/api/logs/count?${filter}`)
+    if (mine !== request) return
+    total.value = data.total
+    countedFor = filter
+  } catch {
+    // Ohne Gesamtzahl bleibt das Blättern Seite für Seite.
   }
 }
 
@@ -922,7 +956,7 @@ async function exportLogs(format) {
 
 function formatTime(ts) {
   if (!ts) return '–'
-  return new Date(ts).toLocaleString('de-DE', {
+  return serverDate(ts).toLocaleString('de-DE', {
     day: '2-digit', month: '2-digit', year: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   })
@@ -930,7 +964,7 @@ function formatTime(ts) {
 
 function formatTimeFull(ts) {
   if (!ts) return '–'
-  return new Date(ts).toLocaleString('de-DE', {
+  return serverDate(ts).toLocaleString('de-DE', {
     weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   })

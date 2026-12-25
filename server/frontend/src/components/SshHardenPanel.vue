@@ -91,6 +91,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from './AppIcon.vue'
 import { fmtAgo } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({ uid: { type: String, required: true }, hostname: { type: String, default: '' } })
 const auth = useAuthStore()
@@ -117,7 +118,7 @@ const r = computed(() => st.value?.report || {})
 const running = computed(() => ['queued', 'running'].includes(job.value?.status))
 
 function fmtClock (v) {
-  const d = new Date(v)
+  const d = serverDate(v)
   return isNaN(d) ? '?' : d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
 }
 

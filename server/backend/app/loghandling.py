@@ -41,36 +41,35 @@ from __future__ import annotations
 
 import asyncio
 import fnmatch
+import functools
 import logging
 import re
 import time
+from array import array
 from collections import OrderedDict, Counter
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import cast, desc, func, select, text
+from sqlalchemy import cast, desc, func, or_, select, text, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import logexplain, noisefilter
+from . import diskguard, logexplain, logquery, noisefilter
 from .database import Base, async_session, engine
 from .models import APP_TABLES, LOG_TABLES, Log, LogRule, Setting
 
 logger = logging.getLogger("rimperio.loghandling")
 
-LOW_LEVELS = ("debug", "info", "informational", "notice")
+# Hinweis und darunter: alles, was nicht auf ein Problem hinweist.
+LOW_LEVELS = tuple(name for name, rank in logquery.SEVERITY.items() if rank >= logquery.SEVERITY["notice"])
 
 # Ereignisnummer aus Windows: ohne sie erklaert logexplain ein Ereignis nur am Text.
 EVENT_ID = func.jsonb_extract_path_text(cast(Log.extra_data, JSONB), "event_id")
 
 # Stufen-Gruppen und ihre Schreibweisen in der Datenbank.
 LEVEL_GROUPS: Dict[str, Tuple[str, ...]] = {
-    "debug": ("debug",),
-    "info": ("info", "informational"),
-    "notice": ("notice",),
-    "warning": ("warning", "warn"),
-    "error": ("error", "err"),
-    "critical": ("critical", "crit", "alert", "emergency", "emerg", "panic"),
+    **{name: tuple(logquery.same_level(name)) for name in ("debug", "info", "notice", "warning", "error")},
+    "critical": tuple(logquery.levels_up_to(logquery.SEVERITY["critical"])),
 }
 
 TIERS_KEY = "log_retention_tiers"
@@ -200,18 +199,36 @@ async def last_log_at(db: AsyncSession) -> Optional[datetime]:
     return max((at for at in (newest, await noisefilter.last_seen(db)) if at), default=None)
 
 
-async def enforce_tiers(db: AsyncSession, global_days: int, delete_older_than) -> Tuple[int, List[str]]:
-    """Loescht je Stufe, was aelter als deren Frist ist (wird von diskguard
-    aufgerufen, der das haeppchenweise Loeschen mitbringt)."""
+async def not_low(db: AsyncSession):
+    """Bedingung: nur Warnungen und Schlimmeres (und Stufen, die wir nicht kennen)."""
+    return await logquery.column_where(db, "level", lambda v: v.lower() not in LOW_LEVELS,
+                                       otherwise=func.lower(Log.level).notin_(LOW_LEVELS))
+
+
+# Stufe -> bis hierhin ist geloescht. Fehler bleiben ein halbes Jahr: ohne diese
+# Marke liest jeder Lauf alle alten Zeilen, um darunter neue Info-Zeilen zu suchen.
+_tiers_done: Dict[str, datetime] = {}
+_tiers_full_at: Optional[datetime] = None
+# So oft trotzdem alles ansehen: ein Agent, der lange offline war, liefert alte Zeilen nach.
+TIERS_FULL_EVERY = timedelta(days=1)
+
+
+async def enforce_tiers(db: AsyncSession, global_days: int) -> Tuple[int, List[str]]:
+    """Loescht je Stufe, was aelter als deren Frist ist (Aufruf aus diskguard)."""
+    global _tiers_full_at
+    now = datetime.utcnow()
+    if _tiers_full_at is None or now - _tiers_full_at >= TIERS_FULL_EVERY:
+        _tiers_done.clear()
+        _tiers_full_at = now
     tiers = await load_tiers(db)
     deleted, steps = 0, []
     for group, days in tiers.items():
         if not days or days >= global_days:
             continue
-        names = LEVEL_GROUPS[group]
-        count = await delete_older_than(db, datetime.utcnow() - timedelta(days=days),
-                                        levels=tuple(names) + tuple(n.upper() for n in names)
-                                        + tuple(n.capitalize() for n in names))
+        cutoff, done = now - timedelta(days=days), _tiers_done.get(group)
+        count = await diskguard.delete_older_than(db, cutoff, levels=LEVEL_GROUPS[group], since=done)
+        if count < diskguard.BATCH_SIZE * diskguard.MAX_BATCHES:    # sonst ging nur das Budget zu Ende
+            _tiers_done[group] = max(cutoff, done or cutoff)
         if count:
             deleted += count
             steps.append(f"{count:,} {group.upper()}-Zeilen älter als {days} Tage entfernt".replace(",", "."))
@@ -223,7 +240,6 @@ async def enforce_tiers(db: AsyncSession, global_days: int, delete_older_than) -
 # =============================================================================
 _rules_cache: List[LogRule] = []
 _rules_loaded_at = 0.0
-_compiled: Dict[int, "re.Pattern[str]"] = {}
 _hits: Counter = Counter()
 RULE_CACHE_SECONDS = 30
 
@@ -285,13 +301,6 @@ async def refresh_rules(force: bool = False) -> List[LogRule]:
                 db.expunge(r)
             await noisefilter.load(db)
         _rules_cache = list(rows)
-        _compiled.clear()
-        for r in _rules_cache:
-            if r.match == "regex":
-                try:
-                    _compiled[r.id] = re.compile(r.pattern)
-                except re.error:
-                    pass
         _rules_loaded_at = time.monotonic()
         await _flush_hits()
     except Exception as exc:                                        # defensiv
@@ -319,20 +328,33 @@ async def _flush_hits() -> None:
         logger.debug("Treffer nicht gespeichert: %s", exc)
 
 
+@functools.lru_cache(maxsize=512)
+def _regex(pattern: str) -> Optional["re.Pattern[str]"]:
+    try:
+        return re.compile(pattern)
+    except re.error:
+        return None
+
+
+def _glob(pattern: str, value: Optional[str]) -> bool:
+    """Passt ein Name auf ein Muster mit * und ? (Gross-/Kleinschreibung egal)?"""
+    return fnmatch.fnmatch((value or "").lower(), pattern.lower())
+
+
 def rule_matches(r: LogRule, hostname: str, source: str, level: str, message: str,
                  tpl: Optional[str] = None) -> bool:
     lv = (level or "").lower()
     if r.levels and lv not in r.levels:
         return False
-    if r.hostname and not fnmatch.fnmatch((hostname or "").lower(), r.hostname.lower()):
+    if r.hostname and not _glob(r.hostname, hostname):
         return False
-    if r.source and not fnmatch.fnmatch((source or "").lower(), r.source.lower()):
+    if r.source and not _glob(r.source, source):
         return False
     msg = message or ""
     if r.match == "contains":
         return r.pattern.lower() in msg.lower()
     if r.match == "regex":
-        pat = _compiled.get(r.id)
+        pat = _regex(r.pattern)
         return bool(pat and pat.search(msg))
     if r.match == "template":
         return (tpl if tpl is not None else logexplain.template(msg)) == r.pattern
@@ -353,62 +375,66 @@ def check(hostname: str, source: str, level: str, message: str) -> Optional[str]
     return None
 
 
+_PLACEHOLDERS = re.compile(r"<(?:uuid|mac|ip|hex|ts)>|#|\s")
+
+
 def template_to_like(tpl: str) -> str:
-    """Vorlage -> LIKE-Muster fuer das Loeschen vorhandener Zeilen."""
-    like = tpl.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    for ph in ("<uuid>", "<mac>", "<ip>", "<hex>", "<ts>", "#"):
-        like = like.replace(ph, "%")
-    while "%%" in like:
-        like = like.replace("%%", "%")
-    return like
+    """Vorlage -> LIKE-Muster, das jede passende Meldung trifft (und ein paar mehr)."""
+    # Lange Vorlagen sind abgeschnitten, evtl. mitten in einem Platzhalter.
+    parts = _PLACEHOLDERS.split(re.sub(r"<[a-z]*$", "", tpl))
+    return "%" + "%".join(logquery.escape_like(part) for part in parts if part) + "%"
 
 
-async def delete_matching(db: AsyncSession, r: LogRule, limit_batches: int = 200) -> int:
-    """Vorhandene Zeilen loeschen, die eine Regel trifft (haeppchenweise)."""
-    cond = []
-    params: Dict[str, Any] = {}
+async def _candidates(db: AsyncSession, r: LogRule) -> list:
+    """Vorauswahl fuer die Datenbank: alles, was die Regel treffen KOENNTE."""
+    where = []
     if r.levels:
-        cond.append("lower(level) = ANY(:levels)")
-        params["levels"] = list(r.levels)
-    if r.hostname:
-        cond.append("hostname ILIKE :host")
-        params["host"] = r.hostname.replace("*", "%").replace("?", "_")
-    if r.source:
-        cond.append("source ILIKE :src")
-        params["src"] = r.source.replace("*", "%").replace("?", "_")
+        where.append(await logquery.column_equals(db, "level", *r.levels))
+    for column, pattern in (("hostname", r.hostname), ("source", r.source)):
+        if pattern:
+            condition = await logquery.column_where(db, column, functools.partial(_glob, pattern), otherwise=true())
+            where.append(or_(condition, getattr(Log, column).is_(None)) if _glob(pattern, "") else condition)
     if r.match == "contains":
-        cond.append("message ILIKE :pat")
-        params["pat"] = "%" + r.pattern.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    elif r.match == "regex":
-        cond.append("message ~ :pat")
-        params["pat"] = r.pattern
-    else:
-        cond.append("message LIKE :pat")
-        params["pat"] = template_to_like(r.pattern)
-    where = " AND ".join(cond)
-    total = 0
-    for _ in range(limit_batches):
-        res = await db.execute(text(
-            f"DELETE FROM logs WHERE id IN (SELECT id FROM logs WHERE {where} LIMIT 5000)"), params)
+        where.append(logquery.contains(Log.message, r.pattern))
+    elif r.match == "template":
+        where.append(Log.message.like(template_to_like(r.pattern), escape="\\"))
+    return where                                                    # regex: PostgreSQL versteht manches anders
+
+
+def _matching_ids(r: LogRule, rows) -> List[int]:
+    return [row.id for row in rows if rule_matches(r, row.hostname, row.source, row.level, row.message)]
+
+
+async def delete_matching(db: AsyncSession, r: LogRule) -> int:
+    """Loescht vorhandene Zeilen, die eine Regel trifft.
+
+    Die Datenbank waehlt nur vor. Was weg darf, entscheidet `rule_matches` -
+    dieselbe Pruefung wie beim Empfang. Allein nach dem LIKE-Muster einer
+    Vorlage zu loeschen, nahm auch Meldungen mit, die die Regel gar nicht meint.
+    """
+    ids = array("q")
+    query = select(Log.id, Log.hostname, Log.source, Log.level, Log.message).where(*await _candidates(db, r))
+    async for rows in (await db.stream(query.execution_options(yield_per=5000))).partitions():
+        ids.extend(await asyncio.to_thread(_matching_ids, r, rows))
+    await db.commit()
+
+    deleted = 0
+    for start in range(0, len(ids), 5000):                          # haeppchenweise, je ein Commit
+        result = await db.execute(text("DELETE FROM logs WHERE id = ANY(CAST(:ids AS bigint[]))"),
+                                  {"ids": list(ids[start:start + 5000])})
         await db.commit()
-        n = res.rowcount or 0
-        total += n
-        if n < 5000:
-            break
-    return total
+        deleted += result.rowcount or 0
+    return deleted
 
 
 async def count_matching(db: AsyncSession, data: dict, hours: int = 24) -> int:
     """Wie viele Zeilen der letzten `hours` haette diese Regel getroffen? (Vorschau)"""
     r = LogRule(**validate_rule(data))
     rows = (await db.execute(
-        select(Log.hostname, Log.source, Log.level, Log.message)
+        select(Log.id, Log.hostname, Log.source, Log.level, Log.message)
         .where(Log.timestamp >= datetime.utcnow() - timedelta(hours=hours))
         .order_by(desc(Log.id)).limit(20000))).all()
-    if r.match == "regex":
-        _compiled[-1] = re.compile(r.pattern)
-        r.id = -1
-    return sum(1 for h, s, lv, m in rows if rule_matches(r, h or "", s or "", lv or "", m or ""))
+    return len(await asyncio.to_thread(_matching_ids, r, rows))
 
 
 # =============================================================================
@@ -547,16 +573,19 @@ async def scan_problem_logs(db: AsyncSession) -> int:
     """
     global _problem_last_id
     from . import alerts
-    if _problem_last_id is None:
-        _problem_last_id = (await db.execute(select(func.max(Log.id)))).scalar() or 0
+    # Erst den neuesten Stand holen, dann bis dorthin lesen. Umgekehrt gingen
+    # Zeilen verloren, die zwischen den beiden Abfragen ankamen.
+    newest = (await db.execute(select(func.max(Log.id)))).scalar() or 0
+    last = _problem_last_id
+    if last is None or newest <= last:
+        _problem_last_id = newest
         return 0
+    is_problem = await logquery.column_equals(db, "level", *CRITICAL_NAMES, *ERROR_NAMES)
     rows = (await db.execute(
         select(Log.id, Log.hostname, Log.level, Log.source, Log.message, EVENT_ID)
-        .where(Log.id > _problem_last_id,
-               func.lower(Log.level).in_(CRITICAL_NAMES + ERROR_NAMES))
+        .where(Log.id > last, Log.id <= newest, is_problem)
         .order_by(Log.id).limit(1000))).all()
-    newest = (await db.execute(select(func.max(Log.id)))).scalar() or _problem_last_id
-    _problem_last_id = max(_problem_last_id, newest)
+    _problem_last_id = newest
     groups: Dict[Tuple[str, str], List[str]] = {}
     for lid, host, lv, src, msg, event in rows:
         group = "critical" if (lv or "").lower() in CRITICAL_NAMES else "error"
@@ -639,14 +668,14 @@ async def noise_report(db: AsyncSession, hours: int = 24, sample: int = 20000,
     since = datetime.utcnow() - timedelta(hours=hours)
     q = (select(Log.id, Log.hostname, Log.source, Log.level, Log.message,
                 func.jsonb_extract_path_text(cast(Log.extra_data, JSONB), "repeat"), EVENT_ID)
-         .where(Log.timestamp >= since, func.lower(Log.level).in_(LOW_LEVELS))
+         .where(Log.timestamp >= since, await logquery.column_equals(db, "level", *LOW_LEVELS))
          .order_by(desc(Log.id)).limit(sample))
     if hostname:
-        q = q.where(func.lower(Log.hostname) == hostname.lower())
+        q = q.where(await logquery.column_equals(db, "hostname", hostname))
     rows = (await db.execute(q)).all()
 
     level_counts = dict((await db.execute(
-        select(func.lower(Log.level), func.count(Log.id)).where(Log.timestamp >= since)
+        select(func.lower(Log.level), func.count()).where(Log.timestamp >= since)
         .group_by(func.lower(Log.level)))).all())
     total_window = sum(level_counts.values()) or 0
     low_window = sum(v for k, v in level_counts.items() if k in LOW_LEVELS)
@@ -685,7 +714,7 @@ async def categories_report(db: AsyncSession, hours: int = 24, sample: int = 500
     since = datetime.utcnow() - timedelta(hours=hours)
     q = select(Log.id, Log.hostname, Log.source, Log.level, Log.message, EVENT_ID).where(Log.timestamp >= since)
     if problems_only:
-        q = q.where(func.lower(Log.level).notin_(LOW_LEVELS))
+        q = q.where(await not_low(db))
     rows = (await db.execute(q.order_by(desc(Log.id)).limit(sample))).all()
     items = await asyncio.to_thread(_by_category, rows)
     return {"hours": hours, "sample_size": len(rows), "problems_only": problems_only, "items": items}

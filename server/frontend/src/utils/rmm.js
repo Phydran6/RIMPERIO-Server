@@ -5,15 +5,17 @@
 // Beschreibung: RIMPERIO - gemeinsame Helfer der RMM-Seiten (Zeit, Zahlen, Status)
 // ==============================================================================
 
+import { serverDate } from './time'
+
 export function fmtTime(iso) {
   if (!iso) return '–'
-  const d = new Date(iso)
+  const d = serverDate(iso)
   return isNaN(d) ? '–' : d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 export function fmtAgo(iso) {
   if (!iso) return 'nie'
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  const s = Math.max(0, (Date.now() - serverDate(iso).getTime()) / 1000)
   if (s < 90) return 'gerade eben'
   if (s < 3600) return `vor ${Math.round(s / 60)} min`
   if (s < 86400) return `vor ${Math.round(s / 3600)} h`
@@ -116,7 +118,7 @@ export function parseJSON(text) {
 
 export function fmtDuration(fromIso, toIso) {
   if (!fromIso) return ''
-  const s = Math.max(0, Math.round(((toIso ? new Date(toIso) : new Date()) - new Date(fromIso)) / 1000))
+  const s = Math.max(0, Math.round(((toIso ? serverDate(toIso) : new Date()) - serverDate(fromIso)) / 1000))
   if (s < 60) return `${s} s`
   if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`
   return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`

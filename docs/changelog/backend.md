@@ -9,6 +9,9 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - **`app/noisefilter.py`:** Einstellung `log_noise_filter` (`mode`, `keep`), Tabelle `log_noise` (Tag, Gerät, Regel, Anzahl; 30 Tage). `GET`/`PUT /api/log-handling/noise-filter`. Der Check-in liefert `logs.noise` und nimmt `log_noise` entgegen.
 - **`app/schema.py`:** Spalten beim Start nur anlegen, wenn sie fehlen. `ALTER TABLE … IF NOT EXISTS` sperrt die Tabelle auch dann, wenn nichts zu tun ist, und hing hinter einer laufenden Sicherung.
 
+- **`app/logquery.py`:** gemeinsame Filter für Weboberfläche, App, Webhooks und KI. Gerät, Quelle und Stufe werden erst unter den vorkommenden Werten gesucht und dann exakt verglichen. Schreibweisen wie `err`/`error` gelten als dieselbe Stufe.
+- `GET /api/logs/count`; `GET /api/logs?total=false` liefert die Liste ohne Gesamtzahl (`total: null`).
+
 ### Security
 - **`app/startpassword.py`:** Der Tausch von `admin/admin` scheiterte beim allerersten Start (Spalten von `users` fehlten noch). Die Spalten stehen jetzt vorher; zusätzlich weist die Anmeldung `admin/admin` immer ab und holt den Tausch nach.
 
@@ -19,10 +22,17 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - Caddy: Laden und Überwachen im Hintergrund, auch ohne Cluster. Eine nur zum Ausprobieren geladene Konfiguration bleibt bis zum Neustart von Caddy.
 - Wächter und Systemcheck zählen eine weggelassene Zeile als Lebenszeichen – sonst käme auf ruhigen Rechnern „Keine neuen Logs“.
 
+- Aufbewahrung je Stufe merkt sich, bis wohin gelöscht ist, statt stündlich alle alten Zeilen zu lesen; einmal am Tag weiter vollständig.
+- Indexe auf `logs` werden im Hintergrund angelegt. Der Empfang speichert Stufen einheitlich (`warn` → `warning`).
+
 ### Fixed
+- `/api/logs`, `/api/logs/export`: `start_date`/`end_date` mit Zeitzone endeten mit 500.
+- `loghandling.delete_matching` löschte nach dem LIKE-Muster der Vorlage und damit zu viel; reguläre Ausdrücke wertete PostgreSQL anders aus als der Empfang.
+- `scan_problem_logs` konnte Fehlerzeilen übersehen, die zwischen zwei Abfragen ankamen.
+- Regel aus einer Logzeile: `[` im Namen von Gerät oder Quelle galt als Platzhalter.
 - Eine gescheiterte Lieferung merkte sich ihre Zeilen als gesehen; die Wiederholung des Agents verwarf sie als doppelt.
 - `logexplain`: Ereignisnummern zählen nur zusammen mit ihrem Anbieter; `unit/programm` wird für die Themen erkannt.
-- Tests: `test_startup.py`, `test_lognoise.py`, `test_syslog_server.py`, `test_agent_logs.py`.
+- Tests: `test_startup.py`, `test_lognoise.py`, `test_syslog_server.py`, `test_agent_logs.py`, `test_logquery.py`.
 
 ## 0.63.2 — Schwachstellen: laufender Kernel
 

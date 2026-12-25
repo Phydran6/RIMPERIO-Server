@@ -45,7 +45,7 @@
           Ihr Microsoft-Token wird danach verworfen.
         </p>
         <p v-if="config.setup_mode === 'auto' && config.setup_at" class="hint">
-          Zuletzt eingerichtet {{ new Date(config.setup_at).toLocaleString('de-DE') }} von {{ config.setup_by }}
+          Zuletzt eingerichtet {{ serverDate(config.setup_at).toLocaleString('de-DE') }} von {{ config.setup_by }}
           <template v-if="config.secret_expires"> · Geheimnis gültig bis {{ config.secret_expires.slice(0, 10) }}</template>
         </p>
 
@@ -273,6 +273,7 @@ import { safeUrl } from '../utils/safeUrl'
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 

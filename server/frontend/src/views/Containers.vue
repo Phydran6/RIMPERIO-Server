@@ -340,6 +340,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 
@@ -372,7 +373,7 @@ function short(digest) {
 }
 
 function date(value) {
-  try { return new Date(value).toLocaleDateString('de-DE') } catch { return value }
+  try { return serverDate(value).toLocaleDateString('de-DE') } catch { return value }
 }
 
 function versionOf(item) {

@@ -8,6 +8,9 @@ Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davo
 ### Added
 - Tabelle `log_noise`: was der Rauschfilter weggelassen hat, je Tag, Gerät und Regel. Das Konto des Syslog-Empfängers darf sie lesen und ergänzen, nicht löschen.
 
+### Removed
+- Indexe `idx_logs_hostname_trgm`, `idx_logs_source_trgm`, `idx_logs_level_lower`. Logs schreiben braucht damit im Test rund ein Viertel weniger Zeit und 40 % weniger Transaktionslog. Bestehende Datenbanken räumt das Backend nach dem Start auf.
+
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 
 ### Added

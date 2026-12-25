@@ -28,7 +28,7 @@ from typing import Iterable, Optional
 from sqlalchemy import DateTime, Integer, String, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import fritzbox, loghandling, noisefilter
+from . import fritzbox, loghandling, logquery, noisefilter
 from .models import Agent
 
 # Eine Lieferung ist EINE immer gleiche Anweisung: je Spalte ein Array statt je
@@ -114,7 +114,7 @@ async def store_events(db: AsyncSession, agent: Agent, hostname: str, device_ip:
     delivery = loghandling.Delivery(loghandling.ingest_deduper)
     for event in events:
         message = strip_nul(event.message)
-        level = strip_nul(event.level or "").strip().lower() or None
+        level = logquery.canonical(strip_nul(event.level or "")) or None
         source = strip_nul(event.source or "").strip()[:SOURCE_MAX_LENGTH] or None
         if is_fritzbox and (level is None or source is None):
             mapped_level, mapped_source = fritzbox.classify(event.event_id, event.group, event.message)

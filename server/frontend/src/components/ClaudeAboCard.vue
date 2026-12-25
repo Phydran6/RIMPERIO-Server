@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.20.12.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Claude-Abo einrichten ohne Kommandozeile: Anmelde-
                    Assistent (Link -> bei Claude anmelden -> Code einfuegen),
@@ -73,6 +73,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import ClaudeLimitBanner from './ClaudeLimitBanner.vue'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({
   // claude-Block aus /api/ai/config (config.claude) - falls schon geladen.
@@ -100,7 +101,7 @@ const stateLabel = computed(() => ({
 
 function formatDate(iso) {
   try {
-    return new Date(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    return serverDate(iso).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
   } catch {
     return iso
   }

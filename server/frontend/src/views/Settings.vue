@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.21.23.10.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Einstellungsseite. /settings/<abschnitt> zeigt
                    genau EINEN Abschnitt; welcher, waehlt das linke Menue
@@ -605,6 +605,7 @@
 import { ref, computed, onMounted, watch, nextTick, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 // Erst laden, wenn der Reiter geoeffnet wird - sonst zieht jede Einstellungsseite
 // vier weitere Ansichten mit.
@@ -1322,7 +1323,7 @@ async function changePassword() {
 
 function formatDate(timestamp) {
   if (!timestamp) return '-'
-  return new Date(timestamp).toLocaleString('de-DE')
+  return serverDate(timestamp).toLocaleString('de-DE')
 }
 
 async function copyHttpLink() {

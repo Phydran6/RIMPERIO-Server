@@ -24,6 +24,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Weniger Last beim Empfang.** 1.000 Zeilen eines Agents zu speichern dauert auf dem Testsystem 73 statt 278 ms.
 - **Syslog übersteht kurze Ausfälle.** Ist die Datenbank kurz weg, warten bis zu 50.000 Zeilen im Speicher; vor einem Neustart
   schreibt der Empfänger alles weg. Beides kostete bisher Zeilen. Mehrzeilige Meldungen behalten Stufe und Programm.
+- **Logs filtern ist schneller.** Die Liste erscheint sofort, die Zahl der Treffer kommt nach. Bei drei Millionen Zeilen
+  zeigt der Filter *Anmeldung* die Liste auf dem Testsystem nach 15 statt 2.725 ms.
+- **Zeitraum-Filter und Export:** Mit Start- oder Endzeit kam „Internal Server Error“. Behoben.
+- **Uhrzeiten:** Logs und mehrere andere Seiten zeigten UTC als Ortszeit, in Deutschland also ein bis zwei Stunden zu früh.
+- **Sperrregeln:** „Vorhandene Zeilen löschen“ entfernte auch ähnliche Meldungen, die die Regel gar nicht trifft. Jetzt
+  entscheidet dieselbe Prüfung wie beim Empfang.
 - **Agent-Logs:** Scheiterte eine Lieferung, galten ihre Info-Zeilen beim zweiten Versuch als doppelt und fehlten.
 - **Sicherheit – Neuinstallation:** `admin/admin` galt bis zum zweiten Start des Backends, das angezeigte Startpasswort so
   lange nicht. Jetzt gilt `admin/admin` nie. Bestehende Installationen korrigiert jeder Neustart, auch dieses Update.

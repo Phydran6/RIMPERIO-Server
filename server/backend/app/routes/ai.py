@@ -19,10 +19,10 @@ from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import ai, claude_code
+from .. import ai, claude_code, logquery
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Log
@@ -119,18 +119,17 @@ async def _collect_logs(db: AsyncSession, data: AskRequest, limit: int) -> List[
 
     query = select(Log).where(Log.timestamp >= datetime.utcnow() - timedelta(hours=data.hours))
     if data.hostname:
-        query = query.where(func.lower(Log.hostname) == data.hostname.strip().lower())
+        query = query.where(await logquery.column_equals(db, "hostname", data.hostname.strip()))
     if data.level:
-        query = query.where(func.lower(Log.level) == data.level.strip().lower())
+        query = query.where(await logquery.column_equals(db, "level", *logquery.same_level(data.level)))
     if data.min_severity:
-        from .mobile import SEVERITY_RANK, _levels_up_to
-        rank = SEVERITY_RANK.get(data.min_severity.strip().lower())
+        rank = logquery.SEVERITY.get(data.min_severity.strip().lower())
         if rank is None:
             raise HTTPException(status_code=400,
                                 detail=f"Unbekannter Schweregrad '{data.min_severity}'.")
-        query = query.where(func.lower(Log.level).in_(_levels_up_to(rank)))
+        query = query.where(await logquery.column_equals(db, "level", *logquery.levels_up_to(rank)))
     if data.search:
-        query = query.where(Log.message.ilike(f"%{data.search.strip()}%"))
+        query = query.where(logquery.contains(Log.message, data.search.strip()))
 
     rows = (await db.execute(query.order_by(desc(Log.timestamp)).limit(limit))).scalars().all()
     return list(rows)

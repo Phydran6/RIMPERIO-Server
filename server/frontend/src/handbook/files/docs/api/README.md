@@ -178,6 +178,7 @@ ablesen, was dieser Server kann, statt es auszuprobieren.
 | Anfrage | Liefert |
 |---|---|
 | `GET /api/logs?hostname=srv01&min_severity=error&page=1&page_size=100` | Logs, gefiltert und seitenweise |
+| `GET /api/logs/count?min_severity=error` | Zahl der Treffer; die Liste dazu mit `total=false` abrufen, dann kommt sie sofort |
 | `GET /api/logs/filter-options` | verfügbare Werte für die Filter |
 | `GET /api/logs/{id}/parsed` | eine Zeile zerlegt: Felder, Abzeichen |
 | `GET /api/logs/export?format=csv` | Export, auch `json`, mit denselben Filtern |

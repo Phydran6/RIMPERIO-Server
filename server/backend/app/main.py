@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.11.29.05
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -26,6 +26,7 @@ from . import fritzweb_site
 from . import discovery
 from . import diskguard
 from . import logingest
+from . import logquery
 from . import journal
 from . import shell
 from . import tokens
@@ -555,44 +556,21 @@ async def ensure_app_login_tokens_table():
         logger.warning("app_login_tokens migration skipped: %s", exc)
 
 
-async def _drop_invalid_index(conn, name: str) -> None:
-    """Raeumt einen halb gebauten Index weg.
-
-    Bricht `CREATE INDEX CONCURRENTLY` ab (Container neu gestartet, Update-
-    Rueckfall, Platte voll), bleibt ein als ungueltig markierter Index liegen.
-    `IF NOT EXISTS` ueberspringt ihn danach fuer immer - und beim Dedup-Index
-    findet `ON CONFLICT (dedup_key)` keinen gueltigen Index mehr: dann scheitert
-    JEDE Lieferung mit Zeitstempel. Also vorher pruefen und neu anfangen.
-    """
-    # `name` ist immer eine feste Konstante aus diesem Modul, nie eine Eingabe.
-    invalid = (await conn.exec_driver_sql(
-        "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-        f"WHERE c.relname = '{name}' AND NOT i.indisvalid"
-    )).first()
-    if invalid:
-        logging.getLogger("rimperio.startup").warning(
-            "Index %s ist ungueltig (abgebrochener Aufbau) - wird neu gebaut", name)
-        await conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
-
-
-@app.on_event("startup")
-async def ensure_log_indexes():
-    """Index fuer den Facility-Filter der Log-Ansicht (Migration fuer Bestands-DBs).
-
-    CONCURRENTLY, damit der Aufbau auf einer grossen logs-Tabelle keine Schreib-
-    zugriffe blockiert. Faellt der Aufbau aus, bleibt nur der Filter langsamer.
-    """
+async def _ensure_log_indexes() -> None:
     logger = logging.getLogger("rimperio.startup")
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await _drop_invalid_index(conn, "idx_logs_facility")
-            await conn.exec_driver_sql(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_logs_facility ON logs(facility)"
-            )
+            await schema.ensure_log_indexes(conn)
         logger.info("logs indexes ready")
     except Exception as exc:
         logger.warning("logs index migration skipped: %s", exc)
+
+
+@app.on_event("startup")
+async def ensure_log_indexes():
+    """Indexe der Log-Abfragen - nebenher: Faellt der Aufbau aus oder dauert er, ist nur das Filtern langsamer."""
+    background.spawn(_ensure_log_indexes())
 
 
 @app.on_event("startup")
@@ -608,7 +586,7 @@ async def ensure_log_dedup_key():
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
             await schema.add_columns(conn, "logs", ("dedup_key VARCHAR(64)",))
-            await _drop_invalid_index(conn, "idx_logs_dedup_key")
+            await schema.drop_invalid_index(conn, "idx_logs_dedup_key")
             await conn.exec_driver_sql(
                 "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_logs_dedup_key "
                 "ON logs(dedup_key) WHERE dedup_key IS NOT NULL"
@@ -698,14 +676,15 @@ async def call_webhook(
     filters = webhook.filters or {}
     query = select(Log)
 
-    if filters.get("hostname"):
-        query = query.where(Log.hostname.ilike(f"%{filters['hostname']}%"))
-    if filters.get("source"):
-        query = query.where(Log.source.ilike(f"%{filters['source']}%"))
-    if filters.get("level"):
-        query = query.where(Log.level.in_(filters["level"]))
+    for column in ("hostname", "source"):
+        if filters.get(column):
+            query = query.where(await logquery.column_contains(db, column, str(filters[column])))
+    levels = filters.get("level")
+    if levels:
+        names = [levels] if isinstance(levels, str) else levels
+        query = query.where(await logquery.column_equals(db, "level", *names))
 
-    query = query.order_by(desc(Log.timestamp)).limit(webhook.max_results)
+    query = query.order_by(desc(Log.timestamp), desc(Log.id)).limit(webhook.max_results)
     result = await db.execute(query)
     logs = result.scalars().all()
 

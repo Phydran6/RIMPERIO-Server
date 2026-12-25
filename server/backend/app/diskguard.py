@@ -57,7 +57,7 @@ from typing import Optional, Tuple
 
 from sqlalchemy import delete, func, select, text
 
-from . import journal
+from . import journal, logquery
 from .events import DISK_PRESSURE, bus
 from .models import Log, Setting
 
@@ -128,9 +128,6 @@ RESERVE_PATH = os.path.join(os.getenv("RIMPERIO_DATA_DIR", "/app/data"), ".notre
 # wird. Frueher wurde sie nur ab der Vorwarnstufe durchgesetzt: bis 80 %
 # wuchs alles einfach weiter, egal was eingestellt war.
 RETENTION_INTERVAL = max(300, _env_int("LOG_RETENTION_INTERVAL", 3600))
-
-# Unwichtige Stufen, die auf Wunsch kuerzer aufbewahrt werden.
-LOW_LEVELS = ("debug", "info", "notice")
 
 # Nicht bei jedem Takt dieselbe Warnung ins Tagebuch schreiben.
 _ANNOUNCE_EVERY = timedelta(minutes=30)
@@ -303,7 +300,8 @@ async def _retention_days(session) -> int:
 # Loeschen in Haeppchen
 # =============================================================================
 async def delete_older_than(session, cutoff: datetime, budget: int = MAX_BATCHES,
-                            levels: Optional[Tuple[str, ...]] = None) -> int:
+                            levels: Optional[Tuple[str, ...]] = None,
+                            since: Optional[datetime] = None) -> int:
     """Loescht Logzeilen aelter als `cutoff` - haeppchenweise.
 
     Jedes Haeppchen wird einzeln festgeschrieben. Das ist wichtig: ein einziges
@@ -312,15 +310,18 @@ async def delete_older_than(session, cutoff: datetime, budget: int = MAX_BATCHES
     *voller* statt leerer.
 
     `levels`: nur diese Stufen (z.B. INFO frueher altern lassen als FEHLER).
+    `since`: aeltere Zeilen nicht ansehen (sie sind schon geprueft).
     """
+    where = [Log.timestamp < cutoff]
+    if since is not None:
+        where.append(Log.timestamp >= since)
+    if levels:
+        where.append(await logquery.column_equals(session, "level", *levels))
     removed = 0
     for _ in range(max(1, budget)):
-        condition = Log.timestamp < cutoff
-        if levels:
-            condition = condition & Log.level.in_(levels)
         oldest = (
             select(Log.id)
-            .where(condition)
+            .where(*where)
             .order_by(Log.timestamp.asc())
             .limit(BATCH_SIZE)
             .scalar_subquery()
@@ -401,7 +402,7 @@ async def enforce_retention(session) -> Tuple[int, list]:
     # frueher, Fehler und Kritisches bleiben lange. Die allgemeine Frist oben
     # ist die Obergrenze fuer alle.
     from . import loghandling, noisefilter
-    count, tier_steps = await loghandling.enforce_tiers(session, days, delete_older_than)
+    count, tier_steps = await loghandling.enforce_tiers(session, days)
     deleted += count
     steps.extend(tier_steps)
     await noisefilter.clean_up(session)

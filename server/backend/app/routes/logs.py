@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.07.31.23.30.00
+# Version:     2026.12.25.11.29.05
 # Beschreibung: RIMPERIO - Logs API Endpoints
 # ==============================================================================
 
@@ -11,20 +11,27 @@ import json
 import logging
 import os
 import asyncio
+import time
 from datetime import datetime, timedelta
+from collections import Counter, OrderedDict
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, func, desc, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db, async_session
+from ..logingest import strip_nul, to_naive_utc
 from ..models import Log, Agent
 from ..schemas import LogResponse, LogDetailResponse, LogListResponse, LogStatsResponse
 from ..auth import get_current_user
-from .. import logparse, tenancy
+from .. import logparse, logquery, tenancy
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/logs", tags=["Logs"])
+
+# Neueste zuerst; bei gleichem Zeitstempel entscheidet die ID. Ohne sie ist die
+# Reihenfolge offen, und beim Blaettern fehlen Zeilen oder kommen doppelt.
+NEWEST_FIRST = (desc(Log.timestamp), desc(Log.id))
 
 # Columns die die Logliste wirklich braucht (reduziert I/O)
 LIST_COLUMNS = (
@@ -91,37 +98,12 @@ _stats_cache_lock = asyncio.Lock()
 _stats_cache_ttl = int(os.getenv("LOG_STATS_CACHE_SECONDS", "30"))
 
 
-_LIKE_ESCAPE_CHAR = "\\"
-_LIKE_ESCAPE_TABLE = str.maketrans({
-    _LIKE_ESCAPE_CHAR: _LIKE_ESCAPE_CHAR * 2,
-    "%": f"{_LIKE_ESCAPE_CHAR}%",
-    "_": f"{_LIKE_ESCAPE_CHAR}_",
-})
-
-
-def _escape_like(value: str) -> str:
-    """Escapt LIKE-Sonderzeichen (%, _, \\) damit User-Input nicht als Wildcard wirkt."""
-    return value.translate(_LIKE_ESCAPE_TABLE)
-
-
 # ==============================================================================
 # Logtypen: Schweregrad-Gruppen, Kategorien, Facilities
 # ==============================================================================
 
-# Syslog-Severity: kleiner = dringender. Schreibweisen der Agenten variieren.
-SEVERITY_ORDER = {
-    "emergency": 0, "emerg": 0, "panic": 0,
-    "alert": 1,
-    "critical": 2, "crit": 2,
-    "error": 3, "err": 3,
-    "warning": 4, "warn": 4,
-    "notice": 5,
-    "info": 6, "information": 6, "informational": 6,
-    "debug": 7,
-}
-
 # Auswahl fuer das UI: "ab diesem Schweregrad und dringender".
-# Die keys muessen in SEVERITY_ORDER stehen - daraus wird die Levelliste gebildet.
+# Die keys muessen in logquery.SEVERITY stehen - daraus wird die Levelliste gebildet.
 SEVERITY_GROUPS = [
     {"key": "critical", "label": "Nur kritisch"},
     {"key": "error", "label": "Fehler und dringender"},
@@ -194,160 +176,165 @@ LOG_CATEGORIES = {
 }
 
 
-def _levels_up_to(max_severity: int) -> List[str]:
-    """Alle Level-Schreibweisen, die mindestens so dringend sind wie max_severity."""
-    return [name for name, order in SEVERITY_ORDER.items() if order <= max_severity]
-
-
-def _severity_condition(min_severity: str):
-    """Bedingung für eine Schweregrad-Gruppe ('error' = Fehler und dringender)."""
-    key = min_severity.strip().lower()
-    threshold = SEVERITY_ORDER.get(key)
-    if threshold is None:
-        raise HTTPException(status_code=400, detail=f"Unbekannter Schweregrad: {min_severity}")
-    return func.lower(Log.level).in_(_levels_up_to(threshold))
-
-
-def _category_condition(category: str):
+async def _category_condition(db: AsyncSession, category: str):
     """Bedingung für eine Logtyp-Kategorie (Facility ODER bekannter Dienstname)."""
-    key = category.strip().lower()
-    entry = LOG_CATEGORIES.get(key)
+    entry = LOG_CATEGORIES.get(category.strip().lower())
     if not entry:
         raise HTTPException(status_code=400, detail=f"Unbekannte Kategorie: {category}")
-
-    clauses = []
-    if entry["facilities"]:
-        clauses.append(Log.facility.in_(entry["facilities"]))
-    # ilike statt lower(): nutzt den vorhandenen Trigramm-Index auf source.
-    for name in entry["sources"]:
-        clauses.append(Log.source.ilike(name))
-    if not clauses:
-        raise HTTPException(status_code=400, detail=f"Kategorie ohne Kriterien: {category}")
-    return or_(*clauses)
+    by_source = await logquery.column_equals(db, "source", *entry["sources"])
+    if not entry["facilities"]:
+        return by_source
+    return or_(Log.facility.in_(entry["facilities"]), by_source)
 
 
-def _apply_filters(
-    query, hostname, level, source, search, start_date, end_date,
-    hostname_exact=False, min_severity=None, category=None, facility=None, device_type=None,
-):
-    """Filter-Bedingungen auf eine Query anwenden.
+class LogFilter:
+    """Die Filter der Log-Ansicht - dieselben fuer Liste, Anzahl und Export."""
 
-    hostname_exact=True -> exakter (case-insensitiver) Hostname statt Teilstring.
-    Wird von der Geraete-Ansicht genutzt, damit z.B. "srv1" nicht auch "srv10" zieht.
+    def __init__(
+        self,
+        hostname: Optional[str] = Query(None),
+        level: Optional[str] = Query(None),
+        source: Optional[str] = Query(None),
+        search: Optional[str] = Query(None),
+        start_date: Optional[datetime] = Query(None, description="Ohne Zeitzone gilt UTC"),
+        end_date: Optional[datetime] = Query(None, description="Ohne Zeitzone gilt UTC"),
+        hostname_exact: bool = Query(False, description="Hostname exakt statt als Teilstring vergleichen"),
+        min_severity: Optional[str] = Query(None, description="Schweregrad-Gruppe: dieses Level und alles Dringendere"),
+        category: Optional[str] = Query(None, description="Logtyp-Kategorie, siehe /api/logs/filter-options"),
+        facility: Optional[int] = Query(None, ge=0, le=23, description="Syslog-Facility (0-23)"),
+        device_type: Optional[str] = Query(None, description="Geräteart, z.B. linux_agent, windows_agent, syslog"),
+    ):
+        def clean(value: Optional[str]) -> Optional[str]:
+            return (strip_nul(value) or "").strip() or None
 
-    min_severity / category / facility / device_type sind die "Logtyp"-Filter:
-    Schweregrad-Gruppe, fachliche Kategorie, Syslog-Facility und Art des Geraets.
-    """
-    hostname = hostname.strip() if hostname else None
-    level = level.strip() if level else None
-    source = source.strip() if source else None
-    search = search.strip() if search else None
+        self.hostname = clean(hostname)
+        self.level = clean(level)
+        self.source = clean(source)
+        self.search = clean(search)
+        # Die Oberflaeche schickt "...Z". Die Datenbank speichert UTC ohne Zone,
+        # und beides miteinander zu vergleichen lehnt der Treiber ab.
+        self.start_date = to_naive_utc(start_date)
+        self.end_date = to_naive_utc(end_date)
+        self.hostname_exact = hostname_exact
+        self.min_severity = clean(min_severity)
+        self.category = clean(category)
+        self.facility = facility
+        self.device_type = clean(device_type)
 
-    if hostname and hostname_exact:
-        # ilike ohne Wildcards: case-insensitiv und nutzt den Trigramm-Index.
-        query = query.where(Log.hostname.ilike(_escape_like(hostname), escape=_LIKE_ESCAPE_CHAR))
-    elif hostname:
-        query = query.where(Log.hostname.ilike(f"%{_escape_like(hostname)}%", escape=_LIKE_ESCAPE_CHAR))
-    if level:
-        query = query.where(func.lower(Log.level) == level.lower())
-    if source:
-        query = query.where(Log.source.ilike(f"%{_escape_like(source)}%", escape=_LIKE_ESCAPE_CHAR))
-    if search:
-        query = query.where(Log.message.ilike(f"%{_escape_like(search)}%", escape=_LIKE_ESCAPE_CHAR))
-    if start_date:
-        query = query.where(Log.timestamp >= start_date)
-    if end_date:
-        query = query.where(Log.timestamp <= end_date)
+    def key(self) -> tuple:
+        """Gleiche Filter, gleicher Schluessel (fuer den Zwischenspeicher)."""
+        return tuple(vars(self).values())
 
-    # --- Logtyp-Filter ---
-    if min_severity:
-        query = query.where(_severity_condition(min_severity))
-    if category:
-        query = query.where(_category_condition(category))
-    if facility is not None:
-        query = query.where(Log.facility == facility)
-    if device_type:
-        # Ueber die Agent-Tabelle (wenige Zeilen) statt Join ueber die Log-Tabelle.
-        query = query.where(
-            Log.agent_id.in_(select(Agent.id).where(Agent.device_type == device_type.strip()))
-        )
-    return query
+    def active(self) -> bool:
+        return any(v is not None for k, v in vars(self).items() if k != "hostname_exact")
+
+    async def conditions(self, db: AsyncSession) -> list:
+        where = []
+        if self.hostname:
+            # Exakt fuer die Geraete-Ansicht: "srv1" soll nicht auch "srv10" ziehen.
+            match = logquery.column_equals if self.hostname_exact else logquery.column_contains
+            where.append(await match(db, "hostname", self.hostname))
+        if self.level:
+            where.append(await logquery.column_equals(db, "level", *logquery.same_level(self.level)))
+        if self.source:
+            where.append(await logquery.column_contains(db, "source", self.source))
+        if self.search:
+            where.append(logquery.contains(Log.message, self.search))
+        if self.start_date:
+            where.append(Log.timestamp >= self.start_date)
+        if self.end_date:
+            where.append(Log.timestamp <= self.end_date)
+        if self.min_severity:
+            rank = logquery.SEVERITY.get(self.min_severity.lower())
+            if rank is None:
+                raise HTTPException(status_code=400, detail=f"Unbekannter Schweregrad: {self.min_severity}")
+            where.append(await logquery.column_equals(db, "level", *logquery.levels_up_to(rank)))
+        if self.category:
+            where.append(await _category_condition(db, self.category))
+        if self.facility is not None:
+            where.append(Log.facility == self.facility)
+        if self.device_type:
+            where.append(await logquery.device_type_is(db, self.device_type))
+        return where
+
+
+# Wie viele Treffer? Zaehlen kostet auf Millionen Zeilen weit mehr als die
+# Seite selbst - und beim Blaettern bleibt die Frage dieselbe.
+_COUNT_SECONDS = 30
+_COUNT_ENTRIES = 256
+_counts: "OrderedDict[tuple, tuple]" = OrderedDict()                # Schluessel -> (gilt bis, Anzahl)
+
+
+async def _count(db: AsyncSession, filters: LogFilter, where: Optional[list] = None) -> int:
+    """Anzahl der Treffer; ohne Filter die Schaetzung der Datenbank."""
+    if not filters.active():
+        return await tenancy.log_total(db)
+    key = (tenancy.current(), filters.key())
+    hit = _counts.get(key)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    if where is None:
+        where = await filters.conditions(db)
+    total = (await db.execute(select(func.count()).select_from(Log).where(*where))).scalar() or 0
+    _counts[key] = (time.monotonic() + _COUNT_SECONDS, total)
+    _counts.move_to_end(key)
+    while len(_counts) > _COUNT_ENTRIES:
+        _counts.popitem(last=False)
+    return total
 
 
 @router.get("", response_model=LogListResponse)
 async def list_logs(
+    filters: LogFilter = Depends(),
     page: int = Query(1, ge=1),
     page_size: int = Query(100, ge=1, le=1000),
-    hostname: Optional[str] = Query(None),
-    level: Optional[str] = Query(None),
-    source: Optional[str] = Query(None),
-    search: Optional[str] = Query(None),
-    start_date: Optional[datetime] = Query(None),
-    end_date: Optional[datetime] = Query(None),
-    hostname_exact: bool = Query(False, description="Hostname exakt statt als Teilstring vergleichen"),
-    min_severity: Optional[str] = Query(None, description="Schweregrad-Gruppe: dieses Level und alles Dringendere"),
-    category: Optional[str] = Query(None, description="Logtyp-Kategorie, siehe /api/logs/filter-options"),
-    facility: Optional[int] = Query(None, ge=0, le=23, description="Syslog-Facility (0-23)"),
-    device_type: Optional[str] = Query(None, description="Geräteart, z.B. linux_agent, windows_agent, syslog"),
     readable: bool = Query(False, description="Zeilen zusätzlich lesbar aufbereitet zurückgeben"),
+    total: bool = Query(True, description="false: ohne Gesamtzahl (null) - viel schneller, siehe /api/logs/count"),
     db: AsyncSession = Depends(get_db),
     _=Depends(get_current_user)
 ):
-    logger.info(
-        f"Log-Filter: hostname={hostname}, level={level}, source={source}, search={search}, "
-        f"min_severity={min_severity}, category={category}, facility={facility}, "
-        f"device_type={device_type}, page={page}"
-    )
-
-    filter_args = dict(
-        hostname=hostname, level=level, source=source, search=search,
-        start_date=start_date, end_date=end_date, hostname_exact=hostname_exact,
-        min_severity=min_severity, category=category, facility=facility, device_type=device_type,
-    )
-
     # Nur wenn wirklich lesbar gewuenscht ist, kommen die dicken Spalten mit.
     use_readable = readable and page_size <= MAX_READABLE_ROWS
     columns = READABLE_COLUMNS if use_readable else LIST_COLUMNS
 
-    query = _apply_filters(select(*columns), **filter_args)
-    has_filters = any([
-        hostname, level, source, search, start_date, end_date,
-        min_severity, category, facility is not None, device_type,
-    ])
-
-    # Bei Filtern exakten Count, ohne Filter Schätzung aus pg_class
-    if has_filters:
-        count_query = _apply_filters(select(func.count(Log.id)), **filter_args)
-        total = (await db.execute(count_query)).scalar() or 0
-    else:
-        total = await tenancy.log_total(db)
-
-    logger.info(f"Log-Filter Ergebnis: {total} Treffer")
-
+    where = await filters.conditions(db)
     offset = (page - 1) * page_size
-    result = await db.execute(query.order_by(desc(Log.timestamp)).offset(offset).limit(page_size))
+    rows = (await db.execute(
+        select(*columns).where(*where).order_by(*NEWEST_FIRST).offset(offset).limit(page_size)
+    )).mappings().all()
 
-    rows = result.mappings().all()
+    if len(rows) < page_size and (rows or page == 1):
+        count = offset + len(rows)                                  # letzte Seite: die Anzahl steht damit fest
+    else:
+        count = await _count(db, filters, where) if total else None
+
     items = _readable_items(rows) if use_readable else [dict(row) for row in rows]
+    return LogListResponse(items=items, total=count, page=page, page_size=page_size)
 
-    return LogListResponse(items=items, total=total, page=page, page_size=page_size)
+
+@router.get("/count")
+async def count_logs(filters: LogFilter = Depends(), db: AsyncSession = Depends(get_db),
+                     _=Depends(get_current_user)) -> dict:
+    """Wie viele Zeilen treffen die Filter? Getrennt von der Liste, damit die sofort da ist."""
+    return {"total": await _count(db, filters)}
 
 
 @router.get("/filter-options")
 async def get_filter_options(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
-    """Gibt die eindeutigen Werte für Hostname, Source und Level zurück (für Dropdown-Filter).
-    Nutzt agents-Tabelle für Hostnames (wenige Zeilen statt 8M+ Logs zu scannen)."""
-    # Hostnames aus agents-Tabelle (7 Zeilen statt DISTINCT über 8M Logs)
+    """Gibt die eindeutigen Werte für Hostname, Source und Level zurück (für Dropdown-Filter)."""
+    # Hostnames aus der agents-Tabelle: wenige Zeilen statt Millionen Logs
     hostnames = (await db.execute(
         select(Agent.hostname).where(Agent.hostname.isnot(None)).distinct().order_by(Agent.hostname)
     )).scalars().all()
-    # Source/Level: DISTINCT nur über indizierte Spalten, schnell genug
-    sources = (await db.execute(
-        select(Log.source).where(Log.source.isnot(None)).distinct().order_by(Log.source)
-    )).scalars().all()
-    levels = (await db.execute(
-        select(Log.level).where(Log.level.isnot(None)).distinct().order_by(Log.level)
-    )).scalars().all()
+    if tenancy.current() is None:
+        sources = await logquery.values(db, "source")
+        levels = await logquery.values(db, "level")
+    else:
+        # `values` sieht alle Mandanten - hier darf nur stehen, was dieser hat.
+        sources = (await db.execute(
+            select(Log.source).where(Log.source.isnot(None)).distinct().order_by(Log.source)
+        )).scalars().all()
+        levels = (await db.execute(select(Log.level).where(Log.level.isnot(None)).distinct())).scalars().all()
     # Geraetearten aus der agents-Tabelle (wenige Zeilen)
     device_types = (await db.execute(
         select(Agent.device_type).where(Agent.device_type.isnot(None)).distinct().order_by(Agent.device_type)
@@ -356,7 +343,9 @@ async def get_filter_options(db: AsyncSession = Depends(get_db), _=Depends(get_c
     return {
         "hostnames": hostnames,
         "sources": sources,
-        "levels": levels,
+        # Jede Stufe einmal, dringendste zuerst - der Filter findet alle Schreibweisen.
+        "levels": sorted({logquery.canonical(v) for v in levels if v},
+                         key=lambda v: (logquery.SEVERITY.get(v, 99), v)),
         "device_types": device_types,
         # Logtypen: feste Listen, damit kein DISTINCT ueber die grosse logs-Tabelle noetig ist
         "severities": [{"key": g["key"], "label": g["label"]} for g in SEVERITY_GROUPS],
@@ -371,9 +360,7 @@ async def get_recent_logs(limit: int = Query(10, ge=1, le=100),
                           db: AsyncSession = Depends(get_db),
                           _=Depends(get_current_user), response: Response = None):
     columns = READABLE_COLUMNS if readable else LIST_COLUMNS
-    query = select(*columns).order_by(desc(Log.timestamp)).limit(limit)
-    result = await db.execute(query)
-    rows = result.mappings().all()
+    rows = (await db.execute(select(*columns).order_by(*NEWEST_FIRST).limit(limit))).mappings().all()
     items = _readable_items(rows) if readable else [dict(row) for row in rows]
     if response is not None:
         response.headers["Cache-Control"] = "private, max-age=15"
@@ -397,22 +384,26 @@ async def get_log_stats(db: AsyncSession = Depends(get_db), _=Depends(get_curren
 
         today = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
 
-        # Nur Logs ab heute zählen für Level/Source Statistiken (nutzt timestamp-Index)
-        today_count = (await db.execute(select(func.count(Log.id)).where(Log.timestamp >= today))).scalar() or 0
-        by_level = dict((await db.execute(select(Log.level, func.count(Log.id)).where(Log.timestamp >= today).group_by(Log.level))).all())
-        by_source = dict((await db.execute(select(Log.source, func.count(Log.id)).where(Log.timestamp >= today).group_by(Log.source).order_by(desc(func.count(Log.id))).limit(10))).all())
+        # Ein Durchgang ueber die Zeilen von heute; Summen je Stufe und Dienst daraus.
+        level = func.lower(func.coalesce(Log.level, "unknown"))
+        groups = (await db.execute(
+            select(level, Log.source, func.count()).where(Log.timestamp >= today).group_by(level, Log.source)
+        )).all()
+        by_level, sources = Counter(), Counter()
+        for name, source, n in groups:
+            by_level[name] += n
+            sources[source or "–"] += n
 
-        # Gesamtzahl aus pg_class Statistik (sofort, kein Full-Scan über 8M+ Zeilen)
+        # Gesamtzahl aus der Schaetzung der Datenbank (sofort)
         total = await tenancy.log_total(db)
 
-        # Unique Hosts aus agents-Tabelle (7 Zeilen statt 41k+ Logs scannen)
         unique = (await db.execute(select(func.count(Agent.id)))).scalar() or 0
 
         stats = LogStatsResponse(
             total_logs=total,
-            logs_today=today_count,
-            logs_by_level=by_level,
-            logs_by_source=by_source,
+            logs_today=sum(by_level.values()),
+            logs_by_level=dict(by_level),
+            logs_by_source=dict(sources.most_common(10)),
             unique_hosts=unique
         )
 
@@ -427,6 +418,9 @@ async def get_log_stats(db: AsyncSession = Depends(get_db), _=Depends(get_curren
 # ==============================================================================
 
 EXPORT_COLUMNS = ("id", "timestamp", "hostname", "ip_address", "level", "source", "message")
+
+# So viel Text sammeln, bevor ein Stueck auf die Leitung geht.
+_EXPORT_CHUNK = 32768
 
 # Werte, die mit diesen Zeichen beginnen, interpretiert Excel/Calc als Formel.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -467,7 +461,7 @@ async def _csv_generator(query):
 
     async for row in _stream_export_rows(query):
         writer.writerow([_csv_value(row[column]) for column in EXPORT_COLUMNS])
-        if buffer.tell() > 32768:
+        if buffer.tell() > _EXPORT_CHUNK:
             yield buffer.getvalue()
             buffer.seek(0)
             buffer.truncate(0)
@@ -477,42 +471,33 @@ async def _csv_generator(query):
 
 
 async def _json_generator(query):
-    yield "["
-    first = True
+    chunk, size, separator = ["["], 1, ""
     async for row in _stream_export_rows(query):
         item = {}
         for column in EXPORT_COLUMNS:
             value = row[column]
             item[column] = value.isoformat() if isinstance(value, datetime) else value
-        yield ("" if first else ",") + json.dumps(item, ensure_ascii=False)
-        first = False
-    yield "]"
+        chunk.append(separator + json.dumps(item, ensure_ascii=False))
+        size += len(chunk[-1])
+        separator = ","
+        if size > _EXPORT_CHUNK:
+            yield "".join(chunk)
+            chunk, size = [], 0
+    chunk.append("]")
+    yield "".join(chunk)
 
 
 @router.get("/export")
 async def export_logs(
+    filters: LogFilter = Depends(),
     format: str = Query("csv", pattern="^(csv|json)$"),
-    hostname: Optional[str] = Query(None),
-    level: Optional[str] = Query(None),
-    source: Optional[str] = Query(None),
-    search: Optional[str] = Query(None),
-    start_date: Optional[datetime] = Query(None),
-    end_date: Optional[datetime] = Query(None),
-    hostname_exact: bool = Query(False),
-    min_severity: Optional[str] = Query(None),
-    category: Optional[str] = Query(None),
-    facility: Optional[int] = Query(None, ge=0, le=23),
-    device_type: Optional[str] = Query(None),
     limit: int = Query(50000, ge=1, le=500000, description="Maximale Zeilenzahl im Export"),
+    db: AsyncSession = Depends(get_db),
     _=Depends(get_current_user),
 ):
     """Exportiert die aktuell gefilterten Logs als CSV oder JSON (gestreamt)."""
-    query = _apply_filters(
-        select(*LIST_COLUMNS),
-        hostname=hostname, level=level, source=source, search=search,
-        start_date=start_date, end_date=end_date, hostname_exact=hostname_exact,
-        min_severity=min_severity, category=category, facility=facility, device_type=device_type,
-    ).order_by(desc(Log.timestamp)).limit(limit)
+    query = (select(*(getattr(Log, column) for column in EXPORT_COLUMNS))
+             .where(*await filters.conditions(db)).order_by(*NEWEST_FIRST).limit(limit))
 
     stamp = datetime.utcnow().strftime("%Y%m%d-%H%M%S")
 

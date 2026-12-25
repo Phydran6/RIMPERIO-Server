@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.02.10.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systeme im Netz. Zeigt, was die Netzwerksuche
                    gefunden hat, ob es schon Logs liefert und wie man es
@@ -714,6 +714,7 @@ import { ref, computed, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -1250,11 +1251,8 @@ function articleFor(kind) {
 
 function formatTime(ts) {
   if (!ts) return '–'
-  let s = String(ts).trim()
-  if (s.includes(' ')) s = s.replace(' ', 'T')
-  if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) s = `${s}Z`    // Server liefert UTC ohne Zone
-  const t = Date.parse(s)
-  return Number.isFinite(t) ? new Date(t).toLocaleString('de-DE') : '–'
+  const date = serverDate(ts)
+  return isNaN(date) ? '–' : date.toLocaleString('de-DE')
 }
 </script>
 

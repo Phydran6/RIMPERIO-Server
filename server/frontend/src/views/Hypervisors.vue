@@ -186,6 +186,7 @@ import SystemAccess from '../components/SystemAccess.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
 import { PLATFORM_BADGE, barClass, fmtBytes, pct } from '../utils/hypervisor'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const items = ref([])
@@ -221,7 +222,7 @@ async function load() {
   } catch (e) { error.value = e.message } finally { loaded.value = true }
 }
 
-const fmtDate = iso => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–')
+const fmtDate = iso => (iso ? serverDate(iso).toLocaleDateString('de-DE') : '–')
 
 async function loadVmw() {
   if (!auth.isSystemAdmin) return

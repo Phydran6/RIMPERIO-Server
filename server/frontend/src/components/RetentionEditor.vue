@@ -51,6 +51,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({
   modelValue: { type: Object, required: true },
@@ -117,7 +118,7 @@ function fmtBytes(v) {
 }
 function fmtDate(v) {
   if (!v) return '–'
-  const d = new Date(v)
+  const d = serverDate(v)
   return isNaN(d) ? String(v) : d.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })
 }
 

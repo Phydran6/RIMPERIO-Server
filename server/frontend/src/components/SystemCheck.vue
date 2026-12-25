@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.08.14.12.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systemcheck: prueft das ganze System und erklaert Funde.
      ============================================================================== -->
@@ -112,6 +112,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from './AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 
@@ -175,7 +176,7 @@ function toggle(id) {
 
 function formatTime(value) {
   if (!value) return '–'
-  const date = new Date(value)
+  const date = serverDate(value)
   return isNaN(date.getTime()) ? value : date.toLocaleString('de-DE')
 }
 

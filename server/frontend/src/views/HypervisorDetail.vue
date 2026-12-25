@@ -406,6 +406,7 @@ import {
   APPLIANCE, APPLIANCE_COLOR, DRS_MODE, ENTITY, GUEST_STATE, HEALTH, HEARTBEAT, NODE_STATE, PLATFORM_BADGE,
   STATUS_COLOR, STORAGE_STATE, TOOLS, barClass, fmtBps, fmtBytes, guestKey, pct, storageKey, toolsHint,
 } from '../utils/hypervisor'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -472,15 +473,15 @@ const tabs = computed(() => [
   { key: 'events', label: r.value.platform === 'proxmox' ? 'Tasks' : 'Ereignisse', count: events.value.length },
 ])
 
-const fmtDate = iso => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–')
+const fmtDate = iso => (iso ? serverDate(iso).toLocaleDateString('de-DE') : '–')
 const badSensors = (n, color) => (n.sensors || []).filter(x => x.state === color).length
 function licenseClass(l) {
   if (!l.expires) return ''
-  const days = (new Date(l.expires).getTime() - Date.now()) / 86400000
+  const days = (serverDate(l.expires).getTime() - Date.now()) / 86400000
   return days < 0 ? 'is-bad' : (days < (settings.value.license_days || 30) ? 'is-warn' : '')
 }
 function ageDays(iso) {
-  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
+  const d = Math.floor((Date.now() - serverDate(iso).getTime()) / 86400000)
   return d <= 0 ? 'heute' : `${d} Tag${d === 1 ? '' : 'e'}`
 }
 function toggle(g) { open.value = open.value === g.id ? '' : g.id }

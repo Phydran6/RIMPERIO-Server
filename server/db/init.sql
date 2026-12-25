@@ -59,10 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_logs_hostname ON logs(hostname);
 CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);
 CREATE INDEX IF NOT EXISTS idx_logs_source ON logs(source);
-CREATE INDEX IF NOT EXISTS idx_logs_hostname_trgm ON logs USING gin (hostname gin_trgm_ops);
-CREATE INDEX IF NOT EXISTS idx_logs_source_trgm ON logs USING gin (source gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_logs_message_trgm ON logs USING gin (message gin_trgm_ops);
-CREATE INDEX IF NOT EXISTS idx_logs_level_lower ON logs ((lower(level)));
 -- Fuer den Logtyp-Filter nach Syslog-Facility
 CREATE INDEX IF NOT EXISTS idx_logs_facility ON logs(facility);
 -- Duplikat-Erkennung beim HTTPS-Ingest (nur Zeilen mit Schluessel)

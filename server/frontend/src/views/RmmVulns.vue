@@ -152,6 +152,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const hosts = ref([])
@@ -198,7 +199,7 @@ const shownCves = computed(() => {
 })
 
 function scoreClass (v, state) { return !state ? '' : v >= 80 ? 'is-ok' : v >= 50 ? 'is-warn' : 'is-bad' }
-function fmtDate (v) { const d = new Date(v); return isNaN(d) ? v : d.toLocaleDateString('de-DE') }
+function fmtDate (v) { const d = serverDate(v); return isNaN(d) ? v : d.toLocaleDateString('de-DE') }
 function cveLink (id) { return id.startsWith('CVE-') ? `https://nvd.nist.gov/vuln/detail/${id}` : `https://osv.dev/vulnerability/${id}` }
 
 async function load () {

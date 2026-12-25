@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.11.29.05
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -46,7 +46,7 @@ from .models import Agent, Log, Setting, User
 from . import archiving as archiving_module
 from . import diskguard
 from . import dockerapi, hostd, hostexec
-from . import proxy_detect
+from . import proxy_detect, schema
 from . import ldap_auth, loghandling
 from . import updater
 
@@ -259,14 +259,19 @@ async def check_database_schema() -> Check:
     )
 
 
+SEARCH_INDEX = "idx_logs_message_trgm"
+
+
 async def check_database_indexes() -> Check:
     expected = {
-        "idx_logs_facility": "Filter nach Logtyp in der Log-Ansicht",
+        **{name: purpose for name, (_, purpose) in schema.LOG_INDEXES.items()},
         "idx_logs_dedup_key": "Duplikatpruefung beim HTTPS-Empfang",
+        SEARCH_INDEX: "Suche im Text der Logs",
     }
     try:
-        rows = await _get_rows(
-            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"
+        rows = await _get_rows(                                     # abgebrochener Aufbau: vorhanden, aber ungueltig
+            "SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+            "WHERE c.relnamespace = 'public'::regnamespace AND i.indisvalid"
         )
     except Exception as exc:
         return _skip("db_indexes", "Datenbank-Indizes", "Kern", "Nicht pruefbar", str(exc))
@@ -278,8 +283,11 @@ async def check_database_indexes() -> Check:
             "db_indexes", "Datenbank-Indizes", "Kern",
             f"{len(missing)} Index/Indizes fehlen",
             "Fehlend: " + ", ".join(f"{n} ({expected[n]})" for n in missing),
-            "Ohne diese Indizes laufen die betroffenen Abfragen langsam. Sie werden beim "
-            "Start des Backends angelegt - das kann bei vielen Logs eine Weile dauern.",
+            "Ohne diese Indizes laufen die betroffenen Abfragen langsam. Sie werden nach dem "
+            "Start des Backends angelegt - das kann bei vielen Logs eine Weile dauern."
+            + (f" {SEARCH_INDEX} braucht viel Platz und wird deshalb nur von Hand angelegt: "
+               f"CREATE INDEX CONCURRENTLY {SEARCH_INDEX} ON logs USING gin (message gin_trgm_ops);"
+               if SEARCH_INDEX in missing else ""),
             missing=missing,
         )
     return _ok("db_indexes", "Datenbank-Indizes", "Kern", "Vorhanden",

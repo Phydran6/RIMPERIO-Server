@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.25.11.29.05
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Pydantic Schemas
 # ==============================================================================
@@ -188,7 +188,7 @@ class LogDetailResponse(LogResponse):
 
 class LogListResponse(BaseModel):
     items: List[LogResponse]
-    total: int
+    total: Optional[int]                                            # null: mit total=false abgefragt
     page: int
     page_size: int
 

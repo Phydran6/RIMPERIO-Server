@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.15.23.30.00
+     Version:     2026.12.25.11.29.05
      Beschreibung: RIMPERIO - Webhook-Verwaltung mit Theme-Support (Schlüssel nur für Admins)
      ============================================================================== -->
 
@@ -271,6 +271,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 const authStore = useAuthStore()
 
@@ -424,6 +425,6 @@ async function deleteWebhook(webhook) {
 
 function formatTime(timestamp) {
   if (!timestamp) return '-'
-  return new Date(timestamp).toLocaleString('de-DE')
+  return serverDate(timestamp).toLocaleString('de-DE')
 }
 </script>

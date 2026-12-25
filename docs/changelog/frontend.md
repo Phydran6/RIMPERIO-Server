@@ -7,6 +7,12 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 ### Added
 - `LogHandling.vue`: Reiter *Rauschfilter* mit Stufe, Regeln je Bereich (Beispiel, weggelassene Zeilen, an/aus) und den lautesten Geräten. In der Liste *Rauschen* ist gekennzeichnet, was der Filter schon abdeckt.
 
+### Changed
+- `LogTable.vue`: Liste und Trefferzahl getrennt geladen; eine verspätete Antwort überschreibt die neuere nicht mehr.
+
+### Fixed
+- `utils/time.js`: Zeitangaben ohne Zone sind UTC. Alle Seiten lesen Serverzeiten darüber.
+
 ## 0.63.2 — Schwachstellen: wer ist dran?
 
 ### Added

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.23.13.30.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - OpenBao: Entsperren beim Start (TPM), letzter
                    Versuch, Wiederherstellungsschluessel (1, 2 von 3, 3 von 5)
@@ -120,6 +120,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({
   bao: { type: Object, default: () => ({}) },
@@ -181,14 +182,14 @@ const storeText = computed(() => {
 const lastText = computed(() => {
   const u = seal.value.last_unseal
   if (!u) return 'noch keines festgehalten'
-  const when = u.at ? new Date(u.at).toLocaleString('de-DE') : ''
+  const when = u.at ? serverDate(u.at).toLocaleString('de-DE') : ''
   const how = u.method === 'recovery' ? 'mit dem Wiederherstellungsschlüssel' : 'durch den Host'
   return u.ok ? `${when} ${how}` : `${when} fehlgeschlagen (${how}): ${u.error || ''}`
 })
 const recText = computed(() => {
   const r = rec.value
   if (!r.configured) return 'noch keiner – fällt der TPM aus (Mainboard getauscht, Firmware geändert), wären die Geheimnisse ohne ihn verloren'
-  const when = r.created ? new Date(r.created).toLocaleDateString('de-DE') : ''
+  const when = r.created ? serverDate(r.created).toLocaleDateString('de-DE') : ''
   const where = (r.ids || []).map(id => `${id}: ${(r.stored || {})[id] || 'Ort nicht vermerkt'}`).join(' · ')
   return `${schemeLabel(r.scheme)}, erzeugt ${when} – ${where}`
 })

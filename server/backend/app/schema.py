@@ -1,10 +1,10 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.11.29.05
 # Beschreibung: RIMPERIO - Schema beim Start nachziehen, ohne unnoetige Sperren
 # ==============================================================================
-"""Spalten nachziehen, die mit einer neueren Fassung dazukamen.
+"""Spalten und Indexe nachziehen, die mit einer neueren Fassung dazukamen.
 
 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` nimmt die ACCESS-EXCLUSIVE-Sperre
 auch dann, wenn die Spalte laengst da ist. Laeuft beim Start gerade eine
@@ -36,6 +36,20 @@ USER_COLUMNS = (
     "mfa_failed_count INTEGER NOT NULL DEFAULT 0",
     "mfa_locked_until TIMESTAMP",
 )
+
+# Indexe auf `logs`, von denen die Abfragen leben (app/logquery.py): Spalten und
+# Zweck. Den Zweck nennt die Systempruefung, wenn einer fehlt.
+LOG_INDEXES = {
+    "idx_logs_timestamp": ("timestamp DESC", "Reihenfolge und Zeitraum"),
+    "idx_logs_hostname": ("hostname", "Filter nach Gerät"),
+    "idx_logs_level": ("level", "Filter nach Stufe"),
+    "idx_logs_source": ("source", "Filter nach Quelle"),
+    "idx_logs_facility": ("facility", "Filter nach Logtyp"),
+    "idx_logs_agent_id": ("agent_id", "Filter nach Geräteart, Gerät löschen"),
+}
+# Ueberholt: Geraet, Quelle und Stufe werden nur noch als exakte Werte gesucht.
+# Diese Indexe kosteten trotzdem bei jeder neuen Logzeile Zeit und Platz.
+OLD_LOG_INDEXES = ("idx_logs_hostname_trgm", "idx_logs_source_trgm", "idx_logs_level_lower")
 
 
 async def existing_columns(conn, table: str) -> dict:
@@ -88,3 +102,33 @@ async def drop_not_null(conn, table: str, column: str) -> bool:
         return False
     await conn.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN {column} DROP NOT NULL")
     return True
+
+
+async def drop_invalid_index(conn, name: str) -> None:
+    """Raeumt einen halb gebauten Index weg.
+
+    Bricht `CREATE INDEX CONCURRENTLY` ab (Container neu gestartet, Update-
+    Rueckfall, Platte voll), bleibt ein als ungueltig markierter Index liegen.
+    `IF NOT EXISTS` ueberspringt ihn danach fuer immer - und beim Dedup-Index
+    findet `ON CONFLICT (dedup_key)` keinen gueltigen Index mehr: dann scheitert
+    JEDE Lieferung mit Zeitstempel. Also vorher pruefen und neu anfangen.
+    """
+    invalid = (await conn.exec_driver_sql(
+        "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+        f"WHERE c.relname = '{name}' AND NOT i.indisvalid")).first()
+    if invalid:
+        logger.warning("Index %s ist ungültig (abgebrochener Aufbau) - wird neu gebaut", name)
+        await conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
+
+
+async def ensure_log_indexes(conn) -> None:
+    """Legt fehlende Indexe auf `logs` an und entfernt ueberholte.
+
+    CONCURRENTLY, damit Schreiben und Lesen weiterlaufen; `conn` muss dafuer auf
+    AUTOCOMMIT stehen. Auf grossen Tabellen dauert der Aufbau Minuten.
+    """
+    for name, (columns, _) in LOG_INDEXES.items():
+        await drop_invalid_index(conn, name)
+        await conn.exec_driver_sql(f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON logs ({columns})")
+    for name in OLD_LOG_INDEXES:
+        await conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
