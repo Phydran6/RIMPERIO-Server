@@ -43,6 +43,7 @@ Logs eines alten Servers behalten und nur die Benutzer zurueckholen.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import hashlib
@@ -369,39 +370,39 @@ def _column_names(columns: List[Tuple[str, str]]) -> List[str]:
     return [name for name, _ in columns]
 
 
-async def _dump_table(session: AsyncSession, table: str, sink: io.BytesIO) -> int:
-    """Schreibt eine Tabelle als JSON-Lines (eine Zeile = ein Datensatz)."""
+def _write_rows(sink, columns: List[str], rows) -> None:
+    for row in rows:
+        record = dict(zip(columns, row))
+        sink.write(json.dumps(record, default=_json_default, ensure_ascii=False).encode("utf-8"))
+        sink.write(b"\n")
+
+
+async def _dump_table(session: AsyncSession, table: str, sink) -> int:
+    """Schreibt eine Tabelle als JSON-Lines (eine Zeile = ein Datensatz).
+
+    Eine einzige Abfrage mit Cursor: sie sieht die Tabelle in genau einem Stand.
+    Seitenweise mit OFFSET fehlten Zeilen, sobald nebenbei etwas geloescht
+    wurde - bei den Logs macht das die Aufbewahrung laufend.
+    """
     columns = _column_names(await _table_columns(session, table))
     if not columns:
         return 0
 
     quoted = ", ".join(f'"{c}"' for c in columns)
-    order = '"id"' if "id" in columns else quoted
+    order = ' ORDER BY "id"' if "id" in columns else ""
     written = 0
-    offset = 0
 
-    while True:
-        rows = (await session.execute(
-            text(f'SELECT {quoted} FROM "{table}" ORDER BY {order} LIMIT :lim OFFSET :off'),
-            {"lim": CHUNK, "off": offset},
-        )).fetchall()
-        if not rows:
-            break
-        for row in rows:
-            record = dict(zip(columns, row))
-            sink.write(json.dumps(record, default=_json_default, ensure_ascii=False).encode("utf-8"))
-            sink.write(b"\n")
-            written += 1
-        offset += len(rows)
-        if len(rows) < CHUNK:
-            break
+    result = await session.stream(text(f'SELECT {quoted} FROM "{table}"{order}'))
+    async for rows in result.partitions(CHUNK):
+        await asyncio.to_thread(_write_rows, sink, columns, rows)
+        written += len(rows)
 
     return written
 
 
-async def _restore_table(session: AsyncSession, table: str, payload: bytes,
+async def _restore_table(session: AsyncSession, table: str, payload: Iterable[bytes],
                          mode: str) -> dict:
-    """Spielt eine Tabelle aus JSON-Lines zurueck.
+    """Spielt eine Tabelle aus JSON-Lines zurueck (``payload``: Zeile fuer Zeile).
 
     mode="replace": Tabelle vorher leeren. mode="merge": vorhandene Datensaetze
     mit gleicher id bleiben unangetastet (ON CONFLICT DO NOTHING).
@@ -444,7 +445,7 @@ async def _restore_table(session: AsyncSession, table: str, payload: bytes,
         )
         inserted += len(normalized)
 
-    for line in payload.splitlines():
+    for line in payload:
         line = line.strip()
         if not line:
             continue
@@ -584,13 +585,13 @@ async def create_backup(
             scope_counts: Dict[str, int] = {}
 
             for table in spec.get("tables", []):
-                sink = io.BytesIO()
-                rows = await _dump_table(session, table, sink)
-                scope_counts[table] = rows
-                # Die Logzeilen komprimieren sich noch einmal deutlich besser,
-                # wenn sie vor dem Packen durch gzip laufen.
-                payload.writestr(f"data/{scope}/{table}.jsonl.gz",
-                                 gzip.compress(sink.getvalue(), compresslevel=6))
+                # Gleich beim Lesen packen: unkomprimiert waeren die Logs einer
+                # grossen Installation mehrere GB im Arbeitsspeicher.
+                packed = io.BytesIO()
+                with gzip.GzipFile(fileobj=packed, mode="wb", compresslevel=6) as sink:
+                    scope_counts[table] = await _dump_table(session, table, sink)
+                payload.writestr(f"data/{scope}/{table}.jsonl.gz", packed.getbuffer(),
+                                 compress_type=zipfile.ZIP_STORED)
 
             for relative, content in _collect_files(spec.get("files", [])):
                 payload.writestr(f"files/{scope}/{relative}", content)
@@ -616,12 +617,13 @@ async def create_backup(
         payload.writestr("payload-info.json", json.dumps(
             {"scopes": selected, "counts": counts, "files": file_count, "openbao": openbao_info}, indent=2))
 
-    payload_bytes = payload_buffer.getvalue()
-    checksum = hashlib.sha256(payload_bytes).hexdigest()
+    def seal() -> Tuple[bytes, Optional[dict], str]:
+        plain = payload_buffer.getvalue()
+        digest = hashlib.sha256(plain).hexdigest()
+        return (*encrypt_bytes(plain, passphrase), digest) if passphrase else (plain, None, digest)
 
-    encryption: Optional[dict] = None
-    if passphrase:
-        payload_bytes, encryption = encrypt_bytes(payload_bytes, passphrase)
+    payload_bytes, encryption, checksum = await asyncio.to_thread(seal)
+    payload_buffer.close()
 
     now = datetime.now(timezone.utc)
     name = f"rimperio-backup-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.zip"
@@ -653,9 +655,19 @@ async def create_backup(
         "openbao_vault": vault_info,
     }
 
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as container:
-        container.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
-        container.writestr("payload.bin" if encryption else "payload.zip", payload_bytes)
+    def store() -> None:
+        # Erst fertig schreiben, dann umbenennen: bricht es ab (Platte voll,
+        # Neustart), liegt keine halbe Sicherung in der Liste.
+        part = target.with_name(target.name + ".part")
+        try:
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as container:
+                container.writestr("manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+                container.writestr("payload.bin" if encryption else "payload.zip", payload_bytes)
+            part.replace(target)
+        finally:
+            part.unlink(missing_ok=True)
+
+    await asyncio.to_thread(store)
 
     if vault_info and not vault_info.get("included") and vault_info.get("reason") != VAULT_OFF:
         logger.warning("Sicherung %s ohne den ganzen Tresor: %s", name, vault_info.get("reason"))
@@ -868,15 +880,15 @@ async def restore_backup(
                 raise ValueError("Diese Sicherung ist verschlüsselt — Passwort erforderlich.")
             if "payload.bin" not in names:
                 raise ValueError("Verschlüsselte Sicherung ohne payload.bin.")
-            payload_bytes = decrypt_bytes(container.read("payload.bin"), passphrase,
-                                          manifest.get("encryption") or {})
+            payload_bytes = await asyncio.to_thread(
+                lambda: decrypt_bytes(container.read("payload.bin"), passphrase, manifest.get("encryption") or {}))
         else:
             if "payload.zip" not in names:
                 raise ValueError("Sicherung ohne payload.zip.")
-            payload_bytes = container.read("payload.zip")
+            payload_bytes = await asyncio.to_thread(container.read, "payload.zip")
 
     expected = manifest.get("payload_sha256")
-    if expected and hashlib.sha256(payload_bytes).hexdigest() != expected:
+    if expected and (await asyncio.to_thread(hashlib.sha256, payload_bytes)).hexdigest() != expected:
         raise ValueError("Prüfsumme stimmt nicht — die Sicherungsdatei ist beschädigt.")
 
     available = [s for s in manifest.get("scopes", []) if s in SCOPES]
@@ -909,8 +921,8 @@ async def restore_backup(
                     report.append({"table": table, "inserted": 0, "skipped": 0,
                                    "note": "In der Sicherung nicht enthalten."})
                     continue
-                raw = gzip.decompress(payload.read(entry))
-                report.append(await _restore_table(session, table, raw, mode))
+                with payload.open(entry) as packed, gzip.open(packed) as lines:
+                    report.append(await _restore_table(session, table, lines, mode))
 
         for scope in selected:
             prefix = f"files/{scope}/"

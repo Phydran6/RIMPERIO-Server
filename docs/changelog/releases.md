@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.64.2 (2026-12-25) – Server-Sicherung ohne Lücken
+
+- **Sicherung des Servers:** Löschte die Aufbewahrung alte Logs, während die Sicherung lief, konnten andere Log-Zeilen in der
+  Sicherung fehlen. Jede Tabelle wird jetzt in einem Stand gelesen. **Empfehlung:** nach dem Update eine neue Sicherung anlegen.
+- Die Sicherung braucht weniger als halb so viel Arbeitsspeicher, und die Oberfläche bleibt währenddessen bedienbar (längste
+  Pause mit 250 000 Logs: 1,6 s → 0,03 s). Bricht das Schreiben ab, bleibt keine halbe Datei in der Liste.
+- **Backup-Aufträge ohne Verschlüsselung** hielten beim Kopieren großer Dateien den ganzen Server an.
+- **Neustart und Update:** Das Backend beendet sich in etwa 4 s sauber. Bisher wartete es bis zu 25 s auf verbundene Agents,
+  und Docker brach es nach 10 s hart ab.
+- Weniger Rechenzeit für die Komprimierung der Antworten.
+
 ## v0.64.1 (2026-12-25) – Archivierung: nur noch Neues
 
 - **Archivierung ohne Löschen** übertrug jede Nacht wieder den ganzen alten Bestand. Jetzt geht nur mit, was seit dem letzten

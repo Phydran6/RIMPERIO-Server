@@ -1561,10 +1561,11 @@ async def _store_bytes_or_file(db: AsyncSession, job: BackupJob, run: BackupRun,
                     return e.plain
             plain = await asyncio.to_thread(enc)
         else:
+            # Kann viele GB gross sein - nicht in der Ereignisschleife kopieren.
             if data is not None:
-                tmp.write_bytes(data)
+                await asyncio.to_thread(tmp.write_bytes, data)
             else:
-                shutil.copyfile(src, tmp)
+                await asyncio.to_thread(shutil.copyfile, src, tmp)
             plain = tmp.stat().st_size
         await _deliver_all(db, job, run, runs, tmp, name, plain, content, now=True)
     finally:

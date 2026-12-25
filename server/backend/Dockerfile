@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.23.10.00.00
+# Version:     2026.12.25.11.54.25
 # Beschreibung: RIMPERIO - Backend API Dockerfile; laeuft seit 0.46 ohne
 #               Sonderrechte (eigenes Konto UID 10020, siehe entrypoint.sh,
 #               schreibgeschuetztes Dateisystem) und bringt Claude Code
@@ -48,4 +48,6 @@ RUN python -m compileall -q app && chmod 0755 /app/entrypoint.sh && \
     rm -rf /app/tests /app/.pytest_cache
 EXPOSE 8000
 ENTRYPOINT ["/app/entrypoint.sh"]
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# Agents halten Warte-Anfragen bis zu 25 s offen. Ohne Frist wartet uvicorn auf
+# sie, Docker beendet nach 10 s hart - und das Aufraeumen beim Stopp entfaellt.
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--timeout-graceful-shutdown", "4"]
