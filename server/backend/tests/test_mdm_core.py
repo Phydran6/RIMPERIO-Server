@@ -2,14 +2,16 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.08.00.00
+# Version:     2026.12.25.11.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Prüfungen ohne Datenbank
 # ==============================================================================
 """Rechnende Teile von app/mdm. Der ganze Ablauf mit einem simulierten iPhone steht in tests/db/."""
+import os
 import plistlib
 import unittest
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
+from unittest import mock
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -22,6 +24,15 @@ from app.mdm import org as orgs
 from app.models import MdmAssignment, MdmDevice, MdmOrg, MdmUpdatePlan
 
 NOW = datetime(2026, 12, 1, 12, 0)
+_KEY_ENV = mock.patch.dict(os.environ, {"RIMPERIO_SECRET_KEY": "test-" * 8, "RIMPERIO_SECRET_KEY_FILE": ""})
+
+
+def setUpModule():
+    _KEY_ENV.start()
+
+
+def tearDownModule():
+    _KEY_ENV.stop()
 
 
 def phone(**more):
