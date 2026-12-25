@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.13.32.11
+# Version:     2026.12.25.13.54.01
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -156,7 +156,7 @@ class Agent(Base):
 
 class Log(Base):
     __tablename__ = "logs"
-    id = Column(Integer, primary_key=True)
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"))
     hostname = Column(String(255))
     ip_address = Column(String(45))
