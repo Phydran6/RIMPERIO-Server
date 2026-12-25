@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Mobilgeräteverwaltung (MDM) für iPhone, iPad und Android
 # ==============================================================================
 """
@@ -61,6 +61,8 @@ async def ensure_schema() -> None:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=MDM_TABLES))
             # Seit 0.68.0: Stand der Anmeldung je Einladung.
             await schema.add_columns(conn, "mdm_enrollments", ("progress JSON",))
+            # Seit 0.69.0: Quelle, Datum und Rechte je App.
+            await schema.add_columns(conn, "mdm_device_apps", ("details JSON",))
         logger.info("Mobilgeräte-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("Mobilgeräte-Schema nicht angelegt: %s", exc)

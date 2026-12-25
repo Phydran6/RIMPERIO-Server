@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.30.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -36,7 +36,7 @@ from ..database import async_session
 from ..events import bus
 from ..models import (MdmApp, MdmCertificate, MdmChallenge, MdmCommand, MdmConnection, MdmDevice, MdmDeviceApp, MdmEnrollment,
                       MdmDeviceProfile, MdmEvent, MdmGroup, MdmOrg, MdmProfile, MdmPushCert)
-from . import alerting, apns, catalog, commands, compliance, ddm, groups, osupdates, pki, profiles, store
+from . import alerting, apns, catalog, commands, compliance, ddm, devicelogs, groups, osupdates, pki, profiles, store
 from . import org as orgs
 
 logger = logging.getLogger("rimperio.mdm.engine")
@@ -678,6 +678,7 @@ async def cleanup(db: AsyncSession) -> None:
         for model, extra in ((MdmEvent, []), (MdmCommand, [MdmCommand.status.in_(("done", "error", "canceled"))])):
             await db.execute(delete(model).where(model.device_id.in_(mine), model.created_at < now - timedelta(days=days),
                                                  *extra).execution_options(synchronize_session=False, **ALL))
+    await devicelogs.cleanup(db)
     # Bestandsabfragen füllen den Verlauf sonst im Stundentakt.
     await db.execute(delete(MdmCommand).where(
         MdmCommand.origin == "system", MdmCommand.status.in_(("done", "canceled")),

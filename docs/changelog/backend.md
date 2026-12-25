@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.69.0 — Gerätedaten und Logs von Android
+
+### Added
+- `mdm/devicelogs.py`, Tabellen `mdm_device_details` und `mdm_logs`, Spalte `mdm_device_apps.details`.
+- `POST /api/mdm/android/logs` (Ausweis: Geräteschlüssel; doppelt geschickte Zeilen zählen einmal), `GET /api/mdm/devices/{id}/details`, `GET /api/mdm/devices/{id}/logs` (nur Admins).
+- Einstellungen `details` (an), `device_logs`, `network_logs` (aus), `logs_days` (30). Je Gerät bleiben höchstens 200.000 Zeilen. Logs sind nicht Teil der Sicherung.
+- Die Seite der Einladung nennt, was davon eingeschaltet ist.
+
 ## 0.68.0 — Stand der Anmeldung
 
 ### Added

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -288,6 +288,12 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
         can.append("das Gerät sperren und zurücksetzen (alles löschen)")
         if options["company_apps"]:
             can.append("welche Apps installiert sind (nicht, was darin passiert)")
+        if platform == "android" and options["details"]:
+            can.append("alle technischen Daten, die Android herausgibt (Netz, SIM, Sensoren, Einstellungen, Rechte der Apps)")
+        if platform == "android" and channel == "owner" and options["device_logs"]:
+            can.append("Protokolle des Geräts, zum Beispiel wann es entsperrt und welche App gestartet wurde")
+            if options["network_logs"]:
+                can.append("welche App sich mit welcher Adresse im Internet verbindet")
         if options["location"] == "always" and platform == "android":
             can.append("den Standort abfragen")
         elif options["location"] == "lost":

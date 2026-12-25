@@ -1,9 +1,9 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.13.42.38
+     Version:     2026.12.25.21.00.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Verlauf.
+     Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Verlauf, alle Daten, Logs.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -95,11 +95,15 @@
         <div class="card-body rmm-actions"><input v-model="appq" class="input dv-confirm" type="search" placeholder="App suchen" aria-label="App suchen" /><label><input v-model="managed" type="checkbox" /> nur verwaltete</label></div>
         <div class="rmm-table-wrap"><table class="table">
           <thead><tr><th>App</th><th>Version</th><th>Stand</th><th>Größe</th></tr></thead>
-          <tbody><tr v-for="a in shownApps" :key="a.identifier"><td><router-link v-if="a.app_id" :to="`/mdm/apps?open=${a.app_id}`">{{ a.name }}</router-link><template v-else>{{ a.name }}</template><div class="rmm-muted rmm-code">{{ a.identifier }}</div></td>
+          <tbody><tr v-for="a in shownApps" :key="a.identifier"><td><router-link v-if="a.app_id" :to="`/mdm/apps?open=${a.app_id}`">{{ a.name }}</router-link><template v-else>{{ a.name }}</template><div class="rmm-muted rmm-code">{{ a.identifier }}</div>
+              <details v-if="appFacts(a).length" class="rmm-muted"><summary>Mehr</summary><div v-for="[k, v] in appFacts(a)" :key="k">{{ k }}: {{ v }}</div></details></td>
             <td>{{ a.version || '–' }}<div v-if="a.update_available" class="is-warn">Update vorhanden</div></td>
             <td><span class="badge" :class="appState(a)[0]">{{ appState(a)[1] }}</span><div v-if="a.error" class="is-bad">{{ a.error }}</div></td><td>{{ a.size_mb ? `${Math.round(a.size_mb)} MB` : '–' }}</td></tr>
             <tr v-if="!shownApps.length"><td colspan="4" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
       </section>
+
+      <MdmDetails v-if="tab === 'details'" :base="base" />
+      <MdmLogs v-if="tab === 'logs'" :base="base" />
 
       <template v-if="tab === 'history'">
         <section class="card dv-gap"><div class="card-header"><h2 class="card-title">Befehle</h2></div><div class="rmm-table-wrap"><table class="table">
@@ -121,11 +125,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
+import MdmDetails from '../../components/mdm/MdmDetails.vue'
+import MdmLogs from '../../components/mdm/MdmLogs.vue'
 import { fmtAgo, fmtTime } from '../../utils/rmm'
 import { badge, COMMAND, COMPLIANCE, day, DEVICE_STATUS, deviceName, PLATFORM, STATE } from '../../utils/mdm'
 import { every } from '../../utils/poll'
 
-const TABS = [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' }, { key: 'history', label: 'Verlauf' }]
 const QUICK = ['sync', 'lock', 'lost_on', 'lost_off', 'locate']
 const auth = useAuthStore()
 const route = useRoute()
@@ -150,6 +155,15 @@ let timer = null
 const base = computed(() => `/api/mdm/devices/${route.params.id}`)
 const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
+const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },
+  ...(d.value?.platform === 'android' ? [{ key: 'details', label: 'Alle Daten' }, ...(auth.isAdmin ? [{ key: 'logs', label: 'Logs' }] : [])] : []),
+  { key: 'history', label: 'Verlauf' }])
+const STORES = { 'com.android.vending': 'Google Play', 'com.sec.android.app.samsungapps': 'Galaxy Store', 'org.fdroid.fdroid': 'F-Droid', 'com.google.android.packageinstaller': 'Datei (APK)', 'de.phytech.rimperio.mdm': 'RIMPERIO' }
+const appFacts = a => {
+  const x = a.details || {}
+  return clean([['Installiert über', STORES[x.installer] || x.installer], ['Installiert', x.installed_at ? fmtTime(x.installed_at) : null], ['Aktualisiert', x.updated_at ? fmtTime(x.updated_at) : null],
+    ['Abgeschaltet', x.enabled === false ? 'ja' : null], ['Erlaubte Rechte', (x.permissions || []).join(', ')]])
+}
 const statics = computed(() => groups.value.filter(g => g.kind === 'static'))
 const broken = computed(() => d.value.policies.filter(p => ['failed', 'partial'].includes(p.status)).length)
 const bad = computed(() => (d.value.compliance_detail || []).filter(c => c.state === 'violation'))

@@ -1,12 +1,12 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
 from datetime import datetime
-from sqlalchemy import BigInteger, Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, JSON, Float, UniqueConstraint, func
+from sqlalchemy import BigInteger, Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, Index, JSON, Float, UniqueConstraint, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import defer, relationship
 from .database import Base
@@ -1525,6 +1525,7 @@ class MdmDeviceApp(Base):
     license = Column(String(16), default="")                 # vpp: assigned
     update_available = Column(Boolean, default=False)
     tries = Column(Integer, default=0)                       # Installationsversuche in Folge
+    details = Column(JSON, nullable=True)                    # Android: Quelle, Datum, Rechte ...
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     __table_args__ = (UniqueConstraint("device_id", "identifier", name="uq_mdm_device_app"),)
 
@@ -1560,6 +1561,27 @@ class MdmEvent(Base):
     message = Column(String(1000), default="")
     actor = Column(String(64), default="")
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class MdmDeviceDetail(Base):
+    """Alles, was ein Android-Gerät über sich verrät - nur der letzte Stand."""
+    __tablename__ = "mdm_device_details"
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    sections = Column(JSON, default=list)                    # [{"title": "Akku", "rows": [["Temperatur", "28 °C"]]}]
+    updated_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MdmLog(Base):
+    """Protokollzeile eines Mobilgeräts. Eigene Tabelle: ``logs`` gehört Agents, Mobilgeräte sind keine."""
+    __tablename__ = "mdm_logs"
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), nullable=False)
+    key = Column(String(64), nullable=False)                 # vom Gerät vergeben: doppelt geschickt zählt einmal
+    at = Column(DateTime, nullable=False)
+    level = Column(String(16), default="info")               # debug | info | warning | error
+    source = Column(String(32), default="")                  # agent | security | network
+    message = Column(Text, default="")
+    __table_args__ = (UniqueConstraint("device_id", "key", name="uq_mdm_log"), Index("ix_mdm_logs_device_at", "device_id", "at"))
 
 
 class MdmEnrollment(Base):
@@ -1738,6 +1760,7 @@ class MdmAdeDevice(Base):
 MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
               MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
               MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmCommand.__table__, MdmEvent.__table__,
+              MdmDeviceDetail.__table__, MdmLog.__table__,
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
               MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,
               MdmAdeProfile.__table__, MdmAdeDevice.__table__]

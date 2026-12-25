@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.69.0 — Gerätedaten und Logs von Android
+
+### Added
+- `components/mdm/MdmDetails.vue`, `components/mdm/MdmLogs.vue`: Reiter *Alle Daten* und *Logs* am Gerät; *Apps* mit Herkunft und Rechten; Schalter in *Einrichtung*.
+
 ## 0.68.0 — Stand der Anmeldung
 
 ### Added

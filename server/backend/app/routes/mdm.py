@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.15.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -36,8 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
-from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, apps, catalog, commands, compliance, engine,
-                   enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
+from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, apps, catalog, commands, compliance,
+                   devicelogs, engine, enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
 from ..models import (MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
@@ -397,6 +397,25 @@ async def device_history(device_id: int, limit: int = Query(default=100, ge=1, l
     events = (await db.execute(select(MdmEvent).where(MdmEvent.device_id == device.id)
                                .order_by(desc(MdmEvent.id)).limit(limit))).scalars().all()
     return {"commands": [commands.public(c) for c in waiting], "events": [views.event_row(e) for e in events]}
+
+
+@router.get("/devices/{device_id}/details")
+async def device_details(device_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Alles, was das Gerät über sich verrät (Android, eigene Geräte)."""
+    device = await _device(db, device_id)
+    return await devicelogs.details(db, device, await orgs.find(db, device.tenant_id))
+
+
+@router.get("/devices/{device_id}/logs")
+async def device_logs(device_id: int, q: str = Query(default="", max_length=200),
+                      level: str = Query(default="", pattern="^(debug|info|warning|error)?$"),
+                      source: str = Query(default="", pattern="^(agent|security|network)?$"),
+                      before: int = Query(default=0, ge=0), limit: int = Query(default=200, ge=1, le=1000),
+                      db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
+    """Logs des Geräts, neueste zuerst. Nur Admins: Sie zeigen, wann jemand welche App öffnet."""
+    device = await _device(db, device_id)
+    return await devicelogs.search(db, device, await orgs.find(db, device.tenant_id), q=q.strip(), level=level,
+                                   source=source, before=before, limit=limit)
 
 
 class DeviceIn(BaseModel):

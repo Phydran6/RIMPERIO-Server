@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -108,7 +108,8 @@ def app_row(row: MdmDeviceApp) -> Dict[str, Any]:
     return {"identifier": row.identifier, "name": row.name or row.identifier, "version": row.version or "",
             "managed": bool(row.managed), "installed": bool(row.installed), "system": bool(row.system),
             "status": row.status, "error": row.error or "", "size_mb": row.size_mb, "app_id": row.app_id,
-            "license": row.license or "", "update_available": bool(row.update_available)}
+            "license": row.license or "", "update_available": bool(row.update_available),
+            "details": row.details or {}}
 
 
 def event_row(row: MdmEvent) -> Dict[str, Any]:

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.10.00.00
+# Version:     2026.12.25.21.00.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -37,13 +37,17 @@ DEFAULTS: Dict[str, Any] = {
     "location": "lost",
     "personal_apps": False,          # private Apps auf eigenen Geräten der Mitarbeiter anzeigen
     "company_apps": True,            # alle Apps auf Firmengeräten auflisten
+    "details": True,                 # Android, eigene Geräte: alles einlesen, was das Gerät hergibt
+    "device_logs": False,            # Android, vollständig verwaltet: Sicherheitsprotokoll und Protokoll der App mitschreiben
+    "network_logs": False,           # dazu jede Verbindung (App, Adresse) - zeigt, was jemand aufruft
+    "logs_days": 30,                 # so lange bleiben Logs der Mobilgeräte stehen
     "notify_unenroll": True,         # melden, wenn sich ein Gerät abmeldet
     "android_instant": True,         # Android: Verbindung für sofortige Befehle offen halten
     "events_days": 365,              # so lange bleiben Befehle und Verlauf eines Geräts stehen
     "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
     "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
 }
-RANGES = {"inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650)}
+RANGES = {"inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
 CHOICES = {"location": ("never", "lost", "always"), "mode": ("company", "home")}
 # Was die Wahl „Firma“ oder „Zuhause“ beim Einrichten vorbelegt
 MODES: Dict[str, Dict[str, Any]] = {
