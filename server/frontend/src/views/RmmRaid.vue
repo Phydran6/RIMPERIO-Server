@@ -51,6 +51,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import RaidPanel from '../components/RaidPanel.vue'
 import { useAuthStore } from '../stores/auth'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const hosts = ref([])
@@ -91,8 +92,8 @@ async function load() {
   } catch (e) { error.value = e.message } finally { loaded.value = true }
 }
 
-onMounted(() => { load(); timer = setInterval(load, 60000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 60000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

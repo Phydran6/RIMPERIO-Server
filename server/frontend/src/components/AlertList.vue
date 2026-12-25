@@ -98,6 +98,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime, STATUS_BADGE, STATUS_LABEL } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const props = defineProps({
   agentUid: { type: String, default: '' },
@@ -178,8 +179,8 @@ const ackAll = () => run(() => auth.api('/api/rmm/alerts/ack', {
 }))
 
 watch(() => props.agentUid, load)
-onMounted(() => { load(); timer = setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 30000) })
+onBeforeUnmount(() => timer?.())
 defineExpose({ load })
 </script>
 

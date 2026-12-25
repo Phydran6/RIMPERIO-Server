@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.10.12.00.00
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Provider-Check einer Leitung: Status, letzte Messung
                    gegen die Erwartung (Modem bzw. Vertrag), Verlauf Download und
@@ -145,6 +145,7 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from './AppIcon.vue'
 import MetricChart from './MetricChart.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const props = defineProps({
   checkId: { type: [Number, String], default: null },
@@ -246,8 +247,8 @@ async function remove() {
 }
 
 watch(() => [props.checkId, props.fritzId, props.snmpDeviceId], load)
-onMounted(() => { load(); timer = setInterval(() => { if (!running.value) load() }, 60000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(async () => { if (!running.value) await load() }, 60000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

@@ -211,6 +211,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo, fmtRate, SNMP_STATUS } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const TABS = [{ key: 'devices', label: 'Geräte' }, { key: 'discovered', label: 'Aus Netzwerksuche' },
   { key: 'credentials', label: 'Zugangsdaten' }, { key: 'templates', label: 'Vorlagen' }]
@@ -313,8 +314,8 @@ async function removeTpl(t) {
 }
 
 watch(tab, load)
-onMounted(() => { window.addEventListener('keydown', onKey); load(); timer = setInterval(() => { if (tab.value === 'devices') load() }, 30000) })
-onBeforeUnmount(() => { clearInterval(timer); window.removeEventListener('keydown', onKey) })
+onMounted(() => { window.addEventListener('keydown', onKey); load(); timer = every(async () => { if (tab.value === 'devices') await load() }, 30000) })
+onBeforeUnmount(() => { timer?.(); window.removeEventListener('keydown', onKey) })
 </script>
 
 <style scoped>

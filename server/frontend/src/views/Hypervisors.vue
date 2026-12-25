@@ -187,6 +187,7 @@ import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
 import { PLATFORM_BADGE, barClass, fmtBytes, pct } from '../utils/hypervisor'
 import { serverDate } from '../utils/time'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const items = ref([])
@@ -293,8 +294,8 @@ async function saveSettings() {
   } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 
-onMounted(() => { load(); loadSettings(); loadVmw(); timer = setInterval(load, 60000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); loadSettings(); loadVmw(); timer = every(load, 60000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

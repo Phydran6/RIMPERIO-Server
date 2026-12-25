@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Uebersicht: wie steht es um alles, und was muss ich tun?
 
@@ -238,6 +238,7 @@ import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
 import AppIcon from '../components/AppIcon.vue'
 import { serverDate } from '../utils/time'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 
@@ -388,9 +389,9 @@ async function load() {
 
 onMounted(() => {
   load()
-  refreshTimer = setInterval(load, 60000)
+  refreshTimer = every(load, 60000)
 })
-onBeforeUnmount(() => { if (refreshTimer) clearInterval(refreshTimer) })
+onBeforeUnmount(() => { refreshTimer?.() })
 
 function fmt(value) {
   return (value || 0).toLocaleString('de-DE')

@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.3 — Abfragen nur bei sichtbarer Seite
+
+### Added
+- `utils/poll.js`: `every(load, ms)` ruht im Hintergrund, lädt beim Zurückkommen nach, ohne Überlappung. Neue Seiten bitte damit statt mit `setInterval` nachladen.
+
+### Fixed
+- `PveUpdates`, `RmmDbUpdates`, `RmmSnmpDevice`: Zeitgeber startete erst nach dem Laden und blieb nach schnellem Verlassen stehen.
+- `Updates.vue`: Verlauf des Autopiloten in Ortszeit.
+
 ## 0.64.1 — Archivierung
 
 ### Changed

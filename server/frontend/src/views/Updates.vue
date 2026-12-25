@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
                    zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
@@ -177,7 +177,7 @@
           <summary class="rmm-muted">Verlauf</summary>
           <ul class="ap-hist">
             <li v-for="(h, i) in [...auto.state.history].reverse()" :key="i">
-              <span class="rmm-code">{{ (h.at || '').replace('T', ' ').slice(0, 16) }}</span> {{ h.event }} {{ h.version || '' }}
+              <span class="rmm-code">{{ h.at ? serverDate(h.at).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '' }}</span> {{ h.event }} {{ h.version || '' }}
               <span class="rmm-muted">{{ h.reason || h.detail || (h.done || []).join(', ') }}</span></li>
           </ul>
         </details>
