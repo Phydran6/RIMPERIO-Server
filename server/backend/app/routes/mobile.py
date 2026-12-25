@@ -71,6 +71,7 @@ CAPABILITIES = [
     "log-handling",      # /api/log-handling: Rauschen, Sperrregeln, Aufbewahrung
     "log-tail",          # Nachlaufen ohne vollstaendiges Neuladen
     "device-summary",
+    "mdm",               # ab 0.64.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)
     "severity-filter",
     "search",
     "device-push",       # Geraeteschluessel fuer die Hintergrundabfrage (laeuft nicht nach 24 h ab)

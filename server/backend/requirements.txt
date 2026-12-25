@@ -13,6 +13,10 @@ bcrypt==4.3.0
 python-multipart==0.0.37
 psutil==5.9.8
 httpx==0.29.0
+# Push an iPhones (app/mdm/apns.py): Apple nimmt nur HTTP/2 an
+h2==4.4.1
+# Zertifikate und Signaturen der Mobilgeräte lesen und bauen (app/mdm/pki.py, scep.py)
+asn1crypto==1.5.1
 slowapi==0.1.10
 qrcode[pil]==7.4.2
 pyotp==2.12.5

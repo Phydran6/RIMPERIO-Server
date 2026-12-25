@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.20.00.00
+# Version:     2026.12.25.08.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -215,6 +215,7 @@ TENANT_PATHS = [
     r"/api/fritzbox(/.*)?",                  # eigene FRITZ!Boxen (ueber den Agent am Standort)
     r"/api/linechecks(/.*)?",                # Provider-Check der eigenen Leitungen
     r"/api/backups(/.*)?",                   # eigene Sicherungen (Ziele/Auftraege: Betreiber)
+    r"/api/mdm(/.*)?",                       # eigene Mobilgeraete
 ]
 # Ausnahmen innerhalb der erlaubten Bereiche: Einstellungen, die fuer die
 # ganze Instanz gelten, und Wege, die den Server selbst betreffen.
@@ -242,6 +243,8 @@ TENANT_DENY = [
     r"/api/rmm/vulns/config",
     # Datenbankserver verwaltet der Betreiber (die Liste gilt fuer die ganze Instanz).
     r"/api/rmm/db-servers(/.*)?",
+    # Mobilgeraete: Signatur-Zertifikat fuer Push-Antraege - gilt fuer alle Mandanten.
+    r"/api/mdm/vendor",
 ]
 # Nur lesen: Verbindungen, die der Server selbst aufbaut (Proxmox), legt der
 # Betreiber an und ordnet sie dem Mandanten zu. Der Mandant nutzt sie.
@@ -417,6 +420,15 @@ def install() -> None:
     _via_parent.append((m.HvSample, "state_id", m.HvState))
     # VMware vCenter/ESXi (seit 0.40.0): gehoert einem Mandanten wie ein Proxmox-Host.
     _strict.append(m.VmwHost)
+    # Mobilgeraete (seit 0.64.0): alles gehoert einem Mandanten. ``mdm_secrets``
+    # fehlt hier bewusst - die Zeilen nennt nie eine Anfrage beim Namen, sondern
+    # nur app/mdm/store.py ueber den Eintrag, zu dem sie gehoeren.
+    _strict.extend([m.MdmOrg, m.MdmDevice, m.MdmGroup, m.MdmProfile, m.MdmApp, m.MdmAssignment, m.MdmEnrollment,
+                    m.MdmCertificate, m.MdmChallenge, m.MdmPushCert, m.MdmCompliance, m.MdmUpdatePlan,
+                    m.MdmConnection, m.MdmAdeProfile, m.MdmAdeDevice])
+    _via_parent.extend([(m.MdmGroupMember, "group_id", m.MdmGroup), (m.MdmDeviceProfile, "device_id", m.MdmDevice),
+                        (m.MdmDeviceApp, "device_id", m.MdmDevice), (m.MdmCommand, "device_id", m.MdmDevice),
+                        (m.MdmEvent, "device_id", m.MdmDevice)])
     _owned = tuple(_strict + _shared)
     event.listen(Session, "do_orm_execute", _on_execute)
     event.listen(Session, "before_flush", _before_flush)

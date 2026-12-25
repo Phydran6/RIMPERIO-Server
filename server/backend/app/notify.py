@@ -50,6 +50,7 @@ _LINK_TARGETS = (
     (re.compile(r"^/devices/nas/(\d+)"), "nas"),
     (re.compile(r"^/devices/fritzbox/(\d+)"), "fritzbox"),
     (re.compile(r"^/rmm/snmp/(\d+)"), "snmp"),
+    (re.compile(r"^/mdm/devices/(\d+)"), "mdm"),
     (re.compile(r"^/rmm/agents/([A-Za-z0-9_-]+)"), "agent"),
 )
 
@@ -58,7 +59,7 @@ def target_of(category: str, action: str, link: str, data: Optional[dict]) -> Op
     """Worum geht es? Ein System (Rechner, NAS, FRITZ!Box, SNMP-Gerät) oder ein
     Vorgang (Patch-Lauf, DB-Update, Sicherung, Server-Update) - damit App und
     Oberfläche beim Antippen direkt dorthin führen, nicht nur zur Liste.
-    ``kind`` ist eines von agent, nas, fritzbox, snmp, patch_run, db_update,
+    ``kind`` ist eines von agent, nas, fritzbox, snmp, mdm, patch_run, db_update,
     backup, server, proxmox, logs; dazu ``id`` und, wo bekannt, ``name`` und
     ``agent_uid`` (der Rechner hinter einem Vorgang)."""
     d = data or {}

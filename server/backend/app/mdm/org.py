@@ -1,0 +1,163 @@
+# ==============================================================================
+# Name:        Phydran6
+# Kontakt:     Phydran6
+# Changelog:   docs/changelog/backend.md
+# Version:     2026.12.25.10.00.00
+# Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
+# ==============================================================================
+"""
+Je Mandant (bzw. einmal für den Betreiber) gibt es eine ``MdmOrg``: wie die
+Firma auf den Geräten heißt, unter welcher Adresse sie sich melden und welche
+Daten RIMPERIO von ihnen abfragt.
+
+Die Adresse muss mit ``https://`` erreichbar sein - auch von unterwegs. Apple
+und Android lehnen Verwaltung über unverschlüsseltes HTTP ab.
+"""
+from __future__ import annotations
+
+import copy
+import re
+import uuid
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import public_url, tenancy
+from ..models import MdmOrg, Tenant
+
+DEFAULTS: Dict[str, Any] = {
+    # company = Firma, home = Zuhause/Homelab. Ändert Vorlagen, Wortwahl und Vorgaben - keine Funktion fehlt.
+    "mode": "company",
+    "approval": False,               # Zurücksetzen und Abmelden erst nach Freigabe durch eine zweite Person
+    "inventory_hours": 12,           # so oft wird der Bestand neu abgefragt
+    "offline_days": 7,               # ohne Kontakt gilt ein Gerät danach als nicht erreichbar
+    # Standort: never = nie, lost = nur im Verloren-Modus, always = jederzeit auf Knopfdruck
+    "location": "lost",
+    "personal_apps": False,          # private Apps auf eigenen Geräten der Mitarbeiter anzeigen
+    "company_apps": True,            # alle Apps auf Firmengeräten auflisten
+    "notify_unenroll": True,         # melden, wenn sich ein Gerät abmeldet
+    "android_instant": True,         # Android: Verbindung für sofortige Befehle offen halten
+    "events_days": 365,              # so lange bleiben Befehle und Verlauf eines Geräts stehen
+    "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
+    "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
+}
+RANGES = {"inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650)}
+CHOICES = {"location": ("never", "lost", "always"), "mode": ("company", "home")}
+# Was die Wahl „Firma“ oder „Zuhause“ beim Einrichten vorbelegt
+MODES: Dict[str, Dict[str, Any]] = {
+    "company": {"location": "lost", "personal_apps": False, "company_apps": True, "approval": True},
+    "home": {"location": "always", "personal_apps": False, "company_apps": True, "approval": False},
+}
+
+
+async def find(db: AsyncSession, tenant_id: Optional[int]) -> Optional[MdmOrg]:
+    crit = MdmOrg.tenant_id.is_(None) if tenant_id is None else MdmOrg.tenant_id == tenant_id
+    return (await db.execute(select(MdmOrg).where(crit).order_by(MdmOrg.id).limit(1)
+                             .execution_options(**tenancy.ALL_TENANTS))).scalar_one_or_none()
+
+
+async def by_uuid(db: AsyncSession, value: str) -> Optional[MdmOrg]:
+    return (await db.execute(select(MdmOrg).where(MdmOrg.uuid == value)
+                             .execution_options(**tenancy.ALL_TENANTS))).scalar_one_or_none()
+
+
+async def ensure(db: AsyncSession, tenant_id: Optional[int]) -> MdmOrg:
+    """Grunddaten des Mandanten; beim ersten Zugriff mit dem Mandantennamen angelegt."""
+    org = await find(db, tenant_id)
+    if org is not None:
+        return org
+    name = ""
+    if tenant_id is not None:
+        tenant = (await db.execute(select(Tenant).where(Tenant.id == tenant_id))).scalar_one_or_none()
+        name = tenant.name if tenant else ""
+    org = MdmOrg(tenant_id=tenant_id, uuid=str(uuid.uuid4()), name=name, settings={})
+    db.add(org)
+    await db.commit()
+    return org
+
+
+def current_tenant() -> Optional[int]:
+    """Mandant der laufenden Anfrage (None = Betreiber oder „alle“)."""
+    tid = tenancy.current()
+    return None if tid in (None, tenancy.UNASSIGNED) else int(tid)
+
+
+def settings(org: Optional[MdmOrg]) -> Dict[str, Any]:
+    out = copy.deepcopy(DEFAULTS)
+    for key, value in ((org.settings if org else None) or {}).items():
+        if key in out:
+            out[key] = value
+    return out
+
+
+def clean_settings(values: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
+    out = {k: v for k, v in current.items() if k in DEFAULTS}
+    for key, value in values.items():
+        if key not in DEFAULTS:
+            continue
+        default = DEFAULTS[key]
+        if isinstance(default, bool):
+            out[key] = bool(value)
+        elif isinstance(default, int):
+            low, high = RANGES[key]
+            try:
+                out[key] = max(low, min(high, int(value)))
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{key}: bitte eine Zahl zwischen {low} und {high} angeben.") from exc
+        elif key in CHOICES:
+            if value not in CHOICES[key]:
+                raise ValueError(f"{key}: {', '.join(CHOICES[key])}")
+            out[key] = value
+        elif key == "support_url":
+            value = str(value or "").strip()
+            if value and not re.match(r"https?://[^\s]{3,}$", value):
+                raise ValueError("Die Hilfeseite beginnt mit https://")
+            out[key] = value[:255]
+        elif key == "tls_ca":
+            out[key] = _clean_ca(str(value or ""))
+    return out
+
+
+def _clean_ca(value: str) -> str:
+    """Zertifikat des eigenen Webservers (PEM). Wirft ValueError mit Klartext."""
+    if not value.strip():
+        return ""
+    from . import pki
+    try:
+        cert = pki.load_cert(value)
+    except ValueError as exc:
+        raise ValueError("Das Serverzertifikat ist nicht lesbar (erwartet: PEM).") from exc
+    if pki.not_after(cert) < datetime.utcnow():
+        raise ValueError("Das Serverzertifikat ist abgelaufen.")
+    return pki.pem(cert)
+
+
+def clean_url(value: str) -> str:
+    """``https://mdm.firma.de`` ohne Pfad. Wirft ValueError mit Klartext."""
+    value = (value or "").strip().rstrip("/")
+    if not value:
+        return ""
+    if not re.fullmatch(r"https://[A-Za-z0-9](?:[A-Za-z0-9.\-]{0,250}[A-Za-z0-9])?(?::\d{2,5})?", value):
+        raise ValueError("Bitte die Adresse ohne Pfad angeben, z. B. https://mdm.firma.de - http:// geht nicht.")
+    return value
+
+
+def server_url(org: Optional[MdmOrg]) -> str:
+    """Adresse, unter der sich die Geräte melden. Leer, wenn es keine mit HTTPS gibt."""
+    own = (org.server_url if org else "") or ""
+    if own:
+        return own.rstrip("/")
+    site = (public_url.site_url() or "").rstrip("/")
+    return site if site.startswith("https://") else ""
+
+
+def display_name(org: Optional[MdmOrg]) -> str:
+    return ((org.name if org else "") or "").strip() or "RIMPERIO"
+
+
+def public(org: MdmOrg) -> Dict[str, Any]:
+    return {"id": org.id, "uuid": org.uuid, "name": org.name or "", "phone": org.phone or "",
+            "email": org.email or "", "note": org.note or "", "server_url": org.server_url or "",
+            "effective_url": server_url(org), "settings": settings(org), "ca": bool(org.ca_cert)}

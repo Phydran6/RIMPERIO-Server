@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.14.00.00
+# Version:     2026.12.25.08.00.00
 # Beschreibung: RIMPERIO - Caddy Management API (Config Apply + Cert Upload)
 #
 # Grundsatz: Das UI darf sich NIE aussperren.
@@ -51,6 +51,10 @@ ROUTES_SNIPPET = """(rimperio_routes) {
         X-Frame-Options "SAMEORIGIN"
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    }
+    # iPhones suchen ihre Verwaltung unter der Domain des Accounts (app/routes/mdm_device.py).
+    handle /.well-known/com.apple.remotemanagement {
+        reverse_proxy backend:8000
     }
     handle /api/* {
         reverse_proxy backend:8000 {
@@ -178,8 +182,23 @@ _LEGACY_API_RE = re.compile(
 )
 
 
+# Adresse, unter der private iPhones ihre Verwaltung suchen (seit 0.64.0).
+_WELLKNOWN = ("    handle /.well-known/com.apple.remotemanagement {\n"
+              "        reverse_proxy backend:8000\n"
+              "    }\n")
+_API_LINE_RE = re.compile(r"^[ \t]*handle /api/\* \{", re.MULTILINE)
+
+
 def _upgrade_caddyfile(caddyfile: str) -> str:
-    """Ergaenzt gespeicherte Altkonfigurationen um die Erkennungs-Kopfzeilen."""
+    """Bringt gespeicherte Altkonfigurationen auf den Stand von ``ROUTES_SNIPPET``."""
+    caddyfile = _upgrade_headers(caddyfile)
+    if "/.well-known/com.apple.remotemanagement" in caddyfile:
+        return caddyfile
+    return _API_LINE_RE.sub(lambda m: _WELLKNOWN + m.group(0), caddyfile, count=1)
+
+
+def _upgrade_headers(caddyfile: str) -> str:
+    """Ergaenzt die Erkennungs-Kopfzeilen."""
     if "X-Rimperio-Edge-Scheme" in caddyfile:
         return caddyfile
     if _LEGACY_API_HANDLE in caddyfile:

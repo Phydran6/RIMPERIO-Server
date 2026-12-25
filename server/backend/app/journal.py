@@ -66,6 +66,7 @@ CATEGORIES: Dict[str, str] = {
     "mail": "Mail",
     "ai": "KI-Auswertung",
     "license": "Lizenz",
+    "mdm": "Mobilgeräte",
     "system": "System",
 }
 

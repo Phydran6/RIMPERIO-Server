@@ -156,6 +156,11 @@ EVENTS: Dict[str, Dict[str, Any]] = {
         "hint": "Gerät nicht erreichbar oder ein Wert über der Schwelle (Toner, USV, RAID, Port …).",
         "default": True,
     },
+    "mdm_problem": {
+        "label": "Mobilgerät braucht Aufmerksamkeit",
+        "hint": "Regel verletzt, lange kein Kontakt, Gerät abgemeldet, Push-Zertifikat oder Token von Apple läuft ab.",
+        "default": True,
+    },
     "nas_problem": {
         "label": "NAS meldet ein Problem",
         "hint": "NAS nicht erreichbar, Platte/Speicherpool/Volume nicht in Ordnung, Volume fast voll, Hyper Backup fehlgeschlagen.",
@@ -624,6 +629,7 @@ _APP_CATEGORY = {
     "agent_update_failed": "rmm", "snmp_alert": "snmp", "agent_offline": "rmm", "log_critical": "logs", "log_error": "logs",
     "update_available": "system", "db_down": "system", "disk": "system", "silence": "system",
     "flood": "logs", "recovered": "system", "license": "system",
+    "mdm_problem": "mdm",
     "nas_problem": "nas", "nas_update_available": "nas", "nas_update": "nas", "nas_update_failed": "nas",
     "fritzbox_problem": "fritzbox", "fritzbox_update_available": "fritzbox",
     "fritzbox_confirm": "fritzbox", "provider_fault": "fritzbox",

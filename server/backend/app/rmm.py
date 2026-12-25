@@ -342,6 +342,8 @@ def _event(kind: str) -> str:
         return "rmm_hardware"
     if kind.startswith("vuln:"):
         return "rmm_security"
+    if kind.startswith("mdm:"):
+        return "mdm_problem"
     return "rmm_check" if kind.startswith("check:") else _EVENT_FOR_KIND.get(kind, "rmm_check")
 
 
@@ -361,6 +363,8 @@ def alert_category(kind: str, agent_id: Optional[int] = 1) -> str:
         return "hardware"
     if kind.startswith("vuln"):
         return "security"
+    if kind.startswith("mdm:"):
+        return "mdm"
     return "snmp" if agent_id is None else "other"
 
 

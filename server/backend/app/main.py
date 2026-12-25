@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.02.00.00
+# Version:     2026.12.25.08.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -73,6 +73,8 @@ from .routes.compose import router as compose_router
 from .routes.dbserver import router as dbserver_router
 from .routes.remote import router as remote_router, agent_router as remote_agent_router
 from .routes.licensing import router as licensing_router
+from .routes.mdm import router as mdm_router
+from .routes.mdm_device import router as mdm_device_router, wellknown as mdm_wellknown_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
 from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns, vulnfix
@@ -249,6 +251,9 @@ app.include_router(dbserver_router)
 app.include_router(remote_router)
 app.include_router(remote_agent_router)
 app.include_router(licensing_router)
+app.include_router(mdm_device_router)
+app.include_router(mdm_wellknown_router)
+app.include_router(mdm_router)
 app.include_router(tenants_router)
 app.include_router(caddy_router.router)
 app.include_router(network_router.router)
@@ -1256,6 +1261,7 @@ async def _secrets_to_bao() -> None:
     """
     from . import bao, secretstore, vault
     from .database import async_session
+    from .mdm import store as mdm_store
     log = logging.getLogger("rimperio.bao")
     if not bao.enabled():
         return
@@ -1269,6 +1275,7 @@ async def _secrets_to_bao() -> None:
                 async with async_session() as db:
                     await vault.migrate_to_bao(db)
                     await secretstore.migrate(db)
+                    await mdm_store.migrate(db)
                 break
         except Exception as exc:                                    # defensiv
             log.warning("Umzug nach OpenBao: %s", exc)
@@ -1329,6 +1336,9 @@ async def _start_background_tasks_now():
     # und der Backup-Bereich mit Zeitplan (app/nas.py, app/backupjobs.py).
     await nas.ensure_schema()
     await backupjobs.ensure_schema()
+    # Mobilgeraete (app/mdm): Tabellen vor dem Umschluesseln der Geheimnisse.
+    from . import mdm
+    await mdm.ensure_schema()
     # Lokale Geheimnisse: Klartext-Altbestand verschluesseln und alles, was noch
     # mit dem alten Schluessel im Volume liegt, auf den externen umschreiben.
     try:
@@ -1340,6 +1350,8 @@ async def _start_background_tasks_now():
         from . import secretstore as _secretstore
         async with _vault_session() as db:
             await _secretstore.migrate(db)
+        async with _vault_session() as db:
+            await mdm.store.migrate(db)
         # Und nach OpenBao, sobald der Host-Helfer es geoeffnet hat (app/bao.py).
         background.spawn(_secrets_to_bao())
         # unlock_on_boot: Master-Passwort nur im RAM - nach dem Start melden, dass er gesperrt ist.
@@ -1359,6 +1371,10 @@ async def _start_background_tasks_now():
     # (app/linecheck.py) - braucht fritz_devices und snmp_devices.
     await linecheck.ensure_schema()
     background.spawn(linecheck.loop())
+    # Mobilgeraete: wecken, Bestand auffrischen, Regeln pruefen, Zertifikate
+    # erneuern (app/mdm/engine.py).
+    from .mdm import engine as mdm_engine
+    background.spawn(mdm_engine.loop())
     # Lizenz: Geraete zaehlen und lizenzieren, Lizenz pruefen, Monatsabrechnung
     # festschreiben (app/licensing.py, app/billing.py). Ohne Lizenz: Community.
     await licensing.ensure_schema()

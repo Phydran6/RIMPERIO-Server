@@ -1,0 +1,104 @@
+{
+  "_hinweis": "Bausteine, die RIMPERIO selbst mitbringt, und eigene Eingabefelder für Apples Zugangsdaten-Bausteine. Gleicher Aufbau wie apple.json; l = Bezeichnung, d = Erklärung, secret = liegt verschlüsselt.",
+  "items": {
+    "rimperio.device-cert": {
+      "kind": "payload", "group": "certs", "title": "Gerätezertifikat (eigene Zertifizierungsstelle)", "os": "4.0", "multi": true,
+      "text": "Das Gerät bekommt ein eigenes Zertifikat von RIMPERIO - für WLAN (EAP-TLS), VPN oder Mail statt eines Kennworts. Wird vor Ablauf von selbst erneuert.",
+      "keys": [
+        {"k": "CommonName", "t": "string", "l": "Name im Zertifikat (CN)", "def": "{{device.serial}}", "d": "Platzhalter wie {{device.serial}} oder {{user.email}} sind erlaubt."},
+        {"k": "Email", "t": "string", "l": "Mailadresse (SAN)", "d": "Zum Beispiel {{user.email}}."},
+        {"k": "UPN", "t": "string", "l": "Anmeldename (UPN, SAN)", "d": "Für NPS/Active Directory, zum Beispiel {{user.email}}."},
+        {"k": "DNS", "t": "string", "l": "DNS-Name (SAN)"},
+        {"k": "Days", "t": "integer", "l": "Gültig (Tage)", "def": 365, "min": 30, "max": 825},
+        {"k": "Keysize", "t": "integer", "l": "Schlüssellänge", "e": [2048, 4096], "def": 2048}
+      ]
+    },
+    "rimperio.mobileconfig": {
+      "kind": "payload", "group": "device", "title": "Eigenes Profil (.mobileconfig)", "os": "4.0", "multi": true,
+      "text": "Ein fertiges Profil, zum Beispiel aus dem Apple Configurator oder vom Hersteller einer App. Seine Bausteine werden in diese Richtlinie übernommen.",
+      "keys": [
+        {"k": "File", "t": "data", "l": "Datei", "r": true, "secret": true, "file": ".mobileconfig", "d": "Platzhalter wie {{user.email}} werden je Gerät ersetzt."}
+      ]
+    },
+    "rimperio.settings": {
+      "kind": "settings", "group": "device", "title": "Name, Hintergrundbild und Schalter", "os": "5.0",
+      "text": "Gerätename, Hintergrundbild, Bluetooth, Zeitzone, Aktivierungssperre, geteiltes iPad. Diese Werte setzt RIMPERIO einmal; der Benutzer kann sie danach teils wieder ändern.",
+      "keys": [
+        {"k": "DeviceName", "t": "string", "l": "Gerätename", "s": 1, "nb": 1, "d": "Zum Beispiel iPhone-{{device.serial}} oder {{user.name}}."},
+        {"k": "Wallpaper", "t": "data", "l": "Hintergrundbild", "file": "image/png,image/jpeg", "s": 1, "nb": 1, "os": "8.0"},
+        {"k": "WallpaperWhere", "t": "integer", "l": "Bild zeigen auf", "e": [1, 2, 3], "ev": {"1": "Sperrbildschirm", "2": "Home-Bildschirm", "3": "Beide"}, "def": 3, "s": 1, "nb": 1},
+        {"k": "Bluetooth", "t": "boolean", "l": "Bluetooth", "s": 1, "nb": 1, "os": "11.3"},
+        {"k": "DataRoaming", "t": "boolean", "l": "Datenroaming", "nb": 1},
+        {"k": "PersonalHotspot", "t": "boolean", "l": "Persönlicher Hotspot", "nb": 1},
+        {"k": "TimeZone", "t": "string", "l": "Zeitzone", "s": 1, "nb": 1, "os": "14.0", "d": "Zum Beispiel Europe/Berlin."},
+        {"k": "WebBrowser", "t": "string", "l": "Standard-Browser (Bundle-ID)", "nb": 1, "os": "18.2"},
+        {"k": "Calling", "t": "string", "l": "Standard-App zum Telefonieren (Bundle-ID)", "nb": 1, "os": "26.0"},
+        {"k": "Messaging", "t": "string", "l": "Standard-App für Nachrichten (Bundle-ID)", "nb": 1, "os": "26.0"},
+        {"k": "ActivationLock", "t": "boolean", "l": "Aktivierungssperre auf betreuten Geräten erlauben", "s": 1, "nb": 1, "d": "Aus: Ein betreutes Gerät lässt sich nach dem Zurücksetzen ohne den Apple-Account des Benutzers neu einrichten."},
+        {"k": "IdleReboot", "t": "boolean", "l": "Neustart nach mehreren Tagen ohne Entsperren", "nb": 1, "os": "18.4", "d": "Schützt verlorene Geräte. Auf betreuten Geräten ab Werk aus."},
+        {"k": "Accessibility", "t": "dictionary", "l": "Bedienungshilfen", "s": 1, "nb": 1, "os": "16.0", "keys": [
+          {"k": "BoldTextEnabled", "t": "boolean", "l": "Fetter Text"},
+          {"k": "IncreaseContrastEnabled", "t": "boolean", "l": "Kontrast erhöhen"},
+          {"k": "ReduceMotionEnabled", "t": "boolean", "l": "Bewegung reduzieren"},
+          {"k": "ReduceTransparencyEnabled", "t": "boolean", "l": "Transparenz reduzieren"},
+          {"k": "TextSize", "t": "integer", "l": "Textgröße (0 bis 11)", "min": 0, "max": 11},
+          {"k": "TouchAccommodationsEnabled", "t": "boolean", "l": "Touch-Anpassungen"},
+          {"k": "VoiceOverEnabled", "t": "boolean", "l": "VoiceOver"},
+          {"k": "ZoomEnabled", "t": "boolean", "l": "Zoom"}
+        ]},
+        {"k": "SharedDevice", "t": "dictionary", "l": "Geteiltes iPad", "nb": 1, "os": "13.4", "d": "Nur für iPads, die als „Geteiltes iPad“ eingerichtet sind.", "keys": [
+          {"k": "ResidentUsers", "t": "integer", "l": "Benutzer auf dem Gerät", "min": 1, "max": 99},
+          {"k": "QuotaSize", "t": "integer", "l": "Speicher je Benutzer (MB)", "min": 1024},
+          {"k": "UserSessionTimeout", "t": "integer", "l": "Benutzer abmelden nach (Sekunden)", "min": 0, "os": "14.5"},
+          {"k": "TemporarySessionTimeout", "t": "integer", "l": "Gast abmelden nach (Sekunden)", "min": 0, "os": "14.5"},
+          {"k": "TemporarySessionOnly", "t": "boolean", "l": "Nur als Gast", "os": "14.5"},
+          {"k": "ManagedAppleIDDefaultDomains", "t": "array", "l": "Domains auf der Anmeldeseite", "os": "16.0", "keys": [{"k": "Domain", "t": "string", "l": "Domain"}]},
+          {"k": "OnlineAuthenticationGracePeriod", "t": "integer", "l": "Anmeldung ohne Internet erlaubt (Tage)", "min": 0, "os": "16.0"},
+          {"k": "SkipLanguageAndLocaleSetupForNewUsers", "t": "boolean", "l": "Sprache und Region nicht fragen", "os": "16.2"}
+        ]}
+      ]
+    }
+  },
+  "forms": {
+    "com.apple.asset.credential.userpassword": [
+      {"k": "UserName", "t": "string", "l": "Benutzername", "r": true},
+      {"k": "Password", "t": "string", "l": "Kennwort", "secret": true}
+    ],
+    "com.apple.asset.credential.certificate": [
+      {"k": "File", "t": "data", "l": "Zertifikat (.cer, .crt, .pem)", "r": true, "file": ".cer,.crt,.pem,.der"}
+    ],
+    "com.apple.asset.credential.identity": [
+      {"k": "Identity", "t": "data", "l": "Zertifikat mit Schlüssel (.p12, .pfx)", "r": true, "secret": true, "file": ".p12,.pfx"},
+      {"k": "Password", "t": "string", "l": "Kennwort der Datei", "r": true, "secret": true},
+      {"k": "Accessible", "t": "string", "l": "Verfügbar", "e": ["Default", "AfterFirstUnlock"], "ev": {"Default": "So streng wie möglich", "AfterFirstUnlock": "Nach dem ersten Entsperren"}}
+    ],
+    "com.apple.asset.credential.scep": [
+      {"k": "Own", "t": "boolean", "l": "Eigene Zertifizierungsstelle von RIMPERIO verwenden", "def": true, "d": "Dann genügen Name und Gültigkeit - Adresse und Kennwort setzt RIMPERIO ein."},
+      {"k": "CommonName", "t": "string", "l": "Name im Zertifikat (CN)", "def": "{{device.serial}}"},
+      {"k": "Email", "t": "string", "l": "Mailadresse (SAN)"},
+      {"k": "UPN", "t": "string", "l": "Anmeldename (UPN, SAN)"},
+      {"k": "DNS", "t": "string", "l": "DNS-Name (SAN)"},
+      {"k": "Days", "t": "integer", "l": "Gültig (Tage, nur eigene Stelle)", "def": 365, "min": 30, "max": 825},
+      {"k": "Keysize", "t": "integer", "l": "Schlüssellänge", "e": [2048, 4096], "def": 2048},
+      {"k": "URL", "t": "string", "l": "Adresse eines fremden SCEP-Servers"},
+      {"k": "Name", "t": "string", "l": "Name der Stelle (fremder Server)"},
+      {"k": "Challenge", "t": "string", "l": "Kennwort (fremder Server)", "secret": true},
+      {"k": "Subject", "t": "string", "l": "Vollständiger Name (fremder Server)", "fmt2": "x500", "d": "Zum Beispiel CN={{device.serial}},O=Muster GmbH"},
+      {"k": "Accessible", "t": "string", "l": "Verfügbar", "e": ["Default", "AfterFirstUnlock"], "ev": {"Default": "So streng wie möglich", "AfterFirstUnlock": "Nach dem ersten Entsperren"}}
+    ],
+    "com.apple.asset.credential.acme": [
+      {"k": "DirectoryURL", "t": "string", "l": "Adresse des ACME-Servers", "r": true},
+      {"k": "ClientIdentifier", "t": "string", "l": "Kennung des Geräts", "r": true, "def": "{{device.serial}}"},
+      {"k": "KeyType", "t": "string", "l": "Schlüsselart", "e": ["RSA", "ECSECPrimeRandom"], "ev": {"RSA": "RSA", "ECSECPrimeRandom": "Elliptische Kurve"}, "def": "ECSECPrimeRandom", "r": true},
+      {"k": "KeySize", "t": "integer", "l": "Schlüssellänge", "def": 384, "r": true},
+      {"k": "HardwareBound", "t": "boolean", "l": "Schlüssel verlässt das Gerät nie (Secure Enclave)", "def": true, "r": true},
+      {"k": "Attest", "t": "boolean", "l": "Echtheit des Geräts von Apple bestätigen lassen", "def": true},
+      {"k": "Subject", "t": "string", "l": "Name im Zertifikat", "r": true, "fmt2": "x500", "def": "CN={{device.serial}}"},
+      {"k": "Accessible", "t": "string", "l": "Verfügbar", "e": ["Default", "AfterFirstUnlock"], "ev": {"Default": "So streng wie möglich", "AfterFirstUnlock": "Nach dem ersten Entsperren"}}
+    ],
+    "com.apple.asset.data": [
+      {"k": "File", "t": "data", "l": "Datei", "r": true, "file": "*"},
+      {"k": "ContentType", "t": "string", "l": "Dateityp (MIME)", "def": "application/octet-stream", "d": "Zum Beispiel application/x-plist, application/json oder font/ttf."}
+    ]
+  }
+}
