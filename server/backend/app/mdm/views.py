@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -17,7 +17,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import (MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
+from ..models import (FamilyChild, FamilyDevice, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
                       MdmGroupMember, MdmOrg, MdmProfile, MdmPushCert, MdmUpdatePlan, User)
 from ..rmm import iso
@@ -32,6 +32,15 @@ STATUS = {"pending": "Registrierung läuft", "enrolled": "Verwaltet", "wiping": 
 def online(device: MdmDevice, now: Optional[datetime] = None) -> bool:
     """Zuletzt in den vergangenen 24 Stunden gesehen."""
     return bool(device.last_seen_at and ((now or datetime.utcnow()) - device.last_seen_at).total_seconds() < 86400)
+
+
+async def children(db: AsyncSession, ids: Optional[Iterable[int]] = None) -> Dict[int, Dict[str, Any]]:
+    """{Gerät: Kind} - welche Geräte unter der Kindersicherung stehen."""
+    query = select(FamilyDevice.mdm_device_id, FamilyChild.id, FamilyChild.name).join(FamilyChild, FamilyChild.id == FamilyDevice.child_id) \
+        .where(FamilyDevice.mdm_device_id.is_not(None))
+    if ids is not None:
+        query = query.where(FamilyDevice.mdm_device_id.in_(list(ids) or [0]))
+    return {device_id: {"id": child_id, "name": name} for device_id, child_id, name in (await db.execute(query)).all()}
 
 
 def device_row(device: MdmDevice) -> Dict[str, Any]:
@@ -199,7 +208,7 @@ def enrollment_row(row: MdmEnrollment) -> Dict[str, Any]:
             "user_name": row.user_name or "", "user_email": row.user_email or "", "group_ids": row.group_ids or [],
             "max_uses": row.max_uses, "uses": row.uses or 0, "expires_at": iso(row.expires_at),
             "last_used_at": iso(row.last_used_at), "created_at": iso(row.created_at), "created_by": row.created_by or "",
-            "blocked": enroll.usable(row), "progress": enroll.progress(row)}
+            "blocked": enroll.usable(row), "child_id": (row.options or {}).get("child_id"), "progress": enroll.progress(row)}
 
 
 def connection_row(row: MdmConnection) -> Dict[str, Any]:
@@ -247,7 +256,7 @@ async def overview(db: AsyncSession, org: MdmOrg) -> Dict[str, Any]:
             out[name] = out.get(name, 0) + 1
         return dict(sorted(out.items(), key=lambda kv: -kv[1]))
 
-    push = await apns.active(db, org.tenant_id)
+    push, kids = await apns.active(db, org.tenant_id), await children(db)
     approvals = (await db.execute(select(func.count()).select_from(MdmCommand).where(
         MdmCommand.status == commands.APPROVAL))).scalar() or 0
     failed = (await db.execute(select(func.count()).select_from(MdmDeviceProfile).where(
@@ -264,6 +273,7 @@ async def overview(db: AsyncSession, org: MdmOrg) -> Dict[str, Any]:
                     "platform": tally(lambda d: d.platform), "compliance": tally(lambda d: d.compliance or "unknown"),
                     "os": dict(list(tally(lambda d: f"{'Android' if d.platform == 'android' else 'iPadOS' if d.platform == 'ipados' else 'iOS'} {d.os_version or '?'}").items())[:8]),
                     "ownership": tally(lambda d: d.ownership or "company"),
+                    "children": sum(d.id in kids for d in active),
                     "outdated": sum(bool((d.state or {}).get("os_target")) for d in active)},
         "problems": {"profiles": failed, "apps": failed_apps, "push": sum(bool(d.push_error) for d in active)},
         "approvals": approvals, "steps": await steps(db, org, push, devices),
@@ -278,8 +288,8 @@ async def steps(db: AsyncSession, org: MdmOrg, push: Optional[MdmPushCert], devi
 
     home = orgs.settings(org)["mode"] == "home"
     out = [
-        {"key": "mode", "done": bool((org.settings or {}).get("mode")), "title": "Firma oder Zuhause?",
-         "text": "Legt fest, welche Vorlagen und Vorgaben passen.", "link": "/mdm/setup"},
+        {"key": "mode", "done": bool((org.settings or {}).get("mode")), "title": "Enterprise oder Family?",
+         "text": "Legt fest, welche Bereiche und Vorgaben es gibt.", "link": "/mdm/setup"},
         {"key": "address", "done": bool(orgs.server_url(org)), "title": "Adresse mit HTTPS",
          "text": "Die Geräte melden sich von überall unter dieser Adresse - später lässt sie sich nicht mehr ändern.",
          "link": "/mdm/setup"},

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.18.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Familie: ganzer Ablauf mit iPhone, Android, PC und FRITZ!Box
 # ==============================================================================
 import asyncio
@@ -24,6 +24,13 @@ def week(**more):
 
 
 class FamilyMixin:
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.api("PUT", "/org", {"settings": {"mode": "home"}})       # Kinder gibt es nur im Family-Betrieb
+
+    async def ready(self, **settings):
+        await super().ready(**{"mode": "home", **settings})
+
     async def family(self, method, path="", body=None, *, user="chef", status=200):
         response = await self.http.request(method, f"/api/family{path}", json=body, headers={"Authorization": f"Bearer {self.tokens[user]}"})
         self.assertEqual(response.status_code, status, f"{method} {path}: {response.text[:800]}")

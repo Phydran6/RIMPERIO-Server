@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.18.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Gespräch mit iPhone und iPad: Anmeldung, Befehle abholen, Antworten
 # ==============================================================================
 """
@@ -262,6 +262,11 @@ async def _enrolled(db: AsyncSession, device: MdmDevice) -> None:
             MdmGroupMember.group_id == group_id, MdmGroupMember.device_id == device.id))).first()
         if known is None:
             db.add(MdmGroupMember(group_id=int(group_id), device_id=device.id))
+    if device.enrollment_id:
+        from ..family import engine as family
+        invite = (await db.execute(select(MdmEnrollment.options).where(MdmEnrollment.id == device.enrollment_id))).scalar_one_or_none()
+        # Den Plan gibt der Takt der Familie an die übrigen Geräte weiter.
+        await family.join(db, device, (invite or {}).get("child_id"))
     who = f" ({device.user_name})" if device.user_name else ""
     commands.event(db, device, "enroll", "Registrierung abgeschlossen.")
     journal.fire(category="mdm", event="device.enrolled", actor=device.user_name or "Gerät",

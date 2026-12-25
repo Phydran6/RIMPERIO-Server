@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.13.42.38
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Uebersicht: Einrichtung, Zustand, Probleme, Verlauf.
      ============================================================================== -->
@@ -10,7 +10,7 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">Mobilgeräte</h1>
-        <p class="page-subtitle">{{ home ? 'Handys und Tablets der Familie: WLAN, Apps, Updates und Hilfe, wenn eines verloren geht.' : 'iPhones, iPads und Android-Geräte verwalten: Richtlinien, Apps, Updates, Regeln und Fernbefehle.' }}</p>
+        <p class="page-subtitle">{{ home ? 'Family: Handys und Tablets der ganzen Familie verwalten, Apps sichern und Kinder schützen.' : 'iPhones, iPads und Android-Geräte verwalten: Richtlinien, Apps, Updates, Regeln und Fernbefehle.' }}</p>
       </div>
       <router-link v-if="auth.isAdmin && ready" class="btn btn-primary btn-sm" to="/mdm/enroll"><AppIcon name="plus" :size="16" /> Gerät hinzufügen</router-link>
     </div>
@@ -41,6 +41,15 @@
           <router-link class="stat-card" :to="{ path: '/mdm/devices', query: { compliance: 'violation' } }"><div><div class="stat-label">Verstöße gegen Regeln</div><div class="stat-value" :class="{ 'is-bad': violations }">{{ violations }}</div><div class="rmm-muted">{{ data.devices.compliance.ok || 0 }} in Ordnung</div></div></router-link>
           <router-link class="stat-card" to="/mdm/updates"><div><div class="stat-label">Update steht aus</div><div class="stat-value">{{ data.devices.outdated }}</div><div class="rmm-muted">laut Update-Plan</div></div></router-link>
           <router-link class="stat-card" to="/mdm/devices"><div><div class="stat-label">In 24 Stunden gesehen</div><div class="stat-value">{{ data.devices.online }}</div><div class="rmm-muted">{{ data.devices.lost ? `${data.devices.lost} im Verloren-Modus` : 'keins verloren gemeldet' }}</div></div></router-link>
+        </div>
+
+        <div v-if="home" class="mo-areas">
+          <section class="card"><div class="card-body"><h2 class="card-title">Familiengeräte</h2>
+            <p class="rmm-muted">{{ count(data.devices.total - data.devices.children) }} ganz verwaltet: Apps, WLAN, Updates, Hilfe bei Verlust. Android-Geräte sichern ihre Apps.</p>
+            <div class="rmm-actions"><router-link class="btn btn-secondary btn-sm" :to="{ path: '/mdm/devices', query: { area: 'family' } }">Geräte</router-link><router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" to="/mdm/backups">App-Sicherungen</router-link></div></div></section>
+          <section class="card"><div class="card-body"><h2 class="card-title">Kindersicherung</h2>
+            <p class="rmm-muted">{{ count(data.devices.children) }} mit Zeiten, Pausen und App-Regeln der Eltern. Auch PC und Konsole lassen sich verbinden.</p>
+            <div class="rmm-actions"><router-link class="btn btn-secondary btn-sm" to="/family">Kinder</router-link><router-link class="btn btn-secondary btn-sm" :to="{ path: '/mdm/devices', query: { area: 'child' } }">Geräte</router-link></div></div></section>
         </div>
 
         <div v-if="data.problems.profiles || data.problems.apps || data.problems.push" class="rmm-note is-warning">
@@ -84,6 +93,7 @@ const data = ref(null)
 const error = ref('')
 let timer = null
 const home = computed(() => data.value?.org.settings.mode === 'home')
+const count = n => (n === 1 ? 'Ein Gerät,' : `${n || 'Keine'} Geräte,`)
 const openSteps = computed(() => (data.value?.steps || []).filter(s => !s.done && !s.optional))
 const doneSteps = computed(() => data.value.steps.filter(s => s.done).length)
 const next = computed(() => data.value.steps.find(s => !s.done && !s.optional))
@@ -110,6 +120,8 @@ onBeforeUnmount(() => timer?.())
 .is-done .mo-num { background: var(--success-soft); color: var(--color-success); border-color: transparent; }
 .mo-stats { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin-bottom: 1rem; }
 .mo-stats a { text-decoration: none; color: inherit; }
+.mo-areas { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); margin-bottom: 1rem; }
+.mo-areas .rmm-actions { margin-top: .75rem; }
 .mo-cols { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
 .mo-bars, .mo-events { list-style: none; margin: 0; font-size: .875rem; }
 .mo-bars li { display: grid; grid-template-columns: 7rem 1fr 2.5rem; gap: .75rem; align-items: center; padding: .25rem 0; }

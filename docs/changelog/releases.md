@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.70.0 (2026-12-25) – Mobilgeräte: Enterprise und Family, App-Sicherungen
+
+- **Mobilgeräte sind jetzt Enterprise oder Family** – je RIMPERIO-Instanz bzw. Mandant. Aus „Firma“ wird Enterprise, aus „Zuhause“
+  wird Family; die bisherige Wahl bleibt.
+- **Family hat zwei Bereiche:** *Familiengeräte* (das ganze Handy verwalten, ohne Zeiten und Sperren) und *Kindersicherung*
+  (bisher „Familie“, jetzt unter *Mobilgeräte*). Beim Registrieren wählt man gleich, für wen ein Gerät ist.
+- **App-Sicherungen** (Family, Android): Das Gerät sichert täglich seine Apps samt Rechten und abgelegten Dateien. Zurückholen
+  kann sie ein Admin – oder die Person selbst in „RIMPERIO Verwaltung“ unter *Apps wiederherstellen*.
+- **Grenzen:** Anmeldungen und Einstellungen im Innern einer App gibt Android nicht heraus; dafür schaltet RIMPERIO die
+  Google-Sicherung frei. Auf iPhones lässt Apple keine App-Sicherung zu. [Anleitung](../mdm/README.md#app-sicherungen-family)
+- **Speicher:** Die Sicherungen liegen unverschlüsselt auf dem Server, höchstens 20 GB je Gerät (einstellbar). Abschalten unter
+  *Mobilgeräte → Einrichtung*.
+- Braucht „RIMPERIO Verwaltung“ 1.4.0 (kommt mit RIMPERIO-App 0.41.0).
+
 ## v0.69.0 (2026-12-25) – Mobilgeräte: alle Gerätedaten und Logs
 
 - **Neuer Reiter „Alle Daten“** bei Android-Geräten: System, Prozessor, Akku, Speicher, Netzwerk, SIM, Sensoren, Kameras, Konten,

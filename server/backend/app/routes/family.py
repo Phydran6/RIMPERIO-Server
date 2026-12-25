@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.18.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Familie: Schnittstelle für Eltern, Administration und die Seite des Kindes
 # ==============================================================================
 """
@@ -187,6 +187,8 @@ async def _check_child(db: AsyncSession, data: ChildIn) -> None:
 
 @router.post("/children")
 async def create(data: ChildIn, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
+    if orgs.settings(await orgs.find(db, orgs.current_tenant()))["mode"] != "home":
+        raise HTTPException(status_code=409, detail="Die Kindersicherung gehört zum Family-Betrieb. Umstellen unter Mobilgeräte → Einrichtung.")
     await _check_child(db, data)
     child = FamilyChild(tenant_id=orgs.current_tenant(), name=data.name.strip(), color=data.color, timezone=data.timezone,
                         guardians=data.guardians, rules=plan.clean_rules({}), state={}, applied={}, profiles={}, ask_token=engine.new_token())

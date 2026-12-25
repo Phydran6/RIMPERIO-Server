@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.21.00.00
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Familie: Geraete eines Kindes verbinden und loesen
      ============================================================================== -->
@@ -25,7 +25,7 @@
         <template v-if="form.kind === 'mdm'">
           <div v-if="options.mdm.length" class="rmm-form"><label class="is-wide">Handy oder Tablet<select v-model="form.id" class="select" required><option v-for="d in options.mdm" :key="d.id" :value="d.id">{{ d.name }}{{ d.person ? ` (${d.person})` : '' }}{{ d.full ? '' : ' – nur eingeschränkt' }}</option></select></label></div>
           <p v-if="picked && !picked.full" class="rmm-note is-warning">Dieses Gerät ist nicht vollständig verwaltet. Zeiten und Pause wirken darauf nicht. Dafür muss es neu eingerichtet werden – beim iPhone über den Apple Configurator, bei Android über den QR-Code beim ersten Start.</p>
-          <p class="rmm-muted">Fehlt das Gerät? Dann zuerst <router-link to="/mdm/enroll">registrieren</router-link>.</p></template>
+          <p class="rmm-muted">Fehlt das Gerät? Dann zuerst <router-link to="/mdm/enroll">registrieren</router-link> – dabei gleich dieses Kind auswählen.</p></template>
         <template v-else-if="form.kind === 'pc'">
           <div v-if="options.pc.length" class="rmm-form"><label>PC<select v-model="form.id" class="select" required @change="form.user = ''"><option v-for="d in options.pc" :key="d.id" :value="d.id">{{ d.name }}</option></select></label>
             <label>Benutzerkonto des Kindes<input v-model="form.user" class="input" list="fd-users" required maxlength="200" /><datalist id="fd-users"><option v-for="u in picked?.users || []" :key="u" :value="u" /></datalist></label></div>

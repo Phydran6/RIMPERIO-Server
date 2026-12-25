@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -428,7 +428,8 @@ def install() -> None:
                     m.MdmCertificate, m.MdmChallenge, m.MdmPushCert, m.MdmCompliance, m.MdmUpdatePlan,
                     m.MdmConnection, m.MdmAdeProfile, m.MdmAdeDevice])
     _via_parent.extend([(m.MdmGroupMember, "group_id", m.MdmGroup), (m.MdmDeviceProfile, "device_id", m.MdmDevice),
-                        (m.MdmDeviceApp, "device_id", m.MdmDevice), (m.MdmCommand, "device_id", m.MdmDevice),
+                        (m.MdmDeviceApp, "device_id", m.MdmDevice), (m.MdmAppBackup, "device_id", m.MdmDevice),
+                        (m.MdmCommand, "device_id", m.MdmDevice),
                         (m.MdmEvent, "device_id", m.MdmDevice), (m.MdmDeviceDetail, "device_id", m.MdmDevice),
                         (m.MdmLog, "device_id", m.MdmDevice)])
     # Familie (seit 0.67.0): Geraete, Zeiten und Wuensche haengen am Kind.

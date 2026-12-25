@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.23.00.00
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Registrieren: Einladung mit Link und QR-Code.
      ============================================================================== -->
@@ -17,6 +17,11 @@
         <fieldset class="en-kinds"><legend class="sr-only">Was für ein Gerät?</legend>
           <label v-for="k in kinds" :key="k.key" class="en-kind" :class="{ 'is-on': form.kind === k.key }">
             <input v-model="form.kind" type="radio" :value="k.key" /><span><strong>{{ k.title }}</strong><span class="rmm-muted">{{ k.text }}</span></span></label></fieldset>
+        <fieldset v-if="home && children.length && ['own', 'owner'].includes(form.kind)" class="en-kinds"><legend class="label">Für wen?</legend>
+          <label class="en-kind" :class="{ 'is-on': !form.child_id }"><input v-model="form.child_id" type="radio" :value="null" /><span><strong>Familiengerät</strong><span class="rmm-muted">Ganz verwaltet, Apps werden gesichert. Keine Zeiten, keine Sperren.</span></span></label>
+          <label v-for="c in children" :key="c.id" class="en-kind" :class="{ 'is-on': form.child_id === c.id }"><input v-model="form.child_id" type="radio" :value="c.id" /><span><strong>{{ c.name }} – Kindersicherung</strong><span class="rmm-muted">Die Regeln gelten sofort nach der Anmeldung.</span></span></label></fieldset>
+        <p v-if="home && !children.length && ['own', 'owner'].includes(form.kind)" class="rmm-muted">Für ein Kind? Dann zuerst unter <router-link to="/family">Kindersicherung</router-link> das Kind anlegen – hier lässt es sich danach auswählen.</p>
+        <p v-if="home && form.child_id && form.kind === 'own'" class="rmm-muted">Zeiten und Pausen wirken beim iPhone nur, wenn es betreut ist (siehe unten).</p>
         <template v-if="form.kind === 'owner'"><p class="rmm-muted">Das Gerät muss neu oder zurückgesetzt sein. Für den QR-Code auf dem Startbildschirm braucht es ein WLAN – hier eintragen spart das Tippen am Gerät. Das Kennwort steht nur im QR-Code, RIMPERIO speichert es nicht.</p>
           <div class="rmm-form"><label>WLAN (freiwillig)<input v-model="wifi.wifi_ssid" class="input" maxlength="32" placeholder="Name des WLANs" /></label><label>WLAN-Kennwort<input v-model="wifi.wifi_password" class="input" type="password" autocomplete="new-password" maxlength="64" /></label>
             <label class="en-check"><span><input v-model="wifi.system_apps" type="checkbox" /> mitgelieferte Apps des Herstellers behalten</span></label></div></template>
@@ -60,7 +65,7 @@
     <section class="card en-gap"><div class="card-header"><h2 class="card-title">Einladungen</h2></div>
       <div class="rmm-table-wrap"><table class="table">
         <thead><tr><th>Für</th><th>Art</th><th>Stand</th><th>Benutzt</th><th>Gültig bis</th><th></th></tr></thead>
-        <tbody><tr v-for="e in rows" :key="e.id"><td>{{ e.label || e.user_name || e.user_email || `Nr. ${e.id}` }}<div class="rmm-muted">{{ e.user_email }}</div></td>
+        <tbody><tr v-for="e in rows" :key="e.id"><td>{{ e.label || e.user_name || e.user_email || `Nr. ${e.id}` }} <span v-if="childName(e)" class="badge badge-primary">{{ childName(e) }}</span><div class="rmm-muted">{{ e.user_email }}</div></td>
           <td>{{ e.channel_label }}</td><td class="en-state"><MdmProgress :row="e" /></td><td>{{ e.uses }}{{ e.max_uses ? ` von ${e.max_uses}` : '' }}</td>
           <td>{{ day(e.expires_at) }}<div v-if="e.blocked" class="rmm-muted">{{ e.blocked }}</div></td>
           <td class="en-right"><button v-if="auth.isAdmin" class="btn btn-ghost btn-sm" @click="revoke(e)">{{ e.blocked.includes('zurückgezogen') ? 'Löschen' : 'Zurückziehen' }}</button></td></tr>
@@ -103,6 +108,7 @@ const auth = useAuthStore()
 const rows = ref([])
 const groups = ref([])
 const home = ref(false)
+const children = ref([])
 const fresh = ref(null)
 const copied = ref(false)
 const current = computed(() => fresh.value && rows.value.find(r => r.id === fresh.value.id))
@@ -110,18 +116,20 @@ let timer = null
 const busy = ref(false)
 const error = ref('')
 const problem = ref('')
-const blank = { kind: 'own', user_name: '', user_email: '', max_uses: 1, days: 7, group_ids: [], send_mail: false }
+const blank = { kind: 'own', user_name: '', user_email: '', max_uses: 1, days: 7, group_ids: [], send_mail: false, child_id: null }
 const form = reactive({ ...blank })
 const wifi = reactive({ wifi_ssid: '', wifi_password: '', system_apps: true })
 const kinds = computed(() => (home.value
   ? [{ key: 'own', title: 'iPhone oder iPad', text: 'Gehört uns. RIMPERIO darf alles einstellen, was Apple erlaubt.' },
-     { key: 'owner', title: 'Android, vollständig verwaltet', text: 'Handy oder Tablet, das neu eingerichtet wird: Kindergerät, Wandtablet, Zweithandy.' },
-     { key: 'work', title: 'Android, eigener Bereich', text: 'Gerät in Benutzung: RIMPERIO verwaltet nur ein getrenntes Arbeitsprofil.' }]
+     { key: 'owner', title: 'Android, vollständig verwaltet', text: 'Das ganze Gerät, mit App-Sicherungen und Kindersicherung. Wird dafür neu eingerichtet.' },
+     { key: 'work', title: 'Android, eigener Bereich', text: 'Gerät in Benutzung: RIMPERIO verwaltet nur ein getrenntes Arbeitsprofil. Keine App-Sicherungen.' }]
   : [{ key: 'own', title: 'iPhone der Firma', text: 'iPhone oder iPad, das der Firma gehört.' },
      { key: 'person', title: 'iPhone der Person, voll verwaltet', text: 'Gehört der Person; sie stimmt der Verwaltung des ganzen Geräts zu.' },
      { key: 'private', title: 'Privates iPhone, nur der Arbeitsbereich', text: 'Firmendaten liegen getrennt, Privates bleibt unsichtbar. Braucht einen verwalteten Apple-Account aus Apple Business.' },
      { key: 'owner', title: 'Android der Firma', text: 'Vollständig verwaltet. Wird beim ersten Einschalten eingerichtet.' },
      { key: 'work', title: 'Privates Android, nur der Arbeitsbereich', text: 'Firmen-Apps in einem getrennten Arbeitsprofil, Privates bleibt unsichtbar.' }]))
+
+const childName = e => children.value.find(c => c.id === e.child_id)?.name
 
 async function load() {
   try {
@@ -129,11 +137,13 @@ async function load() {
     rows.value = list
     groups.value = g.filter(x => x.kind === 'static')
     home.value = org.settings.mode === 'home'
+    if (home.value) children.value = (await auth.api('/api/family')).children
   } catch (e) { error.value = e.message }
 }
 async function create() {
   busy.value = true; problem.value = ''; fresh.value = null; copied.value = false
   const { kind, ...rest } = form
+  if (!home.value || !['own', 'owner'].includes(kind)) rest.child_id = null
   try {
     fresh.value = await auth.api('/api/mdm/enrollments', { method: 'POST', body: { ...rest, platform: ['owner', 'work'].includes(kind) ? 'android' : 'apple',
       channel: { private: 'user', owner: 'owner', work: 'work' }[kind] || 'device', ownership: ['own', 'owner'].includes(kind) ? 'company' : 'personal',

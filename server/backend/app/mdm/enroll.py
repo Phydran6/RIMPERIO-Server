@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -67,13 +67,18 @@ async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: st
     if channel == "user" and "@" not in email:
         raise EnrollError("Für ein privates iPhone braucht es den verwalteten Apple-Account der Person.")
     token, days = new_token(), values.get("days")
+    options = {k: v for k, v in (values.get("options") or {}).items() if k not in ("wifi_password", "child_id")}
+    if values.get("child_id"):
+        if channel in ("user", "work"):
+            raise EnrollError("Die Kindersicherung braucht ein vollständig verwaltetes Gerät.")
+        options["child_id"] = int(values["child_id"])
     row = MdmEnrollment(
         tenant_id=org.tenant_id, label=str(values.get("label") or "")[:128], token_hash=pki.digest(token),
         platform=platform, channel=channel, ownership=ownership,
         user_name=str(values.get("user_name") or "").strip()[:200], user_email=email,
         group_ids=[int(g) for g in values.get("group_ids") or []][:50],
         # Das WLAN-Kennwort steht nur im QR-Code, nie in der Datenbank.
-        options={k: v for k, v in (values.get("options") or {}).items() if k != "wifi_password"},
+        options=options,
         max_uses=max(0, int(values.get("max_uses") if values.get("max_uses") is not None else 1)),
         expires_at=datetime.utcnow() + timedelta(days=int(days)) if days else None, created_by=user[:64])
     db.add(row)
@@ -294,6 +299,8 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
             can.append("Protokolle des Geräts, zum Beispiel wann es entsperrt und welche App gestartet wurde")
             if options["network_logs"]:
                 can.append("welche App sich mit welcher Adresse im Internet verbindet")
+        if platform == "android" and channel == "owner" and options["mode"] == "home" and options["app_backup"]:
+            can.append("Ihre Apps sichern und zurückholen" + (", dazu Dateien, die Apps offen ablegen" if options["backup_files"] else ""))
         if options["location"] == "always" and platform == "android":
             can.append("den Standort abfragen")
         elif options["location"] == "lost":

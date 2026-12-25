@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1530,6 +1530,25 @@ class MdmDeviceApp(Base):
     __table_args__ = (UniqueConstraint("device_id", "identifier", name="uq_mdm_device_app"),)
 
 
+class MdmAppBackup(Base):
+    """Sicherung einer App von einem Familiengerät (app/mdm/appbackup.py). Die Dateien liegen auf der Platte."""
+    __tablename__ = "mdm_app_backups"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    package = Column(String(255), nullable=False, index=True)
+    name = Column(String(255), default="")
+    version = Column(String(64), default="")
+    version_code = Column(String(32), default="")
+    status = Column(String(16), default="uploading", index=True)     # uploading | ready
+    mark = Column(String(64), default="")                    # Fingerabdruck des Geräts: hat sich etwas geändert?
+    apks = Column(JSON, default=list)                        # [{name, sha256, size}]
+    data = Column(JSON, nullable=True)                       # Dateien der App: {sha256, size, count, roots}
+    permissions = Column(JSON, default=list)                 # erteilte Rechte
+    size = Column(BigInteger, default=0)
+    note = Column(String(500), default="")                   # was nicht mitkam
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
 class MdmCommand(Base):
     """Warteschlange und Verlauf der Befehle an ein Gerät."""
     __tablename__ = "mdm_commands"
@@ -1759,7 +1778,7 @@ class MdmAdeDevice(Base):
 
 MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
               MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
-              MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmCommand.__table__, MdmEvent.__table__,
+              MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmAppBackup.__table__, MdmCommand.__table__, MdmEvent.__table__,
               MdmDeviceDetail.__table__, MdmLog.__table__,
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
               MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,

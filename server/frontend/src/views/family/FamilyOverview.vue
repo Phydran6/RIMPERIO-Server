@@ -1,13 +1,13 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.13.42.38
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Familie: Uebersicht - ein Kind je Karte, Schnellknoepfe, Wuensche
      ============================================================================== -->
 <template>
   <div class="page">
-    <div class="page-header"><div><h1 class="page-title">Familie</h1><p class="page-subtitle">Gerätezeiten, Pausen und Regeln der Kinder – für Handy, Tablet, PC, Konsole und Fernseher.</p></div>
+    <div class="page-header"><div><h1 class="page-title">Kindersicherung</h1><p class="page-subtitle">Gerätezeiten, Pausen und Regeln der Kinder – für Handy, Tablet, PC, Konsole und Fernseher.</p></div>
       <button v-if="data?.can_manage && data.children.length" type="button" class="btn btn-primary btn-sm" @click="adding = true"><AppIcon name="plus" :size="16" /> Kind hinzufügen</button></div>
     <p v-if="error" class="rmm-note is-error" role="alert">{{ error }}</p>
     <template v-if="data">

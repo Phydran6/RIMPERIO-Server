@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.54.25
+# Version:     2026.12.25.22.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -78,6 +78,7 @@ from .routes.remote import router as remote_router, agent_router as remote_agent
 from .routes.licensing import router as licensing_router
 from .routes.family import router as family_router
 from .routes.mdm import router as mdm_router
+from .routes.mdm_backup import router as mdm_backup_router
 from .routes.mdm_device import router as mdm_device_router, wellknown as mdm_wellknown_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
@@ -258,6 +259,7 @@ app.include_router(remote_agent_router)
 app.include_router(licensing_router)
 app.include_router(mdm_device_router)
 app.include_router(mdm_wellknown_router)
+app.include_router(mdm_backup_router)
 app.include_router(mdm_router)
 app.include_router(family_router)
 app.include_router(tenants_router)

@@ -1,7 +1,9 @@
-# Familie – Kindersicherung
+# Kindersicherung
 
 Eltern legen je Kind einmal fest, wann und wie lange es seine Geräte benutzen darf. Das gilt dann überall: auf Handy und
-Tablet, am PC und – über die FRITZ!Box – auch an Konsole und Fernseher. Zu finden unter **Familie** im Menü.
+Tablet, am PC und – über die FRITZ!Box – auch an Konsole und Fernseher. Zu finden unter
+**Mobilgeräte → Kindersicherung**, wenn RIMPERIO auf [Family](../mdm/README.md#enterprise-oder-family) steht. Familiengeräte ohne
+Regeln – etwa das Handy der Eltern – gehören nicht hierher, sondern nur unter *Geräte*.
 
 ← [Dokumentation](../README.md)
 
@@ -29,12 +31,12 @@ Telefon, Nachrichten und Uhr gehen auf Handys immer.
 
 ## Einrichten
 
-1. *Mobilgeräte → Einrichtung*: **Zuhause** wählen. Danach steht *Familie* im Menü. In einer Firma führt dort ein Link hin.
+1. *Mobilgeräte → Einrichtung*: **Family** wählen. Danach steht *Kindersicherung* im Menü.
 2. **Kind hinzufügen** und eintragen, wer die Eltern sind. Eltern brauchen nur einen gewöhnlichen Benutzer, keine Admin-Rechte.
    Sie sehen nur ihre Kinder.
 3. **Geräte verbinden** (nur Admins):
-   - **Handy oder Tablet** zuerst unter [Mobilgeräte](../mdm/README.md) registrieren – vollständig verwaltet, nicht als
-     Arbeitsprofil. Android braucht „RIMPERIO Verwaltung“ ab 1.1.0.
+   - **Handy oder Tablet** unter [Mobilgeräte](../mdm/README.md) registrieren und dabei unter „Für wen?“ das Kind wählen –
+     vollständig verwaltet, nicht als Arbeitsprofil. Schon registrierte Geräte lassen sich beim Kind verbinden. Android braucht „RIMPERIO Verwaltung“ ab 1.1.0.
    - **PC**: Agent ab 0.67.0. Das Kind bekommt ein **eigenes Konto ohne Administratorrechte**; dieses Konto wählt ihr aus.
      Wer sich mit einem anderen Konto anmeldet, ist nicht betroffen.
    - **FRITZ!Box**: [anbinden](../rmm/fritzbox.md), dann das Gerät aus der Liste wählen.
