@@ -52,7 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import alerts, journal, noisefilter, schema
 from .database import Base, async_session, engine
-from .models import RMM_TABLES, Agent, RmmAlert, Setting
+from .models import AGENT_SLIM, RMM_TABLES, Agent, RmmAlert, Setting
 
 logger = logging.getLogger("rimperio.rmm")
 
@@ -508,7 +508,7 @@ async def sweep_once() -> None:
     from sqlalchemy import delete
     async with async_session() as db:
         th = await get_thresholds(db)
-        rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+        rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
         now = datetime.utcnow()
         for agent in rows:
             if is_online(agent, th["offline_after"]):

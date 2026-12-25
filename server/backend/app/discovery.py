@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.02.10.00.00
+# Version:     2026.12.25.13.32.11
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Netzwerksuche: findet Systeme im Netz und sagt, ob sie
 #               schon Logs liefern und wie man sie einbindet.
@@ -74,7 +74,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import hostd, hostexec, hostnames, journal, snmp
-from .models import Agent, DiscoveredDevice, Setting, SnmpCredential
+from .models import AGENT_SLIM, Agent, DiscoveredDevice, Setting, SnmpCredential
 
 logger = logging.getLogger("rimperio.discovery")
 
@@ -1299,7 +1299,7 @@ async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = Non
     """
     devices = (await session.execute(
         select(DiscoveredDevice).order_by(DiscoveredDevice.ip_address))).scalars().all()
-    agents = (await session.execute(select(Agent))).scalars().all()
+    agents = (await session.execute(select(Agent).options(*AGENT_SLIM))).scalars().all()
 
     # Gibt es mehrere Eintraege fuer dieselbe MAC oder IP (Geraet neu
     # angelegt, alte Karte nie geloescht), zaehlt der zuletzt aktive.

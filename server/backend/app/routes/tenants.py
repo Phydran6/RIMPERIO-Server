@@ -24,7 +24,7 @@ from .. import installers, journal, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
-from ..models import (Agent, AgentToken, BackupJob, BackupTarget, Check, NasDevice, Notification,
+from ..models import (AGENT_SLIM, Agent, AgentToken, BackupJob, BackupTarget, Check, NasDevice, Notification,
                       PatchPolicy, PveHost, Script, SnmpCredential, SnmpDevice, SnmpTemplate, Tenant,
                       User)
 
@@ -243,6 +243,8 @@ async def assignable(db: AsyncSession = Depends(get_db), _: User = Depends(provi
     }
     for kind, model in ASSIGNABLE.items():
         q = select(model)
+        if model is Agent:
+            q = q.options(*AGENT_SLIM)
         if model is AgentToken:
             q = q.where(AgentToken.revoked_at.is_(None), AgentToken.kind != "global")
         if model is PatchPolicy:

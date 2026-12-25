@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.29.05
+# Version:     2026.12.25.13.32.11
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
 #               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,
@@ -38,7 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import fritzprobe, fritzweb, fritzweb_site, journal, logquery, relay, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
-from ..models import Agent, BackupJob, BackupRun, FritzDevice, Log, User
+from ..models import AGENT_SLIM, Agent, BackupJob, BackupRun, FritzDevice, Log, User
 
 router = APIRouter(prefix="/api/fritzbox", tags=["FRITZ!Box"])
 
@@ -139,7 +139,7 @@ async def _check_agent(db: AsyncSession, agent_id: Optional[int]) -> Optional[Ag
 
 async def _with_agents(db: AsyncSession, items: List[dict]) -> List[dict]:
     ids = {i["via_agent_id"] for i in items if i.get("via_agent_id")}
-    agents = {a.id: a for a in (await db.execute(select(Agent).where(Agent.id.in_(ids)))).scalars().all()} \
+    agents = {a.id: a for a in (await db.execute(select(Agent).where(Agent.id.in_(ids)).options(*AGENT_SLIM))).scalars().all()} \
         if ids else {}
     for i in items:
         i["via_agent"] = _probe_brief(agents.get(i.get("via_agent_id")))
@@ -166,7 +166,7 @@ async def summary(db: AsyncSession = Depends(get_db), _: User = Depends(get_curr
 async def probes(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_admin)) -> List[dict]:
     """Agents, die als Sonde dienen können (Windows/Linux mit RIMPERIO-Agent).
     Verbundene, weiterleitungsfähige zuerst."""
-    rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)))).scalars().all()
+    rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
     out = [_probe_brief(a) for a in rows]
     out.sort(key=lambda x: (not x["ready"], (x["site"] or "").lower(), (x["hostname"] or "").lower()))
     return out
