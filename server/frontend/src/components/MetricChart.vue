@@ -20,7 +20,7 @@
       <span>{{ fmt(max) }}</span><span>{{ fmt(min) }}</span>
     </div>
     <div v-if="hi" class="mc-tip" :style="{ left: `${hi.pct}%` }">
-      <strong>{{ fmt(hi.p.value) }}</strong><span>{{ new Date(hi.p.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</span>
+      <strong>{{ fmt(hi.p.value) }}</strong><span>{{ serverDate(hi.p.ts).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) }}</span>
     </div>
   </div>
 </template>
@@ -28,6 +28,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { fmtRate } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({ points: { type: Array, default: () => [] }, unit: { type: String, default: '' }, label: { type: String, default: '' } })
 const W = 600, H = 120, PAD = 0
@@ -35,11 +36,11 @@ const hi = ref(null)
 
 const min = computed(() => Math.min(...props.points.map(p => p.value)))
 const max = computed(() => Math.max(...props.points.map(p => p.value)))
-const t0 = computed(() => new Date(props.points[0]?.ts).getTime())
-const t1 = computed(() => new Date(props.points[props.points.length - 1]?.ts).getTime())
+const t0 = computed(() => serverDate(props.points[0]?.ts).getTime())
+const t1 = computed(() => serverDate(props.points[props.points.length - 1]?.ts).getTime())
 const xs = t => props.points.length < 2 ? W / 2 : PAD + (t - t0.value) / Math.max(1, t1.value - t0.value) * (W - PAD)
 const ys = v => { const span = max.value - min.value || 1; return H - 6 - (v - min.value) / span * (H - 12) }
-const path = computed(() => props.points.map((p, i) => `${i ? 'L' : 'M'}${xs(new Date(p.ts).getTime()).toFixed(1)},${ys(p.value).toFixed(1)}`).join(' '))
+const path = computed(() => props.points.map((p, i) => `${i ? 'L' : 'M'}${xs(serverDate(p.ts).getTime()).toFixed(1)},${ys(p.value).toFixed(1)}`).join(' '))
 const grid = computed(() => [6, H / 2, H - 6].map(y => ({ y })))
 const fmt = v => fmtRate(v, props.unit)
 
@@ -47,8 +48,8 @@ function hover(e) {
   const r = e.currentTarget.getBoundingClientRect()
   const x = (e.clientX - r.left) / r.width * W
   let best = props.points[0], bd = Infinity
-  for (const p of props.points) { const d = Math.abs(xs(new Date(p.ts).getTime()) - x); if (d < bd) { bd = d; best = p } }
-  const px = xs(new Date(best.ts).getTime())
+  for (const p of props.points) { const d = Math.abs(xs(serverDate(p.ts).getTime()) - x); if (d < bd) { bd = d; best = p } }
+  const px = xs(serverDate(best.ts).getTime())
   hi.value = { p: best, x: px, pct: px / W * 100 }
 }
 </script>

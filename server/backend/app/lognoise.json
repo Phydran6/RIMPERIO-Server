@@ -1,0 +1,975 @@
+{
+  "info": "Rauschfilter: bekannte Routine-Zeilen, die weder uebertragen noch gespeichert werden. Quelle ist server/backend/app/lognoise.json; Kopien fuer den Syslog-Empfaenger und den Agent legt scripts/lognoise.sh sync an. Ausdruecke muessen in Python (re) und Go (RE2) gleich gelten: kein Vorausschauen, keine Rueckbezuege.",
+  "groups": {
+    "login": "Anmeldung", "system": "System", "kernel": "Kernel", "network": "Netzwerk", "container": "Container & Virtualisierung",
+    "apps": "Web, Mail, Datenbanken, NAS", "windows": "Windows", "general": "Allgemein"
+  },
+  "trouble": "(?i)\\b(?:errors?|err|fails?|failed|failing|failures?|fatal|critical|panic|denied|refused|rejected|invalid|corrupt(?:ed|ion)?|timeouts?|timed out|unreachable|unable|cannot|can't|could not|couldn't|not found|no such|warn(?:ing)?|abort(?:ed)?|crash(?:ed)?|exception|traceback|unhealthy|expired|violation|attack|lost|overflow|exhausted|out of memory|no space)\\b",
+  "rules": [
+    {
+      "id": "pam.session",
+      "group": "login",
+      "label": "Sitzung auf/zu (PAM)",
+      "hint": "Zu jeder Sitzung gibt es schon eine eigene Zeile (SSH „Accepted“, sudo-Befehl, Cron-Aufruf).",
+      "example": "pam_unix(sshd:session): session opened for user root(uid=0) by (uid=0)",
+      "programs": ["*"],
+      "contains": [":session): session "],
+      "message": "pam_unix\\((?:cron|crond|atd|sshd|sudo|sudo-i|su|su-l|runuser|runuser-l|systemd-user|polkit-1|samba|dovecot|gdm-launch-environment|cockpit-session-helper):session\\): session (?:opened|closed) for user"
+    },
+    {
+      "id": "ssh.connection",
+      "group": "login",
+      "label": "SSH-Verbindung beendet",
+      "hint": "Anmeldungen und Fehlversuche bleiben – nur das Trennen der Verbindung entfällt.",
+      "example": "Received disconnect from 192.168.1.20 port 52144:11: disconnected by user",
+      "programs": ["sshd", "sshd-session", "sshd-auth"],
+      "message": "^(?:Received disconnect from|Disconnected from|Disconnecting |Connection (?:closed|reset) by|Connection from|Close session:|Starting session:|Postponed |User child is on pid|Did not receive identification|Server listening on|Received (?:signal 15|SIGHUP)|Exiting on signal)",
+      "except": "authenticating user|Too many|not allowed"
+    },
+    {
+      "id": "ssh.scan",
+      "group": "login",
+      "label": "SSH: Verbindung ohne Anmeldeversuch",
+      "hint": "Portscans und Erreichbarkeitsprüfungen meldet sshd als Fehler. Sie zählen als Info und werden zusammengefasst.",
+      "example": "error: kex_exchange_identification: Connection closed by remote host",
+      "programs": ["sshd", "sshd-session", "sshd-auth"],
+      "levels": "any",
+      "action": "info",
+      "message": "kex_exchange_identification|kex_protocol_error|Protocol major versions differ|^banner exchange: |Timeout before authentication|Bad protocol version identification"
+    },
+    {
+      "id": "logind.session",
+      "group": "login",
+      "label": "Sitzungsverwaltung (systemd-logind)",
+      "hint": "Doppelt zu den Anmeldungen. Neustart, Herunterfahren und Ein/Aus-Taste bleiben.",
+      "example": "New session 12 of user root.",
+      "programs": ["systemd-logind", "elogind", "elogind-daemon"],
+      "message": "^(?:New session|Removed session|Session \\S+ logged out|New seat|Watching system buttons)"
+    },
+    {
+      "id": "polkit",
+      "group": "login",
+      "label": "Rechteverwaltung (polkit)",
+      "hint": "An- und Abmelden von Hilfsprogrammen. Erteilte Rechte bleiben.",
+      "example": "Registered Authentication Agent for unix-process:1234:567890 (system bus name :1.45)",
+      "programs": ["polkitd"],
+      "message": "^(?:Registered|Unregistered) Authentication Agent|^(?:Loading rules|Finished loading|Acquired the name|Started polkitd)"
+    },
+    {
+      "id": "agent.sudo",
+      "group": "login",
+      "label": "sudo-Aufrufe des RIMPERIO-Agents",
+      "hint": "Der Agent fragt alle paar Minuten Platten und Hardware ab. Änderungen protokolliert sein Hilfsskript selbst (rimperio-helper).",
+      "example": "rimperio : PWD=/ ; USER=root ; COMMAND=/opt/rimperio/agent/lib/rimperio-helper storage-report",
+      "programs": ["sudo"],
+      "message": "COMMAND=\\S*/rimperio-helper(?: |$)"
+    },
+    {
+      "id": "fail2ban.found",
+      "group": "login",
+      "label": "Fail2ban: Fund je Fehlversuch",
+      "hint": "Den Fehlversuch selbst und jede Sperre gibt es als eigene Zeile.",
+      "example": "[sshd] Found 203.0.113.7 - 2026-11-29 10:00:00",
+      "programs": ["fail2ban*"],
+      "message": "\\] Found \\S+|\\] Ignore \\S+|rollover performed|Jail '\\S+' (?:uses|started)|(?:maxRetry|findtime|banTime|maxLines|encoding|Added logfile|Set banTime|date pattern)"
+    },
+    {
+      "id": "cron",
+      "group": "system",
+      "label": "Cron startet Aufgaben",
+      "hint": "Fehler und Ausgaben eines Jobs bleiben, ebenso Änderungen an der Crontab.",
+      "example": "(root) CMD (/usr/local/bin/backup-check >/dev/null 2>&1)",
+      "programs": ["cron", "crond", "anacron", "atd", "run-parts"],
+      "message": "^\\([^)]+\\) (?:CMD|CMDEND|INFO|info|RELOAD|STARTUP) ?\\(|^\\([^)]+\\) (?:starting|finished) |^USER \\S+ pid \\d+ cmd |^(?:Anacron |Will run job|Job `|Jobs will|Normal exit|Updated timestamp)",
+      "except": "exit status: [1-9]"
+    },
+    {
+      "id": "systemd.user",
+      "group": "system",
+      "label": "systemd: Benutzersitzungen",
+      "hint": "Jede Anmeldung startet und beendet einen eigenen Satz Hilfsdienste.",
+      "example": "Reached target default.target - Main User Target.",
+      "programs": ["systemd"],
+      "source": "^user@\\d+\\.service/"
+    },
+    {
+      "id": "systemd.steps",
+      "group": "system",
+      "label": "systemd: Zwischenschritte",
+      "hint": "Start und Stopp echter Dienste sowie Abstürze bleiben.",
+      "example": "apt-daily.service: Deactivated successfully.",
+      "programs": ["systemd"],
+      "message": "^(?:Starting |Finished |Stopping |Reloading|Reloaded |Reached target|Stopped target|Created slice|Removed slice|Listening on|Closed |Mounting |Mounted |Unmounting |Unmounted |Activat(?:ing|ed) |Deactivat(?:ing|ed) |Set up automount|Unset automount|Startup finished|Queued start job|Condition check resulted|Detected |Set hostname|Hostname set|Initializing machine ID|Received SIG|Reexecuting|Switching root|Found device|Exiting\\.|Inserted module|RTC configured|Successfully (?:loaded|made)|Relabell?ed|systemd \\d)|^\\S+\\.(?:service|scope|slice|socket|mount|automount|timer|target|path|device|swap): (?:Deactivated successfully|Succeeded|Consumed |Got automount request|Supervising process|Unit not needed|Current command vanished)|was skipped because|skipped because of|being skipped\\.$|skipped, (?:unmet|no trigger)"
+    },
+    {
+      "id": "systemd.helpers",
+      "group": "system",
+      "label": "systemd: Zeitgesteuertes und Hilfsdienste",
+      "hint": "Sitzungen, Timer und Dienste, die nur kurz auf Zuruf laufen.",
+      "example": "Started session-3.scope - Session 3 of User root.",
+      "programs": ["systemd"],
+      "message": "^(?:Started|Stopped) (?:\\S+\\.(?:timer|socket|path|scope|slice|target|mount|automount|swap|device)\\b|(?:session-|user@|user-runtime-dir@|run-|docker-|cri-|crio-|libpod-|podman-|snap[.-]|systemd-|modprobe@|dbus|getty@|serial-getty@|console-getty|check[-_]mk|sshd@|ssh@|NetworkManager-dispatcher|packagekit|fwupd|fprintd|anacron|apt-|apt\\.|man-db|logrotate|motd-|phpsessionclean|sysstat|pvesr|esm-cache|polkit|udisks2|upower|geoclue|colord|rtkit|accounts-daemon|update-notifier|ua-|ubuntu-|e2scrub|plocate|mlocate|updatedb|dnf-makecache|fstrim|power-profiles|snapd\\.|switcheroo|bolt\\.|rimperio-agent-)|(?:Session \\S+ of |User |Daily |Weekly |Hourly |Clean ?up|Clean php|Cleanup of |Rotate log|Run anacron|Discard unused|Message of the Day|Update |Refresh |Check |Time & Date|Hostname Service|Locale Service|PackageKit|Firmware update|Network Manager Script|Fingerprint|Proxmox VE replication runner|system activity accounting|Online ext4|libcontainer container|D-Bus |Disk Manager|Authorization Manager|Login Service|Getty |Serial Getty|Forward Password|Dispatch Password|GNOME |Checkmk agent|OpenSSH per-connection|/))"
+    },
+    {
+      "id": "system.helpers",
+      "group": "system",
+      "label": "Systemdienste im Hintergrund",
+      "hint": "Journal, udev, Zeitabgleich, Hardware-Helfer. Zeilen, die nach einem Problem klingen, bleiben.",
+      "example": "System Journal (/var/log/journal/4f0c) is 1.2G, max 4.0G, 2.7G free.",
+      "programs": [
+        "systemd-journald", "systemd-udevd", "systemd-tmpfiles", "systemd-sysctl", "systemd-modules-load", "systemd-fsck", "systemd-random-seed",
+        "systemd-machined", "systemd-hostnamed", "systemd-localed", "systemd-timedated", "systemd-sysusers", "systemd-update-utmp",
+        "systemd-backlight", "systemd-rfkill", "systemd-binfmt", "systemd-remount-fs", "systemd-growfs", "systemd-timesyncd", "chronyd", "ntpd",
+        "ntpd_intres", "ntpdate", "openntpd", "irqbalance", "thermald", "acpid", "modemmanager", "rngd", "haveged", "usbmuxd", "lvm", "kmod",
+        "plymouthd", "apparmor.systemd", "blkmapd", "rpcbind", "rpc.statd", "rpc.idmapd", "sm-notify", "networkd-dispatcher", "console-setup.sh",
+        "keyboard-setup.sh", "setvtrgb", "finalrd", "cloud-init", "udisksd"
+      ]
+    },
+    {
+      "id": "dbus",
+      "group": "system",
+      "label": "D-Bus startet Dienste auf Zuruf",
+      "hint": "",
+      "example": "[system] Successfully activated service 'org.freedesktop.timedate1'",
+      "programs": ["dbus-daemon", "dbus-broker", "dbus-broker-launch", "dbus"],
+      "message": "Activating (?:via systemd|service)|Successfully activated service|Reloaded configuration|AppArmor D-Bus mediation|SELinux support is|^Ready$"
+    },
+    {
+      "id": "updates.routine",
+      "group": "system",
+      "label": "Paketdienste und tägliche Pflege",
+      "hint": "Listen auffrischen, Protokolle rotieren, Firmware-Verzeichnis. Installierte Pakete und Fehler bleiben.",
+      "example": "resolve transaction /1234_abcdaacd from uid 0 finished with success after 412ms",
+      "programs": [
+        "packagekit", "packagekitd", "fwupd", "fwupdmgr", "apt.systemd.daily", "apt-helper", "unattended-upgrade", "unattended-upgrades",
+        "update-notifier", "update-manager", "ubuntu-advantage", "ubuntu-pro", "ua-timer", "esm_cache", "motd-news", "50-motd-news",
+        "landscape-sysinfo", "man-db", "mandb", "logrotate", "updatedb", "updatedb.plocat", "fstrim", "e2scrub_all", "needrestart", "debian-sa1",
+        "sa1", "sadc", "sysstat", "sessionclean", "phpsessionclean"
+      ],
+      "except": "(?i:packages that will be upgraded|installed|removed)"
+    },
+    {
+      "id": "updates.metadata",
+      "group": "system",
+      "label": "Paketlisten geladen (dnf/yum)",
+      "hint": "",
+      "example": "Metadata cache refreshed recently.",
+      "programs": ["dnf", "yum", "microdnf", "dnf-3", "dnf5"],
+      "message": "(?i:metadata)|\\d [kM]B/s"
+    },
+    {
+      "id": "snapd",
+      "group": "system",
+      "label": "Snap-Dienst",
+      "hint": "",
+      "example": "storehelpers.go:1166: cannot refresh: snap has no updates available: \"core22\"",
+      "programs": ["snapd"],
+      "message": "^\\w+\\.go:\\d+: ",
+      "except": "(?i:error|fail|refused|timeout)"
+    },
+    {
+      "id": "syslogd",
+      "group": "system",
+      "label": "Protokolldienst selbst (rsyslog, syslog-ng)",
+      "hint": "",
+      "example": "[origin software=\"rsyslogd\" swVersion=\"8.2302.0\"] rsyslogd was HUPed",
+      "programs": ["rsyslogd", "syslog-ng", "syslogd"],
+      "message": "was HUPed|\\] start$|exiting on signal|imuxsock: |environment variable TZ|'s (?:user|group)id changed|^Log statistics|^syslog-ng (?:starting|shutting)|^Configuration reload|^-- MARK --|^restart\\.?$"
+    },
+    {
+      "id": "smartd",
+      "group": "system",
+      "label": "SMART: Temperatur und normale Schwankungen",
+      "hint": "Defekte Sektoren, fehlgeschlagene Tests und Verschleiß bleiben.",
+      "example": "Device: /dev/sda [SAT], SMART Usage Attribute: 194 Temperature_Celsius changed from 64 to 63",
+      "programs": ["smartd"],
+      "message": "SMART (?:Usage|Prefailure) Attribute: (?:1|3|7|9|190|194|195|241|242) |is back in |Self-Test in progress|previous self-test completed without error|starting scheduled|opened$|, state (?:read|written)|^Configuration file|^Drive: |is SMART capable|[Nn]ot found in smartd database|found in smartd database|^smartd (?:has|version|\\d)|^Monitoring |^Opened configuration|^Copyright|, type changed|, checking |is in (?:STANDBY|SLEEP) mode"
+    },
+    {
+      "id": "multipath",
+      "group": "system",
+      "label": "multipathd sucht Pfade, die es nicht gibt",
+      "hint": "Ubuntu-Server in VMs schreiben das alle fünf Sekunden – je Platte mehrere Zeilen.",
+      "example": "sda: failed to get udev uid: Invalid argument",
+      "programs": ["multipathd"],
+      "levels": "any",
+      "message": "add missing path|failed to get (?:udev|sysfs|sgio|path) uid|spurious uevent|No SAS end device"
+    },
+    {
+      "id": "firmware.refresh",
+      "group": "system",
+      "label": "Firmware-Verzeichnis nicht geladen (fwupd)",
+      "hint": "Auf Servern und VMs schlägt das täglich fehl, ohne Folgen: gilt als Info.",
+      "example": "Failed to start fwupd-refresh.service - Refresh fwupd metadata and update motd.",
+      "programs": ["systemd"],
+      "levels": "any",
+      "action": "info",
+      "message": "fwupd-refresh\\.service"
+    },
+    {
+      "id": "desktop",
+      "group": "system",
+      "label": "Desktop-Programme",
+      "hint": "Oberfläche, Ton, Browser und Co. auf Linux-Arbeitsplätzen – auch deren Warnungen. Anmeldungen und Abstürze bleiben.",
+      "example": "Window manager warning: last_user_time (1234567) is greater than comparison timestamp",
+      "programs": [
+        "gnome-*", "gsd-*", "gjs", "org.gnome.*", "org.freedesktop.*", "org.kde.*", "kwin*", "plasma*", "kded*", "kdeinit*", "ksmserver",
+        "kscreen*", "xdg-*", "evolution-*", "goa-*", "gvfs*", "tracker-*", "localsearch*", "at-spi*", "pulseaudio", "pipewire*", "wireplumber",
+        "rtkit-daemon", "colord*", "cups-browsed", "geoclue", "upowerd", "accounts-daemon", "power-profiles-*", "switcheroo-*", "bluetoothd",
+        "blueman*", "gdm-x-session", "gdm-wayland-session", "gdm-wayland-ses", "nautilus", "firefox*", "chrome*", "chromium*", "google-chrome*",
+        "spotify*", "slack*", "teams*", "discord*", "thunderbird*", "ibus*", "dde-*", "kglobalaccel*", "polkit-gnome-au*", "gcr-*",
+        "gnome-keyring*", "xfce4*", "xfsettingsd", "xfdesktop", "cinnamon*", "csd-*", "mate-*", "nm-applet", "zeitgeist*", "canberra*",
+        "snapd-desktop-i", "snap-store"
+      ],
+      "levels": "any",
+      "message": ".",
+      "except": "pam_|[Aa]uthenticat|password|segfault|core dumped"
+    },
+    {
+      "id": "kernel.virtual-net",
+      "group": "kernel",
+      "label": "Virtuelle Netzwerkkarten (Container, VMs)",
+      "hint": "Der Netzwerkanschluss des Rechners selbst bleibt sichtbar.",
+      "example": "docker0: port 3(veth1a2b3c4) entered forwarding state",
+      "programs": ["kernel"],
+      "message": "port \\d+\\(\\S+\\) entered \\w+ state|(?:entered|left) (?:promiscuous|allmulticast) mode|^IPv6: ADDRCONF\\(|^(?:veth|docker|br-|tap|fwpr|fwln|fwbr|cali|cni|vnet|virbr|lxc|flannel|vxlan)\\S*: |renamed from (?:veth|eth|phys|tmp)|^device \\S+ (?:entered|left) "
+    },
+    {
+      "id": "kernel.audit",
+      "group": "kernel",
+      "label": "Kernel-Audit: Routine",
+      "hint": "Verweigerte Zugriffe und fehlgeschlagene Vorgänge bleiben.",
+      "example": "audit: type=1400 audit(1764374400.123:45): apparmor=\"STATUS\" operation=\"profile_replace\" profile=\"unconfined\"",
+      "programs": ["kernel", "audit"],
+      "message": "apparmor=\"(?:STATUS|ALLOWED|AUDIT)\"|^audit: type=(?:1006|1101|1103|1104|1105|1106|1110|1130|1131|1300|1302|1305|1307|1320|1325|1327|1334) |^(?:LOGIN|USER_ACCT|CRED_\\w+|USER_START|USER_END|SERVICE_START|SERVICE_STOP|SYSCALL|PATH|CWD|EOE|NETFILTER_CFG|PROCTITLE|BPF|SOCKADDR|EXECVE|CONFIG_CHANGE|CRYPTO_\\w+) ",
+      "except": "res=(?:failed|0)\\b"
+    },
+    {
+      "id": "kernel.apparmor",
+      "group": "kernel",
+      "label": "AppArmor bremst LXC, Snap und Drucker",
+      "hint": "systemd in LXC-Containern und Snap-Programme probieren ständig, was sie nicht dürfen – ohne Folgen.",
+      "example": "audit: type=1400 audit(1764374400.123:45): apparmor=\"DENIED\" operation=\"mount\" class=\"mount\" info=\"failed flags match\" error=-13 profile=\"lxc-105_</var/lib/lxc>\" name=\"/\" comm=\"(logrotate)\"",
+      "programs": ["kernel", "audit"],
+      "message": "apparmor=\"DENIED\" .*(?:operation=\"(?:mount|umount|remount|pivotroot)\" .*profile=\"lxc-|profile=\"(?:snap[.-]|/snap/|ubuntu_pro|/usr/sbin/cups|/usr/lib/cups))"
+    },
+    {
+      "id": "kernel.boot",
+      "group": "kernel",
+      "label": "Meldungen beim Hochfahren",
+      "hint": "Rund tausend Zeilen je Start. Warnungen, Fehler, die Kernel-Version und Netzwerkanschlüsse bleiben.",
+      "example": "pci 0000:00:1f.2: [8086:2922] type 00 class 0x010601 conventional PCI endpoint",
+      "programs": ["kernel"],
+      "uptime_max": 90,
+      "except": "^Linux version|[Ll]ink is (?:[Uu]p|[Dd]own)|NIC Link"
+    },
+    {
+      "id": "kernel.routine",
+      "group": "kernel",
+      "label": "Routine-Meldungen",
+      "hint": "",
+      "example": "perf: interrupt took too long (2508 > 2500), lowering kernel.perf_event_max_sample_rate to 79750",
+      "programs": ["kernel"],
+      "message": "^perf: interrupt took|^hrtimer: interrupt took|^overlayfs: |^loop\\d+: |^EXT4-fs \\(\\S+\\): (?:mounted|unmounting|re-mounted) |^XFS \\(\\S+\\): (?:Mounting|Ending clean mount|Unmounting)|^BTRFS info|callbacks suppressed$|^kauditd_printk_skb|^workqueue: .* hogged CPU|^input: |^hid-generic |^Bluetooth: |^cfg80211: |^systemd-journald\\[\\d+\\]: |^process '\\S+' started with executable stack|^SELinux: +(?:Converting|policy capability)|^brcmfmac: brcmf_cfg80211_set_power_mgmt"
+    },
+    {
+      "id": "kernel.wifi-firmware",
+      "group": "kernel",
+      "label": "WLAN-Firmware (UniFi und andere)",
+      "hint": "Fehlersuch-Ausgaben des Funkchips.",
+      "example": "[wifi1] FWLOG: [67345] WAL_DBGID_TX_AC_BUFFER_SET ( 0x0, 0x1f4 )",
+      "programs": ["kernel"],
+      "levels": "any",
+      "message": "\\bFWLOG: |^\\[wifi\\d\\] |^ieee80211_(?:ioctl|recv|send|node|update)\\w*[:(]"
+    },
+    {
+      "id": "kernel.vm-notes",
+      "group": "kernel",
+      "label": "KVM: Hinweise zu Gastsystemen",
+      "hint": "Auf Proxmox- und KVM-Hosts häufig und harmlos: gelten als Info und werden zusammengefasst.",
+      "example": "kvm [2204]: ignored rdmsr: 0x60d data 0x0",
+      "programs": ["kernel"],
+      "levels": "any",
+      "action": "info",
+      "message": "(?:ignored|unhandled|disabled perfctr) (?:rd|wr)msr|^x86/split lock detection: #AC: |^L1TF CPU bug present"
+    },
+    {
+      "id": "firewall.packet",
+      "group": "network",
+      "label": "Firewall: einzelne Pakete",
+      "hint": "UFW, iptables und UniFi melden jedes Paket als Warnung. Es zählt als Info, gleichartige werden zusammengefasst.",
+      "example": "[UFW BLOCK] IN=eth0 OUT= MAC=52:54:00:aa SRC=203.0.113.7 DST=192.168.1.10 LEN=40 TTL=242 PROTO=TCP SPT=41000 DPT=23",
+      "programs": ["*"],
+      "contains": [" SRC="],
+      "levels": "any",
+      "action": "info",
+      "message": "IN=\\S* OUT=\\S* .*SRC=\\S+ DST=\\S+"
+    },
+    {
+      "id": "firewall.martian",
+      "group": "network",
+      "label": "Pakete mit unmöglichem Absender",
+      "hint": "Typisch bei mehreren Netzen am selben Kabel: gilt als Info.",
+      "example": "IPv4: martian source 192.168.1.255 from 192.168.1.20, on dev eth0",
+      "programs": ["kernel"],
+      "levels": "any",
+      "action": "info",
+      "message": "martian (?:source|destination)|^ll header: "
+    },
+    {
+      "id": "firewall.allowed",
+      "group": "network",
+      "label": "Firewall-Geräte: erlaubte Verbindungen",
+      "hint": "Fortinet, Sophos, SonicWall, Cisco ASA und MikroTik melden Auf- und Abbau jeder Verbindung. Abgewiesenes und Angriffe bleiben.",
+      "example": "type=\"traffic\" subtype=\"forward\" level=\"notice\" srcip=192.168.1.20 dstip=1.1.1.1 dstport=443 action=\"close\"",
+      "programs": ["*"],
+      "contains": ["traffic", "Allowed", "Connection ", "Built ", "Teardown ", "->"],
+      "message": "\\btype=\"?traffic\"?\\b.*\\baction=\"?(?:accept|close|client-rst|server-rst|timeout|ip-conn|start|dns)\\b|\\blog_type=\"?Firewall\"?.*\\blog_subtype=\"?Allowed|\\bmsg=\"Connection (?:Opened|Closed)\"|(?:^|: )(?:Built (?:inbound|outbound|dynamic|static|local-host)|Teardown (?:TCP|UDP|ICMP|GRE|dynamic|static|local-host)) |^(?:firewall,info )?\\S* ?(?:forward|input|output|srcnat|dstnat): in:\\S+ out:.*\\d->"
+    },
+    {
+      "id": "firewall.pass",
+      "group": "network",
+      "label": "OPNsense/pfSense: erlaubte Pakete",
+      "hint": "Blockierte Pakete bleiben.",
+      "example": "84,,,8ec1a4c,igb1,match,pass,out,4,0x0,,64,0,0,DF,6,tcp,60,192.168.1.20,1.1.1.1,51000,443",
+      "programs": ["filterlog"],
+      "message": ",(?:pass|rdr|nat|binat),(?:in|out),"
+    },
+    {
+      "id": "dhcp",
+      "group": "network",
+      "label": "DHCP: Anfragen und Verlängerungen",
+      "hint": "Die Vergabe durch den DHCP-Server (DHCPACK mit Adresse und Gerät) bleibt.",
+      "example": "DHCPREQUEST for 192.168.1.50 from aa:bb:cc:dd:ee:ff via br0",
+      "programs": ["dhclient", "dhcpcd", "udhcpc", "dhcpd", "dnsmasq", "dnsmasq-dhcp", "odhcpd", "connmand", "kea-dhcp4", "kea-dhcp6"],
+      "message": "DHCP(?:DISCOVER|OFFER|REQUEST|INFORM|SOLICIT|ADVERTISE|RENEW|REBIND|CONFIRM|REPLY|v6)|^DHCPACK (?:of|from) |^bound to |^RTR-|SLAAC-CONFIRM|^(?:Listening|Sending) on |^Internet Systems Consortium|^Copyright |^All rights|^For info|^Wrote \\d+ leases|: (?:renewing|rebinding|leased |soliciting|offered |acknowledged|adding |deleting |changing |IAID |Router Advertisement|waiting for)|available DHCP (?:range|subnet)"
+    },
+    {
+      "id": "network.manager",
+      "group": "network",
+      "label": "NetworkManager",
+      "hint": "Verbindungsänderungen von Hand und echte Anschlüsse bleiben.",
+      "example": "<info>  [1764374400.1234] device (veth12): state change: ip-check -> secondaries",
+      "programs": ["networkmanager", "nm-dispatcher", "networkmanager-dispatcher"],
+      "message": "^<info>|^<debug>|^req:\\d+",
+      "except": "audit: op=|\\((?:en|eth|wl|ww|bond|team|ib)\\S*\\): (?:carrier: )?link "
+    },
+    {
+      "id": "network.daemons",
+      "group": "network",
+      "label": "systemd-networkd und -resolved",
+      "hint": "Verlorene und wiederkehrende Anschlüsse („Lost carrier“) bleiben.",
+      "example": "Using degraded feature set UDP instead of UDP+EDNS0 for DNS server 192.168.1.1.",
+      "programs": ["systemd-networkd", "systemd-resolved", "systemd-networkd-wait-online"],
+      "message": "^(?:veth|docker|br-|tap|tun|fwpr|fwln|fwbr|cali|cni|flannel|vnet|virbr|lxc|vxlan|lo)\\S*: |: (?:Gained IPv6LL|Link UP|Link DOWN|DHCPv[46] (?:address|lease)|[Cc]onfiguring|Reconfiguring|Re-configuring|Found matching|Interface name change|Bus client (?:set|reset))|^Enumeration completed|^(?:Using degraded feature set|Grace period over|Clock change detected|Server returned error NXDOMAIN|Flushed all caches|Defaulting to|Positive [Tt]rust|Negative [Tt]rust|Using system hostname|Closing all remaining|Switching to )"
+    },
+    {
+      "id": "mdns",
+      "group": "network",
+      "label": "Geräte-Suche im Netz (avahi/mDNS)",
+      "hint": "",
+      "example": "Registering new address record for fe80::42:acff:fe11:2 on veth12.*.",
+      "programs": ["avahi-daemon", "mdnsd"]
+    },
+    {
+      "id": "mdns.invalid",
+      "group": "network",
+      "label": "Fehlerhafte mDNS-Pakete anderer Geräte",
+      "hint": "Kommt von Lautsprechern, Druckern und Fernsehern im Netz und lässt sich hier nicht beheben.",
+      "example": "Invalid response packet from host 192.168.1.77.",
+      "programs": ["avahi-daemon"],
+      "levels": "any",
+      "message": "^Invalid (?:response|query|legacy unicast) packet from host|^Received (?:response|query) .*from host"
+    },
+    {
+      "id": "wifi.client",
+      "group": "network",
+      "label": "WLAN: Suche und Schlüsselwechsel",
+      "hint": "Verbinden und Trennen bleiben.",
+      "example": "wlan0: WPA: Group rekeying completed with aa:bb:cc:dd:ee:ff [GTK=CCMP]",
+      "programs": ["wpa_supplicant", "iwd"],
+      "message": "CTRL-EVENT-(?:SCAN|SIGNAL-CHANGE|REGDOM|BEACON-LOSS|SUBNET|DSCP|CHANNEL|AVOID)|rekeying completed|[Tt]rying to (?:associate|authenticate)|: Associated with|PMKSA-CACHE|bgscan|^dbus: |nl80211: "
+    },
+    {
+      "id": "wifi.ap",
+      "group": "network",
+      "label": "WLAN-Zugangspunkt: Geräte kommen und gehen",
+      "hint": "",
+      "example": "wlan0: STA aa:bb:cc:dd:ee:ff IEEE 802.11: associated (aid 3)",
+      "programs": ["hostapd", "stahtd", "wevent", "libubnt", "mcad", "ubnt-*"],
+      "message": "STA [0-9a-fA-F:]{17} |AP-STA-|EVENT_STA_|\\\"event_type\\\": ?\\\"(?:success|soft failure)\\\"|CTRL-EVENT|ACS-|BEACON-|PMKSA|log_sta_anomalies|STA-TRACKER|ace_reporter|wireless_agg_stats"
+    },
+    {
+      "id": "dns.queries",
+      "group": "network",
+      "label": "DNS-Server: einzelne Abfragen",
+      "hint": "Abgelehnte Abfragen und Zonenänderungen bleiben.",
+      "example": "client @0x7f12 192.168.1.20#51515 (example.org): query: example.org IN A +E(0)K (192.168.1.1)",
+      "programs": ["named", "unbound", "dnsmasq", "pdns_recursor", "pihole-ftl"],
+      "message": "^client .*query: |^(?:query\\[|forwarded |reply |cached |config |gravity |/etc/hosts |cleared cache|using |read(?:ing)? |started, version|compile time)|(?:network unreachable|host unreachable|timed out|success|connection refused) resolving|lame server|unexpected RCODE|^(?:managed-keys-zone|validating|dispatch|resolver) ?|^(?:\\[\\d+:\\d+\\] )?(?:info|query|reply): ",
+      "except": "denied"
+    },
+    {
+      "id": "vpn",
+      "group": "network",
+      "label": "VPN: Pakete, Schlüsselwechsel, Wegesuche",
+      "hint": "Aufgebaute und abgebrochene Verbindungen bleiben.",
+      "example": "12[NET] sending packet: from 192.168.1.1[4500] to 203.0.113.9[4500] (80 bytes)",
+      "programs": ["charon", "charon-systemd", "ipsec", "openvpn", "ovpn-*"],
+      "message": "\\[(?:NET|ENC|KNL|JOB|MGR|ASN|LIB)\\] |sending DPD|(?:TLS: Initial packet|VERIFY (?:OK|KU OK|EKU OK|X509NAME OK)|Validating certificate|Control Channel: |(?:Outgoing|Incoming) Data Channel|Data Channel: |peer info: |MULTI: (?:Learn|primary)|SENT CONTROL|\\+\\+ Certificate|PUSH: Received|Certificate has )"
+    },
+    {
+      "id": "vpn.mesh",
+      "group": "network",
+      "label": "Tailscale & Co.: Wegesuche",
+      "hint": "Zeilen, die nach einem Problem klingen, bleiben.",
+      "example": "magicsock: disco: node [abcde] d:0123456789abcdef now using 203.0.113.9:41641 mtu=1360 tx=1f2e3d",
+      "programs": ["tailscaled", "netbird", "zerotier-one", "nebula"]
+    },
+    {
+      "id": "cloudflared",
+      "group": "network",
+      "label": "Cloudflare-Tunnel",
+      "hint": "",
+      "example": "2026-11-29T10:00:00Z INF Registered tunnel connection connIndex=0 protocol=quic",
+      "programs": ["cloudflared"],
+      "message": "^\\S+ (?:INF|DBG) |^(?:INF|DBG) "
+    },
+    {
+      "id": "snmpd.poll",
+      "group": "network",
+      "label": "SNMP-Abfragen",
+      "hint": "Jede Abfrage des Monitorings schreibt sonst eine Zeile.",
+      "example": "Connection from UDP: [192.168.1.5]:41234->[192.168.1.10]:161",
+      "programs": ["snmpd"],
+      "message": "^Connection from |^Received SNMP |^NET-SNMP version|^Received TERM"
+    },
+    {
+      "id": "snmpd.known",
+      "group": "network",
+      "label": "SNMP-Dienst: bekannte Fehlmeldung",
+      "hint": "Harmloser Fehler von net-snmp: gilt als Info.",
+      "example": "error on subcontainer 'ia_addr' insert (-1)",
+      "programs": ["snmpd"],
+      "levels": "any",
+      "action": "info",
+      "message": "^error on subcontainer|^ioctl \\d+ returned -1|^Cannot statfs"
+    },
+    {
+      "id": "switch.acl",
+      "group": "network",
+      "label": "Switch: Treffer einer Zugriffsliste",
+      "hint": "",
+      "example": "list 101 denied tcp 192.168.1.20(51000) -> 10.0.0.5(445), 1 packet",
+      "programs": ["sec", "sec_login", "acl", "ipacl"],
+      "message": "^list \\S+ (?:permitted|denied) "
+    },
+    {
+      "id": "container.engine",
+      "group": "container",
+      "label": "Docker, containerd, Kubernetes: Ablauf",
+      "hint": "Warnungen und Fehler der Dienste bleiben.",
+      "example": "time=\"2026-11-29T10:00:00.123456789Z\" level=info msg=\"ignoring event\" container=1a2b module=libcontainerd topic=/tasks/delete",
+      "programs": ["dockerd", "docker", "containerd", "containerd-shim*", "buildkitd", "k3s", "k3s-agent", "rke2", "kubelet", "crio", "cri-dockerd", "microk8s*", "k0s"],
+      "message": "\\blevel=(?:info|debug)\\b|\"level\":\"(?:info|debug)\"|^I\\d{4} \\d\\d:\\d\\d:\\d\\d",
+      "except": "(?i:msg=\\\"?[^\\\"]*(?:error|fail|oom|unhealthy|panic|using the force))|^I\\d{4} .*(?i:error|fail|oom|evict|panic)"
+    },
+    {
+      "id": "container.podman",
+      "group": "container",
+      "label": "Podman: Prüfungen und Handgriffe",
+      "hint": "Start und Ende eines Containers bleiben.",
+      "example": "2026-11-29 10:00:00.123456 +0000 UTC m=+0.05 container health_status 1a2b3c (image=x, name=web, health_status=healthy)",
+      "programs": ["podman", "conmon"],
+      "message": "container (?:exec|health_status|create|init|attach|cleanup|mount|unmount|remove|sync)|image (?:pull|tag|build)|volume create|<n?(?:info|debug)>|level=(?:info|debug)",
+      "except": "(?i:unhealthy|error)"
+    },
+    {
+      "id": "monitoring.agents",
+      "group": "container",
+      "label": "Monitoring-Programme: Ablauf",
+      "hint": "",
+      "example": "ts=2026-11-29T10:00:00.123Z caller=head.go:1307 level=info component=tsdb msg=\"WAL checkpoint complete\"",
+      "programs": [
+        "prometheus", "node_exporter", "prometheus-node-exporter", "promtail", "loki", "alloy", "grafana-agent", "alertmanager",
+        "prometheus-alertmanager", "blackbox_exporter", "telegraf", "cadvisor", "fluent-bit", "otelcol*", "victoria-*", "xinetd"
+      ],
+      "message": "\\blevel=(?:info|debug)\\b|\"level\":\"(?:info|debug)\"| [ID]! |\\[ ?info\\]|^(?:START|EXIT): "
+    },
+    {
+      "id": "proxmox.routine",
+      "group": "container",
+      "label": "Proxmox: Hintergrunddienste",
+      "hint": "VM-Aktionen, Sicherungen und Cluster-Meldungen bleiben.",
+      "example": "worker 1234 finished",
+      "programs": [
+        "pvedaemon", "pveproxy", "pvestatd", "pvescheduler", "pveupdate", "pmxcfs", "spiceproxy", "pmgproxy", "pmgdaemon", "proxmox-backup-*",
+        "pvefw-logger"
+      ],
+      "message": "^worker \\d+ (?:started|finished|exit)|^(?:starting \\d+ worker|server (?:shutdown|stopped|closing)|Clearing outdated entries|update new package list|auth key pair too old|modified cpu set|status update time)|received log$|data verification successful|\\brrd\\b|UPID:(?:[^:\\s]*:){4}(?:vncproxy|vncshell|termproxy|spiceproxy|spiceshell|aptupdate):"
+    },
+    {
+      "id": "proxmox.client-gone",
+      "group": "container",
+      "label": "Proxmox: Browser hat die Verbindung beendet",
+      "hint": "Kein Fehler des Servers: gilt als Info.",
+      "example": "proxy detected vanished client connection",
+      "programs": ["pveproxy", "spiceproxy", "pmgproxy"],
+      "levels": "any",
+      "action": "info",
+      "message": "^proxy detected vanished client connection"
+    },
+    {
+      "id": "qemu.guest-agent",
+      "group": "container",
+      "label": "QEMU-Gast-Agent",
+      "hint": "Der Host fragt den Gast alle paar Sekunden.",
+      "example": "info: guest-ping called",
+      "programs": ["qemu-ga", "qemu-guest-agent"],
+      "message": "^info: |guest-(?:ping|network|get|info|sync)"
+    },
+    {
+      "id": "zfs.events",
+      "group": "container",
+      "label": "ZFS: Verlauf und Abgleich",
+      "hint": "Zustandswechsel und Prüfsummenfehler bleiben.",
+      "example": "eid=42 class=history_event pool='rpool'",
+      "programs": ["zed"],
+      "message": "class=(?:history_event|config_sync|trim_\\w+|scrub_start)\\b"
+    },
+    {
+      "id": "web.access",
+      "group": "apps",
+      "label": "Webzugriffe ohne Fehler",
+      "hint": "Abgewiesene und fehlgeschlagene Zugriffe (4xx, 5xx) bleiben.",
+      "example": "192.168.1.20 - - [29/Nov/2026:10:00:00 +0100] \"GET /index.html HTTP/1.1\" 200 612 \"-\" \"Mozilla/5.0\"",
+      "programs": ["*"],
+      "contains": [" HTTP/"],
+      "message": "\"?(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS|PROPFIND|REPORT) \\S+ HTTP/[\\d.]+\"?[ ,]+[23]\\d\\d\\b"
+    },
+    {
+      "id": "web.haproxy",
+      "group": "apps",
+      "label": "HAProxy: Verbindungen ohne Fehler",
+      "hint": "",
+      "example": "192.168.1.20:51000 [29/Nov/2026:10:00:00.123] web~ app/node1 0/0/1/5/6 200 1234 - - ---- 3/3/0/0/0 0/0 \"GET / HTTP/1.1\"",
+      "programs": ["haproxy"],
+      "message": "^Connect from |^\\S+ \\[[^\\]]+\\] \\S+ \\S+ [\\d/+-]+ [23]\\d\\d "
+    },
+    {
+      "id": "web.access-json",
+      "group": "apps",
+      "label": "Webzugriffe ohne Fehler (Caddy, Traefik)",
+      "hint": "",
+      "example": "{\"level\":\"info\",\"logger\":\"http.log.access\",\"msg\":\"handled request\",\"request\":{\"method\":\"GET\",\"uri\":\"/\"},\"status\":200}",
+      "programs": ["*"],
+      "contains": ["\"handled request\"", "\"RouterName\""],
+      "message": "\"status\": ?[23]\\d\\d\\b|\"DownstreamStatus\": ?[23]\\d\\d\\b"
+    },
+    {
+      "id": "nas.reads",
+      "group": "apps",
+      "label": "NAS: gelesene Dateien",
+      "hint": "Nur mit eingeschaltetem Übertragungsprotokoll. Schreiben, Löschen und Umbenennen bleiben.",
+      "example": "Event: read, Path: /Fotos/2026/img_01.jpg, File/Folder: File, Size: 3.1 MB, User: anna, IP: 192.168.1.20",
+      "programs": ["winfileservice", "filestation", "ftp", "webdav", "afp", "qlogd", "smbd_audit", "unknown"],
+      "message": "\\bEvent: (?:read|view|download),|, Action: (?:Read|Open)\\b|\\|(?:open|openat|opendir|fdopendir|closedir|readdir|stat|fstat|lstat|fstatat|connect|disconnect|pread\\w*|read|get_\\w+|getxattr|realpath)\\|ok\\b"
+    },
+    {
+      "id": "mail.steps",
+      "group": "apps",
+      "label": "Mailserver: Zwischenschritte",
+      "hint": "Absender, Empfänger und Zustellung jeder Mail bleiben, ebenso Ablehnungen.",
+      "example": "4XyZ1b2c3d: removed",
+      "programs": [
+        "pickup", "cleanup", "qmgr", "smtpd", "smtp", "anvil", "scache", "tlsproxy", "tlsmgr", "trivial-rewrite", "postscreen", "master",
+        "postfix-script", "postlog"
+      ],
+      "source": "postfix",
+      "message": "^(?:[0-9A-Za-z]+: )?(?:uid=\\d+ from=|message-id=|resent-message-id=|removed$|client=)|^(?:connect from|disconnect from|statistics: |(?:Anonymous|Untrusted|Trusted|Verified) TLS|CONNECT from|DISCONNECT |PASS |daemon started|reload --|starting the Postfix|refreshing the Postfix|stopping the Postfix|terminating on signal 15)"
+    },
+    {
+      "id": "mail.clients",
+      "group": "apps",
+      "label": "Postfächer: Mailprogramme melden sich an und ab",
+      "hint": "Fehlgeschlagene Anmeldungen bleiben.",
+      "example": "imap-login: Info: Login: user=<anna>, method=PLAIN, rip=192.168.1.20, lip=192.168.1.5, mpid=1234, TLS",
+      "programs": ["dovecot", "imap-login", "pop3-login", "submission-login", "imap", "pop3", "lmtp"],
+      "message": "-login: (?:Info: )?(?:Login|Logged in|Disconnected|Aborted login)|(?:Disconnected|Connection closed|Logged out|Connect from)",
+      "except": "auth failed|unknown user|attempts"
+    },
+    {
+      "id": "mail.scanner",
+      "group": "apps",
+      "label": "Viren- und Spam-Prüfung: Routine",
+      "hint": "Funde bleiben.",
+      "example": "SelfCheck: Database status OK.",
+      "programs": ["clamd", "freshclam", "spamd", "spamassassin"],
+      "message": "Database status OK|up[- ]to[- ]date|update process started|^Reading databases|^Received signal|Clamd successfully notified|clean message|processing message|prefork: child states|connection from|setuid to"
+    },
+    {
+      "id": "db.routine",
+      "group": "apps",
+      "label": "Datenbanken: Sicherungspunkte und Verbindungen",
+      "hint": "",
+      "example": "2026-11-29 10:00:00.123 UTC [27] LOG:  checkpoint complete: wrote 42 buffers (0.3%)",
+      "programs": ["postgres", "postgresql*", "mysqld", "mariadbd", "redis", "redis-server", "valkey-server"],
+      "message": "checkpoint (?:starting|complete)|restartpoint|connection (?:received|authorized|authenticated)|disconnection: session|automatic (?:vacuum|analyze) of table|\\[Note\\]|Background saving|changes in \\d+ seconds|DB saved on disk|copy-on-write"
+    },
+    {
+      "id": "win.logon.system",
+      "group": "windows",
+      "label": "Anmeldungen von Windows selbst",
+      "hint": "Fensterverwaltung und Schriftdienst melden sich je Sitzung an.",
+      "example": "EventID 4624: TargetUserName=DWM-3 LogonType=2",
+      "channel": "^security$",
+      "events": [4624],
+      "message": "\\b(?:DWM|UMFD)-\\d+\\b"
+    },
+    {
+      "id": "win.logon",
+      "group": "windows",
+      "label": "Netzwerk- und Dienstanmeldungen",
+      "hint": "Anmeldungen am Bildschirm und per Remotedesktop bleiben, fehlgeschlagene immer.",
+      "example": "Ein Konto wurde erfolgreich angemeldet. … Anmeldetyp: 3",
+      "channel": "^security$",
+      "events": [4624],
+      "except": "(?:LogonType=|Logon Type:\\s*|Anmeldetyp:\\s*)(?:2|10|11)\\b"
+    },
+    {
+      "id": "win.logoff",
+      "group": "windows",
+      "label": "Abmeldungen, Sonderrechte, gesperrter Bildschirm",
+      "hint": "",
+      "example": "Einer neuen Anmeldung wurden besondere Rechte zugewiesen.",
+      "channel": "^security$",
+      "events": [4634, 4647, 4672, 4770, 4778, 4779, 4800, 4801]
+    },
+    {
+      "id": "win.tickets",
+      "group": "windows",
+      "label": "Gelungene Kerberos- und NTLM-Prüfungen",
+      "hint": "Fehlgeschlagene Prüfungen bleiben.",
+      "example": "Es wurde ein Kerberos-Dienstticket angefordert. … Fehlercode: 0x0",
+      "channel": "^security$",
+      "events": [4768, 4769, 4776],
+      "message": "(?:Status=|(?:Result|Failure|Error) Code:\\s*|(?:Ergebnis|Fehler)code:\\s*)0x0\\b"
+    },
+    {
+      "id": "win.process",
+      "group": "windows",
+      "label": "Gestartete Prozesse",
+      "hint": "Nur vorhanden, wenn die Prozessüberwachung eingeschaltet ist.",
+      "example": "Ein neuer Prozess wurde erstellt.",
+      "channel": "^security$",
+      "events": [4688, 4689, 4696]
+    },
+    {
+      "id": "win.objects",
+      "group": "windows",
+      "label": "Zugriffe auf Dateien, Freigaben, Netzwerk",
+      "hint": "Objektüberwachung und Filterplattform: auf Servern oft tausende Zeilen je Minute.",
+      "example": "Die Windows-Filterplattform hat eine Verbindung zugelassen.",
+      "channel": "^security$",
+      "levels": "any",
+      "events": [
+        4656, 4658, 4659, 4660, 4661, 4662, 4663, 4664, 4670, 4673, 4674, 4690, 4691, 4703, 4907, 4985, 5031, 5058, 5059, 5061, 5140, 5145, 4957,
+        4958, 5150, 5151, 5152, 5153, 5154, 5155, 5156, 5157, 5158, 5159, 5379, 5381, 5382, 5447
+      ]
+    },
+    {
+      "id": "win.security.other",
+      "group": "windows",
+      "label": "Übriges Sicherheitsprotokoll",
+      "hint": "Konten, Gruppen, Dienste, Aufgaben, Richtlinien und gelöschte Protokolle bleiben.",
+      "example": "Die lokale Gruppenmitgliedschaft eines Benutzers wurde aufgelistet.",
+      "channel": "^security$",
+      "events_except": [
+        1100, 1102, 1104, 4608, 4609, 4612, 4618, 4621, 4624, 4625, 4648, 4649, 4697, 4698, 4699, 4700, 4701, 4704, 4705, 4706, 4707, 4713, 4716,
+        4717, 4718, 4719, 4720, 4722, 4723, 4724, 4725, 4726, 4727, 4728, 4729, 4730, 4731, 4732, 4733, 4734, 4735, 4737, 4738, 4739, 4740, 4741,
+        4742, 4743, 4744, 4745, 4746, 4747, 4748, 4749, 4750, 4751, 4752, 4753, 4754, 4755, 4756, 4757, 4758, 4759, 4760, 4761, 4762, 4763, 4764,
+        4765, 4766, 4767, 4768, 4769, 4771, 4772, 4773, 4776, 4777, 4780, 4781, 4794, 4817, 4820, 4821, 4822, 4823, 4824, 4865, 4866, 4867, 4908,
+        4912, 4946, 4947, 4948, 4950, 4964, 5025, 5027, 5028, 5029, 5030, 5035, 5037, 5038, 5050, 5057, 5060, 5136, 5137, 5138, 5139, 5141, 5142,
+        5143, 5144, 5148, 5149, 5168, 5376, 5377, 5378, 6145, 6273, 6274, 6276, 6279, 6280, 6281, 6410, 6416, 6419, 6420, 6421, 6422, 6423, 6424
+      ]
+    },
+    {
+      "id": "win.services",
+      "group": "windows",
+      "label": "Dienste wechseln den Zustand",
+      "hint": "Neue Dienste und Abstürze bleiben.",
+      "example": "Dienst \"Windows-Fehlerberichterstattungsdienst\" befindet sich jetzt im Status \"Beendet\".",
+      "channel": "^system$",
+      "providers": {"service control manager": [7036, 7026, 7035]}
+    },
+    {
+      "id": "win.services.flip",
+      "group": "windows",
+      "label": "Dienste, deren Starttyp Windows selbst umschaltet",
+      "hint": "Andere Änderungen am Starttyp bleiben.",
+      "example": "Der Starttyp des Diensts \"Intelligenter Hintergrundübertragungsdienst\" wurde geändert.",
+      "channel": "^system$",
+      "providers": {"service control manager": [7040]},
+      "message": "param4=(?:BITS|TrustedInstaller)|Background Intelligent Transfer|Hintergrund\\S*bertragungsdienst|Windows Modules Installer"
+    },
+    {
+      "id": "win.dcom",
+      "group": "windows",
+      "label": "DCOM-Berechtigungshinweis (10016)",
+      "hint": "Von Microsoft selbst als harmlos beschrieben.",
+      "example": "Durch die Berechtigungseinstellungen für \"Anwendungsspezifisch\" wird dem Benutzer keine Berechtigung vom Typ \"Lokal Aktivierung\" gewährt.",
+      "channel": "^system$",
+      "levels": "any",
+      "providers": {"dcom": [10016], "microsoft-windows-distributedcom": [10016]}
+    },
+    {
+      "id": "win.system.known",
+      "group": "windows",
+      "label": "Systemprotokoll: bekannte Fehlalarme",
+      "hint": "DCOM-Zeitüberschreitung (10010), DNS-Zeitüberschreitung (1014), Treiber beim Start (219), abgebrochene TLS-Verbindungen: gelten als Info.",
+      "example": "Es wurde eine schwerwiegende Warnung vom Remoteendpunkt empfangen. Die im TLS-Protokoll definierte schwerwiegende Warnung lautet: 40.",
+      "channel": "^system$",
+      "levels": "any",
+      "action": "info",
+      "providers": {
+        "dcom": [10010], "microsoft-windows-distributedcom": [10010], "microsoft-windows-dns-client": [1014],
+        "microsoft-windows-kernel-pnp": [219, 225], "schannel": [36871, 36874, 36886, 36887, 36888], "lsa (lsasrv)": [6155, 6156],
+        "lsasrv": [6155, 6156]
+      }
+    },
+    {
+      "id": "win.application.known",
+      "group": "windows",
+      "label": "Anwendungsprotokoll: bekannte Fehlalarme",
+      "hint": "Leistungsindikatoren, Side-by-Side und Zertifikatsabgleich: gelten als Info.",
+      "example": "Fehler beim Generieren des Aktivierungskontextes für „C:\\Program Files\\…“.",
+      "channel": "^application$",
+      "levels": "any",
+      "action": "info",
+      "providers": {
+        "microsoft-windows-perflib": [], "perflib": [], "perfnet": [], "perfos": [], "perfproc": [], "perfdisk": [], "sidebyside": [],
+        "microsoft-windows-capi2": [11, 513, 4107], "microsoft-windows-wmi": [10], "microsoft-windows-search": [],
+        "microsoft-windows-certificateservicesclient-certenroll": [], "microsoft-windows-loadperf": []
+      }
+    },
+    {
+      "id": "win.wmi-activity",
+      "group": "windows",
+      "label": "WMI-Abfragen",
+      "hint": "Jedes Abfrageprogramm schreibt hier Fehler, die keine sind.",
+      "example": "Id = {…}; ClientMachine = PC01; User = NT-AUTORITÄT\\SYSTEM; ResultCode = 0x80041032",
+      "channel": "^microsoft-windows-wmi-activity/",
+      "levels": "any"
+    },
+    {
+      "id": "win.system",
+      "group": "windows",
+      "label": "Systemprotokoll: Start, Energie, Treiber, Zeit",
+      "hint": "Herunterfahren, Neustart, Abstürze, neue Treiber und installierte Updates bleiben.",
+      "example": "Die Systembetriebszeit ist 86401 Sekunden.",
+      "channel": "^system$",
+      "providers": {
+        "eventlog": [6005, 6006, 6009, 6011, 6013], "microsoft-windows-kernel-general": [1, 5, 11, 14, 15, 16, 20, 24],
+        "microsoft-windows-kernel-power": [105, 125, 130, 131, 172, 187, 506, 507, 566, 521], "microsoft-windows-kernel-boot": [],
+        "microsoft-windows-kernel-processor-power": [], "microsoft-windows-kernel-pnp": [], "microsoft-windows-filtermanager": [],
+        "microsoft-windows-ntfs": [], "ntfs": [], "microsoft-windows-grouppolicy": [], "microsoft-windows-dhcp-client": [],
+        "microsoft-windows-dhcpv6-client": [], "microsoft-windows-time-service": [],
+        "microsoft-windows-windowsupdateclient": [25, 26, 40, 41, 43, 44], "microsoft-windows-usermodepowerservice": [],
+        "microsoft-windows-winlogon": [7001, 7002], "microsoft-windows-directory-services-sam": [], "microsoft-windows-hyper-v-vmswitch": [],
+        "microsoft-windows-power-troubleshooter": [], "microsoft-windows-wlan-autoconfig": [], "microsoft-windows-iphlpsvc": [],
+        "microsoft-windows-tpm-wmi": [], "tpm": [], "virtual disk service": [], "schannel": [], "microsoft-windows-lsa": [], "lsa (lsasrv)": [],
+        "lsasrv": [], "microsoft-windows-kernel-io": [], "bthusb": [], "netwtw*": [], "e1dexpress": [], "e1rexpress": [], "volsnap": [], "disk": [],
+        "volmgr": [], "microsoft-windows-hal": [], "microsoft-windows-resource-exhaustion-resolver": [], "microsoft-windows-dns-client": []
+      }
+    },
+    {
+      "id": "win.application",
+      "group": "windows",
+      "label": "Anwendungsprotokoll: Hintergrunddienste",
+      "hint": "Installationen, Programmabstürze und Meldungen anderer Programme bleiben.",
+      "example": "Der Softwareschutzdienst wurde beendet.",
+      "channel": "^application$",
+      "providers": {
+        "esent": [], "ese": [], "microsoft-windows-security-spp": [], "software protection platform service": [],
+        "msiinstaller": [1035, 1040, 1042], "microsoft-windows-restartmanager": [], "windows error reporting": [], "securitycenter": [1, 15],
+        "microsoft-windows-user profiles service": [], "microsoft-windows-user-profiles-service": [], "microsoft-windows-winlogon": [],
+        "wlclntfy": [], "microsoft-windows-wmi": [], "winmgmt": [], "microsoft-windows-capi2": [], "vss": [], "scecli": [], "gupdate": [],
+        "gupdatem": [], "edgeupdate": [], "edgeupdatem": [], "google update": [], "microsoftedgeupdate": [], "microsoft-windows-loadperf": [],
+        "desktop window manager": [], ".net runtime optimization service": [], "microsoft-windows-search": [], "windows search service": [],
+        "microsoft-windows-complus": [], "microsoft-windows-eventsystem": [], "outlook": [], "microsoft-windows-certificateservicesclient*": [],
+        "msexchange*": [], "microsoft-windows-wlclntfy": [], "microsoft-windows-spp": [], "microsoft-windows-defrag": [], "system restore": [],
+        "igfxcuiservice2.0.0.0": [], "microsoft-windows-folder redirection": []
+      }
+    },
+    {
+      "id": "win.mssql",
+      "group": "windows",
+      "label": "SQL Server: Sicherungen, Anmeldungen, Start",
+      "hint": "Fehlgeschlagene Sicherungen und Anmeldungen bleiben.",
+      "example": "Protokoll wurde gesichert. Datenbank: WAWI, Erstellungsdatum …",
+      "channel": "^application$",
+      "providers": {"mssqlserver": [], "mssql$*": [], "sqlserveragent": [], "sqlagent$*": [], "sqlbrowser": [], "sqlvdi": [], "sqlwriter": [], "sqlceip": []}
+    },
+    {
+      "id": "win.powershell",
+      "group": "windows",
+      "label": "PowerShell: Start und Ablauf",
+      "hint": "Verdächtige Skriptblöcke meldet Windows als Warnung – die bleiben.",
+      "example": "PowerShell-Konsole wird gestartet.",
+      "channel": "^(?:microsoft-windows-powershell/operational|windows powershell|powershellcore/operational)$",
+      "events_except": [4104]
+    },
+    {
+      "id": "win.tasks",
+      "group": "windows",
+      "label": "Aufgabenplanung: Läufe",
+      "hint": "Neue, gelöschte und abgeschaltete Aufgaben bleiben, fehlgeschlagene auch.",
+      "example": "Die Aufgabe \"\\Microsoft\\Windows\\UpdateOrchestrator\\Schedule Scan\" wurde erfolgreich abgeschlossen.",
+      "channel": "^microsoft-windows-taskscheduler/",
+      "events_except": [106, 141, 142]
+    },
+    {
+      "id": "win.defender.config",
+      "group": "windows",
+      "label": "Defender: interne Einstellungen",
+      "hint": "Neue Ausnahmen und abgeschalteter Schutz bleiben.",
+      "example": "Die Konfiguration von Microsoft Defender Antivirus wurde geändert.",
+      "channel": "^microsoft-windows-windows defender/",
+      "events": [5007],
+      "except": "Exclusions|Disable|TamperProtection|PUAProtection"
+    },
+    {
+      "id": "win.defender",
+      "group": "windows",
+      "label": "Defender: Prüfungen und Signaturen",
+      "hint": "Funde, Maßnahmen und ein abgeschalteter Schutz bleiben.",
+      "example": "Die Sicherheitsintelligence-Version von Microsoft Defender Antivirus wurde aktualisiert.",
+      "channel": "^microsoft-windows-windows defender/",
+      "events_except": [1005, 1006, 1007, 1008, 1009, 1015, 1116, 1117, 1118, 1119, 1121, 1122, 1123, 1124, 1125, 1126, 5000, 5001, 5004, 5007, 5010, 5012, 5013]
+    },
+    {
+      "id": "win.update",
+      "group": "windows",
+      "label": "Windows Update: Suche und Download",
+      "hint": "Installierte und fehlgeschlagene Updates bleiben.",
+      "example": "Windows Update hat das Herunterladen eines Updates gestartet.",
+      "channel": "^microsoft-windows-windowsupdateclient/",
+      "events_except": [19, 20, 21, 22, 31]
+    },
+    {
+      "id": "win.rdp",
+      "group": "windows",
+      "label": "Remotedesktop: Zwischenschritte",
+      "hint": "Anmelden, Trennen, Wiederverbinden und Abmelden bleiben.",
+      "example": "Remotedesktopdienste: Shell-Startbenachrichtigung empfangen",
+      "channel": "^microsoft-windows-terminalservices-",
+      "events_except": [21, 23, 24, 25, 39, 40, 1149]
+    },
+    {
+      "id": "win.grouppolicy",
+      "group": "windows",
+      "label": "Gruppenrichtlinien: Verarbeitung",
+      "hint": "Fehler bleiben.",
+      "example": "Die Verarbeitung der Computerrichtlinie wurde in 2 Sekunden abgeschlossen.",
+      "channel": "^microsoft-windows-grouppolicy/"
+    },
+    {
+      "id": "win.bits",
+      "group": "windows",
+      "label": "Hintergrund-Downloads (BITS)",
+      "hint": "",
+      "example": "BITS hat den Übertragungsauftrag \"Edge Component Updater\" beendet.",
+      "channel": "^microsoft-windows-bits-client/"
+    },
+    {
+      "id": "win.channels",
+      "group": "windows",
+      "label": "Betriebsprotokolle von Windows-Bestandteilen",
+      "hint": "Kommt nur von älteren Log-Agents, die jeden Kanal lesen. Hyper-V, Cluster, SSH, Drucken und Sicherung bleiben.",
+      "example": "Der AppX-Bereitstellungsvorgang wurde erfolgreich abgeschlossen.",
+      "channel": "^microsoft-(?:windows|client|office|onecore|appv)\\S*[ /-]",
+      "channel_except": "hyper-v|failover|openssh|printservice|backup|taskscheduler|windows defender|windowsupdateclient|terminalservices|powershell|grouppolicy|bits-client|firewall"
+    },
+    {
+      "id": "debug.text",
+      "group": "general",
+      "label": "Debug-Ausgaben von Programmen",
+      "hint": "Programme, die im Fehlersuch-Modus laufen und das in jede Zeile schreiben.",
+      "example": "time=\"2026-11-29T10:00:00Z\" level=debug msg=\"connection pool: 3 idle\"",
+      "programs": ["*"],
+      "levels": "any",
+      "contains": ["level=debug", "\"level\":\"debug\"", "DEBUG", "TRACE", "[debug]"],
+      "message": "^(?:\\S+ ){0,4}\\[?(?:DEBUG|TRACE|debug)[\\]: ]|\\blevel=(?:debug|trace)\\b|^\\{.*\"level\":\"(?:debug|trace)\"",
+      "except": "Call Trace"
+    },
+    {
+      "id": "level.self",
+      "group": "general",
+      "label": "Als Fehler gemeldet, laut Text aber Info",
+      "hint": "Docker und Podman stufen alles aus der Fehlerausgabe als Fehler ein – auch wenn die Zeile selbst „INFO“ sagt. Dann zählt sie als Info.",
+      "example": "2026-11-29T10:00:00Z INFO  server: listening on 0.0.0.0:8080",
+      "programs": ["*"],
+      "levels": "any",
+      "action": "info",
+      "contains": ["level=info", "\"level\":\"info\"", "INFO", "[info]", "[notice]"],
+      "message": "^(?:\\S+ ){0,4}\\[?(?:INFO|info|notice)[\\]: ]|\\blevel=info\\b|^\\{.*\"level\":\"info\"",
+      "except": "^INFO: (?:task|rcu|NMI|lockdep|possible|trying|\\S+ detected)|blocked for more than|detected stall"
+    },
+    {
+      "id": "debug",
+      "group": "general",
+      "label": "Debug-Zeilen",
+      "hint": "Ausgaben zur Fehlersuche. Zum Untersuchen eines Geräts hier einschalten – danach wieder ab.",
+      "example": "poll: fd 12 ready, 3 events pending",
+      "programs": ["*"],
+      "levels": "debug"
+    }
+  ],
+  "important": [
+    {
+      "programs": [
+        "sshd", "sshd-session", "sshd-auth", "dropbear", "sudo", "su", "doas", "pkexec", "login", "gdm-password]", "lightdm", "sddm", "xrdp-sesman",
+        "cockpit*", "proftpd", "vsftpd", "useradd", "userdel", "usermod", "groupadd", "groupdel", "groupmod", "gpasswd", "passwd", "chpasswd",
+        "chage", "crontab", "visudo", "systemd-logind", "fail2ban*", "crowdsec*", "auditd", "audit", "rimperio-*"
+      ]
+    },
+    {
+      "programs": ["microsoft-windows-security-auditing", "security-auditing", "microsoft-windows-eventlog", "eventlog", "user32"]
+    },
+    {
+      "programs": ["systemd"],
+      "message": "^(?:Started|Stopped) |Main process exited|Scheduled restart|[Ff]ailed|^(?:Shutting down|Rebooting|Powering off)"
+    },
+    {
+      "programs": ["kernel"],
+      "message": "[Ll]ink is|NIC Link|^usb |md[/:]|nfs: |^Linux version|segfault|[Rr]emount|Attached SCSI|[Oo]ut of memory|oom"
+    },
+    {
+      "programs": [
+        "pvedaemon", "pveproxy", "pvescheduler", "vzdump", "qm", "pct", "corosync", "pmxcfs", "pve-ha-crm", "pve-ha-lrm", "mdadm", "smartd", "zed",
+        "keepalived"
+      ]
+    },
+    {
+      "programs": [
+        "unattended-upgrade", "unattended-upgrades", "apt", "dpkg", "dnf", "yum", "borg*", "restic*", "veeam*", "backup*", "duplicati*",
+        "rsnapshot", "proxmox-backup-*"
+      ]
+    },
+    {
+      "channel": "^(?:security|setup|microsoft-windows-(?:terminalservices-|taskscheduler/|windows defender/|windowsupdateclient/|hyper-v|failover)\\S*.*|openssh/operational)$"
+    },
+    {
+      "channel": "^system$",
+      "providers": {
+        "service control manager": [], "user32": [], "eventlog": [], "microsoft-windows-eventlog": [], "microsoft-windows-kernel-general": [12, 13],
+        "microsoft-windows-kernel-power": [], "microsoft-windows-windowsupdateclient": [], "microsoft-windows-userpnp": [],
+        "microsoft-windows-hyper-v-hypervisor": []
+      }
+    },
+    {
+      "channel": "^application$",
+      "providers": {"msiinstaller": [], "microsoft-windows-backup": []}
+    }
+  ]
+}

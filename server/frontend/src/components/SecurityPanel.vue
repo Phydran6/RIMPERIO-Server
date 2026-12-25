@@ -124,6 +124,7 @@ import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({ data: { type: Object, default: null }, uid: { type: String, default: '' } })
 const emit = defineEmits(['changed'])
@@ -171,7 +172,7 @@ const filtered = computed(() => {
 const shownItems = computed(() => filtered.value.slice(0, limit.value))
 
 function scoreClass (v) { return v == null ? '' : v >= 80 ? 'is-ok' : v >= 50 ? 'is-warn' : 'is-bad' }
-function fmtDate (v) { const d = new Date(v); return isNaN(d) ? v : d.toLocaleDateString('de-DE') }
+function fmtDate (v) { const d = serverDate(v); return isNaN(d) ? v : d.toLocaleDateString('de-DE') }
 function cveLink (id) {
   return id.startsWith('CVE-') ? `https://nvd.nist.gov/vuln/detail/${id}` : `https://osv.dev/vulnerability/${id}`
 }

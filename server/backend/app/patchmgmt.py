@@ -80,7 +80,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, journal, notify, pve, systemlist
+from . import advisories, agentwake, ai, journal, notify, pve, schema, systemlist
 from .database import Base, async_session, engine
 from .models import (PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -449,10 +449,10 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=PATCH_TABLES))
-            for col in ("tier VARCHAR(16) DEFAULT ''", "urgency VARCHAR(16) DEFAULT ''"):
-                await conn.exec_driver_sql(f"ALTER TABLE patch_items ADD COLUMN IF NOT EXISTS {col}")
+            await schema.add_columns(
+                conn, "patch_items", ("tier VARCHAR(16) DEFAULT ''", "urgency VARCHAR(16) DEFAULT ''"))
             # 0.37.0: Proxmox-Login im Tresor statt in pve_hosts.secret
-            await conn.exec_driver_sql("ALTER TABLE pve_hosts ADD COLUMN IF NOT EXISTS secret_id INTEGER")
+            await schema.add_columns(conn, "pve_hosts", ("secret_id INTEGER",))
         async with async_session() as db:
             have = (await db.execute(select(PatchPolicy).where(PatchPolicy.builtin.is_(True)))).scalars().first()
             if have is None:

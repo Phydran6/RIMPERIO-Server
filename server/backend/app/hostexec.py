@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.25.07.03.46
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Pfade der Installation auf dem Host (ohne Host-Zugriff)
 # ==============================================================================
@@ -17,7 +17,6 @@ lesend ueber den Socket Proxy (app/dockerapi.py).
 """
 
 import os
-from typing import List
 
 from . import hostd
 

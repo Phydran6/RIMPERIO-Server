@@ -1,14 +1,16 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.01.30.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - Auth Hilfsfunktionen (JWT, MFA-Pending-Token, Lockout)
 # ==============================================================================
 
+import asyncio
 import hashlib
 import hmac
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import Depends, HTTPException, Request, status
@@ -56,9 +58,36 @@ def verify_password(plain: str, hashed: str) -> bool:
         return False
 
 
-def burn_password_check(plain: str) -> None:
+def get_password_hash(password: str) -> str:
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+
+# bcrypt rechnet je Pruefung rund eine Viertelsekunde - mit Absicht. In der
+# Ereignisschleife steht so lange alles: jede Anfrage, jeder Agent, der Log-
+# Eingang. Darum in eigenen Threads. Es sind wenige: eine Flut von Anmelde-
+# versuchen soll weder alle Kerne belegen noch die Threads, die der Rest des
+# Servers braucht.
+_HASH_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="bcrypt")
+
+
+async def in_hash_pool(func, *args):
+    """Fuehrt eine bcrypt-Rechnung ausserhalb der Ereignisschleife aus."""
+    return await asyncio.get_running_loop().run_in_executor(_HASH_POOL, func, *args)
+
+
+async def check_password(plain: str, hashed: str) -> bool:
+    """verify_password, ohne den Server anzuhalten."""
+    return await in_hash_pool(verify_password, plain, hashed)
+
+
+async def hash_password(password: str) -> str:
+    """get_password_hash, ohne den Server anzuhalten."""
+    return await in_hash_pool(get_password_hash, password)
+
+
+async def burn_password_check(plain: str) -> None:
     """Rechnet eine Passwortpruefung ins Leere (gleiche Laufzeit wie echt)."""
-    verify_password(plain or "", _DUMMY_HASH)
+    await check_password(plain or "", _DUMMY_HASH)
 
 
 def password_fingerprint(user: User) -> str:
@@ -72,8 +101,6 @@ def password_fingerprint(user: User) -> str:
     raw = (user.password_hash or "").encode("utf-8")
     return hmac.new(settings.jwt_secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()[:16]
 
-def get_password_hash(password: str) -> str:
-    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()

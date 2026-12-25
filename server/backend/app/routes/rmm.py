@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip
@@ -113,6 +113,8 @@ class CheckinIn(BaseModel):
     hwhealth: Optional[Dict[str, Any]] = None
     # Hypervisor (Hyper-V; Agent ab 0.36.0, alle 5 Minuten) - app/hypervisor.py
     hypervisor: Optional[Dict[str, Any]] = None
+    # Was der Rauschfilter im Agent weggelassen hat (ab 0.64.0) - app/noisefilter.py
+    log_noise: Optional[Dict[str, Any]] = None
 
 
 class CommandResultIn(BaseModel):
@@ -554,6 +556,8 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                            "interval": ck.interval_sec})
     await db.commit()
     snmp_tasks = await snmpmon.tasks_for_agent(db, agent)
+    if data.log_noise:
+        noisefilter.reported(agent.id, data.log_noise)
     logs = rmm.logs_for_agent(agent, await rmm.get_log_shipping(db))
     result = {"interval": rmm.CHECKIN_INTERVAL, "offline_after": th["offline_after"],
               "commands": commands, "checks": checks, "snmp": snmp_tasks, "logs": logs}
@@ -603,7 +607,6 @@ async def agent_logs(data: AgentLogsIn, request: Request, agent: Agent = Depends
     device_ip = agent.ip_address or client_ip(request)
     inserted = await logingest.store_events(db, agent, hostname, device_ip, agent.device_type,
                                             data.events, via="agent")
-    await db.commit()
     return {"accepted": inserted, "duplicates": len(data.events) - inserted}
 
 

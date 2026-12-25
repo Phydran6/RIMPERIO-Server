@@ -63,8 +63,12 @@ Log-Schlüssel ist nicht nötig. An/aus und Mindeststufe stellt der Server ein
 (*Logs → Log-Handling → Aufbewahrung*) und schickt sie mit jedem Check-in. Die
 Leseposition rückt erst vor, wenn ein Paket angekommen ist; ein früherer Log-Agent
 (`rimperio-log-agent`) wird vom Installer abgelöst, seine Leseposition übernommen.
-Solange er noch läuft, schweigt dieser Teil — es kommt keine Zeile doppelt. Code:
-[`internal/core/logship.go`](internal/core/logship.go).
+Solange er noch läuft, schweigt dieser Teil — es kommt keine Zeile doppelt.
+Bekannte Routine (Cron-Aufrufe, Sitzungen auf und zu …) überträgt der Agent gar
+nicht erst: Der [Rauschfilter](../docs/operate/logs.md#rauschfilter) lässt sie auf dem
+Rechner weg und meldet nur ihre Anzahl. Code:
+[`internal/core/logship.go`](internal/core/logship.go),
+[`lognoise.go`](internal/core/lognoise.go).
 
 Das gilt auch für **Proxmox-Knoten**: Unter *Geräte → Proxmox VE → Hosts & Gäste*
 installiert „Agent installieren“ den Agent über die Knoten-Shell (ohne SSH); beim

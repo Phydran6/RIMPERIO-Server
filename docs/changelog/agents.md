@@ -2,6 +2,19 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Rauschfilter im Agent
+
+### Added
+- **`internal/core/lognoise.go`:** dieselben Regeln wie im Backend (`lognoise.json`, eingebettet). Der Agent lässt bekannte Routine weg, bevor er sie überträgt, und meldet die Anzahl je Regel beim Check-in (`log_noise`). Ohne Angabe vom Server (vor 0.64.0) filtert er nicht.
+- Windows: Der Filter entscheidet am XML des Ereignisses, bevor Windows den Text formatiert – das ist der teure Teil.
+- Tests: `lognoise_test.go`, `logs_windows_test.go` (echtes Ereignisprotokoll in der CI).
+
+### Changed
+- Linux: `journalctl` liefert nur die gebrauchten Felder (`--output-fields`), 300 Zeilen: 136 statt 327 KB.
+
+### Fixed
+- **`logship/install-windows.ps1`:** Fehlschläge im Sicherheitsprotokoll (falsches Passwort …) kommen als Warnung statt als Info.
+
 ## 0.63.3 — Tresor zurückspielen: Schlüsselwechsel zuverlässig
 
 ### Fixed

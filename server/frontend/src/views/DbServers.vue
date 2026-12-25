@@ -186,6 +186,7 @@ import { useAuthStore } from '../stores/auth'
 import { copyText } from '../utils/httpProbe'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const INSTALL = 'curl -fsSLO https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/server/dbserver/rimperio-db.sh\n'
   + 'sudo bash rimperio-db.sh install --domain db.example.com'
@@ -213,15 +214,15 @@ let timer = null
 
 const running = computed(() => !!job.value && !job.value.done)
 const base = () => `/api/rmm/db-servers/${encodeURIComponent(server.value.agent_uid)}`
-const date = v => new Date(v).toLocaleString(locale.value === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' })
+const date = v => serverDate(v).toLocaleString(locale.value === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'short', timeStyle: 'short' })
 function bytes(n) {
   let i = 0
   while (n >= 1024 && i < 4) { n /= 1024; i++ }
   return `${n.toLocaleString(locale.value === 'en' ? 'en-GB' : 'de-DE', { maximumFractionDigits: i ? 1 : 0 })} ${['B', 'KB', 'MB', 'GB', 'TB'][i]}`
 }
-const certSoon = d => d.cert_until && new Date(d.cert_until) - Date.now() < 14 * 86400e3
+const certSoon = d => d.cert_until && serverDate(d.cert_until) - Date.now() < 14 * 86400e3
 // Ohne Sicherung zaehlt das Alter der Datenbank - eine neue ist noch nicht ueberfaellig.
-const backupOld = d => Date.now() - new Date(d.last_backup || d.created || 0) > 36 * 3600e3
+const backupOld = d => Date.now() - serverDate(d.last_backup || d.created || 0) > 36 * 3600e3
 const oldBackups = computed(() => (info.value?.databases || []).filter(backupOld).map(d => d.name))
 function stateOf(d) {
   if (d.state === 'running') {

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - Users API Endpoints (inkl. Admin-MFA-Reset)
 # ==============================================================================
 
@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..database import get_db
 from ..models import MFABackupCode, Tenant, User
 from ..schemas import UserCreate, UserUpdate, UserResponse
-from ..auth import (get_current_user, get_current_admin, get_password_hash,
-                    verify_password)
+from ..auth import (check_password, get_current_admin, get_current_user,
+                    hash_password)
 from ..limiter import client_ip as real_client_ip
 from .. import journal, tenancy
 
@@ -77,7 +77,7 @@ async def create_user(data: UserCreate, db: AsyncSession = Depends(get_db), _=De
     if exists:
         raise HTTPException(status_code=400, detail="Username existiert bereits")
     tenant_id = await _pick_tenant(db, data.tenant_id)
-    user = User(username=data.username, email=data.email, password_hash=get_password_hash(data.password),
+    user = User(username=data.username, email=data.email, password_hash=await hash_password(data.password),
                 role=data.role, tenant_id=tenant_id)
     db.add(user)
     await db.commit()
@@ -132,7 +132,7 @@ async def update_user(user_id: int, data: UserUpdate, request: Request,
             raise HTTPException(
                 status_code=400,
                 detail="Zum Ändern des eigenen Passworts das aktuelle mit angeben.")
-        if not verify_password(data.current_password, user.password_hash):
+        if not await check_password(data.current_password, user.password_hash):
             await journal.record(
                 db, category="auth", event="password.change.failed", level="warning",
                 message=f"Passwortänderung für '{user.username}' abgelehnt: altes Passwort falsch.",
@@ -159,7 +159,7 @@ async def update_user(user_id: int, data: UserUpdate, request: Request,
             user.tenant_id = new_tid
             changed.append(f"Mandant → {new_tid or 'Betreiber'}")
     if data.password:
-        user.password_hash = get_password_hash(data.password)
+        user.password_hash = await hash_password(data.password)
         # Ein Admin, der ein Passwort fuer jemand anderen setzt, vergibt ein
         # Startpasswort - das muss der Benutzer beim naechsten Mal ersetzen.
         user.must_change_password = not is_self

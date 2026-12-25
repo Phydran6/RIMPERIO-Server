@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import logparse, public_url, tenancy
+from .. import loghandling, logparse, logquery, public_url, tenancy
 from ..auth import get_current_admin, get_current_user
 from ..branding import load_config as load_branding
 from ..config import settings
@@ -150,19 +150,6 @@ LIST_COLUMNS = (
     Log.extra_data["repeat"].as_integer().label("repeat"),
 )
 
-# Stufen, die in der Ansicht der App nicht vorkommen - nur ueber die Suche.
-LOW_LEVELS = ("debug", "info", "informational", "notice")
-
-SEVERITY_RANK = {
-    "emergency": 0, "emerg": 0, "panic": 0, "alert": 1, "critical": 2, "crit": 2,
-    "error": 3, "err": 3, "warning": 4, "warn": 4, "notice": 5, "info": 6,
-    "informational": 6, "debug": 7,
-}
-
-
-def _levels_up_to(max_rank: int) -> List[str]:
-    return [name for name, rank in SEVERITY_RANK.items() if rank <= max_rank]
-
 
 def _compact(row: dict, parse: bool) -> dict:
     """Eine Logzeile so klein wie moeglich - aber lesbar."""
@@ -271,37 +258,34 @@ async def bootstrap(db: AsyncSession = Depends(get_db), user=Depends(get_current
 # =============================================================================
 # Logs
 # =============================================================================
-def _filtered(query, hostname, level, min_severity, source, search,
-              device_type, since_hours, exclude_low=False, levels=None):
+async def _conditions(db: AsyncSession, *, hostname=None, level=None, min_severity=None, source=None,
+                      search=None, device_type=None, since_hours=None, exclude_low=False, levels=None) -> list:
+    where = []
     if exclude_low:
-        query = query.where(func.lower(Log.level).notin_(LOW_LEVELS))
+        # Diese Stufen kommen in der Ansicht der App nicht vor - nur ueber die Suche.
+        where.append(await loghandling.not_low(db))
     if levels:
-        wanted = [x.strip().lower() for x in levels.split(",") if x.strip()]
-        names = set()
-        for w in wanted:
-            names.update(n for n, r in SEVERITY_RANK.items() if r == SEVERITY_RANK.get(w, -1))
-        if names:
-            query = query.where(func.lower(Log.level).in_(sorted(names)))
+        where.append(await logquery.column_equals(
+            db, "level", *(name for wanted in levels.split(",") for name in logquery.same_level(wanted))))
     if hostname:
-        query = query.where(func.lower(Log.hostname) == hostname.strip().lower())
+        where.append(await logquery.column_equals(db, "hostname", hostname.strip()))
     if level:
-        query = query.where(func.lower(Log.level) == level.strip().lower())
+        where.append(await logquery.column_equals(db, "level", *logquery.same_level(level)))
     if min_severity:
-        rank = SEVERITY_RANK.get(min_severity.strip().lower())
+        rank = logquery.SEVERITY.get(min_severity.strip().lower())
         if rank is None:
             raise HTTPException(status_code=400,
                                 detail=f"Unbekannter Schweregrad '{min_severity}'.")
-        query = query.where(func.lower(Log.level).in_(_levels_up_to(rank)))
+        where.append(await logquery.column_equals(db, "level", *logquery.levels_up_to(rank)))
     if source:
-        query = query.where(Log.source.ilike(f"%{source.strip()}%"))
+        where.append(await logquery.column_contains(db, "source", source.strip()))
     if search:
-        query = query.where(Log.message.ilike(f"%{search.strip()}%"))
+        where.append(logquery.contains(Log.message, search.strip()))
     if device_type:
-        query = query.where(Log.agent_id.in_(
-            select(Agent.id).where(Agent.device_type == device_type.strip())))
+        where.append(await logquery.device_type_is(db, device_type.strip()))
     if since_hours:
-        query = query.where(Log.timestamp >= datetime.utcnow() - timedelta(hours=since_hours))
-    return query
+        where.append(Log.timestamp >= datetime.utcnow() - timedelta(hours=since_hours))
+    return where
 
 
 @router.get("/logs")
@@ -326,13 +310,14 @@ async def logs(
     Kein `total`: das Zählen über Millionen Zeilen kostet mehr als die Abfrage
     selbst, und in einer endlos scrollenden Liste sieht es ohnehin niemand.
     """
-    query = _filtered(select(*LIST_COLUMNS), hostname, level, min_severity,
-                      source, search, device_type, since_hours, exclude_low, levels)
+    where = await _conditions(db, hostname=hostname, level=level, min_severity=min_severity, source=source,
+                              search=search, device_type=device_type, since_hours=since_hours,
+                              exclude_low=exclude_low, levels=levels)
     if before_id:
-        query = query.where(Log.id < before_id)
+        where.append(Log.id < before_id)
 
     rows = (await db.execute(
-        query.order_by(desc(Log.id)).limit(limit + 1)
+        select(*LIST_COLUMNS).where(*where).order_by(desc(Log.id)).limit(limit + 1)
     )).mappings().all()
 
     has_more = len(rows) > limit
@@ -366,9 +351,11 @@ async def tail(
     Der günstige Weg für eine offene Liste: die App merkt sich die höchste ID
     und fragt in Ruhe nach, statt alles neu zu laden.
     """
-    query = _filtered(select(*LIST_COLUMNS), hostname, level, min_severity,
-                      None, None, device_type, None, exclude_low).where(Log.id > since_id)
-    rows = (await db.execute(query.order_by(desc(Log.id)).limit(limit))).mappings().all()
+    where = await _conditions(db, hostname=hostname, level=level, min_severity=min_severity,
+                              device_type=device_type, exclude_low=exclude_low)
+    rows = (await db.execute(
+        select(*LIST_COLUMNS).where(Log.id > since_id, *where).order_by(desc(Log.id)).limit(limit)
+    )).mappings().all()
 
     items = [_compact(dict(row), parse) for row in rows]
     items.reverse()   # aelteste zuerst: die App haengt sie unten an
@@ -422,13 +409,9 @@ async def summary(db: AsyncSession = Depends(get_db), _=Depends(get_current_user
     # Millionen Zeilen laesst den Startbildschirm sekundenlang haengen.
     total = await tenancy.log_total(db)
 
-    today_count = (await db.execute(
-        select(func.count(Log.id)).where(Log.timestamp >= today)
-    )).scalar() or 0
-
+    level = func.lower(func.coalesce(Log.level, "unknown"))
     by_level = dict((await db.execute(
-        select(func.lower(Log.level), func.count(Log.id))
-        .where(Log.timestamp >= today).group_by(func.lower(Log.level))
+        select(level, func.count()).where(Log.timestamp >= today).group_by(level)
     )).all())
 
     offline_timeout = 300
@@ -447,12 +430,11 @@ async def summary(db: AsyncSession = Depends(get_db), _=Depends(get_current_user
         select(func.count(Agent.id)).where(Agent.last_seen >= cutoff)
     )).scalar() or 0
 
-    problems = sum(by_level.get(name, 0)
-                   for name in ("emergency", "alert", "critical", "error"))
+    problems = sum(by_level.get(name, 0) for name in logquery.levels_up_to(logquery.SEVERITY["error"]))
 
     return {
         "logs_total": int(total),
-        "logs_today": today_count,
+        "logs_today": sum(by_level.values()),
         "by_level_today": by_level,
         "problems_today": problems,
         "devices": {"total": total_devices, "online": online_devices,

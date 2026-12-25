@@ -469,6 +469,29 @@ WINDOWS_EVENTS: Dict[int, Explanation] = {
     8004: _e("Anmeldeversuch über NTLM erkannt", "auth", noise=True),
 }
 
+# Eine Nummer ist nur zusammen mit ihrem Anbieter eindeutig: 41 ist bei
+# Kernel-Power ein Stromausfall, bei Windows Update ein begonnener Download.
+# Geprueft wird gegen "Kanal/Anbieter", wie ihn der Agent mitschickt.
+_EVENT_SOURCES: Dict[int, "re.Pattern[str]"] = {
+    eid: re.compile(source, re.I) for ids, source in (
+        ([1102], r"^security/|eventlog"), ([1074], "user32"), ([6005, 6006, 6008], "eventlog"), ([41], "kernel-power"),
+        ([7031, 7034, 7036, 7040, 7045], "service control manager"), ([1000], "application error"),
+        ([1001], "windows error reporting"), ([1014], "dns-client"), ([10010, 10016], "dcom|distributedcom"),
+        ([19, 20, 43, 44], "windowsupdateclient"), ([51, 153], r"/(?:disk|.*stor\w*)$"), ([55], "ntfs"), ([8004], "ntlm"),
+        ([eid for eid in WINDOWS_EVENTS if 4600 <= eid < 5500], r"^security/"),
+    ) for eid in ids}
+_BUGCHECK = re.compile(r"systemerrorreporting|/bugcheck$", re.I)
+
+
+def _windows_event(eid: int, app: str) -> Optional[Explanation]:
+    if eid == 1001 and _BUGCHECK.search(app):
+        return _e("Bluescreen: Windows ist abgestürzt und neu gestartet", "system",
+                  "Treiber, Arbeitsspeicher und das Speicherabbild (C:\\Windows\\Minidump) prüfen.")
+    found = WINDOWS_EVENTS.get(eid)
+    if found is None or ("/" in app and not _EVENT_SOURCES[eid].search(app)):
+        return None
+    return dict(found)
+
 
 def _rules_explain(text: str) -> Optional[Explanation]:
     for name, pattern, fn in RULES:
@@ -494,15 +517,15 @@ def explain(text: str, app: str = "", fields: Optional[Dict[str, str]] = None,
     text = _SPACE.sub(" ", (text or "")).strip()
     fields = fields or {}
 
-    # Windows-Ereignis-ID: eindeutiger als jeder Text.
+    # Windows-Ereignis-ID (mit Anbieter): eindeutiger als jeder Text.
     eid = event_id if event_id is not None else (fields.get("EventID") or fields.get("event_id")
                                                  or fields.get("eventid"))
     try:
         eid = int(eid) if eid not in (None, "") else None
     except (TypeError, ValueError):
         eid = None
-    if eid is not None and eid in WINDOWS_EVENTS:
-        base = dict(WINDOWS_EVENTS[eid])
+    base = _windows_event(eid, app or "") if eid is not None else None
+    if base:
         user = fields.get("TargetUserName") or fields.get("SubjectUserName") or fields.get("user")
         ip = fields.get("IpAddress") or fields.get("src_ip")
         detail = []
@@ -547,11 +570,12 @@ _APP_CATEGORIES = [
 
 def category_for_app(app: str) -> Optional[str]:
     app = (app or "").strip()
-    if not app:
-        return None
-    for pattern, cat in _APP_CATEGORIES:
-        if pattern.search(app):
-            return cat
+    # Vom Agent kommt "Einheit/Programm" (ssh.service/sshd), von Postfix
+    # "postfix/smtpd": erst das Programm selbst, dann das Ganze.
+    for name in dict.fromkeys((app.rsplit("/", 1)[-1], app)):
+        for pattern, cat in _APP_CATEGORIES:
+            if pattern.search(name):
+                return cat
     return None
 
 

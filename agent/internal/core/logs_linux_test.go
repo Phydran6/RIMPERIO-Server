@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Test der journald-Quelle mit einem nachgebildeten journalctl:
 //               Übernahme der Leseposition des früheren Log-Agents, Filtern,
@@ -23,8 +23,9 @@ import (
 
 const fakeJournalctl = `#!/bin/sh
 case "$*" in
+  --version) echo 'systemd 252 (252.39-1~deb12u1)' ;;
   *"-n 1"*) echo '{"__CURSOR":"neu","PRIORITY":"6","MESSAGE":"x"}' ;;
-  *"--after-cursor alt"*)
+  *"--after-cursor alt --output-fields="*",MESSAGE")
     echo '{"__CURSOR":"c1","PRIORITY":"3","SYSLOG_IDENTIFIER":"pveproxy","MESSAGE":"Fehler eins"}'
     echo '{"__CURSOR":"c2","PRIORITY":"7","SYSLOG_IDENTIFIER":"pveproxy","MESSAGE":"debug"}'
     echo '{"__CURSOR":"c3","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"Warnung"}'
@@ -54,7 +55,7 @@ func TestJournalReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	events, pos, more, err := r.Read(minPrioFor("info"), 500)
+	events, pos, more, err := r.Read(newLogSieve(minPrioFor("info"), nil), 500)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestJournalReader(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 	// Nur Warnung und schlimmer
-	if ev, _, _, _ := r.Read(minPrioFor("error"), 500); len(ev) != 1 {
+	if ev, _, _, _ := r.Read(newLogSieve(minPrioFor("error"), nil), 500); len(ev) != 1 {
 		t.Fatalf("Filter error: %+v", ev)
 	}
 	if err := r.Commit(pos); err != nil {
@@ -79,7 +80,7 @@ func TestJournalReader(t *testing.T) {
 	// Ungültiger Cursor → Fehler, Reset setzt "ab jetzt"
 	jr := r.(*journalReader)
 	jr.cursor = "ungueltig"
-	if _, _, _, err := r.Read(6, 500); err == nil {
+	if _, _, _, err := r.Read(newLogSieve(6, nil), 500); err == nil {
 		t.Fatal("ungültiger Cursor muss scheitern")
 	}
 	if err := r.Reset(); err != nil || jr.cursor != "neu" {

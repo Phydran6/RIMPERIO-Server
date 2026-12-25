@@ -140,6 +140,12 @@ services:
       # Ab dieser Plattenbelegung (%) wird Syslog verworfen statt gespeichert -
       # damit die Datenbank nicht an voller Platte stirbt. Gleicher Wert wie im Backend.
       DISK_INGEST_STOP: ${DISK_INGEST_STOP:-95}
+      # Ist die Datenbank kurz weg, warten so viele Zeilen im Speicher (rund 1 KB je Zeile).
+      SYSLOG_BUFFER_MAX: ${SYSLOG_BUFFER_MAX:-50000}
+      # TCP: Verbindungen insgesamt und je Absender, Sekunden ohne eine Zeile
+      SYSLOG_TCP_MAX_CONNECTIONS: ${SYSLOG_TCP_MAX_CONNECTIONS:-1000}
+      SYSLOG_TCP_MAX_PER_SOURCE: ${SYSLOG_TCP_MAX_PER_SOURCE:-50}
+      SYSLOG_TCP_IDLE_TIMEOUT: ${SYSLOG_TCP_IDLE_TIMEOUT:-900}
     volumes:
       - dbcreds:/run/rimperio-db:ro
     ports:

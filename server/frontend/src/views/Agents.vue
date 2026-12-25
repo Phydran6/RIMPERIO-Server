@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.11.18.21.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Geräteübersicht. Klick auf eine Karte öffnet die
                    Log-Ansicht des Geräts.
@@ -226,6 +226,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const authStore = useAuthStore()
 const router = useRouter()
@@ -335,20 +336,14 @@ function isOnline(agent) {
   if (!lastSeen) return false
   const cutoff = Date.now() - offlineTimeout.value * 1000
 
-  let ts = String(lastSeen).trim()
-  // SQLAlchemy liefert oft 'YYYY-MM-DD HH:MM:SS' (ohne 'T' / Zeitzone)
-  if (ts.includes(' ')) ts = ts.replace(' ', 'T')
-  const hasTZ = /[zZ]|[+-]\d{2}:?\d{2}$/.test(ts)
-  if (!hasTZ) ts = `${ts}Z`
-
-  const time = Date.parse(ts)
+  const time = serverDate(lastSeen).getTime()
   if (!Number.isFinite(time)) return false
   return time > cutoff
 }
 
 function formatTime(timestamp) {
   if (!timestamp) return '–'
-  return new Date(timestamp).toLocaleString('de-DE')
+  return serverDate(timestamp).toLocaleString('de-DE')
 }
 
 function openRetention(agent) {

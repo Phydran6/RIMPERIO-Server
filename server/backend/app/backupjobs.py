@@ -2777,19 +2777,17 @@ async def tick() -> None:
 
 
 async def ensure_schema() -> None:
+    from . import schema
     from .database import Base, engine
     from .models import BACKUP_TABLES, VAULT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + BACKUP_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
-                await conn.exec_driver_sql(sql)
-            await conn.execute(text("ALTER TABLE backup_targets ADD COLUMN IF NOT EXISTS options JSON"))
-            await conn.execute(text("ALTER TABLE backup_jobs ADD COLUMN IF NOT EXISTS retention JSON"))
+            await vault.upgrade_schema(conn)
+            await schema.add_columns(conn, "backup_targets", ("options JSON",))
             # 0.48.0: ein Auftrag je System mit mehreren Orten; je Ort ein Lauf
-            await conn.execute(text("ALTER TABLE backup_jobs ADD COLUMN IF NOT EXISTS target_ids JSON"))
-            await conn.execute(text("ALTER TABLE backup_runs ADD COLUMN IF NOT EXISTS target_id INTEGER"))
-            await conn.execute(text("ALTER TABLE backup_runs ADD COLUMN IF NOT EXISTS batch_id INTEGER"))
+            await schema.add_columns(conn, "backup_jobs", ("retention JSON", "target_ids JSON"))
+            await schema.add_columns(conn, "backup_runs", ("target_id INTEGER", "batch_id INTEGER"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_target_id ON backup_runs (target_id)"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_backup_runs_batch_id ON backup_runs (batch_id)"))
         logger.info("Backup-Schema bereit")

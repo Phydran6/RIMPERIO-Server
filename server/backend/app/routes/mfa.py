@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.05.30.17.22.26
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - MFA / TOTP Endpoints (Setup, Verify, Disable, Backup-Codes)
 # ==============================================================================
 
@@ -15,10 +15,10 @@ import bcrypt
 import pyotp
 import qrcode
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select, delete, func
+from sqlalchemy import select, delete, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import get_current_user, verify_password
+from ..auth import check_password, get_current_user, in_hash_pool
 from ..database import get_db
 from ..limiter import limiter
 from ..models import MFABackupCode, User
@@ -36,6 +36,7 @@ router = APIRouter(prefix="/api/auth/mfa", tags=["MFA"])
 
 BACKUP_CODE_COUNT = 10
 BACKUP_CODE_BYTES = 5  # 10 Hex-Zeichen
+BACKUP_CODE_LENGTH = BACKUP_CODE_BYTES * 2
 
 
 # -----------------------------------------------------------------------------
@@ -58,6 +59,27 @@ def _generate_backup_codes() -> list[str]:
 def _hash_backup_code(code: str) -> str:
     # Wir hashen die normalisierte Form, damit User mit oder ohne "-" eintippen darf
     return bcrypt.hashpw(_normalize_code(code).encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def _matching_backup(cleaned: str, hashes: list) -> int:
+    """Stelle des passenden Codes, -1 ohne Treffer."""
+    for i, code_hash in enumerate(hashes):
+        try:
+            if bcrypt.checkpw(cleaned.encode("utf-8"), code_hash.encode("utf-8")):
+                return i
+        except ValueError:                          # kaputter Hash: kein Treffer
+            continue
+    return -1
+
+
+async def _new_backup_codes(db: AsyncSession, user: User) -> list[str]:
+    """Ersetzt alle Ersatzcodes; liefert die neuen im Klartext (einmalig)."""
+    plain_codes = _generate_backup_codes()
+    hashes = await in_hash_pool(lambda: [_hash_backup_code(c) for c in plain_codes])
+    await db.execute(delete(MFABackupCode).where(MFABackupCode.user_id == user.id))
+    for code_hash in hashes:
+        db.add(MFABackupCode(user_id=user.id, code_hash=code_hash))
+    return plain_codes
 
 
 def _build_qr(otpauth_uri: str) -> str:
@@ -148,12 +170,7 @@ async def mfa_verify(
     if not totp.verify(data.code.strip(), valid_window=1):
         raise HTTPException(status_code=400, detail="Code ungültig")
 
-    # Alte (theoretisch unmögliche) Backup-Codes räumen
-    await db.execute(delete(MFABackupCode).where(MFABackupCode.user_id == current_user.id))
-
-    plain_codes = _generate_backup_codes()
-    for code in plain_codes:
-        db.add(MFABackupCode(user_id=current_user.id, code_hash=_hash_backup_code(code)))
+    plain_codes = await _new_backup_codes(db, current_user)
 
     current_user.mfa_enabled = True
     current_user.mfa_failed_count = 0
@@ -176,7 +193,7 @@ async def mfa_disable(
 ):
     if not current_user.mfa_enabled:
         raise HTTPException(status_code=400, detail="MFA ist nicht aktiv.")
-    if not verify_password(data.password, current_user.password_hash):
+    if not await check_password(data.password, current_user.password_hash):
         raise HTTPException(status_code=400, detail="Passwort falsch")
 
     if not await consume_totp_or_backup(db, current_user, data.code):
@@ -206,10 +223,7 @@ async def mfa_regenerate(
     if not await consume_totp_or_backup(db, current_user, data.code):
         raise HTTPException(status_code=400, detail="Code ungültig")
 
-    await db.execute(delete(MFABackupCode).where(MFABackupCode.user_id == current_user.id))
-    plain_codes = _generate_backup_codes()
-    for code in plain_codes:
-        db.add(MFABackupCode(user_id=current_user.id, code_hash=_hash_backup_code(code)))
+    plain_codes = await _new_backup_codes(db, current_user)
     await db.commit()
     return MFARegenerateResponse(backup_codes=plain_codes)
 
@@ -230,16 +244,24 @@ async def consume_totp_or_backup(db: AsyncSession, user: User, code: str) -> boo
         if pyotp.TOTP(user.mfa_secret).verify(cleaned, valid_window=1):
             return True
 
-    # Dann Backup-Codes prüfen (gehasht ohne Dash, daher gegen normalisierte Form)
-    result = await db.execute(
-        select(MFABackupCode).where(
+    # Dann Backup-Codes prüfen (gehasht ohne Dash, daher gegen normalisierte Form).
+    # Nur bei passender Länge: sonst rechnete jeder vertippte TOTP-Code alle zehn
+    # Hashes durch - gut zwei Sekunden.
+    if len(cleaned) != BACKUP_CODE_LENGTH:
+        return False
+    backups = (await db.execute(
+        select(MFABackupCode.id, MFABackupCode.code_hash).where(
             MFABackupCode.user_id == user.id,
-            MFABackupCode.used_at == None,  # noqa: E711
+            MFABackupCode.used_at.is_(None),
         )
-    )
-    for backup in result.scalars().all():
-        if bcrypt.checkpw(cleaned.encode("utf-8"), backup.code_hash.encode("utf-8")):
-            backup.used_at = datetime.utcnow()
-            return True
-
-    return False
+    )).all()
+    hit = await in_hash_pool(_matching_backup, cleaned, [b.code_hash for b in backups])
+    if hit < 0:
+        return False
+    # Einlösen in einem Schritt: zwei gleichzeitige Anmeldungen mit demselben
+    # Code - nur eine davon darf durchkommen.
+    used = await db.execute(
+        update(MFABackupCode)
+        .where(MFABackupCode.id == backups[hit].id, MFABackupCode.used_at.is_(None))
+        .values(used_at=datetime.utcnow()))
+    return used.rowcount == 1

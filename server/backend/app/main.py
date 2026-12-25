@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.02.00.00
+# Version:     2026.12.25.11.29.05
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -26,6 +26,7 @@ from . import fritzweb_site
 from . import discovery
 from . import diskguard
 from . import logingest
+from . import logquery
 from . import journal
 from . import shell
 from . import tokens
@@ -33,6 +34,8 @@ from . import updater
 from . import watchdog
 from . import rmm
 from . import proxy_detect
+from . import schema
+from . import startpassword
 from .config import settings, validate_security_settings
 from .database import get_db, async_session, engine
 from .limiter import limiter, agent_key, client_ip as real_client_ip
@@ -287,62 +290,33 @@ async def startup_security_check():
 
 
 @app.on_event("startup")
-async def replace_default_admin_password():
-    """Ersetzt das bekannte Startpasswort admin/admin.
+async def ensure_user_schema():
+    """Alle Spalten von `users` - VOR der ersten Abfrage auf einen Benutzer.
 
-    Jede Neuinstallation hatte dasselbe Admin-Passwort - und dieses Konto darf
-    eine Root-Shell auf dem Host oeffnen. Zwischen Installation und erster
-    Anmeldung (oder fuer immer, wenn es niemand aendert) stand damit der
-    Server jedem im Netz offen.
-
-    Jetzt erzeugt install.sh ein Zufallspasswort (RIMPERIO_ADMIN_INITIAL_PASSWORD
-    in der .env, am Ende der Installation angezeigt). Hat das Konto `admin`
-    noch das Standardpasswort, wird es hier durch diesen Wert ersetzt. Ein
-    bereits geaendertes Passwort bleibt unberuehrt.
-
-    Neu: "admin" ist nie mehr gueltig. Fehlt das Startpasswort in der .env
-    (alte Installation, Handstart mit docker compose), erzeugt der Server
-    selbst eines und schreibt es ins Protokoll (docker logs). In beiden Faellen
-    muss es nach der ersten Anmeldung ersetzt werden (must_change_password) -
-    die Anmeldeseite zeigt bis dahin, WO das Startpasswort steht.
+    Reihenfolge ist hier Sicherheit: das Modell fragt jede Spalte ab. Kam eine
+    erst in einem spaeteren Schritt dazu, scheiterte auf einer frischen
+    Datenbank der Tausch des Standardpassworts gleich darunter.
     """
-    import secrets as _secrets
     logger = logging.getLogger("rimperio.startup")
-    initial = os.getenv("RIMPERIO_ADMIN_INITIAL_PASSWORD", "").strip()
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE")
+            await schema.add_columns(conn, "users", schema.USER_COLUMNS)
+        logger.info("users ready")
     except Exception as exc:
-        logger.warning("Spalte must_change_password nicht angelegt: %s", exc)
+        logger.warning("users migration skipped: %s", exc)
+
+
+@app.on_event("startup")
+async def replace_default_admin_password():
+    """admin/admin gilt nie: beim Start gegen das Startpasswort tauschen
+    (app/startpassword.py). Klappt es hier nicht, holt es die Anmeldung nach."""
     try:
-        from .auth import get_password_hash, verify_password
-        from .models import User
         async with async_session() as session:
-            admin = (await session.execute(
-                select(User).where(User.username == "admin"))).scalar_one_or_none()
-            if admin is None:
-                return
-            if verify_password("admin", admin.password_hash or ""):
-                if len(initial) < 12:
-                    initial = _secrets.token_urlsafe(15)
-                    logger.critical("Startpasswort für 'admin' erzeugt: %s  (nach der ersten "
-                                    "Anmeldung muss es geändert werden)", initial)
-                else:
-                    logger.warning("Standardpasswort des Kontos 'admin' durch "
-                                   "RIMPERIO_ADMIN_INITIAL_PASSWORD ersetzt.")
-                admin.password_hash = get_password_hash(initial)
-                admin.must_change_password = True
-                await session.commit()
-            elif len(initial) >= 12 and not admin.must_change_password \
-                    and verify_password(initial, admin.password_hash or ""):
-                # Laeuft noch mit dem Startpasswort aus der Installation: jetzt ersetzen lassen.
-                admin.must_change_password = True
-                await session.commit()
-                logger.warning("Konto 'admin' nutzt noch das Startpasswort - Änderung wird verlangt.")
+            await startpassword.replace_default(session)
     except Exception as exc:                                        # DB noch nicht bereit
-        logger.warning("Prüfung des Startpassworts übersprungen: %s", exc)
+        logging.getLogger("rimperio.startup").error(
+            "Prüfung des Startpassworts übersprungen: %s", exc)
 
 
 @app.on_event("startup")
@@ -388,24 +362,26 @@ async def ensure_token_schema():
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+            await schema.add_columns(conn, "agent_tokens", (
+                "device_type VARCHAR(50)",
+                "token_hash VARCHAR(64)",
+                "prefix VARCHAR(24)",
+                "kind VARCHAR(20) NOT NULL DEFAULT 'agent'",
+                "agent_id INTEGER",
+                "max_uses INTEGER",
+                "use_count INTEGER NOT NULL DEFAULT 0",
+                "allowed_cidrs TEXT",
+                "expires_at TIMESTAMP",
+                "revoked_at TIMESTAMP",
+                "last_used_at TIMESTAMP",
+                "last_used_ip VARCHAR(45)",
+                "created_by VARCHAR(50)",
+                "note TEXT",
+            ))
+            # Neue Schluessel speichern keinen Klartext mehr - die Spalte muss
+            # also leer bleiben duerfen.
+            await schema.drop_not_null(conn, "agent_tokens", "token")
             for statement in (
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS device_type VARCHAR(50)",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS token_hash VARCHAR(64)",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS prefix VARCHAR(24)",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS kind VARCHAR(20) NOT NULL DEFAULT 'agent'",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS agent_id INTEGER",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS max_uses INTEGER",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS use_count INTEGER NOT NULL DEFAULT 0",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS allowed_cidrs TEXT",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMP",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS last_used_ip VARCHAR(45)",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS created_by VARCHAR(50)",
-                "ALTER TABLE agent_tokens ADD COLUMN IF NOT EXISTS note TEXT",
-                # Neue Schluessel speichern keinen Klartext mehr - die Spalte
-                # muss also leer bleiben duerfen.
-                "ALTER TABLE agent_tokens ALTER COLUMN token DROP NOT NULL",
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_tokens_hash ON agent_tokens(token_hash) "
                 "WHERE token_hash IS NOT NULL",
                 "CREATE INDEX IF NOT EXISTS idx_agent_tokens_agent ON agent_tokens(agent_id)",
@@ -494,12 +470,7 @@ async def ensure_agent_retention_columns():
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await conn.exec_driver_sql(
-                "ALTER TABLE agents ADD COLUMN IF NOT EXISTS retention_max_logs INTEGER"
-            )
-            await conn.exec_driver_sql(
-                "ALTER TABLE agents ADD COLUMN IF NOT EXISTS retention_days INTEGER"
-            )
+            await schema.add_columns(conn, "agents", ("retention_max_logs INTEGER", "retention_days INTEGER"))
         logger.info("agents retention columns ready")
     except Exception as exc:
         logger.warning("agents retention migration skipped: %s", exc)
@@ -534,39 +505,12 @@ async def ensure_webauthn_table():
 
 
 @app.on_event("startup")
-async def ensure_auth_source_column():
-    """Kennzeichnet, ob ein Konto lokal ist oder aus dem Verzeichnis (LDAP) kommt."""
-    logger = logging.getLogger("rimperio.startup")
-    try:
-        async with engine.connect() as conn:
-            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_source VARCHAR(20) NOT NULL DEFAULT 'local'"
-            )
-        logger.info("users.auth_source ready")
-    except Exception as exc:
-        logger.warning("users.auth_source migration skipped: %s", exc)
-
-
-@app.on_event("startup")
 async def ensure_mfa_schema():
-    """Fügt MFA-Spalten zu users hinzu und legt mfa_backup_codes-Tabelle an (Migration)."""
+    """Tabelle der MFA-Ersatzcodes (die Spalten an users: ensure_user_schema)."""
     logger = logging.getLogger("rimperio.startup")
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE"
-            )
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret VARCHAR(64)"
-            )
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_failed_count INTEGER NOT NULL DEFAULT 0"
-            )
-            await conn.exec_driver_sql(
-                "ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_locked_until TIMESTAMP"
-            )
             await conn.exec_driver_sql("""
                 CREATE TABLE IF NOT EXISTS mfa_backup_codes (
                     id SERIAL PRIMARY KEY,
@@ -612,44 +556,21 @@ async def ensure_app_login_tokens_table():
         logger.warning("app_login_tokens migration skipped: %s", exc)
 
 
-async def _drop_invalid_index(conn, name: str) -> None:
-    """Raeumt einen halb gebauten Index weg.
-
-    Bricht `CREATE INDEX CONCURRENTLY` ab (Container neu gestartet, Update-
-    Rueckfall, Platte voll), bleibt ein als ungueltig markierter Index liegen.
-    `IF NOT EXISTS` ueberspringt ihn danach fuer immer - und beim Dedup-Index
-    findet `ON CONFLICT (dedup_key)` keinen gueltigen Index mehr: dann scheitert
-    JEDE Lieferung mit Zeitstempel. Also vorher pruefen und neu anfangen.
-    """
-    # `name` ist immer eine feste Konstante aus diesem Modul, nie eine Eingabe.
-    invalid = (await conn.exec_driver_sql(
-        "SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
-        f"WHERE c.relname = '{name}' AND NOT i.indisvalid"
-    )).first()
-    if invalid:
-        logging.getLogger("rimperio.startup").warning(
-            "Index %s ist ungueltig (abgebrochener Aufbau) - wird neu gebaut", name)
-        await conn.exec_driver_sql(f"DROP INDEX CONCURRENTLY IF EXISTS {name}")
-
-
-@app.on_event("startup")
-async def ensure_log_indexes():
-    """Index fuer den Facility-Filter der Log-Ansicht (Migration fuer Bestands-DBs).
-
-    CONCURRENTLY, damit der Aufbau auf einer grossen logs-Tabelle keine Schreib-
-    zugriffe blockiert. Faellt der Aufbau aus, bleibt nur der Filter langsamer.
-    """
+async def _ensure_log_indexes() -> None:
     logger = logging.getLogger("rimperio.startup")
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await _drop_invalid_index(conn, "idx_logs_facility")
-            await conn.exec_driver_sql(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_logs_facility ON logs(facility)"
-            )
+            await schema.ensure_log_indexes(conn)
         logger.info("logs indexes ready")
     except Exception as exc:
         logger.warning("logs index migration skipped: %s", exc)
+
+
+@app.on_event("startup")
+async def ensure_log_indexes():
+    """Indexe der Log-Abfragen - nebenher: Faellt der Aufbau aus oder dauert er, ist nur das Filtern langsamer."""
+    background.spawn(_ensure_log_indexes())
 
 
 @app.on_event("startup")
@@ -664,10 +585,8 @@ async def ensure_log_dedup_key():
     try:
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            await conn.exec_driver_sql(
-                "ALTER TABLE logs ADD COLUMN IF NOT EXISTS dedup_key VARCHAR(64)"
-            )
-            await _drop_invalid_index(conn, "idx_logs_dedup_key")
+            await schema.add_columns(conn, "logs", ("dedup_key VARCHAR(64)",))
+            await schema.drop_invalid_index(conn, "idx_logs_dedup_key")
             await conn.exec_driver_sql(
                 "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS idx_logs_dedup_key "
                 "ON logs(dedup_key) WHERE dedup_key IS NOT NULL"
@@ -711,11 +630,14 @@ async def ensure_discovery_table():
 
 @app.on_event("startup")
 async def apply_saved_caddy_config():
-    """Laedt eine gespeicherte Caddyfile (falls vorhanden) nach dem Start."""
-    try:
-        await caddy_router.ensure_caddy_config_on_startup()
-    except Exception as exc:
-        logging.getLogger("rimperio.startup").warning("Caddy-Config beim Start nicht geladen: %s", exc)
+    """Gespeicherte Caddyfile laden und Caddy darauf halten - auf jedem Knoten.
+
+    Im Cluster haengt die Config auch an den Adressen der Knoten (PROXY-
+    Protokoll); ohne Cluster geht es um den Neustart von Caddy allein (Update,
+    Absturz, docker restart): er liest dann nur die statische Caddyfile, und
+    HTTPS waere bis zum naechsten Neustart des Backends weg.
+    """
+    background.spawn(caddy_router.run())
 
 
 @app.on_event("startup")
@@ -754,14 +676,15 @@ async def call_webhook(
     filters = webhook.filters or {}
     query = select(Log)
 
-    if filters.get("hostname"):
-        query = query.where(Log.hostname.ilike(f"%{filters['hostname']}%"))
-    if filters.get("source"):
-        query = query.where(Log.source.ilike(f"%{filters['source']}%"))
-    if filters.get("level"):
-        query = query.where(Log.level.in_(filters["level"]))
+    for column in ("hostname", "source"):
+        if filters.get(column):
+            query = query.where(await logquery.column_contains(db, column, str(filters[column])))
+    levels = filters.get("level")
+    if levels:
+        names = [levels] if isinstance(levels, str) else levels
+        query = query.where(await logquery.column_equals(db, "level", *names))
 
-    query = query.order_by(desc(Log.timestamp)).limit(webhook.max_results)
+    query = query.order_by(desc(Log.timestamp), desc(Log.id)).limit(webhook.max_results)
     result = await db.execute(query)
     logs = result.scalars().all()
 
@@ -990,7 +913,6 @@ async def ingest_logs(
     inserted = await logingest.store_events(db, agent, data.hostname, device_ip, data.device_type,
                                             data.events, via="https")
 
-    await db.commit()
     # agent_id mitgeben: damit weiss der Agent, welcher Eintrag auf dem Server
     # ihm gehoert, und kann sich beim Deinstallieren gezielt abmelden.
     return LogIngestResponse(accepted=inserted, duplicates=len(data.events) - inserted,
@@ -1286,9 +1208,6 @@ async def start_background_tasks():
         await _start_background_tasks_now()
         return
     background.spawn(cluster.leader_watch(_start_background_tasks_now))
-    # Caddy auf der gespeicherten Config halten - im Cluster haengt sie auch an
-    # den Adressen der Knoten (PROXY-Protokoll) und muss nachgezogen werden.
-    background.spawn(caddy_router.watch_caddy())
 
 
 async def _start_background_tasks_now():

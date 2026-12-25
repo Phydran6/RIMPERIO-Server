@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.05.30.18.02.35
+     Version:     2026.12.25.11.29.05
      Beschreibung: RIMPERIO - Benutzer-Verwaltung (inkl. MFA-Status & Admin-Reset)
      ============================================================================== -->
 
@@ -247,6 +247,7 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
 import MfaSettings from '../components/MfaSettings.vue'
+import { serverDate } from '../utils/time'
 
 const authStore = useAuthStore()
 
@@ -318,8 +319,7 @@ function formatQrCountdown(secs) {
 
 function startQrCountdown(expiresAt) {
   if (qrCountdownTimer) clearInterval(qrCountdownTimer)
-  const expiryStr = (expiresAt.endsWith('Z') || expiresAt.includes('+')) ? expiresAt : expiresAt + 'Z'
-  const expiryMs = new Date(expiryStr).getTime()
+  const expiryMs = serverDate(expiresAt).getTime()
   const update = () => {
     const diff = Math.max(0, Math.floor((expiryMs - Date.now()) / 1000))
     qrSecondsLeft.value = diff
@@ -451,7 +451,7 @@ async function resetUserMfa(user) {
 
 function formatDate(timestamp) {
   if (!timestamp) return '-'
-  return new Date(timestamp).toLocaleDateString('de-DE')
+  return serverDate(timestamp).toLocaleDateString('de-DE')
 }
 </script>
 

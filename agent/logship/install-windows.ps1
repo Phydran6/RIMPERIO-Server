@@ -190,6 +190,9 @@ function Process-Event {
     param($Event, [string]$LogName)
     $Level = $LevelMap[[int]$Event.Level]
     if (-not $Level) { $Level = 6 }
+    # Sicherheitsprotokoll: Ein Fehlschlag (falsches Passwort ...) hat keine
+    # eigene Stufe, nur dieses Kennzeichen. Als "info" ginge er unter.
+    if ($Level -gt 4 -and ([long]$Event.Keywords -band 0x10000000000000)) { $Level = 4 }
     if ($Level -gt $MinLevelNum) { return }
     $Message = $Event.Message
     if (-not $Message) { $Message = "EventID: $($Event.Id)" }
@@ -500,6 +503,9 @@ while ($true) {
 
             $Level = $LevelMap[[int]$Ev.Level]
             if (-not $Level) { $Level = "info" }
+            # Sicherheitsprotokoll: Ein Fehlschlag (falsches Passwort ...) hat
+            # keine eigene Stufe, nur dieses Kennzeichen. Als "info" ginge er unter.
+            if ($Level -eq "info" -and ([long]$Ev.Keywords -band 0x10000000000000)) { $Level = "warning" }
             $LevelNum = $LevelPriority[$Level]
             if (-not $LevelNum) { $LevelNum = 6 }
             if ($LevelNum -gt $MinLevelNum) { continue }

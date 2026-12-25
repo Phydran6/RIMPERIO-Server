@@ -1491,7 +1491,6 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
         check = bool(auto.get("service_check", True))
         minutes = float(auto.get("check_minutes") or 5)
         results: List[dict] = []                    # je Update: Schluessel, Version, ok, Probleme
-        ok = False
 
         def result(key: str, name: str, cur: str, new: str, good: bool, problems: List[str]) -> None:
             results.append({"key": key, "name": name, "from": cur, "to": new, "ok": good,
@@ -1533,7 +1532,6 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
                 if problems:
                     raise NasError("Update eingespielt, aber der Dienste-Check ist nicht bestanden: "
                                    + "; ".join(problems[:4]))
-                ok = True
             elif nas.vendor != "synology":
                 raise NasError("Updates gehen nur bei Synology und TrueNAS.")
             else:
@@ -1559,7 +1557,6 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
                         info = upd.get("dsm") or {}
                         if not info.get("available"):
                             log("Kein DSM-Update verfügbar.")
-                            ok = True
                         else:
                             log(f"DSM {nas.firmware} → {info.get('version')}")
                             await synology_start_dsm_update(dsm, log)
@@ -1597,7 +1594,6 @@ async def _execute(nas_id: int, job_id: int, what: str, packages: Optional[List[
                                    not problems, problems)
                         if failed:
                             raise NasError(f"Nicht aktualisiert oder Dienste-Check nicht bestanden: {', '.join(failed)}")
-                        ok = True
                 finally:
                     await dsm.__aexit__(None, None, None)
                 if what == "dsm" and dsm_started:
@@ -2234,16 +2230,16 @@ async def approve(db: AsyncSession, nas: NasDevice, keys: List[str], user: str) 
 
 
 async def ensure_schema() -> None:
+    from . import schema
     from .database import Base, engine
     from .models import NAS_TABLES, VAULT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + NAS_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
-                await conn.exec_driver_sql(sql)
+            await vault.upgrade_schema(conn)
             # 0.5.0: NAS an einem anderen Standort, ueber einen Agent dort
-            await conn.exec_driver_sql("ALTER TABLE nas_devices ADD COLUMN IF NOT EXISTS via_agent_id INTEGER "
-                                       "REFERENCES agents(id) ON DELETE SET NULL")
+            await schema.add_columns(
+                conn, "nas_devices", ("via_agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL",))
         # 0.17.0: Updates nach Stufe statt „nur melden“ (app/nasplan.py)
         from .database import async_session
         async with async_session() as db:

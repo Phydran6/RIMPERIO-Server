@@ -256,6 +256,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 
@@ -399,7 +400,7 @@ async function checkNow() {
 
 function formatTime(value) {
   if (!value) return '–'
-  const date = new Date(value.endsWith('Z') || value.includes('+') ? value : value + 'Z')
+  const date = serverDate(value)
   return isNaN(date.getTime()) ? value : date.toLocaleString('de-DE')
 }
 

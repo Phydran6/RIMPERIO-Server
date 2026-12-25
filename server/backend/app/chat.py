@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import ai, claude_code, logparse, tenancy
+from . import ai, claude_code, logparse, logquery, tenancy
 from .models import (Agent, Check, CheckResult, Log, NasDevice, Notification, PatchRun, RmmAlert,
                      SystemEvent)
 
@@ -182,8 +182,6 @@ async def gather(db: AsyncSession, question: str, *, hours: Optional[int] = None
 
     Liefert {"text", "stats", "logs" (die mitgeschickten Zeilen), "focus_hosts", "hours"}.
     """
-    from .routes.mobile import _levels_up_to
-
     hours = int(hours or _hours_from_question(question) or DEFAULT_HOURS)
     hours = max(1, min(hours, 720))
     now = datetime.utcnow()
@@ -252,18 +250,18 @@ async def gather(db: AsyncSession, question: str, *, hours: Optional[int] = None
 
     focus_ids = [a["id"] for a in focus if a.get("id")]
 
+    focus_conds = []
+    if focus_ids:
+        focus_conds.append(Log.agent_id.in_(focus_ids))
+    if focus_names:
+        focus_conds.append(await logquery.column_equals(db, "hostname", *focus_names))
+    scope_cond = await logquery.column_contains(db, "hostname", host_like) if host_like else None
+
     def _host_filter(q):
-        conds = []
-        if focus_ids:
-            conds.append(Log.agent_id.in_(focus_ids))
-        if focus_names:
-            conds.append(func.lower(Log.hostname).in_([n.lower() for n in focus_names]))
-        return q.where(or_(*conds)) if conds else q
+        return q.where(or_(*focus_conds)) if focus_conds else q
 
     def _scope(q):
-        if host_like:
-            q = q.where(Log.hostname.ilike(f"%{host_like}%"))
-        return q
+        return q.where(scope_cond) if scope_cond is not None else q
 
     # --- Aktive Alarme ---------------------------------------------------------
     async def _alarms():
@@ -359,19 +357,19 @@ async def gather(db: AsyncSession, question: str, *, hours: Optional[int] = None
                 f"• {_iso(j.at)} {j.level.upper()} {j.event}: {j.message[:200]}" for j in journal))
 
     # --- Haeufungen ueber alle Zeilen im Zeitraum -------------------------------
-    bad_levels = _levels_up_to(ERROR_RANK)
+    is_bad = await logquery.column_equals(db, "level", *logquery.levels_up_to(ERROR_RANK))
 
     async def _counts():
         base = _scope(select(func.count(Log.id)).where(Log.timestamp >= since))
         total = (await db.execute(base)).scalar() or 0
-        bad = (await db.execute(base.where(func.lower(Log.level).in_(bad_levels)))).scalar() or 0
+        bad = (await db.execute(base.where(is_bad))).scalar() or 0
         by_host = (await db.execute(_scope(
             select(Log.hostname, func.count(Log.id).label("n"))
-            .where(Log.timestamp >= since, func.lower(Log.level).in_(bad_levels))
+            .where(Log.timestamp >= since, is_bad)
             .group_by(Log.hostname).order_by(desc("n")).limit(8)))).all()
         top_msgs = (await db.execute(_host_filter(_scope(
             select(Log.hostname, Log.message, func.count(Log.id).label("n"), func.max(Log.timestamp).label("last"))
-            .where(Log.timestamp >= since, func.lower(Log.level).in_(bad_levels))))
+            .where(Log.timestamp >= since, is_bad)))
             .group_by(Log.hostname, Log.message).order_by(desc("n")).limit(10))).all()
         return total, bad, by_host, top_msgs
 
@@ -410,15 +408,16 @@ async def gather(db: AsyncSession, question: str, *, hours: Optional[int] = None
     if focus_names:
         # Genanntes Geraet: erst seine Probleme, dann das Neueste von ihm.
         await _safe(db, "Logs (Gerät, Fehler)",
-                    _fetch(_host_filter(window).where(func.lower(Log.level).in_(bad_levels)), budget // 2))
+                    _fetch(_host_filter(window).where(is_bad), budget // 2))
         await _safe(db, "Logs (Gerät)", _fetch(_host_filter(window), budget // 4))
     if keywords:
-        cond = or_(*[c for k in keywords for c in (Log.message.ilike(f"%{k}%"), Log.source.ilike(f"%{k}%"))])
+        cond = or_(*[c for k in keywords for c in (logquery.contains(Log.message, k),
+                                                   await logquery.column_contains(db, "source", k))])
         q = window.where(cond)
         if focus_names:
             q = _host_filter(q)
         await _safe(db, "Logs (Stichworte)", _fetch(q, budget // 3))
-    await _safe(db, "Logs (Fehler)", _fetch(window.where(func.lower(Log.level).in_(bad_levels)), budget))
+    await _safe(db, "Logs (Fehler)", _fetch(window.where(is_bad), budget))
 
     logs = sorted(picked.values(), key=lambda r: r.timestamp or datetime.min)
     items: List[dict] = []
