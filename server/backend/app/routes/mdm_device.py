@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import agentwake, tenancy
 from ..database import async_session, get_db
+from ..family import engine as family
 from ..limiter import limiter
 from ..mdm import ade, agentapk, android, apple, apps, ddm, enroll, links, pages, pki, profiles, scep, store
 from ..mdm import org as orgs
@@ -439,6 +440,25 @@ async def android_checkin(request: Request, db: AsyncSession = Depends(get_db)):
         data = await _json(request)
         device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
         return await android.checkin(db, device, org, data)
+    except android.Refused as exc:
+        await db.rollback()
+        return _refused(exc)
+
+
+@router.post("/android/family/ask", include_in_schema=False)
+@limiter.limit("20/minute")
+async def android_family_ask(request: Request, db: AsyncSession = Depends(get_db)):
+    """Kindersicherung: „Mehr Zeit?“ aus der Verwaltungs-App (der Browser ist dann ja gesperrt)."""
+    try:
+        device, _ = await android.identify(db, request.headers.get("authorization") or "")
+        minutes = (await _json(request, SCEP_LIMIT)).get("minutes")
+        link = await family.link_of(db, device.id)
+        child = await family.lock(db, link.child_id) if link else None
+        if child is None or not isinstance(minutes, int) or not 1 <= minutes <= 240:
+            raise android.Refused(400, "Das geht hier nicht.")
+        event = await family.ask_time(db, child, minutes)
+        await db.commit()
+        return {"status": event.status}
     except android.Refused as exc:
         await db.rollback()
         return _refused(exc)

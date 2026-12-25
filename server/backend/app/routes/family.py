@@ -434,26 +434,18 @@ async def _by_token(db: AsyncSession, token: str) -> Optional[FamilyChild]:
                              .execution_options(**tenancy.ALL_TENANTS))).scalar_one_or_none() if token else None
 
 
-async def _last(db: AsyncSession, child: FamilyChild) -> Optional[FamilyEvent]:
-    since = datetime.utcnow() - timedelta(hours=12)
-    return (await db.execute(select(FamilyEvent).where(FamilyEvent.child_id == child.id, FamilyEvent.kind == "time",
-                                                       FamilyEvent.created_at > since).order_by(FamilyEvent.id.desc()).limit(1)
-                             .execution_options(**tenancy.ALL_TENANTS))).scalar_one_or_none()
-
-
 async def _page(db: AsyncSession, token: str, note: str = "", minutes: int = 0) -> HTMLResponse:
     child = await _by_token(db, token)
     if child is None:
         return HTMLResponse(message("Diese Seite gibt es nicht", "Der Link ist falsch oder nicht mehr gültig."), status_code=404, headers=HEADERS)
-    last = await _last(db, child)
-    sent = bool(minutes) and (last is None or last.status != "open")
-    if sent:
-        text = f"{child.name} möchte {minutes} Minuten mehr."
-        last = await engine.ask(db, child, "time", text, {"minutes": minutes, "note": note.strip()[:200]})
+    if minutes:
+        last = await engine.ask_time(db, await engine.lock(db, child.id), minutes, note)
         await db.commit()
+    else:
+        last = await engine.last_time(db, child.id)
     now = engine.now_utc()
     _, verdict, _ = await engine.current(db, child, now)
-    return HTMLResponse(page.ask(child, verdict, now, last, sent), headers=HEADERS)
+    return HTMLResponse(page.ask(child, verdict, now, last, bool(minutes)), headers=HEADERS)
 
 
 @router.get("/ask/{token}", include_in_schema=False)

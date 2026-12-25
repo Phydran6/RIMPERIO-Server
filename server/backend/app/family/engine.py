@@ -40,6 +40,7 @@ logger = logging.getLogger("rimperio.family.engine")
 ALL = tenancy.ALL_TENANTS
 TICK = 20                                   # Sekunden zwischen zwei Blicken auf die Uhr
 KEEP_DAYS = 90
+ASK_TODAY = timedelta(hours=12)             # so lange gilt ein Wunsch nach mehr Zeit
 FRITZ_SERVICE = "urn:dslforum-org:service:X_AVM-DE_HostFilter:1"
 FRITZ_RETRY, FRITZ_CHECK = timedelta(minutes=2), timedelta(minutes=15)
 _pc_news: Set[int] = set()                  # PC-Agents, deren Plan neu ist
@@ -421,6 +422,21 @@ async def ask(db: AsyncSession, child: FamilyChild, kind: str, text: str, data: 
     return row
 
 
+async def last_time(db: AsyncSession, child_id: int) -> Optional[FamilyEvent]:
+    """Der letzte Wunsch nach mehr Zeit von heute."""
+    return (await db.execute(select(FamilyEvent).where(FamilyEvent.child_id == child_id, FamilyEvent.kind == "time",
+                                                       FamilyEvent.created_at > datetime.utcnow() - ASK_TODAY)
+                             .order_by(FamilyEvent.id.desc()).limit(1).execution_options(**ALL))).scalar_one_or_none()
+
+
+async def ask_time(db: AsyncSession, child: FamilyChild, minutes: int, note: str = "") -> FamilyEvent:
+    """Mehr Zeit erbitten. Eine offene Frage genügt. Ohne commit; das Kind muss gesperrt sein."""
+    last = await last_time(db, child.id)
+    if last is not None and last.status == "open":
+        return last
+    return await ask(db, child, "time", f"{child.name} möchte {minutes} Minuten mehr.", {"minutes": minutes, "note": note.strip()[:200]})
+
+
 async def decide(db: AsyncSession, child: FamilyChild, event: FamilyEvent, approve: bool, actor: str, minutes: int = 0) -> Effects:
     """Wunsch beantworten. Ohne commit; das Kind muss gesperrt sein. Wirft ValueError mit Klartext."""
     if event.status not in ("open", "denied") or event.status == "denied" and event.kind != "app":
@@ -448,7 +464,7 @@ async def _expire(db: AsyncSession) -> None:
     """Wünsche nach mehr Zeit gelten nur am selben Tag; alte Einträge löschen."""
     now = datetime.utcnow()
     rows = (await db.execute(select(FamilyEvent).where(FamilyEvent.kind == "time", FamilyEvent.status == "open",
-                                                       FamilyEvent.created_at < now - timedelta(hours=12))
+                                                       FamilyEvent.created_at < now - ASK_TODAY)
                              .execution_options(**ALL))).scalars().all()
     for row in rows:
         row.status, row.decided_at = "expired", now

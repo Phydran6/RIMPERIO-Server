@@ -242,10 +242,15 @@ class TestAndroid(FamilyMixin, AndroidCase):
         await self.family("POST", f"/requests/{waiting[0]['id']}", {"approve": True})       # doch noch erlauben
         await phone.checkin()
         self.assertIn("com.chat", phone.policy["family"]["known"])
+        # „Mehr Zeit?“ direkt aus der App
+        for minutes, status in ((15, 200), (15, 200), (0, 400), ("viel", 400)):
+            await phone.post("family/ask", {"minutes": minutes}, status)
+        self.assertEqual([w["text"] for w in await self.family("GET", "/requests")], ["Mia möchte 15 Minuten mehr."])
         link = next(d for d in found["devices"] if d["kind"] == "mdm")
         await self.family("DELETE", f"/children/{mia}/devices/{link['id']}")
         await phone.checkin()
         self.assertNotIn("family", phone.policy)
+        await phone.post("family/ask", {"minutes": 15}, 400)
 
     async def test_quiet_when_nothing_changes(self):
         await self.ready()
