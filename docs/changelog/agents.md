@@ -2,6 +2,15 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.0 — Kindersicherung am PC
+
+### Added
+- **`internal/family`:** Plan je Benutzerkonto, auch ohne Netz (`family.json` neben `agent.json`). Zählt aktive Minuten und Zeit je Programm, warnt, sperrt den Bildschirm, beendet gesperrte Programme. Windows über die Terminaldienste, Linux über systemd-logind.
+- Hilfsskript: Aufgabe `family lock|end|kill|say`, nur für Konten von Personen (UID ab 1000), nie für das Dienstkonto.
+
+### Changed
+- Der Agent meldet sich vorzeitig, wenn sich beim Kind etwas ändert.
+
 ## 0.64.0 — Rauschfilter im Agent
 
 ### Added

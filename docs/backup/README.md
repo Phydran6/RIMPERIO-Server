@@ -40,6 +40,7 @@ Die Bereiche, jeder einzeln wählbar — beim Sichern wie beim Zurückspielen:
 | **Geräte & Agent-Token** | bekannte Geräte samt Regeln, Agent-Token | ✓ |
 | **Webhooks** | Definitionen inklusive Token | ✓ |
 | **NAS, Backup & Zugangsdaten** | NAS-Anbindungen, Backup-Orte und -Aufträge, Zugänge (aus OpenBao, lokal verschlüsselt bzw. Verweise auf Vaultwarden) – **ohne** den Schlüssel der lokalen Verschlüsselung (separat sichern, siehe unten) | ✓ |
+| **Mobilgeräte (MDM)** | Geräte, Richtlinien, Regeln, Zertifizierungsstelle, Push-Zertifikat und Token – **ohne** eigene App-Dateien (`.ipa`, danach neu hochladen) | ✓ |
 | **Logdaten** | die eigentlichen Logzeilen — mit Abstand der größte Teil | — |
 
 Logdaten sind absichtlich nicht vorausgewählt: Vor einem Update will man die

@@ -1,0 +1,203 @@
+# Mobilgeräte (MDM)
+
+Telefone und Tablets verwalten: einstellen, Apps verteilen, aktuell halten, Regeln prüfen, sperren, wiederfinden.
+Zu finden unter **Mobilgeräte** im Menü.
+
+| System | Stand |
+|--------|-------|
+| iPhone und iPad | ab iOS/iPadOS 15, volle Funktion ab 17 |
+| Android | ab Android 9, volle Funktion ab 14 – mit eigener Verwaltungs-App, ohne Google-Konto |
+
+Regeln für Kinder stehen in einem eigenen Bereich: [Familie](../family/README.md).
+
+← [Dokumentation](../README.md)
+
+---
+
+## Firma oder Zuhause
+
+Beim ersten Öffnen fragt RIMPERIO, wofür die Verwaltung gedacht ist. Es fehlt in keiner Betriebsart eine Funktion – es ändern
+sich Vorlagen, Vorgaben und Wortwahl. Wechseln geht jederzeit unter *Mobilgeräte → Einrichtung*.
+
+| | Firma | Zuhause / Homelab |
+|---|---|---|
+| Vorlagen | Grundschutz, Trennung von Firma und Privat, WLAN mit Zertifikat, Kiosk, Compliance, Update-Frist | Grundschutz, „Unser WLAN“, eigener DNS (Pi-hole, AdGuard Home), Wandtablet mit Dashboard, Zertifikat des Homelabs, Updates nachts |
+| Zurücksetzen und Abmelden | erst nach Freigabe durch einen zweiten Administrator | sofort, nach Eingabe des Gerätenamens |
+| Apple Business | steht in der Einrichtung | ausgeblendet, auf Wunsch da |
+
+## Einrichten
+
+Die Übersicht führt durch diese Schritte und zeigt, was noch fehlt.
+
+1. **Adresse mit HTTPS.** Die Geräte melden sich von überall, auch aus dem Mobilfunknetz. Die Adresse muss von außen
+   erreichbar sein und bleiben: Ein registriertes iPhone kann sie nicht mehr wechseln. Nötig ist nur Port 443.
+2. **Push-Zertifikat von Apple** – nur für iPhone und iPad. Damit weckt RIMPERIO die Geräte. Kostenlos, gilt ein Jahr – siehe unten.
+3. **Erste Richtlinie** – am schnellsten mit einer Vorlage.
+4. **Erstes Gerät registrieren** – Einladung anlegen, Link öffnen oder QR-Code lesen.
+
+Ausgehend braucht der Server `api.push.apple.com` (443), für die App-Suche `itunes.apple.com`, für die Versionsliste
+`gdmf.apple.com`, mit Apple Business außerdem `mdmenrollment.apple.com` und `vpp.itunes.apple.com`. Für Android braucht er
+`api.github.com` und `github.com`, um die Verwaltungs-App zu holen – oder sie wird unter *Einrichtung → Android* hochgeladen.
+
+### Push-Zertifikat
+
+Apple stellt es nur aus, wenn ein zugelassener MDM-Anbieter die Anfrage gegengezeichnet hat. Es gibt drei Wege:
+
+- **Eigene Zulassung:** Mitglieder im Apple Developer Program können bei Apple ein „MDM CSR“-Zertifikat beantragen
+  ([Anleitung von Apple](https://developer.apple.com/help/account/certificates/mdm-vendor-csr-signing-certificate)).
+  Einmal unter *Gegenzeichnung* hinterlegt, zeichnet RIMPERIO alle Anfragen selbst.
+- **Signaturdienst:** ein Dienst wie [mdmcert.download](https://mdmcert.download) zeichnet gegen. Er vergibt dafür einen
+  Schlüssel je MDM-Software; den gibt es beim Betreiber des Dienstes, RIMPERIO bringt keinen mit.
+- **Vorhandenes Zertifikat** mit Schlüssel (`.p12`) aus einem anderen MDM hochladen.
+
+> **Jedes Jahr verlängern, immer mit demselben Apple-Account.** Mit einem anderen Account entsteht ein neues Thema – dann
+> müssen alle Geräte neu registriert werden. RIMPERIO notiert den Account und warnt 30 Tage vorher.
+
+### Homelab ohne öffentliches Zertifikat
+
+Hat der Server ein Zertifikat der eigenen Zertifizierungsstelle, gehört deren Stammzertifikat nach *Einrichtung → Grunddaten →
+Eigene Zertifizierungsstelle*. Es kommt mit ins Registrierungsprofil. Die Einladungsseite selbst öffnet Safari davor nur mit
+einer Warnung; einfacher ist ein Zertifikat von Let’s Encrypt.
+
+## iPhone und iPad registrieren
+
+| | Profil von Hand | Betreut | Privates iPhone |
+|---|---|---|---|
+| Weg | Einladung im Browser öffnen | Apple Business oder Apple Configurator | verwalteter Apple-Account in den Einstellungen |
+| WLAN, Mail, VPN, Zertifikate | ja | ja | ja |
+| Apps | mit Rückfrage | von selbst | mit Rückfrage |
+| Kamera, App Store, Safari sperren, Kiosk | nur teilweise | ja | nein |
+| Verloren-Modus, Standort | nein | ja | nein |
+| Alles löschen | ja | ja | nein, nur Firmendaten |
+
+**Betreut** heißt: Das Gerät wurde als verwaltetes Gerät eingerichtet. Das geht nur bei der Einrichtung – ein Gerät in
+Benutzung muss dafür zurückgesetzt werden.
+
+- **Apple Business** (kostenlos für Firmen): Schlüssel aus RIMPERIO dort hochladen, Token zurück in RIMPERIO, Geräte
+  zuweisen. Danach richtet sich jedes neue iPhone beim ersten Einschalten selbst ein. Zusammen mit den App-Lizenzen
+  installieren sich Apps ohne Rückfrage und ohne Apple-Account.
+- **Apple Configurator** (kostenlos, Mac nötig): Gerät anschließen, „Vorbereiten“ mit „Geräte betreuen“ und als Server den Link
+  einer Einladung angeben. Der Weg für Zuhause.
+
+Eine Einladung zeigt Link und QR-Code nur einmal; gespeichert ist nur ihr Abdruck. Die Seite sagt der Person in klaren
+Worten, was die Verwaltung sieht und was nicht.
+
+## Android registrieren
+
+| | Vollständig verwaltet | Arbeitsprofil |
+|---|---|---|
+| Gedacht für | Geräte, die uns gehören: Diensthandy, Kindergerät, Wandtablet | private Geräte mit Firmen-Apps |
+| Weg | QR-Code beim ersten Einschalten oder USB-Kabel | Link öffnen, jederzeit |
+| WLAN, Zertifikate, Code | ja | ja |
+| Eigene Apps ohne Rückfrage | ja | ja, im Arbeitsprofil |
+| Kiosk, Verloren-Modus, Standort, Systemupdates | ja | nein |
+| Alles löschen | ja | nein, nur das Arbeitsprofil |
+
+RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO Verwaltung*, Quelltext im Repository der App). Der Server holt sie
+aus dem jüngsten Release, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
+
+**QR-Code:** Neues oder zurückgesetztes Gerät einschalten, auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen,
+Code scannen. Ein WLAN lässt sich in den Code legen; sein Kennwort speichert RIMPERIO nicht.
+
+> **Freigabe durch Google.** Beim Einrichten lässt Google Play Protect nur Verwaltungs-Apps zu, die Google geprüft hat
+> ([Erklärung von Google](https://support.google.com/work/android/answer/16694822)). Bis RIMPERIO freigegeben ist, können Geräte
+> mit Google-Diensten den QR-Code ablehnen. Dann hilft das USB-Kabel.
+
+**USB-Kabel (adb):** Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** eingerichtet ist. Die Einladung zeigt die drei
+fertigen Befehle:
+
+```bash
+adb install rimperio-mdm.apk
+adb shell dpm set-device-owner de.phytech.rimperio.mdm/.Admin
+adb shell "am start -a android.intent.action.VIEW -d 'rimperio-mdm://enroll?…'"
+```
+
+**Homelab mit eigener Zertifizierungsstelle:** Ist sie unter *Einrichtung → Grunddaten* hinterlegt, steckt ihr Fingerabdruck in
+QR-Code und Link. Die App nimmt dann genau dieses Zertifikat an und kein anderes.
+
+**Erreichbarkeit:** Mit der Vorgabe *Verbindung offen halten* kommen Befehle in Sekunden an. Schläft das Gerät tief, bündelt
+Android den Netzverkehr – dann kann es bis zu einigen Minuten dauern. Ohne die Vorgabe meldet sich das Gerät etwa alle 15 Minuten.
+
+## Richtlinien
+
+Eine Richtlinie besteht aus **Bausteinen** – WLAN, Gerätecode, Einschränkungen, Mail, VPN, Kiosk, Webfilter und viele mehr.
+Der Katalog stammt aus Apples eigener Beschreibung und kennt über 170 Einschränkungen. Gesucht wird nach dem Schalter, nicht
+nach dem Baustein: „Kamera“ genügt.
+
+- **Nicht festgelegt** heißt: Die Richtlinie sagt dazu nichts. Das ist etwas anderes als „Nein“.
+- **Platzhalter** wie `{{user.email}}` oder `{{device.serial}}` ersetzt RIMPERIO je Gerät.
+- **Kennwörter und Zertifikate** liegen verschlüsselt und kommen nie zurück in die Oberfläche.
+- **Eigene Gerätezertifikate:** RIMPERIO stellt jedem Gerät ein Zertifikat aus und erneuert es – für WLAN mit EAP-TLS, VPN, Mail.
+- **Android** hat einen eigenen Katalog: Einschränkungen, Code, WLAN, Zertifikate, DNS, VPN, Kiosk, App-Regeln, Chrome,
+  Arbeitsprofil und Schutz nach dem Zurücksetzen. Gelten mehrere Richtlinien, gewinnt je Einstellung die strengere.
+- Was auf einem Gerät nicht geht (nicht betreut, zu alt), lässt RIMPERIO weg und sagt es beim Gerät dazu.
+
+Ab iOS 16 nutzt RIMPERIO die **deklarative Verwaltung**: Das Gerät hält seinen Zustand selbst und meldet Änderungen sofort.
+
+Eine Richtlinie gilt für alle Geräte, für Gruppen oder einzelne Geräte; Ausnahmen gehen vor. **Gruppen** füllt man von Hand oder
+per Regel („System ist iPad“).
+
+## Apps
+
+- **App Store:** suchen, aufnehmen, zuweisen – als Pflicht, freiwillig oder zum Entfernen.
+- **Google Play:** Link oder Paketname eintragen. Die Person installiert die App mit einem Tipp auf die Benachrichtigung; still
+  geht das ohne Vertrag mit Google nicht. Sperren, Rechte und Vorgaben wirken trotzdem.
+- **Eigene Apps:** `.ipa` oder `.apk` hochladen, RIMPERIO liest Name und Version, bei `.ipa` auch den Ablauf der Signatur.
+  `.apk` installieren und aktualisieren sich auf Android ohne Rückfrage.
+- **Konfiguration:** Werte wie Serveradresse oder Anmeldename mitgeben, geheime verschlüsselt.
+- **Lizenzen** aus Apple Business werden je Gerät vergeben und beim Abmelden wieder frei.
+
+Ohne Lizenzen fragt das Gerät nach dem Apple-Account der Person. Eigene App-Dateien sind **nicht** Teil der Sicherung.
+
+## Regeln und Updates
+
+**Regeln** prüfen Code, Verschlüsselung, Mindestversion, Kontakt, Pflicht- und verbotene Apps. Bei einem Verstoß folgen
+Maßnahmen in Stufen: Alarm, Mail an die Person, Sperren, Richtlinien entziehen, aus der Verwaltung entlassen. Entzogene
+Richtlinien kommen von selbst zurück, sobald alles stimmt.
+
+**Update-Pläne** setzen eine Frist: neueste Version, neueste derselben Hauptversion oder eine bestimmte. Das Gerät erinnert und
+installiert am Stichtag selbst. Geht ab iOS 17 und nicht auf privaten Geräten.
+
+Auf **Android** legt der Plan fest, *wann* ein Update kommt: sofort, in einem Zeitfenster oder 30 Tage später, dazu Sperrzeiten
+im Jahr. *Welche* Version kommt, bestimmt der Hersteller. Die Regel „Sicherheitsstand höchstens … Tage alt“ zeigt Geräte, die
+keine Updates mehr bekommen.
+
+> Die Regel „kein Root“ wertet Anzeichen aus. Ein gut getarnter Root bleibt unentdeckt – sie ist ein Hinweis, kein Beweis.
+
+## Befehle
+
+Abgleichen, sperren, Code zurücksetzen, Verloren-Modus mit Standort und Ton, neu starten, umbenennen, Aktivierungssperre
+umgehen, zurücksetzen, Verwaltung beenden. Ist das Gerät aus, wartet der Befehl und läuft beim nächsten Kontakt.
+
+**Zurücksetzen** und **Verwaltung beenden** verlangen den Namen des Geräts und – wenn eingeschaltet und ein zweiter
+Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Systemtagebuch](../operate/README.md#systemtagebuch).
+
+> iPhones geben ihren **Standort** nur im Verloren-Modus heraus. Das legt Apple fest, kein MDM kann es ändern. Bei Android gilt
+> dasselbe als Voreinstellung; unter *Einrichtung* lässt es sich ändern.
+
+## Datenschutz
+
+Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten
+iPhones bekommt der Server weder Seriennummer noch Standort. In Firmen gehört die Einführung vorher zu Betriebsrat und
+Datenschutz.
+
+## Mandanten, Lizenz, Sicherung
+
+- Jeder [Mandant](../tenants/README.md) hat eigene Geräte, Richtlinien, Zertifizierungsstelle und auf Wunsch ein eigenes
+  Push-Zertifikat. Ohne eigenes gilt das des Betreibers.
+- Ein verwaltetes Gerät zählt als „Mobilgerät“ in [Lizenz & Abrechnung](../license/README.md).
+- Die [Sicherung](../backup/README.md) enthält Geräte, Richtlinien, Schlüssel und Zertifikate. Ohne sie wären nach einem
+  Totalausfall alle Geräte neu zu registrieren.
+
+## Fehlersuche
+
+| Zeichen | Ursache |
+|---------|---------|
+| „nicht zu wecken“ | Push-Zertifikat abgelaufen oder `api.push.apple.com` gesperrt |
+| Profil lässt sich nicht installieren | Adresse von außen nicht erreichbar oder Zertifikat ungültig |
+| Richtlinie „passt nicht“ | Baustein braucht ein betreutes Gerät oder ein neueres iOS – der Grund steht beim Gerät |
+| App „wartet auf die Person“ | keine Lizenz aus Apple Business oder App aus Google Play; die Person muss zustimmen |
+| Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
+| `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
+| Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
+| Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |

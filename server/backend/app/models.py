@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.08.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1298,3 +1298,510 @@ class LineSample(Base):
 
 
 LINE_TABLES = [LineCheck.__table__, LineSample.__table__]
+
+
+# ==============================================================================
+# Mobilgeräte (MDM): iPhone, iPad und Android (app/mdm/, ab 0.65.0)
+# ==============================================================================
+class MdmOrg(Base):
+    """MDM-Grunddaten je Mandant (NULL = Betreiber): Absender auf den Geräten,
+    feste Serveradresse, eigene Zertifizierungsstelle, Datenschutz.
+
+    Die Adresse gilt für NEUE Geräte. Ein registriertes iPhone meldet sich für
+    immer an der Adresse aus seinem Registrierungsprofil - Apple lässt sie auch
+    beim Erneuern nicht ändern. Zieht der Server um, muss die alte Adresse
+    weiter auf ihn zeigen, bis die Geräte neu registriert sind."""
+    __tablename__ = "mdm_orgs"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
+    # Kennung für Adressen (BYOD-Anmeldung) und Profil-Kennungen
+    uuid = Column(String(36), unique=True, nullable=False)
+    name = Column(String(200), default="")                   # "Muster GmbH IT" - steht auf den Geräten
+    phone = Column(String(64), default="")
+    email = Column(String(200), default="")
+    note = Column(Text, default="")                          # Hinweis auf der Registrierungsseite
+    server_url = Column(String(255), default="")             # leer = öffentliche Adresse des Servers
+    ca_cert = Column(Text, default="")                       # PEM; der Schlüssel liegt in mdm_secrets
+    settings = Column(JSON, default=dict)                    # Datenschutz, Takte, Android (app/mdm/org.py)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmSecret(Base):
+    """Geheimnisse des MDM (Schlüssel der Zertifizierungsstelle, Push-Schlüssel,
+    Token von Apple und Google, Codes der Geräte, Kennwörter in Richtlinien).
+
+    Bewusst nicht in ``stored_secrets``: die liegen je nach Einstellung in
+    Vaultwarden, und der kann gesperrt sein. Ein iPhone wartet aber nicht, bis
+    jemand den Tresor aufschließt. Hier: OpenBao, sonst secretbox."""
+    __tablename__ = "mdm_secrets"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    name = Column(String(160), unique=True, nullable=False)  # org/3/ca, push/2, device/17, profile/4 ...
+    backend = Column(String(16), default="local")            # local | openbao
+    value = Column(Text, default="")                         # secretbox-Chiffrat (nur local)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmDevice(Base):
+    """Ein verwaltetes Mobilgerät."""
+    __tablename__ = "mdm_devices"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    platform = Column(String(16), nullable=False, index=True)    # ios | ipados | android
+    # ade    = Apple Business Manager (betreut)      device = Registrierungsprofil von Hand
+    # user   = eigenes iPhone, verwalteter Account   owner  = Android vollständig verwaltet
+    # work   = Android-Arbeitsprofil                 amapi  = Android über Googles Verwaltung
+    channel = Column(String(16), default="device")
+    ownership = Column(String(16), default="company")        # company | personal
+    status = Column(String(16), default="pending", index=True)   # pending | enrolled | wiping | wiped | unenrolled
+    status_reason = Column(String(255), default="")
+    name = Column(String(255), default="")
+    user_name = Column(String(200), default="")              # wer das Gerät benutzt
+    user_email = Column(String(200), default="")
+    note = Column(Text, default="")
+    udid = Column(String(128), default="", index=True)       # Apple: UDID/EnrollmentID; Android: Kennung des Agents
+    serial = Column(String(64), default="", index=True)
+    imei = Column(String(32), default="")
+    phone = Column(String(64), default="")
+    manufacturer = Column(String(64), default="")
+    model = Column(String(128), default="")                  # iPhone 17 Pro | Pixel 10
+    product = Column(String(64), default="")                 # iPhone18,1 | SM-S938B
+    os_version = Column(String(32), default="")
+    build = Column(String(64), default="")
+    security_patch = Column(String(32), default="")          # Android: 2026-12-05
+    agent_version = Column(String(32), default="")           # Android-Agent
+    supervised = Column(Boolean, default=False)              # betreut | Device Owner
+    awaiting = Column(Boolean, default=False)                # steht noch im Einrichtungsassistenten
+    lost_mode = Column(Boolean, default=False)
+    battery = Column(Integer, nullable=True)                 # Prozent
+    storage_total = Column(Float, nullable=True)             # GB
+    storage_free = Column(Float, nullable=True)
+    info = Column(JSON, default=dict)                        # Bestandsdaten
+    security = Column(JSON, default=dict)                    # Code gesetzt, Verschlüsselung, Root ...
+    ddm = Column(JSON, default=dict)                         # Status der deklarativen Verwaltung
+    location = Column(JSON, nullable=True)                   # letzter Standort (nur auf Anforderung)
+    push = Column(JSON, default=dict)                        # topic, magic, token | Agent-Kanal
+    push_cert_id = Column(Integer, nullable=True)
+    pushed_at = Column(DateTime, nullable=True)
+    push_error = Column(String(255), default="")
+    token_hash = Column(String(64), default="", index=True)  # Android: Geräteschlüssel
+    enrollment_id = Column(Integer, nullable=True)
+    state = Column(JSON, default=dict)                       # Soll-Stände: ddm_token, policy, renew ...
+    compliance = Column(String(16), default="unknown", index=True)  # unknown | ok | grace | violation
+    compliance_detail = Column(JSON, default=list)
+    violation_since = Column(DateTime, nullable=True)
+    enrolled_at = Column(DateTime, nullable=True)
+    unenrolled_at = Column(DateTime, nullable=True)
+    last_seen_at = Column(DateTime, nullable=True)
+    inventory_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmGroup(Base):
+    """Gerätegruppe: von Hand gefüllt oder nach Regeln (dann füllt sie sich selbst)."""
+    __tablename__ = "mdm_groups"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    name = Column(String(128), nullable=False)
+    description = Column(Text, default="")
+    kind = Column(String(16), default="static")              # static | dynamic
+    rule = Column(JSON, default=dict)                        # {"match": "all|any", "rules": [{field, op, value}]}
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmGroupMember(Base):
+    __tablename__ = "mdm_group_members"
+    id = Column(Integer, primary_key=True)
+    group_id = Column(Integer, ForeignKey("mdm_groups.id", ondelete="CASCADE"), index=True, nullable=False)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    __table_args__ = (UniqueConstraint("group_id", "device_id", name="uq_mdm_group_member"),)
+
+
+class MdmProfile(Base):
+    """Eine Richtlinie: beliebig viele Bausteine (WLAN, Code, Einschränkungen ...)."""
+    __tablename__ = "mdm_profiles"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    uuid = Column(String(36), unique=True, nullable=False)
+    platform = Column(String(16), nullable=False)            # apple | android
+    name = Column(String(128), nullable=False)
+    description = Column(Text, default="")
+    # [{"id": "a1b2", "type": "com.apple.wifi.managed", "name": "", "values": {...}}]; Geheimnisse
+    # stehen als {"$secret": "<name>"} darin und liegen in mdm_secrets.
+    content = Column(JSON, default=list)
+    version = Column(Integer, default=1)
+    priority = Column(Integer, default=100)                  # Android: bei Widerspruch gewinnt die kleinere Zahl
+    options = Column(JSON, default=dict)                     # quarantine_keep: bleibt auch bei Regelverstoß drauf
+    enabled = Column(Boolean, default=True)
+    created_by = Column(String(64), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmApp(Base):
+    """Eine App im Firmenkatalog."""
+    __tablename__ = "mdm_apps"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    platform = Column(String(16), nullable=False)            # apple | android
+    # store = App Store / Google Play   vpp = Lizenz aus Apple Business   enterprise = eigene Datei   web = Webseite
+    kind = Column(String(16), nullable=False)
+    name = Column(String(200), nullable=False)
+    identifier = Column(String(255), default="", index=True)     # Bundle-ID | Paketname
+    store_id = Column(String(64), default="")                # App-Store-Nummer (adamId)
+    publisher = Column(String(200), default="")
+    version = Column(String(64), default="")
+    version_code = Column(String(32), default="")
+    icon_url = Column(String(512), default="")
+    file = Column(JSON, default=dict)                        # name, stored, sha256, size, min_os, signer
+    config = Column(JSON, default=dict)                      # Vorgaben für die App (Managed App Configuration)
+    options = Column(JSON, default=dict)                     # remove_on_unenroll, no_backup, removable, take_over ...
+    connection_id = Column(Integer, nullable=True)           # vpp: welcher Token
+    licenses = Column(JSON, default=dict)                    # vpp: total, used, available
+    enabled = Column(Boolean, default=True)
+    revision = Column(Integer, default=1)                    # steigt bei jeder Änderung an Konfiguration/Datei
+    created_by = Column(String(64), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmAssignment(Base):
+    """Wer bekommt was: Richtlinie, App, Compliance-Regel oder Update-Plan an
+    alle, eine Gruppe oder ein Gerät - oder ausdrücklich nicht (exclude)."""
+    __tablename__ = "mdm_assignments"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind = Column(String(16), nullable=False, index=True)    # profile | app | compliance | update
+    object_id = Column(Integer, nullable=False, index=True)
+    target = Column(String(16), default="all")               # all | group | device
+    target_id = Column(Integer, nullable=True)
+    mode = Column(String(16), default="include")             # include | exclude
+    intent = Column(String(16), default="required")          # Apps: required | available | remove
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MdmDeviceProfile(Base):
+    """Soll und Ist einer Richtlinie auf einem Gerät."""
+    __tablename__ = "mdm_device_profiles"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    profile_id = Column(Integer, nullable=True, index=True)  # NULL = Richtlinie gelöscht, wird noch entfernt
+    identifier = Column(String(160), default="")             # Kennung auf dem Gerät
+    want_hash = Column(String(64), default="")
+    have_hash = Column(String(64), default="")
+    status = Column(String(16), default="pending")           # pending | installed | failed | partial | removing
+    error = Column(Text, default="")
+    detail = Column(JSON, default=dict)                      # je Baustein: ok | unsupported | failed ...
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    __table_args__ = (UniqueConstraint("device_id", "identifier", name="uq_mdm_device_profile"),)
+
+
+class MdmDeviceApp(Base):
+    """Eine App auf einem Gerät (Bestand) bzw. eine, die dorthin soll."""
+    __tablename__ = "mdm_device_apps"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    app_id = Column(Integer, nullable=True, index=True)      # aus dem Katalog
+    identifier = Column(String(255), nullable=False)
+    name = Column(String(255), default="")
+    version = Column(String(64), default="")
+    version_code = Column(String(32), default="")
+    managed = Column(Boolean, default=False)
+    installed = Column(Boolean, default=False)
+    system = Column(Boolean, default=False)                  # Android: System-App
+    status = Column(String(24), default="installed")         # pending | installing | prompting | installed | failed | removing
+    error = Column(String(500), default="")
+    size_mb = Column(Float, nullable=True)
+    revision = Column(Integer, default=0)                    # Stand der Vorgaben auf dem Gerät (MdmApp.revision)
+    license = Column(String(16), default="")                 # vpp: assigned
+    update_available = Column(Boolean, default=False)
+    tries = Column(Integer, default=0)                       # Installationsversuche in Folge
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    __table_args__ = (UniqueConstraint("device_id", "identifier", name="uq_mdm_device_app"),)
+
+
+class MdmCommand(Base):
+    """Warteschlange und Verlauf der Befehle an ein Gerät."""
+    __tablename__ = "mdm_commands"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    uuid = Column(String(36), unique=True, nullable=False)
+    kind = Column(String(48), nullable=False)                # DeviceLock, InstallProfile ... | Android: lock, wipe ...
+    payload = Column(JSON, default=dict)                     # ohne Geheimnisse; große Inhalte entstehen beim Zustellen
+    status = Column(String(16), default="queued", index=True)    # queued | sent | notnow | done | error | canceled
+    priority = Column(Integer, default=100)
+    origin = Column(String(16), default="system")            # user | system | policy | compliance
+    created_by = Column(String(64), default="")
+    result = Column(JSON, default=dict)
+    error = Column(Text, default="")
+    attempts = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    sent_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+
+
+class MdmEvent(Base):
+    """Verlauf eines Geräts in Klartext (registriert, Regel verletzt, verloren ...)."""
+    __tablename__ = "mdm_events"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    kind = Column(String(48), nullable=False)
+    level = Column(String(16), default="info")               # info | warning | error
+    message = Column(String(1000), default="")
+    actor = Column(String(64), default="")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+
+class MdmEnrollment(Base):
+    """Einladung: ein Link bzw. QR-Code, mit dem sich Geräte registrieren."""
+    __tablename__ = "mdm_enrollments"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    label = Column(String(128), default="")
+    token_hash = Column(String(64), unique=True, nullable=False)
+    platform = Column(String(16), default="any")             # any | apple | android
+    channel = Column(String(16), default="device")           # Apple: device | user; Android: owner | work
+    ownership = Column(String(16), default="company")
+    user_name = Column(String(200), default="")
+    user_email = Column(String(200), default="")
+    group_ids = Column(JSON, default=list)
+    options = Column(JSON, default=dict)                     # Android: WLAN, System-Apps behalten ...
+    max_uses = Column(Integer, default=1)                    # 0 = beliebig oft
+    uses = Column(Integer, default=0)
+    expires_at = Column(DateTime, nullable=True)
+    revoked = Column(Boolean, default=False)
+    last_used_at = Column(DateTime, nullable=True)
+    created_by = Column(String(64), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MdmCertificate(Base):
+    """Ausgestellte Zertifikate der eigenen Zertifizierungsstelle.
+
+    Über den Fingerabdruck wird jede Anfrage eines iPhones seinem Gerät
+    zugeordnet. ``released`` = Gerät wurde in RIMPERIO gelöscht: nur dann bekommt
+    es die Antwort, die es aus der Verwaltung entlässt."""
+    __tablename__ = "mdm_certificates"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    org_id = Column(Integer, nullable=True, index=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="SET NULL"), nullable=True, index=True)
+    enrollment_id = Column(Integer, nullable=True)
+    purpose = Column(String(16), default="identity")         # identity | client (WLAN/VPN)
+    serial = Column(String(64), default="", index=True)
+    subject = Column(String(255), default="")
+    fingerprint = Column(String(64), unique=True, nullable=False)
+    not_before = Column(DateTime, nullable=True)
+    not_after = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+    released = Column(Boolean, default=False)
+    detail = Column(JSON, default=dict)                      # was die Registrierung mitgab (Person, Kanal ...)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MdmChallenge(Base):
+    """Einmal-Kennwort, mit dem ein Gerät genau ein Zertifikat holen darf (SCEP)."""
+    __tablename__ = "mdm_challenges"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    org_id = Column(Integer, nullable=False, index=True)
+    token_hash = Column(String(64), unique=True, nullable=False)
+    purpose = Column(String(16), default="identity")
+    device_id = Column(Integer, nullable=True)               # Erneuerung bzw. Zertifikat für WLAN/VPN
+    enrollment_id = Column(Integer, nullable=True)
+    detail = Column(JSON, default=dict)                      # was die Registrierung mitgibt (Person, Kanal ...)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class MdmPushCert(Base):
+    """Push-Zertifikat von Apple (APNs). Ohne kann kein iPhone geweckt werden.
+
+    Das Thema (``topic``) steckt in jedem registrierten Gerät: beim jährlichen
+    Verlängern muss es DASSELBE Zertifikat sein (gleicher Apple-Account, im
+    Portal „Renew“), sonst sind alle Geräte neu zu registrieren."""
+    __tablename__ = "mdm_push_certs"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(16), default="request")           # request (CSR wartet) | active | replaced
+    topic = Column(String(160), default="", index=True)
+    subject = Column(String(255), default="")
+    apple_id = Column(String(200), default="")               # mit welchem Apple-Account erstellt (Merkhilfe)
+    cert = Column(Text, default="")                          # PEM; Schlüssel in mdm_secrets
+    csr = Column(Text, default="")
+    not_after = Column(DateTime, nullable=True)
+    checked_at = Column(DateTime, nullable=True)
+    error = Column(String(500), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmCompliance(Base):
+    """Compliance-Regel: Anforderungen und was bei Verstoß passiert."""
+    __tablename__ = "mdm_compliance"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    platform = Column(String(16), default="any")             # any | apple | android
+    name = Column(String(128), nullable=False)
+    description = Column(Text, default="")
+    rules = Column(JSON, default=dict)                       # {"passcode": true, "min_os": "26.2", ...}
+    actions = Column(JSON, default=list)                     # [{"after_hours": 0, "do": "alert"}, ...]
+    enabled = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmUpdatePlan(Base):
+    """Update-Plan: welche Betriebssystemversion bis wann installiert sein muss."""
+    __tablename__ = "mdm_update_plans"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    platform = Column(String(16), default="apple")           # apple | android
+    name = Column(String(128), nullable=False)
+    # apple: {"mode": "latest|version", "version": "", "days": 7, "time": "20:00", "url": ""}
+    # android: {"type": "automatic|windowed|postpone", "start": 1320, "end": 300, "freeze": [...]}
+    config = Column(JSON, default=dict)
+    enabled = Column(Boolean, default=True)
+    state = Column(JSON, default=dict)                       # Zielversionen mit Stichtag je Gerätefamilie
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmConnection(Base):
+    """Verbindung zu Apple Business (ADE, Apps & Bücher) oder Google."""
+    __tablename__ = "mdm_connections"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind = Column(String(16), nullable=False)                # ade | vpp | amapi
+    name = Column(String(128), default="")
+    status = Column(String(16), default="new")               # new | ok | error
+    config = Column(JSON, default=dict)                      # öffentliche Angaben (Zertifikat, Enterprise-ID ...)
+    state = Column(JSON, default=dict)                       # Organisation, Cursor, letzter Abgleich
+    expires_at = Column(DateTime, nullable=True)
+    synced_at = Column(DateTime, nullable=True)
+    error = Column(String(500), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmAdeProfile(Base):
+    """Einrichtungsprofil für Geräte aus Apple Business (Zero-Touch)."""
+    __tablename__ = "mdm_ade_profiles"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    connection_id = Column(Integer, ForeignKey("mdm_connections.id", ondelete="CASCADE"), index=True, nullable=False)
+    name = Column(String(125), nullable=False)
+    profile_uuid = Column(String(64), default="")            # von Apple
+    settings = Column(JSON, default=dict)                    # betreut, entfernbar, Seiten überspringen, Anmeldung ...
+    group_ids = Column(JSON, default=list)
+    is_default = Column(Boolean, default=False)              # neue Geräte bekommen dieses Profil von selbst
+    error = Column(String(500), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MdmAdeDevice(Base):
+    """Ein Gerät aus Apple Business, das diesem Server zugeordnet ist."""
+    __tablename__ = "mdm_ade_devices"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="SET NULL"), nullable=True, index=True)
+    connection_id = Column(Integer, ForeignKey("mdm_connections.id", ondelete="CASCADE"), index=True, nullable=False)
+    serial = Column(String(64), nullable=False, index=True)
+    model = Column(String(128), default="")
+    description = Column(String(255), default="")
+    color = Column(String(64), default="")
+    family = Column(String(32), default="")                  # iPhone | iPad
+    profile_id = Column(Integer, nullable=True)              # welches Einrichtungsprofil es bekommen soll
+    profile_status = Column(String(16), default="empty")     # empty | assigned | pushed | removed
+    user_name = Column(String(200), default="")              # vorab zugeordnete Person
+    user_email = Column(String(200), default="")
+    assigned_at = Column(DateTime, nullable=True)
+    assigned_by = Column(String(200), default="")
+    removed = Column(Boolean, default=False)                 # nicht mehr diesem Server zugeordnet
+    error = Column(String(255), default="")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    __table_args__ = (UniqueConstraint("connection_id", "serial", name="uq_mdm_ade_device"),)
+
+
+MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
+              MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
+              MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmCommand.__table__, MdmEvent.__table__,
+              MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
+              MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,
+              MdmAdeProfile.__table__, MdmAdeDevice.__table__]
+
+
+# ==============================================================================
+# Familie: Kindersicherung (app/family)
+# ==============================================================================
+class FamilyChild(Base):
+    """Ein Kind mit seinen Regeln. Eltern (``guardians``) steuern es ohne Admin-Rechte."""
+    __tablename__ = "family_children"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
+    name = Column(String(100), nullable=False)
+    color = Column(String(16), default="")
+    timezone = Column(String(64), default="Europe/Berlin")
+    guardians = Column(JSON, default=list)                   # Benutzer-IDs
+    rules = Column(JSON, default=dict)                       # app/family/plan.py: DEFAULT_RULES
+    state = Column(JSON, default=dict)                       # Pause, Extrazeit, Ferien ...
+    applied = Column(JSON, default=dict)                     # zuletzt an die Geräte gegeben
+    ask_token = Column(String(64), unique=True, nullable=False)  # Seite des Kindes: „Mehr Zeit“
+    profiles = Column(JSON, default=dict)                    # {"apple": id, "android": id} in mdm_profiles
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FamilyDevice(Base):
+    """Ein Gerät des Kindes: verwaltetes Handy, Benutzer an einem PC oder Gerät an der FRITZ!Box."""
+    __tablename__ = "family_devices"
+    __table_args__ = (UniqueConstraint("mdm_device_id", name="ux_family_mdm"),
+                      UniqueConstraint("agent_id", "os_user", name="ux_family_pc"),
+                      UniqueConstraint("fritz_id", "mac", name="ux_family_fritz"))
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(8), nullable=False)                 # mdm | pc | fritz
+    label = Column(String(200), default="")
+    mdm_device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), nullable=True)
+    # Ohne Fremdschlüssel: Rechner und FRITZ!Boxen gehören zu anderen Teilen der Sicherung.
+    agent_id = Column(Integer, nullable=True, index=True)
+    os_user = Column(String(200), nullable=True)
+    fritz_id = Column(Integer, nullable=True)
+    mac = Column(String(17), nullable=True)
+    state = Column(JSON, default=dict)                       # Rückmeldung des Geräts
+    seen_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class FamilyUsage(Base):
+    """Benutzte Minuten je Gerät und Tag."""
+    __tablename__ = "family_usage"
+    __table_args__ = (UniqueConstraint("device_id", "day", name="ux_family_usage"),)
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id = Column(Integer, ForeignKey("family_devices.id", ondelete="CASCADE"), nullable=False)
+    day = Column(String(10), nullable=False, index=True)
+    minutes = Column(Integer, default=0)
+    apps = Column(JSON, default=dict)                        # {Name: Minuten}
+
+
+class FamilyEvent(Base):
+    """Wünsche des Kindes (mehr Zeit, neue App) und was Eltern entschieden haben."""
+    __tablename__ = "family_events"
+    id = Column(Integer, primary_key=True)
+    child_id = Column(Integer, ForeignKey("family_children.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind = Column(String(16), nullable=False)                # time | app | action | device
+    status = Column(String(12), default="info", index=True)  # open | approved | denied | expired | info
+    text = Column(Text, default="")
+    data = Column(JSON, default=dict)
+    actor = Column(String(100), default="")
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+    decided_at = Column(DateTime, nullable=True)
+
+
+FAMILY_TABLES = [FamilyChild.__table__, FamilyDevice.__table__, FamilyUsage.__table__, FamilyEvent.__table__]

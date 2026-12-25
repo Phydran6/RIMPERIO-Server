@@ -1,0 +1,34 @@
+{
+  "about": "Gemeinsame Fälle für Server (Python), PC-Agent (Go) und Verwaltungs-App (Kotlin). Tag 0 beginnt bei 0, geöffnet 07:00-20:00.",
+  "plan": {
+    "days": [
+      {"day": "d0", "start": 0, "end": 86400, "open": [[25200, 72000]], "limit": 60},
+      {"day": "d1", "start": 86400, "end": 172800, "open": [[111600, 174600]], "limit": null},
+      {"day": "d2", "start": 172800, "end": 259200, "open": [], "limit": null},
+      {"day": "d3", "start": 259200, "end": 345600, "open": [[284400, 331200]], "limit": 0},
+      {"day": "d4", "start": 345600, "end": 432000, "open": [[370800, 417600]], "limit": 30},
+      {"day": "d5", "start": 432000, "end": 518400, "open": [[457200, 504000]], "limit": 30},
+      {"day": "d6", "start": 518400, "end": 604800, "open": [[543600, 590400]], "limit": 30},
+      {"day": "d7", "start": 604800, "end": 691200, "open": [[630000, 676800]], "limit": 60}
+    ],
+    "pause": 0, "free": 0, "learning": 0
+  },
+  "cases": [
+    {"name": "vor dem Aufstehen", "now": 20000, "used": 0, "mode": "blocked", "reason": "time", "until": 25200},
+    {"name": "Zeit übrig", "now": 30000, "used": 20, "mode": "open", "reason": "", "until": 72000, "left": 40},
+    {"name": "genau aufgebraucht", "now": 30000, "used": 60, "mode": "blocked", "reason": "limit", "until": 111600, "left": 0},
+    {"name": "Schlafenszeit", "now": 72000, "used": 0, "mode": "blocked", "reason": "time", "until": 111600},
+    {"name": "ohne Tageslimit", "now": 120000, "used": 900, "mode": "open", "reason": "", "until": 174600},
+    {"name": "Abend über Mitternacht verlängert", "now": 173000, "used": 0, "mode": "open", "reason": "", "until": 174600},
+    {"name": "Tag ganz gesperrt", "now": 200000, "used": 0, "mode": "blocked", "reason": "time", "until": 284400},
+    {"name": "null Minuten", "now": 290000, "used": 0, "mode": "blocked", "reason": "limit", "until": 370800, "left": 0},
+    {"name": "Pause", "now": 30000, "used": 0, "pause": 31000, "mode": "blocked", "reason": "pause", "until": 31000},
+    {"name": "Pause bis auf Weiteres", "now": 30000, "used": 0, "pause": 32503680000, "mode": "blocked", "reason": "pause", "until": 0},
+    {"name": "Pause schlägt Freigabe", "now": 30000, "used": 0, "pause": 31000, "free": 32000, "mode": "blocked", "reason": "pause", "until": 31000},
+    {"name": "freigegeben trotz Schlafenszeit", "now": 80000, "used": 99, "free": 81000, "mode": "open", "reason": "free", "until": 81000},
+    {"name": "Lernmodus", "now": 30000, "used": 20, "learning": 31000, "mode": "learning", "reason": "learning", "until": 31000, "left": 40},
+    {"name": "Lernmodus gilt nicht nachts", "now": 80000, "used": 0, "learning": 90000, "mode": "blocked", "reason": "time", "until": 111600},
+    {"name": "länger offline als der Plan: Wochentag zählt", "now": 725000, "used": 0, "mode": "open", "reason": "", "until": 779400},
+    {"name": "Wochen offline, nachts", "now": 1300000, "used": 0, "mode": "blocked", "reason": "time", "until": 1321200}
+  ]
+}

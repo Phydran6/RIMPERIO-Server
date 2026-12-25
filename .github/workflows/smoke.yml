@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.25.11.32.55
+# Version:      2026.12.25.13.52.30
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -796,8 +796,8 @@ jobs:
           # --- 7. Übernahme älterer Fassungen, die als root liefen -----------
           OLD=v2026.11.07.3
           RAW_OLD="https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/$OLD"
-          curl -fsSL "$RAW_OLD/agent/installer/linux/install-agent.sh" -o /tmp/old-agent.sh
-          curl -fsSL "$RAW_OLD/agent/logship/install-linux.sh" -o /tmp/old-log.sh
+          curl -fsSL --retry 5 "$RAW_OLD/agent/installer/linux/install-agent.sh" -o /tmp/old-agent.sh
+          curl -fsSL --retry 5 "$RAW_OLD/agent/logship/install-linux.sh" -o /tmp/old-log.sh
 
           # 7a) Fernwartung: /usr/local/bin + /etc/rimperio, als root
           INVITE6=$(invite smoke6)
@@ -845,7 +845,7 @@ jobs:
           # 7c) Log-Agent: /opt/rimperio-logship, als root, Dienst rimperio-logship
           #     (Stand 2026.11.18 auf main, nie getaggt - also über den Commit)
           RAW_LS="https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/a7ff3ab14ec387395cf5653e4c9bac2d0da93050"
-          curl -fsSL "$RAW_LS/agent/logship/install-linux.sh" -o /tmp/logship-log.sh
+          curl -fsSL --retry 5 "$RAW_LS/agent/logship/install-linux.sh" -o /tmp/logship-log.sh
           INVITE9=$(invite smoke9)
           must logship-Installer sudo bash /tmp/logship-log.sh --mode https --yes --fqdn 127.0.0.1 --port 8443 --insecure --token "$INVITE9"
           check "logship-Agent läuft als root"     '[ "$(runs_as rimperio-logship)" = root ] && test -f /opt/rimperio-logship/rimperio_agent.py'

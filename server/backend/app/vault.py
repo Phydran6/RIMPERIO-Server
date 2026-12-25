@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.25.08.00.00
 # Beschreibung: RIMPERIO - Zugangsdaten: Vaultwarden per HTTPS (Bitwarden-API)
 #               mit lokalem, verschluesseltem Ersatzspeicher; vorhandene
 #               Vaultwarden-Eintraege lassen sich einem System zuordnen; TOTP
@@ -107,8 +107,8 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import bao, schema, secretbox, secretstore
-from .models import Setting, StoredSecret
+from . import bao, schema, secretbox, secretstore, tenancy
+from .models import MdmSecret, Setting, StoredSecret
 
 logger = logging.getLogger("rimperio.vault")
 
@@ -1251,6 +1251,14 @@ async def reencrypt_all(db: AsyncSession) -> dict:
                 failed.append({"where": f"Vaultwarden-Zugang ({k})", "error": str(exc)})
         if changed:
             row.value = val
+    for row in (await db.execute(select(MdmSecret).where(MdmSecret.backend == "local")
+                                 .execution_options(**tenancy.ALL_TENANTS))).scalars():
+        try:
+            if secretbox.needs_rewrap(row.value or ""):
+                row.value = secretbox.rewrap(row.value)
+                rewrapped += 1
+        except secretbox.SecretBoxError as exc:
+            failed.append({"where": f"Mobilgeräte {row.name}", "error": str(exc)})
     await db.commit()
     if rewrapped:
         logger.warning("%s lokale Geheimnisse auf den aktuellen Schlüssel umgeschrieben.", rewrapped)
@@ -1282,6 +1290,12 @@ async def unreadable(db: AsyncSession) -> list:
                 secretbox.decrypt(row.value.get(k) or "")
             except secretbox.SecretBoxError:
                 bad.append(f"Vaultwarden-Zugang ({k})")
+    for row in (await db.execute(select(MdmSecret).where(MdmSecret.backend == "local")
+                                 .execution_options(**tenancy.ALL_TENANTS))).scalars():
+        try:
+            secretbox.decrypt(row.value or "")
+        except secretbox.SecretBoxError:
+            bad.append(f"Mobilgeräte {row.name}")
     return bad
 
 

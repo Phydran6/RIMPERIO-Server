@@ -11,6 +11,44 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.67.0 (2026-12-25) – Familie: Kindersicherung
+
+- **Neuer Bereich „Familie“.** Je Kind einmal einstellen, wann und wie lange es Geräte benutzen darf – das gilt auf Android,
+  iPhone und iPad, auf Windows- und Linux-PCs und über die FRITZ!Box auch an Konsole und Fernseher.
+- **Regeln:** Zeiten je Wochentag, Höchstzeit am Tag über alle Geräte zusammen, Zeit je App, gesperrte Apps und Programme,
+  Webfilter, neue Apps erst nach Nachfrage, Altersfreigabe, Ferien.
+- **Mit einem Tipp:** Pause (auch für alle Kinder), mehr Zeit, Lernzeit, alles freigeben.
+- **Wünsche:** Das Kind bittet auf seiner eigenen Seite oder in der App um mehr Zeit, Eltern bekommen eine Benachrichtigung.
+- **Eltern** brauchen keine Admin-Rechte und sehen nur ihre Kinder.
+- **Gut zu wissen:** Auf dem iPhone gehen feste Zeiten und Pause, aber keine Höchstzeit in Minuten – Apple gibt Nutzungszeiten
+  nicht heraus. PCs brauchen den Agent 0.67.0, Android die Verwaltungs-App 1.1.0. [Anleitung](../family/README.md)
+
+## v0.66.0 (2026-12-25) – Mobilgeräte: Android
+
+- **Android-Handys und -Tablets verwalten** – mit einer eigenen Verwaltungs-App, ohne Google-Konto und ohne Vertrag mit Google.
+  Geräte lassen sich vollständig verwalten (QR-Code oder USB-Kabel) oder nur mit einem getrennten Arbeitsprofil.
+- **Richtlinien für Android:** Einschränkungen, Code, WLAN und Zertifikate, DNS, VPN, Kiosk mit Apps oder einer Webseite,
+  App-Regeln und Rechte, Chrome. Acht neue Vorlagen, darunter das Wandtablet fürs Dashboard.
+- **Eigene Apps (.apk)** installieren sich still; Apps aus Google Play brauchen einen Tipp der Person.
+- **Updates** in einem Zeitfenster, mit Sperrzeiten im Jahr. Neue Regeln: Sicherheitsstand und Anzeichen für Root.
+- **Fernbefehle** wie beim iPhone, dazu Nachricht aufs Gerät und Protokoll der App.
+- **Gut zu wissen:** Bis Google die App freigibt, können Geräte die Einrichtung per QR-Code ablehnen – dann geht es über das
+  USB-Kabel ([Anleitung](../mdm/README.md#android-registrieren)).
+
+## v0.65.0 (2026-12-25) – Mobilgeräte: iPhones und iPads verwalten
+
+- **Neuer Bereich „Mobilgeräte“.** Geräte per Link oder QR-Code registrieren, über Apple Business von selbst einrichten lassen
+  oder private iPhones getrennt von privaten Daten anbinden.
+- **Für Firma und Zuhause.** Beim Einrichten wählt man, wofür es gedacht ist – mit passenden Vorlagen und Vorgaben. In Firmen
+  gibt auf Wunsch eine zweite Person frei, bevor ein Gerät zurückgesetzt wird.
+- **Richtlinien** aus Apples vollständigem Katalog, auf Deutsch durchsuchbar: Code, WLAN, Mail, VPN, Kiosk, Webfilter und über
+  170 Einschränkungen. Jedes Gerät bekommt auf Wunsch ein eigenes Zertifikat.
+- **Apps** aus dem App Store und eigene Apps verteilen, vorkonfigurieren, Lizenzen aus Apple Business vergeben.
+- **Regeln** mit abgestuften Folgen und **iOS-Updates** mit Frist.
+- **Fernbefehle:** sperren, Verloren-Modus mit Standort und Ton, Code zurücksetzen, neu starten, alles löschen.
+- **Nötig:** eine von außen erreichbare HTTPS-Adresse und das kostenlose Push-Zertifikat von Apple – [Anleitung](../mdm/README.md).
+- Verwaltete Geräte zählen in *Lizenz & Abrechnung* als „Mobilgerät“. Android folgt.
+
 ## v0.64.3 (2026-12-25) – Weniger Last durch offene Tabs
 
 - **Offene Browser-Tabs im Hintergrund** fragen den Server nicht mehr laufend ab (Übersicht, Geräte, Patches, Alarme,

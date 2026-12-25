@@ -31,6 +31,10 @@
         Referrer-Policy "strict-origin-when-cross-origin"
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
     }
+    # iPhones suchen ihre Verwaltung unter der Domain des Accounts (app/routes/mdm_device.py).
+    handle /.well-known/com.apple.remotemanagement {
+        reverse_proxy backend:8000
+    }
     handle /api/* {
         reverse_proxy backend:8000 {
             # Erkennung eines externen HTTPS-Proxys + echte Client-IP.

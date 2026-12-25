@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.20.12.00.00
+// Version:     2026.12.25.21.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -14,10 +14,12 @@
 // Jetzt: ein RMM. Das Menue folgt der Arbeit, die man damit macht:
 //
 //   Uebersicht         Wie steht es um alles?
+//   Familie            Kindersicherung             nur zu Hause oder wenn es Kinder gibt
 //   Geraete            Was verwalte ich?            Rechner, SNMP-Geraete, Netzwerksuche,
 //                                                   Proxmox VE (anbinden, Knoten patchen),
 //                                                   NAS (Synology per HTTPS), FRITZ!Box (ueber
 //                                                   einen Agent als Sonde) & Raspberry Pi
+//   Mobilgeraete       Telefone und Tablets (MDM)  Geraete, Richtlinien, Apps, Regeln, Updates
 //   Logs               Was protokollieren sie?      Ansicht, Quellen, Aufbewahrung
 //   Ueberwachung       Was ist kaputt?              Alarme, Checks
 //   Patchmanagement    Was muss aktualisiert werden?
@@ -43,6 +45,7 @@
 //   tab     bei name 'Settings': welcher Abschnitt der Einstellungsseite
 //   match   weitere Routen, bei denen der Eintrag aktiv ist (Detailseiten)
 //   admin   nur fuer Administratoren
+//   when    nur, wenn opts[when] gesetzt ist (siehe sectionsFor)
 //   group   Untermenue innerhalb des Bereichs (i18n nav.<group>); Eintraege
 //           mit gleicher Gruppe stehen zusammen unter einer aufklappbaren Zeile
 //   label   Schluessel in i18n (nav.<label>)
@@ -54,6 +57,8 @@ export const NAV_SECTIONS = [
     flat: true,            // ohne Ueberschrift - steht ganz oben
     items: [
       { key: 'dashboard', to: '/', name: 'Dashboard', icon: 'dashboard', label: 'overview' },
+      // Nur zu Hause oder wenn es Kinder gibt - eine Firma braucht den Punkt nicht.
+      { key: 'family', to: '/family', name: 'Family', match: ['FamilyChild'], icon: 'users', label: 'family', when: 'family' },
       { key: 'ai-chat', to: '/chat', name: 'AiChat', icon: 'ai', label: 'aiChat' },
     ],
   },
@@ -76,6 +81,24 @@ export const NAV_SECTIONS = [
       { key: 'db-servers', to: '/devices/db-servers', name: 'DbServers', icon: 'database', label: 'dbServers', admin: true },
       { key: 'discovery', to: '/discovery', name: 'Discovery', icon: 'network', label: 'discovery', admin: true },
       { key: 'agent-tokens', to: '/agent-tokens', name: 'AgentTokens', icon: 'key', label: 'agentTokens', admin: true },
+    ],
+  },
+  {
+    // Telefone und Tablets (MDM): registrieren, einstellen, Apps, Regeln, Updates.
+    key: 'mdm',
+    title: 'secMdm',
+    icon: 'mobile',
+    items: [
+      { key: 'mdm-overview', to: '/mdm', name: 'MdmOverview', icon: 'dashboard', label: 'overview' },
+      { key: 'mdm-devices', to: '/mdm/devices', name: 'MdmDevices', match: ['MdmDevice'], icon: 'mobile', label: 'mdmDevices' },
+      { key: 'mdm-enroll', to: '/mdm/enroll', name: 'MdmEnroll', icon: 'plus', label: 'mdmEnroll', admin: true },
+      { key: 'mdm-policies', to: '/mdm/policies', name: 'MdmPolicies', match: ['MdmPolicy'], icon: 'shield', label: 'mdmPolicies' },
+      { key: 'mdm-apps', to: '/mdm/apps', name: 'MdmApps', icon: 'stacks', label: 'mdmApps' },
+      { key: 'mdm-groups', to: '/mdm/groups', name: 'MdmGroups', icon: 'users', label: 'mdmGroups' },
+      { key: 'mdm-compliance', to: '/mdm/compliance', name: 'MdmCompliance', icon: 'check', label: 'mdmCompliance' },
+      { key: 'mdm-updates', to: '/mdm/updates', name: 'MdmUpdates', icon: 'download', label: 'mdmUpdates' },
+      { key: 'mdm-approvals', to: '/mdm/approvals', name: 'MdmApprovals', icon: 'lock', label: 'mdmApprovals', admin: true },
+      { key: 'mdm-setup', to: '/mdm/setup', name: 'MdmSetup', icon: 'settings', label: 'mdmSetup', admin: true },
     ],
   },
   {
@@ -240,6 +263,8 @@ export const TENANT_KEYS = new Set([
   'dashboard', 'computers', 'snmp', 'agent-tokens', 'proxmox', 'pve-patching',
   'logs', 'log-sources', 'alarms', 'hypervisors', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about', 'handbook',
+  'mdm-overview', 'mdm-devices', 'mdm-enroll', 'mdm-policies', 'mdm-apps', 'mdm-groups', 'mdm-compliance', 'mdm-updates',
+  'mdm-approvals', 'mdm-setup', 'family',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
 
@@ -264,6 +289,7 @@ export function tenantMayOpen(route) {
 /**
  * Menue fuer diesen Benutzer: ohne Admin-Punkte, leere Bereiche fallen weg.
  * opts.provider  = Konto ohne Mandant (Betreiber); false = Mandanten-Konto
+ * opts.family    = Kindersicherung zeigen
  */
 export function sectionsFor(isAdmin, opts = {}) {
   const provider = opts.provider !== false
@@ -273,7 +299,8 @@ export function sectionsFor(isAdmin, opts = {}) {
       ...section,
       items: section.items.filter(item => (isAdmin || !item.admin)
         && (provider || TENANT_KEYS.has(item.key))
-        && (!item.provider || provider)),
+        && (!item.provider || provider)
+        && (!item.when || opts[item.when])),
     }))
     .filter(section => section.items.length)
 }

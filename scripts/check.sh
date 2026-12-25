@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.18.00.00
+# Version:      2026.12.25.08.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -63,7 +63,13 @@ check_backend() {
         cd server/backend &&
         "$venv/bin/python" -m compileall -q app &&
         "$venv/bin/python" -c "import app.main; print('backend import ok')" &&
-        "$venv/bin/python" -m unittest discover -s tests
+        "$venv/bin/python" -m unittest discover -s tests || exit 1
+        # Mit RIMPERIO_TEST_DATABASE_URL (Name endet auf _test) auch die Tests mit Datenbank.
+        if [ -n "${RIMPERIO_TEST_DATABASE_URL:-}" ]; then
+            "$venv/bin/python" -W ignore -m unittest discover -s tests/db
+        else
+            echo "(RIMPERIO_TEST_DATABASE_URL nicht gesetzt - Tests mit Datenbank übersprungen, die CI führt sie aus)"
+        fi
     )
 }
 

@@ -457,6 +457,10 @@ write_helper() {
 #                           oder nur mit Schlüssel (keys), optional die SSH-CA
 #                           aus OpenBao; mit Probe und Rückfall (10 Minuten,
 #                           bis der Server bestätigt)
+#   family lock SITZUNG | end SITZUNG | kill PID KONTO | say KONTO TITEL TEXT
+#                           Kindersicherung: Bildschirm sperren, Sitzung beenden,
+#                           Programm beenden, Hinweis zeigen - nur für Konten von
+#                           Personen (UID ab 1000), nie für das Dienstkonto
 #   version
 # Paketnamen werden geprüft: nur Buchstaben, Ziffern und . _ : + ~ -, keine
 # Pfade, keine Paketdateien. Aus der Umgebung des Aufrufers zählt nichts.
@@ -996,11 +1000,53 @@ cmd_ssh_harden() {
     ssh_status
 }
 
+# --- Kindersicherung (Agent: internal/family) ---
+family_uid() {
+    local uid
+    [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,99}$ ]] || die "kein gültiges Konto"
+    uid="$(id -u -- "$1" 2>/dev/null)" || die "Konto $1 gibt es nicht"
+    { [ "$uid" -ge 1000 ] && [ "$1" != "$AGENT_USER" ]; } || die "Konto $1 gehört keiner Person"
+    echo "$uid"
+}
+
+family_session() {
+    local name
+    [[ "$1" =~ ^[A-Za-z0-9]{1,20}$ ]] || die "keine gültige Sitzung"
+    name="$(loginctl show-session "$1" -p Name --value 2>/dev/null)" || die "Sitzung $1 gibt es nicht"
+    family_uid "$name" >/dev/null
+}
+
+cmd_family() {
+    local uid
+    case "${1:-}" in
+        lock) [ $# -eq 2 ] || die "family lock SITZUNG"
+              family_session "$2"; loginctl lock-session "$2" ;;
+        end)  [ $# -eq 2 ] || die "family end SITZUNG"
+              family_session "$2"; loginctl terminate-session "$2" ;;
+        kill) { [ $# -eq 3 ] && [[ "$2" =~ ^[1-9][0-9]{0,9}$ ]]; } || die "family kill PID KONTO"
+              uid="$(family_uid "$3")"
+              [ "$(stat -c %u "/proc/$2" 2>/dev/null || echo weg)" = "$uid" ] || return 0
+              kill -TERM "$2" 2>/dev/null || true
+              for _ in 1 2 3 4 5 6; do
+                  [ -d "/proc/$2" ] || return 0
+                  sleep 0.5
+              done
+              [ "$(stat -c %u "/proc/$2" 2>/dev/null || echo weg)" != "$uid" ] || kill -KILL "$2" 2>/dev/null || true ;;
+        say)  [ $# -eq 4 ] || die "family say KONTO TITEL TEXT"
+              uid="$(family_uid "$2")"
+              command -v notify-send >/dev/null 2>&1 && [ -S "/run/user/$uid/bus" ] || return 0
+              timeout 5 runuser -u "$2" -- env "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus" \
+                  notify-send -u critical -a RIMPERIO -- "${3:0:200}" "${4:0:500}" || true ;;
+        *) die "family: lock, end, kill oder say" ;;
+    esac
+}
+
 # Jede Aufgabe steht im Journal (journalctl -t rimperio-helper) - auch abgelehnte.
 # Die regelmäßigen, nur lesenden Abfragen nicht: sie kämen alle paar Minuten.
 case "${1:-}" in
     storage-report|hw-report|version) ;;
     ssh-harden) [ "${2:-}" = status ] || logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: ssh-harden ${2:-}" 2>/dev/null || true ;;
+    family) [ "${2:-}" = say ] || logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: $*" 2>/dev/null || true ;;
     *) logger -t rimperio-helper -p authpriv.notice -- "Aufgabe von ${SUDO_USER:-root}: $*" 2>/dev/null || true ;;
 esac
 
@@ -1014,8 +1060,9 @@ case "${1:-}" in
     storage-report) shift; cmd_storage_report "$@" ;;
     hw-report)   shift; cmd_hw_report "$@" ;;
     ssh-harden)  shift; cmd_ssh_harden "$@" ;;
+    family)      shift; cmd_family "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, version" ;;
 esac
 HELPER
     } > "$tmp"

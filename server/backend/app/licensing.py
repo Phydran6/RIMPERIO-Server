@@ -68,7 +68,7 @@ from . import journal
 from .config import settings as app_settings
 from .database import Base, async_session, engine
 from .license_keys import TRUSTED_KEYS
-from .models import (LICENSE_TABLES, Agent, LicenseDevice, LicenseDeviceDay, PveHost, Setting,
+from .models import (LICENSE_TABLES, Agent, LicenseDevice, LicenseDeviceDay, MdmDevice, PveHost, Setting,
                      SnmpDevice)
 
 logger = logging.getLogger("rimperio.license")
@@ -105,6 +105,7 @@ DEVICE_CLASSES = {
     "macos": "macOS",
     "network": "Netzwerkgerät (SNMP)",
     "hypervisor": "Proxmox-Host",
+    "mobile": "Mobilgerät",
     "log_source": "Log-Quelle (nur Logs)",
     "other": "Sonstiges",
 }
@@ -677,6 +678,15 @@ async def discover(db: AsyncSession) -> List[dict]:
                       "name": h.name or h.url, "device_class": "hypervisor", "tenant": tenant_of(h, names),
                       # Proxmox meldet sich nicht von selbst: angebunden = überwacht.
                       "last_active": datetime.utcnow() if h.enabled else None})
+    phones = (await db.execute(select(MdmDevice).options(
+        defer(MdmDevice.info), defer(MdmDevice.ddm), defer(MdmDevice.state), defer(MdmDevice.security))
+        .where(MdmDevice.status != "pending").execution_options(**every))).scalars().all()
+    for p in phones:
+        found.append({"device_key": f"mdm:{p.id}", "kind": "mdm", "ref_id": p.id,
+                      "name": p.name or p.model or f"Mobilgerät {p.id}", "device_class": "mobile",
+                      "tenant": tenant_of(p, names),
+                      # Aus der Verwaltung entlassen = nicht mehr gezählt.
+                      "last_active": p.last_seen_at if p.status in ("enrolled", "wiping") else None})
     return found
 
 
