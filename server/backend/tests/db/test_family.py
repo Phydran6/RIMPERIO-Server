@@ -295,10 +295,12 @@ class TestComputer(FamilyMixin, MdmCase):
         got = await asyncio.wait_for(self.report("wait", caps=[]), 5)       # Plan kommt sofort
         self.assertEqual([u["user"] for u in got["family"]["users"]], ["Mia"])
         got = await self.report(family={"users": ["Mia", "Papa"], "usage": [
-            {"user": "MIA", "day": self.day(), "minutes": 30, "apps": {"minecraft.exe": 28}}, {"user": "Papa", "day": self.day(), "minutes": 300}]})
+            {"user": "MIA", "day": self.day(), "minutes": 30, "apps": {"minecraft.exe": 28}}, {"user": "Papa", "day": self.day(), "minutes": 300}],
+            "errors": {"mia": "Hilfsskript zu alt"}})
         self.assertEqual(got["family"]["users"][0]["blocked"], ["steam.exe"])
         found = await self.family("GET", f"/children/{mia}")
         self.assertEqual((found["used"], found["now"]["reason"], found["devices"][0]["name"]), (30, "limit", "WOHNZIMMER · Mia"))
+        self.assertEqual(found["devices"][0]["problem"], "Hilfsskript zu alt")
         await self.family("POST", f"/children/{mia}/action", {"do": "extra", "minutes": 15})
         got = await asyncio.wait_for(self.report("wait", caps=[]), 5)
         self.assertEqual(got["family"]["users"][0]["plan"]["days"][0]["limit"], 45)

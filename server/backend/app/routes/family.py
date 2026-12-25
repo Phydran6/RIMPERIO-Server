@@ -129,6 +129,7 @@ async def _device_rows(db: AsyncSession, child: FamilyChild, minutes: Dict[int, 
                 row["problem"] = "Diesen Rechner gibt es in RIMPERIO nicht mehr."
             elif link.seen_at is None:
                 row["problem"] = "Der Agent auf diesem PC hat noch nicht geantwortet – er braucht Version 0.67.0."
+            row["problem"] = row["problem"] or state.get("error") or ""
         else:
             box = await db.get(FritzDevice, link.fritz_id)
             host = next((h for h in ((box.state if box else None) or {}).get("hosts") or [] if h.get("mac") == link.mac), {})

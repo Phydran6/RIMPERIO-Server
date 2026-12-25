@@ -27,6 +27,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,7 @@ import (
 
 	"github.com/kardianos/service"
 
+	"github.com/Phydran6/RIMPERIO-Server/agent/internal/family"
 	"github.com/Phydran6/RIMPERIO-Server/agent/internal/status"
 )
 
@@ -57,8 +59,10 @@ type program struct {
 	jobs      chan PendingCommand
 	snmp      *snmpScheduler
 	logs      logShipper // Logs über den Agent (logship.go)
-	checkedIn bool       // nach dem ersten erfolgreichen Check-in seit dem Start
-	lastOK    time.Time  // letzter erfolgreicher Check-in (für das Tray-Programm)
+	family    *family.Keeper
+	early     chan struct{} // vorzeitig einchecken (Kindersicherung: gesperrt, Zeit verbraucht)
+	checkedIn bool          // nach dem ersten erfolgreichen Check-in seit dem Start
+	lastOK    time.Time     // letzter erfolgreicher Check-in (für das Tray-Programm)
 
 	client      atomic.Pointer[Client] // für den Abschiedsgruß aus Stop/Shutdown
 	suspended   atomic.Bool            // Rechner schläft gleich: kein Check-in mehr
@@ -127,6 +131,7 @@ func (p *program) liveLoop(client *Client) {
 			continue
 		}
 		pause = 5 * time.Second
+		p.family.Set(resp.Family)
 		for _, r := range resp.Relay {
 			p.handleRelay(client, r)
 		}
@@ -212,6 +217,9 @@ func (p *program) Start(s service.Service) error {
 	p.stop = make(chan struct{})
 	p.checkLast = map[int]time.Time{}
 	p.wake = make(chan struct{}, 1)
+	p.early = make(chan struct{}, 1)
+	family.Helper = filepath.Join(HomeDir(), "lib", "rimperio-helper")
+	p.family = family.New(ConfigDir(), logf)
 	p.wg.Add(1)
 	go p.run()
 	return nil
@@ -249,6 +257,20 @@ func (p *program) halt() error {
 
 func (p *program) run() {
 	defer p.wg.Done()
+
+	// Kindersicherung zuerst: Der gespeicherte Plan gilt auch, wenn der Server
+	// gerade nicht zu erreichen ist.
+	familyStop, familyDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(familyDone)
+		p.family.Run(familyStop, func() {
+			select {
+			case p.early <- struct{}{}:
+			default:
+			}
+		})
+	}()
+	defer func() { close(familyStop); <-familyDone }()
 
 	// Erster Start nach einer MSI-Installation: Es liegt nur ein Geheimnis,
 	// noch kein Token vor. Dann meldet sich der Agent jetzt selbst an und
@@ -319,6 +341,10 @@ func (p *program) run() {
 			if p.cycle(client) {
 				return
 			}
+		case <-p.early:
+			if p.cycle(client) {
+				return
+			}
 		case <-ticker.C:
 			if p.cycle(client) {
 				return
@@ -350,6 +376,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		// Hyper-V-Host: VMs, Speicher, Replikation (hyperv.go)
 		Hypervisor: DueHypervisor(),
 		LogNoise:   skipped,
+		Family:     p.family.Report(),
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
@@ -361,6 +388,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	p.checkedIn = true
 	p.lastOK = time.Now()
 	p.publish(status.StateOK, "")
+	p.family.Set(resp.Family)
 
 	// Cluster: Ausweichziele merken (auch über einen Neustart hinweg).
 	var nodes []string

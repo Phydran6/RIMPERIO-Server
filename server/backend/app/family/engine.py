@@ -308,8 +308,9 @@ async def for_pc(db: AsyncSession, agent_id: int) -> Dict[str, Any]:
 
 
 async def from_pc(db: AsyncSession, agent: Agent, data: Dict[str, Any]) -> Effects:
-    """Meldung des RIMPERIO-Agents: {users: [Namen], usage: [{user, day, minutes, apps}]}. Ohne commit."""
+    """Meldung des RIMPERIO-Agents: {users: [Namen], usage: [{user, day, minutes, apps}], errors: {user: Text}}. Ohne commit."""
     effects = Effects()
+    errors = data.get("errors") if isinstance(data.get("errors"), dict) else {}
     data = {k: v if isinstance(v, list) else [] for k, v in data.items()}
     names = sorted({str(u).strip()[:200] for u in (data.get("users") or [])[:100] if str(u).strip()})
     if names and names != ((agent.inventory or {}).get("family_users") or []):
@@ -322,6 +323,9 @@ async def from_pc(db: AsyncSession, agent: Agent, data: Dict[str, Any]) -> Effec
             continue
         link.seen_at = datetime.utcnow()
         await _count(db, child, link, mine)
+        error = next((str(v)[:300] for k, v in errors.items() if str(k).lower() == (link.os_user or "").lower()), "")
+        if (link.state or {}).get("error", "") != error:
+            link.state = {**(link.state or {}), "error": error}
         effects.add(await sync(db, child))
     return effects
 
