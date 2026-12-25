@@ -248,6 +248,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const tenantStore = useTenantStore()
@@ -322,7 +323,7 @@ function kindBadge(kind) {
 
 function formatTime(value) {
   if (!value) return '–'
-  const date = new Date(value)
+  const date = serverDate(value)
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('de-DE')
 }
 

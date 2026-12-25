@@ -403,7 +403,7 @@ def install() -> None:
     _strict[:] = [m.User, m.Agent, m.AgentToken, m.PveHost, m.Notification,
                   m.SnmpDevice, m.SnmpCredential]
     _shared[:] = [m.Script, m.Check, m.PatchPolicy, m.SnmpTemplate]
-    _via_agent[:] = [m.Log, m.Telemetry, m.Command, m.RmmAlert, m.CheckResult, m.PatchReport,
+    _via_agent[:] = [m.Log, m.LogNoise, m.Telemetry, m.Command, m.RmmAlert, m.CheckResult, m.PatchReport,
                      m.PatchItem, m.PatchRun, m.PveLink, m.DbMigration]
     _via_snmp[:] = [m.SnmpMetric, m.SnmpSample]
     _via_user[:] = [m.AppDevice, m.AppLoginToken, m.WebAuthnCredential, m.MFABackupCode]
@@ -420,7 +420,7 @@ def install() -> None:
     _via_parent.append((m.HvSample, "state_id", m.HvState))
     # VMware vCenter/ESXi (seit 0.40.0): gehoert einem Mandanten wie ein Proxmox-Host.
     _strict.append(m.VmwHost)
-    # Mobilgeraete (seit 0.64.0): alles gehoert einem Mandanten. ``mdm_secrets``
+    # Mobilgeraete (seit 0.65.0): alles gehoert einem Mandanten. ``mdm_secrets``
     # fehlt hier bewusst - die Zeilen nennt nie eine Anfrage beim Namen, sondern
     # nur app/mdm/store.py ueber den Eintrag, zu dem sie gehoeren.
     _strict.extend([m.MdmOrg, m.MdmDevice, m.MdmGroup, m.MdmProfile, m.MdmApp, m.MdmAssignment, m.MdmEnrollment,
@@ -451,17 +451,17 @@ async def ensure_schema(engine) -> None:
     Abfrage vorher wuerde an der fehlenden Spalte scheitern. Tabellen, die es
     noch nicht gibt, legen ihre eigenen Start-Schritte spaeter samt Spalte an.
     """
+    from . import schema
     from .database import Base
     from .models import TENANT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=TENANT_TABLES))
             # Seit 0.11.0: Installer je Mandant (app/installers.py).
-            await conn.exec_driver_sql("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS installers JSON")
+            await schema.add_columns(conn, "tenants", ("installers JSON",))
             for table in OWNED_TABLES:
-                await conn.exec_driver_sql(
-                    f"ALTER TABLE IF EXISTS {table} ADD COLUMN IF NOT EXISTS tenant_id INTEGER "
-                    f"REFERENCES tenants(id) ON DELETE SET NULL")
+                await schema.add_columns(
+                    conn, table, ("tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL",))
                 await conn.exec_driver_sql(
                     f"DO $$ BEGIN IF to_regclass('{table}') IS NOT NULL THEN "
                     f"CREATE INDEX IF NOT EXISTS ix_{table}_tenant_id ON {table} (tenant_id); "

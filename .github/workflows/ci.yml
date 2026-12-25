@@ -186,6 +186,11 @@ jobs:
         with:
           go-version: 'stable'
           cache-dependency-path: agent/go.sum
+      # Die Log-Quelle spricht mit der Windows-API und lässt sich nur hier
+      # ausführen: echte Ereignisse schreiben und lesen, Rauschfilter anwenden.
+      - name: Ereignisprotokoll lesen
+        working-directory: agent
+        run: go test ./internal/core -count=1 -v -run "Win|Noise|Journal"
       # v4 wie im Release (siehe agent-release.yml: ab v7 OSMF-EULA).
       - name: WiX installieren
         run: dotnet tool install --global wix --version 4.0.6
@@ -265,17 +270,28 @@ jobs:
             }
             exit 1
           }
-      - name: GPO-Skripte prüfen (Parser, Startskript gegen das echte MSI)
-        # Das Einrichtungsskript braucht einen Domänencontroller – hier nur der
-        # Parser. Das Startskript läuft wie beim Rechnerstart unter Windows
-        # PowerShell 5.1 aus einer "Freigabe" mit MSI und rimperio-gpo.json.
+      - name: Windows-Skripte prüfen (Parser, GPO-Startskript gegen das echte MSI)
+        # Alle Skripte, die auf fremden Rechnern laufen, samt der beiden, die der
+        # Log-Agent-Installer als Text enthält: nur der Parser. Das GPO-Startskript
+        # läuft wie beim Rechnerstart unter Windows PowerShell 5.1 aus einer
+        # "Freigabe" mit MSI und rimperio-gpo.json.
         shell: pwsh
         run: |
           $script:fail = 0
           function Check($name, $ok) {
             if ($ok) { Write-Host "ok   $name" } else { Write-Host "::error title=GPO-Probe::$name"; $script:fail = 1 }
           }
-          foreach ($f in Get-ChildItem server/backend/app/assets/gpo/*.ps1) {
+          $scripts = @(Get-ChildItem server/backend/app/assets/gpo/*.ps1, agent/logship/install-windows.ps1, agent/installer/windows/install-agent.ps1)
+          $t = $null; $e = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path agent/logship/install-windows.ps1).Path, [ref]$t, [ref]$e)
+          $texts = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -like '$AgentScript*' }, $true)
+          Check "Log-Agent-Installer enthält zwei Agent-Skripte (gefunden: $(@($texts).Count))" (@($texts).Count -eq 2)
+          foreach ($a in $texts) {
+            $file = Join-Path $env:RUNNER_TEMP "$($a.Left.Extent.Text.TrimStart('$')).ps1"
+            Set-Content -Path $file -Value $a.Right.Expression.Value -Encoding utf8BOM
+            $scripts += Get-Item $file
+          }
+          foreach ($f in $scripts) {
             $t = $null; $e = $null
             [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e) | Out-Null
             foreach ($x in $e) { Write-Host "::error title=$($f.Name) Zeile $($x.Extent.StartLineNumber)::$($x.Message)"; $script:fail = 1 }

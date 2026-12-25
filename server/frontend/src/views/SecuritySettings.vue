@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.08.02.18.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eigene Anmeldesicherheit: Passkeys verwalten.
      ============================================================================== -->
@@ -121,6 +121,7 @@ import { ref, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { isSupported, createCredential, describeError } from '../utils/webauthn'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 
@@ -202,7 +203,7 @@ function show(text, ok) {
 }
 
 function formatTime(ts) {
-  return ts ? new Date(ts).toLocaleString('de-DE') : '–'
+  return ts ? serverDate(ts).toLocaleString('de-DE') : '–'
 }
 </script>
 

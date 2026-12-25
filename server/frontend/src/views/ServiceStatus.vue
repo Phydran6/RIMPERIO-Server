@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.11.30.23.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Dienste & Endpunkte: sind alle Teile des Servers online?
 
@@ -182,6 +182,7 @@ import AppIcon from '../components/AppIcon.vue'
 import CheckStep from '../components/CheckStep.vue'
 import RequestRunner from '../components/RequestRunner.vue'
 import { MONITORING_ENDPOINTS, SERVICE_INFO, TOKEN_STEPS } from '../utils/serviceCatalog'
+import { serverDate } from '../utils/time'
 
 const AUTO_SECONDS = 30
 const AUTO_KEY = 'rimperio.status.auto'
@@ -213,7 +214,7 @@ const headline = computed(() => {
 })
 const checkedAt = computed(() => {
   const value = data.value?.checked_at
-  return value ? new Date(value).toLocaleTimeString('de-DE') : '–'
+  return value ? serverDate(value).toLocaleTimeString('de-DE') : '–'
 })
 
 function servicesOf(group) {

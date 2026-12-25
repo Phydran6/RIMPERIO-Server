@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Logs über den RIMPERIO-Agent — ein Agent für alles. Der Agent
 //               liest die Logs seines Rechners selbst (Linux: journald, siehe
@@ -11,8 +11,9 @@
 //               schickt sie an /api/rmm/agent/logs. Kein zweiter Dienst, kein
 //               zweiter Schlüssel: Angemeldet ist er schon über sein Token.
 //
-//               Der Check-in sagt, ob und ab welcher Stufe (CheckinResponse.Logs).
-//               Ein älterer Server schickt dazu nichts — dann bleibt alles aus.
+//               Der Check-in sagt, ob und ab welcher Stufe (CheckinResponse.Logs)
+//               und was als Rauschen wegbleibt (lognoise.go). Ein älterer Server
+//               schickt dazu nichts — dann bleibt alles aus.
 //               Läuft auf dem Rechner noch der frühere Log-Agent
 //               (rimperio-log-agent bzw. die Aufgabe RIMPERIOAgent), schweigt
 //               dieser Teil, damit keine Zeile doppelt ankommt. Die Installer
@@ -28,14 +29,16 @@ package core
 import (
 	"errors"
 	"net/http"
+	"runtime"
 	"sync"
 	"time"
 )
 
 // LogSettings kommt mit jedem Check-in vom Server.
 type LogSettings struct {
-	Enabled  bool   `json:"enabled"`
-	MinLevel string `json:"min_level"`
+	Enabled  bool           `json:"enabled"`
+	MinLevel string         `json:"min_level"`
+	Noise    *NoiseSettings `json:"noise,omitempty"`
 }
 
 // LogEvent ist eine Logzeile, wie sie der Server annimmt (schemas.LogIngestEntry).
@@ -50,10 +53,10 @@ type LogEvent struct {
 
 // logReader ist die plattformabhängige Quelle (journald, Ereignisprotokoll).
 type logReader interface {
-	// Read liest ab der gemerkten Position. events sind schon nach minPrio
-	// gefiltert; pos ist die Position nach dem letzten GELESENEN Eintrag
-	// (auch wenn er herausgefiltert wurde); more = es liegt noch Rückstand an.
-	Read(minPrio, max int) (events []LogEvent, pos string, more bool, err error)
+	// Read liest ab der gemerkten Position, was das Sieb durchlässt. pos ist die
+	// Position nach dem letzten GELESENEN Eintrag (auch wenn er herausgefiltert
+	// wurde); more = es liegt noch Rückstand an.
+	Read(sieve *logSieve, max int) (events []LogEvent, pos string, more bool, err error)
 	// Commit merkt sich pos dauerhaft — erst nachdem der Server das Paket hat.
 	Commit(pos string) error
 	// Reset verwirft die Position (z. B. Cursor ungültig) und setzt "ab jetzt" neu auf.
@@ -103,6 +106,7 @@ type logShipper struct {
 	want     LogSettings
 	started  bool
 	lastNote string
+	skipped  noiseCounter // was der Rauschfilter weglässt — meldet der Check-in
 
 	// Für Tests austauschbar; leer = Plattform-Quelle bzw. -Prüfung.
 	newReader func() (logReader, error)
@@ -166,6 +170,10 @@ func (l *logShipper) loop(client *Client, stop <-chan struct{}) {
 	if l.timing != nil {
 		t = *l.timing
 	}
+	noise, err := newNoiseFilter(runtime.GOOS == "windows")
+	if err != nil {
+		logf("Logs: Rauschfilter nicht verfügbar: %v", err)
+	}
 	var reader logReader
 	failures := 0
 	for {
@@ -198,7 +206,11 @@ func (l *logShipper) loop(client *Client, stop <-chan struct{}) {
 		}
 		l.note("aktiv (" + reader.Name() + ", ab " + s.MinLevel + ").")
 
-		events, pos, more, err := reader.Read(minPrioFor(s.MinLevel), logBatchSize)
+		if noise != nil {
+			noise.configure(s.Noise)
+		}
+		sieve := newLogSieve(minPrioFor(s.MinLevel), noise)
+		events, pos, more, err := reader.Read(sieve, logBatchSize)
 		if err != nil {
 			l.note("Lesen fehlgeschlagen: " + err.Error() + " — setze neu auf.")
 			_ = reader.Reset()
@@ -234,6 +246,7 @@ func (l *logShipper) loop(client *Client, stop <-chan struct{}) {
 			// "ok" oder "drop": Paket erledigt.
 		}
 		failures = 0
+		l.skipped.add(sieve.skipped)
 		if pos != "" {
 			if err := reader.Commit(pos); err != nil {
 				l.note("Leseposition nicht gespeichert: " + err.Error())

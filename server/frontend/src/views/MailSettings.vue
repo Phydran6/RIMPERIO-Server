@@ -170,6 +170,7 @@ import { computed, onMounted, ref } from 'vue'
 import MailWizard from '../components/MailWizard.vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const { t } = useI18n()
@@ -191,7 +192,7 @@ const currentProvider = computed(() => providers.value.find(item => item.id === 
 const secretDays = computed(() => {
   const expires = config.value.m365_secret_expires
   if (!expires) return null
-  return Math.floor((new Date(expires) - new Date()) / 86400000)
+  return Math.floor((serverDate(expires) - new Date()) / 86400000)
 })
 const secretClass = computed(() => {
   if (secretDays.value === null) return ''

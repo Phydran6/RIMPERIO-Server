@@ -6,7 +6,7 @@
 # Beschreibung: RIMPERIO - Mobilgeräteverwaltung (MDM) für iPhone, iPad und Android
 # ==============================================================================
 """
-Mobilgeräteverwaltung (ab 0.64.0).
+Mobilgeräteverwaltung (ab 0.65.0).
 
 RIMPERIO spricht die offenen Verwaltungsprotokolle der Hersteller direkt - es
 steht kein fremder MDM-Dienst dazwischen. Was wohin gehört:

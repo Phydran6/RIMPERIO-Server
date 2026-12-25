@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.15.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Der schmale HTTP-Weg zum Server. Anmeldung (enroll), Check-in
 //               mit Messwerten, Inventur, Ergebnisse, Abmeldung und der
@@ -101,6 +101,8 @@ type CheckinRequest struct {
 	HwHealth *HwHealth `json:"hwhealth,omitempty"`
 	// Hypervisor (Hyper-V, hyperv.go) – alle 5 Minuten, nur auf Hypervisoren
 	Hypervisor *HvReport `json:"hypervisor,omitempty"`
+	// Was der Rauschfilter seit dem letzten Check-in weggelassen hat (Regel → Zeilen)
+	LogNoise map[string]int `json:"log_noise,omitempty"`
 }
 
 type WaitResponse struct {

@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.23.30.00
+# Version:     2026.12.25.11.29.05
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API FRITZ!Box ueber einen Agent als Sonde
 #               (Geraete -> FRITZ!Box): Zustand, Protokolle, Anrufliste, WLAN,
@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import fritzprobe, fritzweb, fritzweb_site, journal, relay, vault
+from .. import fritzprobe, fritzweb, fritzweb_site, journal, logquery, relay, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Agent, BackupJob, BackupRun, FritzDevice, Log, User
@@ -440,11 +440,11 @@ async def logs(fritz_id: int, limit: int = Query(200, ge=1, le=1000), level: str
         return {"items": [], "device_id": None, "more": False}
     stmt = select(Log).where(Log.agent_id == d.log_agent_id)
     if level:
-        stmt = stmt.where(Log.level.in_([x for x in level.split(",") if x]))
+        stmt = stmt.where(await logquery.column_equals(db, "level", *(x.strip() for x in level.split(","))))
     if source:
         stmt = stmt.where(Log.source == source)
     if q.strip():
-        stmt = stmt.where(Log.message.ilike(f"%{q.strip()}%"))
+        stmt = stmt.where(logquery.contains(Log.message, q.strip()))
     if before_id:
         stmt = stmt.where(Log.id < before_id)
     rows = (await db.execute(stmt.order_by(desc(Log.timestamp), desc(Log.id)).limit(limit + 1))).scalars().all()

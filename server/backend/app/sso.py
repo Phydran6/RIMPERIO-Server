@@ -585,7 +585,7 @@ def domain_allowed(config: dict, username: str, claims: dict) -> Tuple[bool, str
 
 async def upsert_user(db: AsyncSession, config: dict, claims: dict) -> User:
     """Findet oder legt das Konto zu diesen Anspruechen an."""
-    from .auth import get_password_hash
+    from .auth import hash_password
 
     username = pick_username(config, claims)
     ok, reason = domain_allowed(config, username, claims)
@@ -625,7 +625,7 @@ async def upsert_user(db: AsyncSession, config: dict, claims: dict) -> User:
             username=username,
             email=email,
             # Unbrauchbarer Hash: an diesem Konto gibt es kein lokales Passwort.
-            password_hash=get_password_hash(secrets.token_urlsafe(32)),
+            password_hash=await hash_password(secrets.token_urlsafe(32)),
             role=role,
             is_active=True,
             auth_source="sso",

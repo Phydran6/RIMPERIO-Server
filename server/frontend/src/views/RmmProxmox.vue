@@ -317,6 +317,7 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtTime, RUN_STATUS } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -631,7 +632,7 @@ let snapTimer = null
 watch(snapshots, list => {
   clearTimeout(snapTimer)
   selected.value = selected.value.filter(id => list.some(s => s.run_id === id && canSelect(s)))
-  if (list.some(s => s.delete_upid || (s.delete_after && !s.keep && new Date(s.delete_after) <= new Date()))) {
+  if (list.some(s => s.delete_upid || (s.delete_after && !s.keep && serverDate(s.delete_after) <= new Date()))) {
     snapTimer = setTimeout(() => { if (tab.value === 'snapshots') load() }, 15000)
   }
 })

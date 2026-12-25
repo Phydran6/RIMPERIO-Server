@@ -131,6 +131,7 @@
 <script setup>
 import { computed } from 'vue'
 import { fmtAgo } from '../utils/rmm'
+import { serverDate } from '../utils/time'
 
 const props = defineProps({ data: { type: Object, default: null } })
 
@@ -153,7 +154,7 @@ function fmtHours (h) {
 }
 function fmtSpeed (m) { return m >= 1000 ? `${m / 1000} Gbit/s` : `${m} Mbit/s` }
 function fmtDate (v) {
-  const d = new Date(v)
+  const d = serverDate(v)
   return isNaN(d) ? v : d.toLocaleDateString('de-DE')
 }
 function rows (list) { return list.filter(([, v]) => v !== '' && v != null) }

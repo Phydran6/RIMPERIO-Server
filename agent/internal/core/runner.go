@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.23.00.05.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -339,6 +339,7 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		return false // gleich im Ruhezustand: der Server hat das Goodbye schon
 	}
 	tel := CollectTelemetry()
+	skipped := p.logs.skipped.pending()
 	resp, err := client.Checkin(CheckinRequest{
 		Version:   Version,
 		LocalIP:   LocalIP(),
@@ -348,12 +349,14 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 		HwHealth:  DueHwHealth(),
 		// Hyper-V-Host: VMs, Speicher, Replikation (hyperv.go)
 		Hypervisor: DueHypervisor(),
+		LogNoise:   skipped,
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
 		p.publish(status.StateError, err.Error())
 		return false
 	}
+	p.logs.skipped.reported(skipped)
 	first := !p.checkedIn
 	p.checkedIn = true
 	p.lastOK = time.Now()

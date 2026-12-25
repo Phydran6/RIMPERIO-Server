@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.10.21.30.00
+# Version:     2026.12.25.07.03.46
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Tests: Vaultwarden-Eintraege auflisten und zuordnen,
 #               TOTP-Schluessel lesen, Eintraege mit eigenem Schluessel, immer
@@ -140,8 +140,6 @@ class Schema(unittest.TestCase):
     def test_linked_column(self):
         from app.models import StoredSecret
         self.assertIn("linked", StoredSecret.__table__.columns)
-        # wiederholbar: jede Anweisung darf bei jedem Start laufen
-        self.assertTrue(all("IF NOT EXISTS" in sql or "ALTER COLUMN" in sql for sql in vault.SCHEMA_SQL))
 
     def test_reference_column_holds_ciphertext(self):
         from app.models import StoredSecret

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Log-Quelle unter Linux: journald über `journalctl -o json
 //               --after-cursor`. Der Agent läuft als Dienstkonto; das ganze
@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -36,6 +37,7 @@ const journalMaxLines = 5000 // gelesene Zeilen je Durchlauf (auch gefilterte)
 type journalReader struct {
 	cursor string
 	file   string
+	fields []string // zusätzliche Angaben für journalctl
 }
 
 func logStateDir() string {
@@ -65,6 +67,9 @@ func newLogReader() (logReader, error) {
 		return nil, errors.New("journalctl fehlt — kein journald auf diesem Rechner")
 	}
 	r := &journalReader{file: filepath.Join(logStateDir(), "agent-logs.cursor")}
+	if journalctlVersion() >= 236 {
+		r.fields = []string{"--output-fields=" + journalFields} // halb so viel zu lesen
+	}
 	if data, err := os.ReadFile(r.file); err == nil {
 		r.cursor = strings.TrimSpace(string(data))
 	} else if data, err := os.ReadFile(filepath.Join(logStateDir(), "log-agent.cursor")); err == nil {
@@ -84,6 +89,20 @@ func newLogReader() (logReader, error) {
 
 func (r *journalReader) Name() string { return "journald" }
 
+// journalctlVersion liest die Nummer aus "systemd 252 (252.39-1~deb12u1)", 0 = unbekannt.
+func journalctlVersion() int {
+	out, err := exec.Command("journalctl", "--version").Output()
+	if err != nil {
+		return 0
+	}
+	words := strings.Fields(string(out))
+	if len(words) < 2 {
+		return 0
+	}
+	n, _ := strconv.Atoi(words[1])
+	return n
+}
+
 // Reset setzt "ab jetzt" auf: Cursor des neuesten Eintrags.
 func (r *journalReader) Reset() error {
 	out, err := exec.Command("journalctl", "-o", "json", "-n", "1", "--no-pager").Output()
@@ -91,7 +110,7 @@ func (r *journalReader) Reset() error {
 		return fmt.Errorf("journalctl: %w", err)
 	}
 	for _, line := range bytes.Split(out, []byte("\n")) {
-		if _, c := parseJournalLine(line, 7); c != "" {
+		if _, c := parseJournalLine(line, newLogSieve(-1, nil)); c != "" {
 			r.cursor = c
 			return r.Commit(c)
 		}
@@ -112,13 +131,14 @@ func (r *journalReader) Commit(pos string) error {
 	return os.Rename(tmp, r.file)
 }
 
-func (r *journalReader) Read(minPrio, max int) ([]LogEvent, string, bool, error) {
+func (r *journalReader) Read(sieve *logSieve, max int) ([]LogEvent, string, bool, error) {
 	if r.cursor == "" {
 		if err := r.Reset(); err != nil {
 			return nil, "", false, err
 		}
 	}
-	cmd := exec.Command("journalctl", "-o", "json", "--no-pager", "--after-cursor", r.cursor)
+	args := append([]string{"-o", "json", "--no-pager", "--after-cursor", r.cursor}, r.fields...)
+	cmd := exec.Command("journalctl", args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, "", false, err
@@ -144,7 +164,7 @@ func (r *journalReader) Read(minPrio, max int) ([]LogEvent, string, bool, error)
 	sc := bufio.NewScanner(stdout)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
 	for sc.Scan() {
-		ev, c := parseJournalLine(sc.Bytes(), minPrio)
+		ev, c := parseJournalLine(sc.Bytes(), sieve)
 		if c == "" {
 			continue
 		}

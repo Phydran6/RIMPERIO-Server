@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.15.23.30.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - Auth API Endpoints + App-Login (QR-Code) + MFA-Login
 # ==============================================================================
 
@@ -32,12 +32,12 @@ from ..schemas import (
     LoginMFARequired,
     MFALoginRequest,
 )
-from .. import journal, ldap_auth, tenancy
+from .. import journal, ldap_auth, startpassword, tenancy
 from ..limiter import client_ip as real_client_ip
 from ..auth import (
-    verify_password,
+    check_password,
     burn_password_check,
-    get_password_hash,
+    hash_password,
     issue_access_token,
     create_ticket,
     TICKET_PURPOSES,
@@ -95,7 +95,7 @@ async def _login_via_ldap(db: AsyncSession, username: str, password: str):
             username=username,
             email=details.get("email"),
             # Unbrauchbarer Hash: Anmeldung ist nur über das Verzeichnis möglich.
-            password_hash=get_password_hash(secrets.token_urlsafe(32)),
+            password_hash=await hash_password(secrets.token_urlsafe(32)),
             role=details.get("role", "user"),
             is_active=True,
             auth_source="ldap",
@@ -120,10 +120,15 @@ async def login(
     if user is None:
         # Gleiche Laufzeit wie bei falschem Passwort - sonst verraet die
         # Antwortzeit, welche Benutzernamen es gibt.
-        burn_password_check(form_data.password)
-    if not user or not verify_password(form_data.password, user.password_hash):
+        await burn_password_check(form_data.password)
+    if not user or not await check_password(form_data.password, user.password_hash):
         # Zweiter Versuch über das Verzeichnis, falls eingerichtet.
         user = await _login_via_ldap(db, form_data.username, form_data.password)
+    elif user.username == startpassword.ACCOUNT and form_data.password == startpassword.DEFAULT_PASSWORD:
+        # admin/admin gilt nie - auch dann nicht, wenn der Tausch beim Start
+        # ausgefallen ist. Dann hier nachholen und trotzdem abweisen.
+        await startpassword.replace_default(db)
+        user = None
 
     source_ip = real_client_ip(request)
 
@@ -237,7 +242,7 @@ async def change_password(request: Request, data: ChangePasswordRequest,
     der Aenderung nicht mehr (Abdruck im Token)."""
     if (current_user.auth_source or "local") != "local":
         raise HTTPException(status_code=400, detail="Dieses Konto hat hier kein Passwort.")
-    if not verify_password(data.current_password, current_user.password_hash):
+    if not await check_password(data.current_password, current_user.password_hash):
         await journal.record(
             db, category="auth", event="password.change.failed", level="warning",
             message=f"Passwortänderung für '{current_user.username}' abgelehnt: altes Passwort falsch.",
@@ -248,7 +253,7 @@ async def change_password(request: Request, data: ChangePasswordRequest,
         raise HTTPException(status_code=400, detail="Das neue Passwort braucht mindestens 10 Zeichen.")
     if new == data.current_password or new.lower() in ("admin", "password", "passwort", current_user.username.lower()):
         raise HTTPException(status_code=400, detail="Bitte ein anderes, eigenes Passwort wählen.")
-    current_user.password_hash = get_password_hash(new)
+    current_user.password_hash = await hash_password(new)
     was_initial = bool(current_user.must_change_password)
     current_user.must_change_password = False
     await db.commit()

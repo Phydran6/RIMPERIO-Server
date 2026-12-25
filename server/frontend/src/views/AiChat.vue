@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.21.10.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - KI-Chat im Browser: der Analyse-Chat aus App und Telegram
                    (Lagebericht + Frage an die eingestellte KI, Belege), mit Nutzungs-
@@ -65,7 +65,7 @@
             <summary>Belege ({{ turn.meta.evidence.length }})</summary>
             <ul>
               <li v-for="e in turn.meta.evidence" :key="e.id">
-                <code>#{{ e.id }}</code> {{ e.ts ? new Date(e.ts).toLocaleString('de-DE') : '' }}
+                <code>#{{ e.id }}</code> {{ e.ts ? serverDate(e.ts).toLocaleString('de-DE') : '' }}
                 <strong>{{ e.host }}</strong> {{ (e.level || '').toUpperCase() }}: {{ e.text }}
               </li>
             </ul>
@@ -96,6 +96,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import ClaudeLimitBanner from '../components/ClaudeLimitBanner.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const status = ref(null)
@@ -118,7 +119,7 @@ let alive = true
 const pickedClaude = computed(() => !connection.value
   || (status.value?.connections || []).find(c => c.id === connection.value)?.provider === 'claude_code')
 const limited = computed(() => pickedClaude.value && !!(limit.value?.limited || (connection.value && limit.value?.claude_limited))
-  && (!limit.value.resets_at || new Date(limit.value.resets_at) > new Date()))
+  && (!limit.value.resets_at || serverDate(limit.value.resets_at) > new Date()))
 const canAsk = computed(() => !!status.value?.allowed && !limited.value)
 
 async function loadStatus() {

@@ -36,7 +36,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import func, select, text
 
-from . import alerts, diskguard, journal
+from . import alerts, diskguard, journal, loghandling
 from .models import Agent, Log
 
 logger = logging.getLogger("rimperio.watchdog")
@@ -182,12 +182,7 @@ async def _check_disk() -> None:
 async def _check_logs(session, config: dict) -> None:
     now = datetime.utcnow()
 
-    # Juengster Log - ueber den Index auf timestamp, nicht ueber die ganze
-    # Tabelle. Zeitstempel aus der Zukunft (falsche Uhr am Geraet) zaehlen
-    # nicht, sonst wuerde eine Funkstille dahinter verschwinden.
-    newest = (await session.execute(
-        select(func.max(Log.timestamp)).where(Log.timestamp <= now + timedelta(minutes=5))
-    )).scalar()
+    newest = await loghandling.last_log_at(session)
     _state["last_log_at"] = newest
 
     silence = int(config.get("silence_minutes") or 0)

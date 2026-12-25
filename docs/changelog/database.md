@@ -3,10 +3,18 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.64.0 — Mobilgeräte (MDM)
+## 0.65.0 — Mobilgeräte (MDM)
 
 ### Added
 - Tabellen `mdm_*` (21, legt der Backend-Start an) mit Zeilenschutz je Mandant. Caddy leitet die Wege der Geräte weiter; eigene App-Dateien liegen im Datenverzeichnis des Backends (`mdm/apps`).
+
+## 0.64.0 — Rauschfilter
+
+### Added
+- Tabelle `log_noise`: was der Rauschfilter weggelassen hat, je Tag, Gerät und Regel. Das Konto des Syslog-Empfängers darf sie lesen und ergänzen, nicht löschen.
+
+### Removed
+- Indexe `idx_logs_hostname_trgm`, `idx_logs_source_trgm`, `idx_logs_level_lower`. Logs schreiben braucht damit im Test rund ein Viertel weniger Zeit und 40 % weniger Transaktionslog. Bestehende Datenbanken räumt das Backend nach dem Start auf.
 
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 

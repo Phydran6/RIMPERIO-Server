@@ -2,11 +2,22 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.64.0 — Mobilgeräte (MDM)
+## 0.65.0 — Mobilgeräte (MDM)
 
 ### Added
 - Bereich **Mobilgeräte** (`views/mdm/*`): Übersicht mit Einrichtungsliste, Geräte und Gerätedetail, Registrieren (Link, QR-Code), Richtlinien samt Editor, Apps, Gruppen, Regeln, Updates, Freigaben, Einrichtung (Firma/Zuhause, Push-Zertifikat, Apple Business).
 - `components/mdm/MdmField.vue`/`MdmFields.vue` zeichnen jede Einstellung aus dem Katalog des Servers; „nicht festgelegt“ ist ein eigener Zustand.
+
+## 0.64.0 — Rauschfilter
+
+### Added
+- `LogHandling.vue`: Reiter *Rauschfilter* mit Stufe, Regeln je Bereich (Beispiel, weggelassene Zeilen, an/aus) und den lautesten Geräten. In der Liste *Rauschen* ist gekennzeichnet, was der Filter schon abdeckt.
+
+### Changed
+- `LogTable.vue`: Liste und Trefferzahl getrennt geladen; eine verspätete Antwort überschreibt die neuere nicht mehr.
+
+### Fixed
+- `utils/time.js`: Zeitangaben ohne Zone sind UTC. Alle Seiten lesen Serverzeiten darüber.
 
 ## 0.63.2 — Schwachstellen: wer ist dran?
 

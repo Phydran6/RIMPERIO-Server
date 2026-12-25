@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.08.02.14.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Log-Ansicht fuer EIN Geraet (Steckbrief + Logliste).
                    Aufruf ueber /devices/<hostname> aus der Geräteliste,
@@ -65,6 +65,7 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import LogTable from '../components/LogTable.vue'
 import AppIcon from '../components/AppIcon.vue'
+import { serverDate } from '../utils/time'
 
 const route = useRoute()
 const authStore = useAuthStore()
@@ -125,7 +126,7 @@ function typeLabel(t) {
 
 function formatTime(ts) {
   if (!ts) return '–'
-  return new Date(ts).toLocaleString('de-DE')
+  return serverDate(ts).toLocaleString('de-DE')
 }
 </script>
 

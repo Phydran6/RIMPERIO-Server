@@ -107,7 +107,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import bao, secretbox, secretstore, tenancy
+from . import bao, schema, secretbox, secretstore, tenancy
 from .models import MdmSecret, Setting, StoredSecret
 
 logger = logging.getLogger("rimperio.vault")
@@ -136,10 +136,13 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 }
 SECRET_FIELDS = ("master_password", "client_secret", "remember_token")
 
-# Spalten, die nach der ersten Fassung von stored_secrets dazukamen (Postgres).
-SCHEMA_SQL = ("ALTER TABLE stored_secrets ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE",
-              # 0.22.0: die Referenz liegt verschluesselt in external_id (laenger als eine Cipher-ID)
-              "ALTER TABLE stored_secrets ALTER COLUMN external_id TYPE VARCHAR(512)")
+
+async def upgrade_schema(conn) -> None:
+    """stored_secrets auf den Stand des Modells bringen (Postgres, wiederholbar)."""
+    # 0.21.0: zugeordnete Vaultwarden-Eintraege
+    await schema.add_columns(conn, "stored_secrets", ("linked BOOLEAN NOT NULL DEFAULT FALSE",))
+    # 0.22.0: die Referenz liegt verschluesselt in external_id (laenger als eine Cipher-ID)
+    await schema.set_type(conn, "stored_secrets", "external_id", "character varying(512)")
 
 
 class VaultError(Exception):

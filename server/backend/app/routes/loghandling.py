@@ -11,6 +11,8 @@ Alles rund um "was wird ueberhaupt gespeichert und wie lange":
     GET    /api/log-handling/overview          Fristen, Dubletten, Regeln, Verteilung
     PUT    /api/log-handling/tiers             Aufbewahrung je Stufe        (Admin)
     PUT    /api/log-handling/dedup             Dubletten-Fenster            (Admin)
+    GET    /api/log-handling/noise-filter      Rauschfilter: Regeln und Zaehler
+    PUT    /api/log-handling/noise-filter      Stufe, Regeln an/aus         (Admin)
     GET    /api/log-handling/noise             Rausch-Erkennung
     GET    /api/log-handling/categories        Juengste Zeilen nach Themen
     GET    /api/log-handling/category/{key}    Zeilen eines Themas
@@ -23,6 +25,8 @@ Alles rund um "was wird ueberhaupt gespeichert und wie lange":
     POST   /api/log-handling/explain/{log_id}  KI erklaert eine Zeile
 """
 
+import asyncio
+import glob
 import logging
 from datetime import datetime, timedelta
 from typing import List, Optional
@@ -32,7 +36,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import ai, journal, logexplain, loghandling, logparse
+from .. import ai, journal, logexplain, loghandling, logparse, noisefilter
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Log, LogRule
@@ -56,6 +60,11 @@ class RuleIn(BaseModel):
     purge_existing: bool = False
 
 
+class NoiseFilterIn(BaseModel):
+    mode: Optional[str] = Field(default=None, pattern="^(standard|strict|off)$")
+    keep: Optional[List[str]] = Field(default=None, max_length=500)
+
+
 class FromLogIn(BaseModel):
     """Regel direkt aus einer Logzeile ("Diese Meldung sperren")."""
     log_id: int
@@ -68,7 +77,7 @@ class FromLogIn(BaseModel):
 async def overview(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
     since = datetime.utcnow() - timedelta(hours=24)
     by_level = dict((await db.execute(
-        select(func.lower(Log.level), func.count(Log.id)).where(Log.timestamp >= since)
+        select(func.lower(Log.level), func.count()).where(Log.timestamp >= since)
         .group_by(func.lower(Log.level)))).all())
     rules = (await db.execute(select(LogRule).order_by(LogRule.id))).scalars().all()
     from ..diskguard import _retention_days
@@ -105,6 +114,25 @@ async def put_dedup(data: dict, db: AsyncSession = Depends(get_db), admin=Depend
     return cfg
 
 
+@router.get("/noise-filter")
+async def get_noise_filter(days: int = Query(7, ge=1, le=noisefilter.COUNT_DAYS),
+                           db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    return await noisefilter.overview(db, days=days)
+
+
+@router.put("/noise-filter")
+async def put_noise_filter(data: NoiseFilterIn, db: AsyncSession = Depends(get_db),
+                           admin=Depends(get_current_admin)):
+    try:
+        cfg = await noisefilter.save(db, mode=data.mode, keep=data.keep)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    name = {"standard": "Standard", "strict": "Streng", "off": "aus"}[cfg["mode"]]
+    journal.fire(category="settings", event="logs.noise_filter", actor=admin.username,
+                 message=f"Rauschfilter: {name}" + (f", ausgenommen: {', '.join(cfg['keep'])}" if cfg["keep"] else ""))
+    return await noisefilter.overview(db)
+
+
 @router.get("/noise")
 async def noise(hours: int = Query(24, ge=1, le=720), hostname: Optional[str] = Query(None),
                 db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
@@ -117,18 +145,8 @@ async def categories(hours: int = Query(24, ge=1, le=720), problems_only: bool =
     return await loghandling.categories_report(db, hours=hours, problems_only=problems_only)
 
 
-@router.get("/category/{key}")
-async def category_items(key: str, hours: int = Query(72, ge=1, le=720),
-                         problems_only: bool = Query(True), limit: int = Query(100, ge=1, le=300),
-                         db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
-    """Juengste Zeilen eines Themas - die Kategorie steht nicht in der
-    Datenbank, sie entsteht beim Lesen. Darum eine Stichprobe."""
-    since = datetime.utcnow() - timedelta(hours=hours)
-    q = select(Log.id, Log.timestamp, Log.hostname, Log.ip_address, Log.level, Log.source,
-               Log.message, Log.facility, Log.extra_data).where(Log.timestamp >= since)
-    if problems_only:
-        q = q.where(func.lower(Log.level).notin_(loghandling.LOW_LEVELS))
-    rows = (await db.execute(q.order_by(desc(Log.id)).limit(5000))).mappings().all()
+def _of_category(rows, key: str, limit: int) -> List[dict]:
+    """Der Rechenteil von category_items - laeuft neben der Ereignisschleife."""
     out = []
     for row in rows:
         parsed = logparse.parse(raw=row["message"] or "", message=row["message"] or "",
@@ -143,7 +161,23 @@ async def category_items(key: str, hours: int = Query(72, ge=1, le=720),
                     "repeat": (row["extra_data"] or {}).get("repeat")})
         if len(out) >= limit:
             break
-    return {"key": key, "label": logexplain.category_label(key), "items": out}
+    return out
+
+
+@router.get("/category/{key}")
+async def category_items(key: str, hours: int = Query(72, ge=1, le=720),
+                         problems_only: bool = Query(True), limit: int = Query(100, ge=1, le=300),
+                         db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    """Juengste Zeilen eines Themas - die Kategorie steht nicht in der
+    Datenbank, sie entsteht beim Lesen. Darum eine Stichprobe."""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    q = select(Log.id, Log.timestamp, Log.hostname, Log.ip_address, Log.level, Log.source,
+               Log.message, Log.facility, Log.extra_data).where(Log.timestamp >= since)
+    if problems_only:
+        q = q.where(await loghandling.not_low(db))
+    rows = (await db.execute(q.order_by(desc(Log.id)).limit(5000))).mappings().all()
+    return {"key": key, "label": logexplain.category_label(key),
+            "items": await asyncio.to_thread(_of_category, rows, key, limit)}
 
 
 @router.get("/rules")
@@ -200,10 +234,12 @@ async def rule_from_log(data: FromLogIn, db: AsyncSession = Depends(get_db),
                             detail="Fehler und kritische Meldungen lassen sich hier nicht sperren – "
                                    "das wäre ein blinder Fleck. Bitte die Ursache beheben.")
     tpl = logexplain.template(log.message or "")
-    exp = logexplain.explain(log.message or "", app=log.source or "") or {}
+    exp = logexplain.explain(log.message or "", app=log.source or "",
+                             event_id=(log.extra_data or {}).get("event_id")) or {}
     payload = {"name": (exp.get("title") or tpl)[:150], "action": data.action,
-               "hostname": log.hostname if data.scope == "host" else "",
-               "source": log.source or "", "levels": [level], "match": "template",
+               # Beide Felder verstehen Platzhalter - hier sind die Namen woertlich gemeint.
+               "hostname": glob.escape(log.hostname or "") if data.scope == "host" else "",
+               "source": glob.escape(log.source or ""), "levels": [level], "match": "template",
                "pattern": tpl, "sample": (log.message or "")[:2000],
                "note": f"Aus Logzeile #{log.id} angelegt."}
     return await _create(db, payload, admin.username, data.purge_existing)

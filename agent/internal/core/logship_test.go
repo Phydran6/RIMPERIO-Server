@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Tests für den Log-Versand: journald-JSON und Windows-XML
 //               zerlegen, Senden mit Wiederholung/Verwerfen, Leseposition
@@ -26,7 +26,7 @@ func TestParseJournalLine(t *testing.T) {
 	line := []byte(`{"__CURSOR":"s=abc;i=1","__REALTIME_TIMESTAMP":"1764374400000000","PRIORITY":"3",` +
 		`"SYSLOG_FACILITY":"3","SYSLOG_IDENTIFIER":"pvedaemon","_SYSTEMD_UNIT":"pvedaemon.service",` +
 		`"MESSAGE":"authentication  failure;\n rhost=::ffff:10.0.0.5 user=root@pam"}`)
-	ev, cur := parseJournalLine(line, 6)
+	ev, cur := parseJournalLine(line, newLogSieve(6, nil))
 	if cur != "s=abc;i=1" {
 		t.Fatalf("cursor = %q", cur)
 	}
@@ -48,17 +48,85 @@ func TestParseJournalLine(t *testing.T) {
 }
 
 func TestParseJournalLineFilteredKeepsCursor(t *testing.T) {
-	ev, cur := parseJournalLine([]byte(`{"__CURSOR":"c2","PRIORITY":"7","MESSAGE":"debug"}`), 6)
+	sieve := newLogSieve(6, nil)
+	ev, cur := parseJournalLine([]byte(`{"__CURSOR":"c2","PRIORITY":"7","MESSAGE":"debug"}`), sieve)
 	if ev != nil || cur != "c2" {
 		t.Fatalf("gefiltert: ev=%v cur=%q", ev, cur)
 	}
 	// Binäre Meldung als Bytefolge
-	ev, _ = parseJournalLine([]byte(`{"__CURSOR":"c3","PRIORITY":"6","_COMM":"kernel","MESSAGE":[104,105]}`), 6)
+	ev, _ = parseJournalLine([]byte(`{"__CURSOR":"c3","PRIORITY":"6","_COMM":"kernel","MESSAGE":[104,105]}`), sieve)
 	if ev == nil || ev.Message != "hi" || ev.Source != "kernel" {
 		t.Fatalf("bytes: %+v", ev)
 	}
-	if ev, cur := parseJournalLine([]byte(`kein json`), 6); ev != nil || cur != "" {
+	if ev, cur := parseJournalLine([]byte(`kein json`), sieve); ev != nil || cur != "" {
 		t.Fatal("Müll muss ignoriert werden")
+	}
+}
+
+func testSieve(t *testing.T, windows bool, minLevel string) *logSieve {
+	t.Helper()
+	return newLogSieve(minPrioFor(minLevel), noiseFilters(t, NoiseSettings{Mode: "standard"})[windows])
+}
+
+func TestJournalNoise(t *testing.T) {
+	sieve := testSieve(t, false, "info")
+	line := func(prio, unit, ident, uptime, msg string) []byte {
+		return []byte(`{"__CURSOR":"c","PRIORITY":"` + prio + `","_SYSTEMD_UNIT":"` + unit + `","SYSLOG_IDENTIFIER":"` + ident +
+			`","__MONOTONIC_TIMESTAMP":"99000000000","_SOURCE_MONOTONIC_TIMESTAMP":"` + uptime + `","MESSAGE":"` + msg + `"}`)
+	}
+	if ev, cur := parseJournalLine(line("6", "cron.service", "CRON", "", "(root) CMD (true)"), sieve); ev != nil || cur != "c" {
+		t.Fatalf("Cron-Aufruf muss wegfallen, die Position aber vorrücken: %v %q", ev, cur)
+	}
+	// Bekannter Fehlalarm: kommt an, aber nur noch als Info …
+	scan := line("3", "ssh.service", "sshd", "", "error: kex_exchange_identification: Connection closed by remote host")
+	if ev, _ := parseJournalLine(scan, sieve); ev == nil || ev.Level != "info" {
+		t.Fatalf("Portscan muss als Info ankommen: %+v", ev)
+	}
+	// … und gar nicht, wenn erst ab Warnung gewünscht ist.
+	if ev, _ := parseJournalLine(scan, testSieve(t, false, "warning")); ev != nil {
+		t.Fatalf("Portscan ab Warnung: %+v", ev)
+	}
+	// Beim Hochfahren zählt die Uhr des Kernels, nicht die von journald.
+	if ev, _ := parseJournalLine(line("6", "", "kernel", "1234567", "usb 1-1: new high-speed USB device"), sieve); ev != nil {
+		t.Fatalf("Meldung vom Hochfahren muss wegfallen: %+v", ev)
+	}
+	if ev, _ := parseJournalLine(line("6", "", "kernel", "86400000000", "usb 1-1: new high-speed USB device"), sieve); ev == nil {
+		t.Fatal("später angestecktes USB-Gerät muss ankommen")
+	}
+	if len(sieve.skipped) != 2 || sieve.skipped["cron"] != 1 || sieve.skipped["kernel.boot"] != 1 {
+		t.Fatalf("gezählt = %v", sieve.skipped)
+	}
+}
+
+func TestWinEventNoise(t *testing.T) {
+	event := func(channel, provider, id, level, data string) *winEvent {
+		we, err := parseWinEventXML([]byte(`<Event><System><Provider Name='`+provider+`'/><EventID>`+id+`</EventID><Level>`+level+
+			`</Level><EventRecordID>1</EventRecordID><Channel>`+channel+`</Channel></System><EventData>`+data+`</EventData></Event>`), channel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return we
+	}
+	sieve := testSieve(t, true, "info")
+	audit := "Microsoft-Windows-Security-Auditing"
+	service := event("Security", audit, "4624", "0", `<Data Name='TargetUserName'>PC02$</Data><Data Name='LogonType'>3</Data>`)
+	if sieve.passEvent(service) || service.Prio <= 7 {
+		t.Fatalf("Netzwerkanmeldung muss wegfallen: %+v", service)
+	}
+	remote := event("Security", audit, "4624", "0", `<Data Name='TargetUserName'>anna</Data><Data Name='LogonType'>10</Data>`)
+	if !sieve.passEvent(remote) || remote.Event.Level != "info" {
+		t.Fatalf("Remotedesktop-Anmeldung muss bleiben: %+v", remote)
+	}
+	dcom := event("System", "Microsoft-Windows-DistributedCOM", "10010", "2", "")
+	if !sieve.passEvent(dcom) || dcom.Event.Level != "info" || dcom.Prio != 6 {
+		t.Fatalf("DCOM-Zeitüberschreitung gilt als Info: %+v", dcom)
+	}
+	crash := event("System", "Service Control Manager", "7034", "2", "")
+	if !sieve.passEvent(crash) || crash.Event.Level != "error" {
+		t.Fatalf("abgestürzter Dienst muss Fehler bleiben: %+v", crash)
+	}
+	if len(sieve.skipped) != 1 || sieve.skipped["win.logon"] != 1 {
+		t.Fatalf("gezählt = %v", sieve.skipped)
 	}
 }
 
@@ -69,7 +137,7 @@ func TestParseWinEventXML(t *testing.T) {
 		`<TimeCreated SystemTime='2026-11-29T10:00:00.1234567Z'/><EventRecordID>4711</EventRecordID>` +
 		`<Channel>System</Channel></System><EventData><Data Name='param1'>Druckwarteschlange</Data>` +
 		`<Data Name='param2'>beendet</Data></EventData></Event>`
-	we, err := parseWinEventXML([]byte(raw), "System", "")
+	we, err := parseWinEventXML([]byte(raw), "System")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +150,11 @@ func TestParseWinEventXML(t *testing.T) {
 	if we.Event.Message != "param1=Druckwarteschlange param2=beendet" {
 		t.Fatalf("message = %q", we.Event.Message)
 	}
-	we, _ = parseWinEventXML([]byte(raw), "System", "Der Dienst \"Druckwarteschlange\"\r\n wurde beendet.")
+	we.setMessage("")
+	if we.Event.Message != "param1=Druckwarteschlange param2=beendet" {
+		t.Fatalf("ohne Text von Windows bleiben die Daten: %q", we.Event.Message)
+	}
+	we.setMessage("Der Dienst \"Druckwarteschlange\"\r\n wurde beendet.")
 	if we.Event.Message != `Der Dienst "Druckwarteschlange" wurde beendet.` {
 		t.Fatalf("formatiert = %q", we.Event.Message)
 	}
@@ -90,9 +162,9 @@ func TestParseWinEventXML(t *testing.T) {
 	sec := `<Event><System><Provider Name='Microsoft-Windows-Security-Auditing'/><EventID>4625</EventID>` +
 		`<Level>0</Level><Keywords>0x8010000000000000</Keywords><EventRecordID>9</EventRecordID>` +
 		`<Channel>Security</Channel></System></Event>`
-	we, _ = parseWinEventXML([]byte(sec), "Security", "Anmeldung fehlgeschlagen")
-	if we.Event.Level != "warning" {
-		t.Fatalf("Audit Failure = %q", we.Event.Level)
+	we, _ = parseWinEventXML([]byte(sec), "Security")
+	if we.Event.Level != "warning" || we.Event.Message != "(ohne Text)" {
+		t.Fatalf("Audit Failure = %+v", we.Event)
 	}
 }
 
@@ -105,12 +177,16 @@ type fakeReader struct {
 	batches   [][]LogEvent
 	committed []string
 	reads     int
+	skip      string // Regel, die bei jedem Lesen eine Zeile weglässt
 }
 
-func (f *fakeReader) Read(minPrio, max int) ([]LogEvent, string, bool, error) {
+func (f *fakeReader) Read(sieve *logSieve, max int) ([]LogEvent, string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.reads++
+	if f.skip != "" {
+		sieve.skipped[f.skip]++
+	}
 	n := len(f.committed)
 	if n >= len(f.batches) {
 		return nil, "", false, nil
@@ -201,7 +277,7 @@ func TestShipperLoopCommitsAfterSuccess(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	fr := &fakeReader{batches: [][]LogEvent{
+	fr := &fakeReader{skip: "cron", batches: [][]LogEvent{
 		{{Level: "error", Message: "eins"}},
 		{{Level: "info", Message: "zwei"}},
 	}}
@@ -230,6 +306,10 @@ func TestShipperLoopCommitsAfterSuccess(t *testing.T) {
 	}
 	if len(seen) < 3 || seen[0] != "eins" || seen[1] != "eins" || seen[2] != "zwei" {
 		t.Fatalf("Lieferungen = %v (erst eins scheitert, dann eins, dann zwei)", seen)
+	}
+	// Das gescheiterte Paket wurde zweimal gelesen, sein Rauschen zählt einmal.
+	if n := l.skipped.pending()["cron"]; n < 2 || n >= fr.reads {
+		t.Fatalf("Rauschen gezählt: %d bei %d Lesevorgängen", n, fr.reads)
 	}
 }
 

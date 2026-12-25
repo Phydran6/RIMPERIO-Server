@@ -57,6 +57,7 @@ sortiert, nicht nach Bauteilen.
 | Netzwerkgeräte per SNMP überwachen | [SNMP](rmm/snmp.md) |
 | prüfen, ob die Internetleitung liefert, was Modem und Vertrag sagen (Provider-Störung melden) | [Provider-Check](rmm/provider-check.md) |
 | Logs von Rechnern einsammeln | [Log-Agents](../agent/logship/README.md) |
+| wissen, was der Rauschfilter weglässt, und Unnötiges sperren | [Logs](operate/logs.md) |
 | PostgreSQL-Datenbanken für andere Anwendungen auf einer eigenen VM betreiben | [Datenbankserver](dbserver/README.md) |
 | PostgreSQL migrieren | [Datenbank](../server/db/README.md) |
 

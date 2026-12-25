@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.22.23.30.00
+# Version:     2026.12.25.07.03.46
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
@@ -1878,16 +1878,15 @@ async def tick() -> None:
 
 
 async def ensure_schema() -> None:
-    from sqlalchemy import text
+    from . import schema
     from .database import Base, engine
     from .models import FRITZ_TABLES, VAULT_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=VAULT_TABLES + FRITZ_TABLES))
-            for sql in vault.SCHEMA_SQL:             # 0.21.0: zugeordnete Vaultwarden-Eintraege
-                await conn.exec_driver_sql(sql)
+            await vault.upgrade_schema(conn)
             # Spalten, die nach der ersten Fassung dazukamen
-            await conn.execute(text("ALTER TABLE fritz_devices ADD COLUMN IF NOT EXISTS export_secret_id INTEGER"))
+            await schema.add_columns(conn, "fritz_devices", ("export_secret_id INTEGER",))
         logger.info("FRITZ!Box-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("FRITZ!Box-Schema nicht angelegt: %s", exc)

@@ -2,16 +2,18 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.16.30.00
+# Version:      2026.12.25.11.32.55
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
-#               alles Wesentliche durch: Anmeldung, Zugangsschlüssel, echter
+#               alles Wesentliche durch: Startpasswort (admin/admin gilt
+#               nie), Anmeldung, Zugangsschlüssel, echter
 #               Go-Agent über den echten Linux-Installer (eigenes Dienstkonto
 #               statt root, alles unter /opt/RMM/rimperio, sudo nur über das
 #               Hilfsskript): Anmeldung, Inventur, Check-in, Befehl, Check,
 #               Patch- und Docker-Suche, Update, Deinstallation auf allen drei
 #               Wegen. Dazu der Log-Agent (HTTPS) neben dem Fernwartungs-Agent,
 #               die Übernahme älterer Installationen, die als root liefen,
-#               Syslog und die RMM- und Log-Schnittstellen. Dazu der
+#               Syslog, Rauschfilter (im Agent und beim Empfang) und die
+#               RMM- und Log-Schnittstellen. Dazu der
 #               Sicherheitsumbau: Host-Helfer (über hostd-bootstrap
 #               eingerichtet), Backend ohne Rechte, Ausbruchsversuche, Socket
 #               Proxy (Neustart ja, exec/create nein), userns-remap (der
@@ -53,9 +55,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      # Das Standardpasswort "admin" ersetzt das Backend beim nächsten Start
-      # durch ein zufälliges (Schutz vor Standardpasswort) - der Test setzt
-      # darum gleich zu Beginn ein eigenes.
+      # Startpasswort in der .env wie von install.sh und ISO. Es gilt nur, bis
+      # jemand ein eigenes setzt - der Test tut das gleich zu Beginn.
+      START_PW: Smoke-Start-Passwort-41
       ADMIN_PW: Smoke-Admin-Passwort-42
     steps:
       - uses: actions/checkout@v7
@@ -71,6 +73,10 @@ jobs:
           # Host-Helfer ein - derselbe Weg wie bei einer aelteren Installation,
           # deren altes Wartungsskript den Helfer noch nicht kennt.
           echo "RIMPERIO_INSTALL_DIR=$PWD" >> .env
+          echo "RIMPERIO_ADMIN_INITIAL_PASSWORD=$START_PW" >> .env
+          # Der Test spricht nur HTTP (Port 80). Port 443 ist auf den Runnern
+          # gelegentlich schon belegt - dann startete Caddy nicht.
+          echo "HTTPS_PORT=18443" >> .env
           # Wie eine Neuinstallation (install.sh, ISO): leerer Docker -> userns-remap.
           # Alles Weitere laeuft damit; zum Schluss geht es einmal aus und wieder an.
           sudo bash server/deploy/rimperio-userns.sh fresh
@@ -82,12 +88,15 @@ jobs:
             sleep 2
           done
           [ "$ready" = 1 ] || { echo "::error title=Smoke::Backend wurde nicht gesund"; exit 1; }
+          # Das Standardpasswort darf keinen Moment lang gelten.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost/api/auth/login -d 'username=admin&password=admin')
+          [ "$code" = 401 ] || { echo "::error title=Smoke::admin/admin wird angenommen (HTTP $code)"; exit 1; }
           # Der Autopilot (erster Lauf 90 s nach dem Start) richtet sonst über den
           # Host-Helfer apt/needrestart auf dem Runner ein und zieht Images - das
           # startet mitten im Test Dienste neu. Hier also aus.
-          T=$(curl -fsS -X POST http://localhost/api/auth/login -d 'username=admin&password=admin' | jq -r .access_token)
+          T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$START_PW" | jq -r .access_token)
           curl -fsS -X POST http://localhost/api/auth/change-password -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
-            -d "{\"current_password\":\"admin\",\"new_password\":\"$ADMIN_PW\"}" >/dev/null
+            -d "{\"current_password\":\"$START_PW\",\"new_password\":\"$ADMIN_PW\"}" >/dev/null
           T=$(curl -fsS -X POST http://localhost/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
           curl -fsS -X PUT http://localhost/api/updates/auto -H "Authorization: Bearer $T" -H 'Content-Type: application/json' \
             -d '{"enabled":false,"images":false,"images_now":false,"base_images":false,"host_security":false,"host_reboot":false}' >/dev/null
@@ -631,7 +640,7 @@ jobs:
           A_BIN=/opt/RMM/rimperio/bin/rimperio-agent
 
           TOKEN=$(curl -sS -X POST "$B/api/auth/login" --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
-          check "Anmeldung admin/admin" '[ -n "$TOKEN" ] && [ "$TOKEN" != null ]'
+          check "Anmeldung" '[ -n "$TOKEN" ] && [ "$TOKEN" != null ]'
           # Automatische Agent-Updates aus: Auf main gibt es zur Version des Servers
           # schon das Release. Sonst hebt der Server den Test-Agent (0.0.0-dev)
           # mitten im Lauf darauf, der Agent startet neu und laufende Aufträge
@@ -666,8 +675,10 @@ jobs:
           # Ein Agent für alles: Er liest das Journal selbst und liefert die Logs.
           check "Dienst darf das Journal lesen"   'grep -Eq "^SupplementaryGroups=.*(systemd-journal|adm)" /etc/systemd/system/rimperio-agent.service'
           sleep 5
+          logger -t CRON "(root) CMD (agent-rauschen-test)"
           logger -t smoke "agentlogs-rimperio-test"
           check_or_diag "Agent liefert das Journal selbst" 'wait_for "log_arrived agentlogs-rimperio-test" 90' 'sudo journalctl -u rimperio-agent -n 9 --no-pager -o cat'
+          check "Rauschfilter: Cron-Aufruf fehlt" '! log_arrived agent-rauschen-test'
           check "Hilfsskript: keine Pfade"        '! sudo -u rimperio sudo -n $H pkg-upgrade ./evil >/dev/null 2>&1'
           check "Hilfsskript: keine Optionen"     '! sudo -u rimperio sudo -n $H pkg-upgrade -o APT::Update::Pre-Invoke::=id >/dev/null 2>&1'
           check "Hilfsskript: installiert nichts Neues" 'sudo -u rimperio sudo -n $H pkg-upgrade hello >/dev/null 2>&1; ! dpkg -s hello >/dev/null 2>&1'
@@ -850,9 +861,15 @@ jobs:
           check "logship: zum Schluss alles weg"   'all_gone && ! test -e /etc/systemd/system/rimperio-log-agent.service'
 
           # Syslog: eine Zeile an Port 514 schicken und in den Logs wiederfinden.
+          # Rauschen davor fällt beim Empfang weg, wird aber gezählt (mit dem
+          # eigenen Datenbank-Konto des Empfängers).
+          echo "<78>$(date '+%b %d %H:%M:%S') smokehost CRON[7]: (root) CMD (syslog-rauschen-test)" | nc -u -w1 127.0.0.1 514 || true
           echo "<14>$(date '+%b %d %H:%M:%S') smokehost smoke: syslog-rimperio-test" | nc -u -w1 127.0.0.1 514 || true
           sleep 5
-          check "Syslog angekommen" 'api "$B/api/logs?search=syslog-rimperio-test" | grep -q syslog-rimperio-test'
+          check "Syslog angekommen" 'log_arrived syslog-rimperio-test'
+          check "Syslog: Rauschen nicht gespeichert" '! log_arrived syslog-rauschen-test'
+          noise_counted() { api "$B/api/log-handling/noise-filter" | jq -e '.top_devices[] | select(.hostname=="smokehost")' >/dev/null; }
+          check "Syslog: Rauschen gezählt" 'wait_for noise_counted 30'
 
           check "Frontend ausgeliefert" 'curl -fsS "$B/" | grep -qi "<div id=\"app\""'
           exit $fail
@@ -916,6 +933,7 @@ jobs:
         if: failure()
         run: |
           docker compose ps
+          echo "--- Wer belegt welche Ports?"; sudo ss -Htanup | awk '$2 == "LISTEN" || $5 ~ /:(80|443|18443|8444)$/' | head -60 || true
           docker compose logs --no-color --tail 200 backend | tee /tmp/backend.log
           sudo journalctl -u rimperio-hostd -u 'rimperio-hostd-*' -u docker --no-pager -n 60 || true
           grep -E "Error|Exception|Traceback|error" /tmp/backend.log | tail -15 | while IFS= read -r l; do echo "::error title=Backend-Log::$l"; done

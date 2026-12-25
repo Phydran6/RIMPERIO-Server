@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.07.20.00.00
+     Version:     2026.12.25.11.29.05
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
                    zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
@@ -493,6 +493,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 
@@ -764,7 +765,7 @@ async function poll() {
     // Kein "läuft" mehr, aber vielleicht schon ein Ergebnis dieses Laufs -
     // ein Vorlauf kann auch sofort scheitern (falsches Verzeichnis o. ä.).
     if (pendingStart.value) {
-      const stamp = Date.parse(serverRun.value?.updated_at || '')
+      const stamp = serverDate(serverRun.value?.updated_at || '').getTime()
       const fresh = !Number.isNaN(stamp) && stamp >= pendingSince - 5000
       if (!fresh && Date.now() - pendingSince < PENDING_GRACE_MS) return
       pendingStart.value = false
@@ -1075,7 +1076,7 @@ async function copyOneliner() {
 
 function formatTime(value) {
   if (!value) return '–'
-  const date = new Date(value)
+  const date = serverDate(value)
   return isNaN(date.getTime()) ? value : date.toLocaleString('de-DE')
 }
 </script>

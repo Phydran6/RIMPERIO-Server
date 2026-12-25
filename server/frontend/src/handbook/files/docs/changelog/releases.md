@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.64.0 (2026-12-25) – Mobilgeräte: iPhones und iPads verwalten
+## v0.65.0 (2026-12-25) – Mobilgeräte: iPhones und iPads verwalten
 
 - **Neuer Bereich „Mobilgeräte“.** Geräte per Link oder QR-Code registrieren, über Apple Business von selbst einrichten lassen
   oder private iPhones getrennt von privaten Daten anbinden.
@@ -24,6 +24,35 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fernbefehle:** sperren, Verloren-Modus mit Standort und Ton, Code zurücksetzen, neu starten, alles löschen.
 - **Nötig:** eine von außen erreichbare HTTPS-Adresse und das kostenlose Push-Zertifikat von Apple – [Anleitung](../mdm/README.md).
 - Verwaltete Geräte zählen in *Lizenz & Abrechnung* als „Mobilgerät“. Android folgt.
+
+## v0.64.0 (2026-12-25) – Rauschfilter: Logs ohne Routine
+
+- **Rauschfilter ab Werk.** Bekannte Routine – Cron-Aufrufe, Sitzungen auf und zu, Zwischenschritte von systemd, Docker und
+  Windows, Debug-Zeilen – wird nicht mehr gespeichert. Der Agent lässt sie schon auf dem Rechner weg und überträgt sie gar
+  nicht erst; für ältere Agents und Syslog prüft der Server beim Empfang. Auf einem Debian-Testsystem fielen 71 % der Zeilen
+  weg. Warnungen und Fehler, fehlgeschlagene Anmeldungen und alles Unbekannte bleiben
+  ([Logs](../operate/logs.md#rauschfilter)).
+- **Umstellen** unter *Logs → Log-Handling → Rauschfilter*: Stufe Standard, Streng oder Aus, jede Regel einzeln abschaltbar,
+  mit Beispiel und der Zahl der weggelassenen Zeilen. Wer die Agent-Logs „ab Debug“ eingestellt hat, bekommt Debug-Zeilen
+  weiterhin.
+- **Weniger Last beim Empfang.** 1.000 Zeilen eines Agents zu speichern dauert auf dem Testsystem 73 statt 278 ms.
+- **Syslog übersteht kurze Ausfälle.** Ist die Datenbank kurz weg, warten bis zu 50.000 Zeilen im Speicher; vor einem Neustart
+  schreibt der Empfänger alles weg. Beides kostete bisher Zeilen. Mehrzeilige Meldungen behalten Stufe und Programm.
+- **Logs filtern ist schneller.** Die Liste erscheint sofort, die Zahl der Treffer kommt nach. Bei drei Millionen Zeilen
+  zeigt der Filter *Anmeldung* die Liste auf dem Testsystem nach 15 statt 2.725 ms.
+- **Zeitraum-Filter und Export:** Mit Start- oder Endzeit kam „Internal Server Error“. Behoben.
+- **Uhrzeiten:** Logs und mehrere andere Seiten zeigten UTC als Ortszeit, in Deutschland also ein bis zwei Stunden zu früh.
+- **Sperrregeln:** „Vorhandene Zeilen löschen“ entfernte auch ähnliche Meldungen, die die Regel gar nicht trifft. Jetzt
+  entscheidet dieselbe Prüfung wie beim Empfang.
+- **Agent-Logs:** Scheiterte eine Lieferung, galten ihre Info-Zeilen beim zweiten Versuch als doppelt und fehlten.
+- **Sicherheit – Neuinstallation:** `admin/admin` galt bis zum zweiten Start des Backends, das angezeigte Startpasswort so
+  lange nicht. Jetzt gilt `admin/admin` nie. Bestehende Installationen korrigiert jeder Neustart, auch dieses Update.
+- **HTTPS nach einem Neustart von Caddy:** Auch ohne Cluster lädt RIMPERIO die gespeicherte Konfiguration wieder nach. Und das
+  Backend wartet beim Start nicht mehr bis zu zwei Minuten auf Caddy.
+- **Erklärungen zu Windows-Ereignissen** richten sich nach Nummer und Anbieter. Ein Ereignis 41 von Windows Update hieß bisher
+  „Stromausfall“, ein Bluescreen (1001) „Fehlerbericht erstellt“.
+- **Älterer Windows-Log-Agent:** Fehlgeschlagene Anmeldungen kommen als Warnung statt als Info. Dafür den Log-Agent einmal neu
+  installieren.
 
 ## v0.63.4 (2026-12-25) – Abhängigkeiten aktualisiert
 

@@ -2,8 +2,9 @@
      Name:        Phydran6
      Kontakt:     Phydran6
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Logs -> Log-Handling: Rauschen erkennen, Meldungen
-                   sperren, Aufbewahrung nach Stufen, Dubletten, Themenbereiche.
+     Beschreibung: RIMPERIO - Logs -> Log-Handling: Rauschfilter, Rauschen
+                   erkennen, Meldungen sperren, Aufbewahrung nach Stufen,
+                   Dubletten, Themenbereiche.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -11,8 +12,8 @@
       <div>
         <h1 class="page-title">Log-Handling &amp; Rauschen</h1>
         <p class="page-subtitle">
-          Info- und Hinweis-Zeilen machen fast den ganzen Bestand aus. Hier siehst du, was den Platz frisst,
-          sperrst Unnötiges schon beim Empfang und legst fest, wie lange welche Stufe aufbewahrt wird.
+          Der Rauschfilter lässt bekannte Routine gar nicht erst herein. Hier siehst du, was danach noch Platz
+          frisst, sperrst Unnötiges selbst und legst fest, wie lange welche Stufe aufbewahrt wird.
         </p>
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="loading" @click="loadAll">Aktualisieren</button>
@@ -28,8 +29,12 @@
           <span class="lh-kpi-label">{{ LEVEL_LABEL[lv] || lv }} (24 h)</span>
         </div>
         <div v-if="noise" class="lh-kpi">
-          <span class="lh-kpi-value">{{ noise.low_share_percent }} %</span>
+          <span class="lh-kpi-value">{{ noise.low_share_percent.toLocaleString('de-DE') }} %</span>
           <span class="lh-kpi-label">Anteil Info/Hinweis/Debug</span>
+        </div>
+        <div v-if="filter" class="lh-kpi">
+          <span class="lh-kpi-value">{{ filter.total.toLocaleString('de-DE') }}</span>
+          <span class="lh-kpi-label">als Rauschen weggelassen (7 Tage)</span>
         </div>
       </div>
     </section>
@@ -40,6 +45,54 @@
         <span v-if="t.key === 'rules' && rules.length" class="badge badge-neutral" style="margin-left:.35rem">{{ rules.length }}</span>
       </button>
     </nav>
+
+    <!-- Rauschfilter ------------------------------------------------------ -->
+    <section v-if="tab === 'filter' && filter" class="card">
+      <div class="card-header">
+        <h2 class="card-title">Bekannte Routine weglassen</h2>
+        <label class="rmm-muted">Stufe
+          <select :value="filter.mode" class="select" :disabled="!auth.isAdmin || savingFilter" @change="saveFilter({ mode: $event.target.value })">
+            <option v-for="m in filter.modes" :key="m" :value="m">{{ MODES[m].label }}</option>
+          </select>
+        </label>
+      </div>
+      <div class="card-body">
+        <p class="rmm-muted mb-2">
+          {{ MODES[filter.mode].text }} Der Agent (ab 0.64.0) lässt diese Zeilen schon auf dem Rechner weg und überträgt sie
+          nicht; für ältere Agents und Syslog prüft der Server beim Empfang.
+        </p>
+        <p v-if="filter.top_devices.length" class="rmm-muted mb-2">
+          Am meisten weggelassen: <template v-for="(d, i) in filter.top_devices" :key="d.agent_id">{{ i ? ', ' : '' }}{{ d.hostname }} ({{ d.lines.toLocaleString('de-DE') }})</template>
+        </p>
+        <details v-for="g in filterGroups" :key="g.key" class="lh-group" :class="{ 'is-off': filter.mode === 'off' }">
+          <summary>
+            <strong>{{ g.label }}</strong>
+            <span class="rmm-muted">{{ g.rules.length }} Regeln<template v-if="g.off">, {{ g.off }} aus</template></span>
+            <span class="lh-group-lines">{{ g.lines.toLocaleString('de-DE') }}</span>
+          </summary>
+          <div class="rmm-table-wrap">
+            <table class="table">
+              <thead><tr><th>An</th><th>Was fällt weg?</th><th class="lh-num">Zeilen (7 Tage)</th><th class="lh-num">Geräte</th></tr></thead>
+              <tbody>
+                <tr v-for="r in g.rules" :key="r.id">
+                  <td>
+                    <input type="checkbox" :checked="r.enabled" :disabled="!auth.isAdmin || savingFilter || r.forced || filter.mode === 'off'"
+                      :aria-label="r.label" :title="r.forced && !r.enabled ? 'Aus, weil die Agents ab Stufe Debug liefern sollen' : ''" @change="toggleFilterRule(r)" />
+                  </td>
+                  <td>
+                    {{ r.label }} <span v-if="r.action === 'info'" class="badge badge-neutral" title="Die Zeile bleibt, gilt aber nur noch als Info">zählt nur als Info</span>
+                    <div v-if="r.hint" class="rmm-muted">{{ r.hint }}</div>
+                    <div v-if="r.example" class="rmm-code lh-sample">{{ r.example }}</div>
+                  </td>
+                  <td class="lh-num">{{ r.action === 'info' ? '—' : r.lines.toLocaleString('de-DE') }}</td>
+                  <td class="lh-num">{{ r.devices || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </div>
+    </section>
 
     <!-- Rauschen --------------------------------------------------------- -->
     <section v-if="tab === 'noise'" class="card">
@@ -55,7 +108,8 @@
         <p class="rmm-muted mb-2">
           Stichprobe der jüngsten {{ noise?.sample_size?.toLocaleString('de-DE') || 0 }} Info/Hinweis/Debug-Zeilen, gruppiert nach
           Vorlage (Zahlen, IPs und IDs zählen nicht). „Sperren“ legt eine Regel an – künftige Zeilen dieser Art werden nicht
-          mehr gespeichert, auf Wunsch auch die vorhandenen gelöscht. Warnungen und Fehler tauchen hier nie auf.
+          mehr gespeichert, auf Wunsch auch die vorhandenen gelöscht. Was der Rauschfilter kennt, sind nur noch Zeilen von
+          früher. Warnungen und Fehler tauchen hier nie auf.
         </p>
         <div class="rmm-table-wrap">
           <table class="table">
@@ -63,7 +117,7 @@
             <tbody>
               <tr v-if="!noise?.groups?.length"><td colspan="5" class="rmm-muted">Kein Rauschen gefunden.</td></tr>
               <tr v-for="g in noise?.groups || []" :key="g.hostname + g.source + g.template">
-                <td><strong>{{ g.share_percent }} %</strong><br><span class="rmm-muted">≈ {{ g.estimated_rows.toLocaleString('de-DE') }} Zeilen</span></td>
+                <td><strong>{{ g.share_percent.toLocaleString('de-DE') }} %</strong><br><span class="rmm-muted">≈ {{ g.estimated_rows.toLocaleString('de-DE') }} Zeilen</span></td>
                 <td>
                   <span v-if="g.category !== 'other'" class="badge badge-neutral">{{ g.category_label }}</span>
                   {{ g.title || '—' }}
@@ -72,12 +126,13 @@
                 <td>{{ g.hostname }}<br><span class="rmm-muted">{{ g.source }} · {{ LEVEL_LABEL[g.level] || g.level }}</span></td>
                 <td>
                   <span v-if="g.blocked" class="badge badge-success">gesperrt</span>
+                  <span v-else-if="g.filtered" class="badge badge-success" title="Neue Zeilen dieser Art kommen nicht mehr dazu">Rauschfilter</span>
                   <span v-else-if="g.suggestion === 'sperren'" class="badge badge-warning">sperren empfohlen</span>
                   <span v-else-if="g.suggestion === 'beobachten'" class="badge badge-neutral">beobachten</span>
                   <span v-if="g.known_noise" class="badge badge-neutral" title="Typisches Grundrauschen">Grundrauschen</span>
                 </td>
                 <td class="lh-actions">
-                  <template v-if="auth.isAdmin && !g.blocked">
+                  <template v-if="auth.isAdmin && !g.blocked && !g.filtered">
                     <button class="btn btn-primary btn-sm" @click="block(g, 'host')">Sperren ({{ g.hostname }})</button>
                     <button class="btn btn-ghost btn-sm" @click="block(g, 'all')">für alle Geräte</button>
                     <button class="btn btn-ghost btn-sm" title="Weiter speichern, aber nur als Debug (kürzeste Frist)" @click="block(g, 'host', 'downgrade')">nur kurz behalten</button>
@@ -231,9 +286,14 @@ import { fmtAgo, fmtTime } from '../utils/rmm'
 
 const auth = useAuthStore()
 const TABS = [
-  { key: 'noise', label: 'Rauschen' }, { key: 'rules', label: 'Sperrregeln' },
+  { key: 'filter', label: 'Rauschfilter' }, { key: 'noise', label: 'Rauschen' }, { key: 'rules', label: 'Sperrregeln' },
   { key: 'retention', label: 'Aufbewahrung & Dubletten' }, { key: 'topics', label: 'Themenbereiche' },
 ]
+const MODES = {
+  standard: { label: 'Standard', text: 'Cron-Aufrufe, Sitzungen auf und zu, Zwischenschritte von systemd und Windows und Ähnliches werden nicht gespeichert. Warnungen, Fehler und alles Unbekannte bleiben.' },
+  strict: { label: 'Streng', text: 'Zusätzlich fällt alles weg, was nur Info oder Hinweis ist – außer Anmeldungen, Dienste, Updates, Sicherungen und Neustarts.' },
+  off: { label: 'Aus', text: 'Alles wird übertragen und gespeichert.' },
+}
 const LEVEL_LABEL = {
   emergency: 'Notfall', alert: 'Alarm', critical: 'Kritisch', error: 'Fehler', warning: 'Warnung',
   notice: 'Hinweis', info: 'Info', informational: 'Info', debug: 'Debug',
@@ -241,11 +301,13 @@ const LEVEL_LABEL = {
 const TIER_ORDER = ['debug', 'info', 'notice', 'warning', 'error', 'critical']
 const LEVEL_SORT = ['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'informational', 'debug']
 
-const tab = ref('noise')
+const tab = ref('filter')
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
 const overview = ref(null)
+const filter = ref(null)
+const savingFilter = ref(false)
 const noise = ref(null)
 const rules = ref([])
 const tiers = ref({})
@@ -264,6 +326,12 @@ const sortedLevels = computed(() => {
   for (const k of LEVEL_SORT) if (by[k]) out[k] = by[k]
   return out
 })
+
+// Regeln je Bereich, die mit der groessten Wirkung zuerst.
+const filterGroups = computed(() => Object.entries(filter.value?.groups || {}).map(([key, label]) => {
+  const list = filter.value.rules.filter(r => r.group === key).sort((a, b) => b.lines - a.lines)
+  return { key, label, rules: list, lines: list.reduce((n, r) => n + r.lines, 0), off: list.filter(r => !r.enabled).length }
+}).filter(g => g.rules.length).sort((a, b) => b.lines - a.lines))
 
 function blankRule() {
   return { name: '', action: 'drop', match: 'contains', pattern: '', hostname: '', source: '',
@@ -287,6 +355,26 @@ async function loadOverview() {
   tiers.value = { ...overview.value.tiers }
   dedup.value = { ...overview.value.dedup }
 }
+async function loadFilter() {
+  filter.value = await auth.api('/api/log-handling/noise-filter')
+}
+async function saveFilter(body) {
+  savingFilter.value = true
+  await run(async () => {
+    try {
+      filter.value = await auth.api('/api/log-handling/noise-filter', { method: 'PUT', body })
+    } catch (e) {
+      await loadFilter().catch(() => {})                            // Auswahl zeigt wieder, was gilt
+      throw e
+    }
+  }, 'Gespeichert – der Server filtert in Kürze danach, die Agents ab dem nächsten Check-in.')
+  savingFilter.value = false
+  loadNoise().catch(() => {})                                       // dort steht, was der Filter abdeckt
+}
+function toggleFilterRule(r) {
+  const keep = filter.value.keep.filter(id => id !== r.id)
+  return saveFilter({ keep: r.enabled ? [...keep, r.id] : keep })
+}
 async function loadNoise() {
   noise.value = await auth.api(`/api/log-handling/noise?hours=${hours.value}`)
 }
@@ -305,7 +393,7 @@ async function loadAgentLogs() {
 }
 async function loadAll() {
   loading.value = true
-  await run(async () => { await Promise.all([loadOverview(), loadNoise(), loadTopics(), loadAgentLogs().catch(() => {})]) })
+  await run(async () => { await Promise.all([loadOverview(), loadFilter(), loadNoise(), loadTopics(), loadAgentLogs().catch(() => {})]) })
   loading.value = false
 }
 
@@ -385,6 +473,13 @@ onMounted(loadAll)
 .lh-actions .btn { margin: 0 .25rem .25rem 0; }
 .lh-levels { display: flex; gap: 1rem; flex-wrap: wrap; }
 .lh-levels label { flex-direction: row; align-items: center; gap: .35rem; }
+.lh-group { border-top: 1px solid var(--color-border); }
+.lh-group.is-off { opacity: .6; }
+.lh-group summary { display: flex; align-items: baseline; gap: .75rem; padding: .75rem .25rem; cursor: pointer; }
+.lh-group summary::before { content: '▸'; color: var(--color-text-muted); }
+.lh-group[open] summary::before { content: '▾'; }
+.lh-group-lines { margin-left: auto; font-variant-numeric: tabular-nums; }
+.lh-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lh-topics { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); }
 .lh-topic { display: flex; flex-direction: column; gap: .25rem; padding: .75rem 1rem; text-align: left; cursor: pointer; }
 .lh-topic.is-active { outline: 2px solid var(--color-primary); }

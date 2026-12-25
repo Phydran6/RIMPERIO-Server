@@ -50,7 +50,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import alerts, journal
+from . import alerts, journal, noisefilter, schema
 from .database import Base, async_session, engine
 from .models import RMM_TABLES, Agent, RmmAlert, Setting
 
@@ -111,12 +111,10 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=RMM_TABLES))
-            for col in _AGENT_COLUMNS:
-                await conn.exec_driver_sql(f"ALTER TABLE agents ADD COLUMN IF NOT EXISTS {col}")
-            for col in _ALERT_COLUMNS:
-                await conn.exec_driver_sql(f"ALTER TABLE rmm_alerts ADD COLUMN IF NOT EXISTS {col}")
+            await schema.add_columns(conn, "agents", _AGENT_COLUMNS)
+            await schema.add_columns(conn, "rmm_alerts", _ALERT_COLUMNS)
             # RAID-Alarme tragen den Namen des Verbunds in der Art (früher 32 Zeichen)
-            await conn.exec_driver_sql("ALTER TABLE rmm_alerts ALTER COLUMN kind TYPE VARCHAR(128)")
+            await schema.set_type(conn, "rmm_alerts", "kind", "character varying(128)")
             await conn.exec_driver_sql(
                 "CREATE UNIQUE INDEX IF NOT EXISTS ix_agents_agent_uid ON agents (agent_uid)")
             await conn.exec_driver_sql(
@@ -205,7 +203,9 @@ def logs_for_agent(agent, shipping: dict) -> dict:
     """Was der Check-in dem Agent zu Logs sagt."""
     extra = agent.extra_data if isinstance(agent.extra_data, dict) else {}
     enabled = shipping["enabled"] and str(extra.get("agent_logs") or "").lower() != "off"
-    return {"enabled": enabled, "min_level": shipping["min_level"]}
+    # noise: der Agent laesst bekannte Routine selbst weg (ab 0.64.0) - was gar
+    # nicht erst uebertragen wird, kostet nirgends etwas.
+    return {"enabled": enabled, "min_level": shipping["min_level"], "noise": noisefilter.for_agent()}
 
 
 # --- Status ---------------------------------------------------------------------

@@ -308,6 +308,7 @@ import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
 import RetentionEditor from '../components/RetentionEditor.vue'
 import OpenBaoRecovery from '../components/OpenBaoRecovery.vue'
+import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -373,7 +374,7 @@ function formatBytes(bytes) {
 function formatDate(iso) {
   if (!iso) return '—'
   try {
-    return new Date(iso).toLocaleString(locale.value === 'en' ? 'en-GB' : 'de-DE')
+    return serverDate(iso).toLocaleString(locale.value === 'en' ? 'en-GB' : 'de-DE')
   } catch {
     return iso
   }
