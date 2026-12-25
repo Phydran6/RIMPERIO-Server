@@ -8,6 +8,8 @@ Zu finden unter **Mobilgeräte** im Menü.
 | iPhone und iPad | ab iOS/iPadOS 15, volle Funktion ab 17 |
 | Android | ab Android 9, volle Funktion ab 14 – mit eigener Verwaltungs-App, ohne Google-Konto |
 
+Regeln für Kinder stehen in einem eigenen Bereich: [Familie](../family/README.md).
+
 ← [Dokumentation](../README.md)
 
 ---

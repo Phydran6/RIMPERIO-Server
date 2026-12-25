@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.09.00.00
+// Version:     2026.12.25.21.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -14,6 +14,7 @@
 // Jetzt: ein RMM. Das Menue folgt der Arbeit, die man damit macht:
 //
 //   Uebersicht         Wie steht es um alles?
+//   Familie            Kindersicherung             nur zu Hause oder wenn es Kinder gibt
 //   Geraete            Was verwalte ich?            Rechner, SNMP-Geraete, Netzwerksuche,
 //                                                   Proxmox VE (anbinden, Knoten patchen),
 //                                                   NAS (Synology per HTTPS), FRITZ!Box (ueber
@@ -44,6 +45,7 @@
 //   tab     bei name 'Settings': welcher Abschnitt der Einstellungsseite
 //   match   weitere Routen, bei denen der Eintrag aktiv ist (Detailseiten)
 //   admin   nur fuer Administratoren
+//   when    nur, wenn opts[when] gesetzt ist (siehe sectionsFor)
 //   group   Untermenue innerhalb des Bereichs (i18n nav.<group>); Eintraege
 //           mit gleicher Gruppe stehen zusammen unter einer aufklappbaren Zeile
 //   label   Schluessel in i18n (nav.<label>)
@@ -55,6 +57,8 @@ export const NAV_SECTIONS = [
     flat: true,            // ohne Ueberschrift - steht ganz oben
     items: [
       { key: 'dashboard', to: '/', name: 'Dashboard', icon: 'dashboard', label: 'overview' },
+      // Nur zu Hause oder wenn es Kinder gibt - eine Firma braucht den Punkt nicht.
+      { key: 'family', to: '/family', name: 'Family', match: ['FamilyChild'], icon: 'users', label: 'family', when: 'family' },
       { key: 'ai-chat', to: '/chat', name: 'AiChat', icon: 'ai', label: 'aiChat' },
     ],
   },
@@ -260,7 +264,7 @@ export const TENANT_KEYS = new Set([
   'logs', 'log-sources', 'alarms', 'hypervisors', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about', 'handbook',
   'mdm-overview', 'mdm-devices', 'mdm-enroll', 'mdm-policies', 'mdm-apps', 'mdm-groups', 'mdm-compliance', 'mdm-updates',
-  'mdm-approvals', 'mdm-setup',
+  'mdm-approvals', 'mdm-setup', 'family',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
 
@@ -285,6 +289,7 @@ export function tenantMayOpen(route) {
 /**
  * Menue fuer diesen Benutzer: ohne Admin-Punkte, leere Bereiche fallen weg.
  * opts.provider  = Konto ohne Mandant (Betreiber); false = Mandanten-Konto
+ * opts.family    = Kindersicherung zeigen
  */
 export function sectionsFor(isAdmin, opts = {}) {
   const provider = opts.provider !== false
@@ -294,7 +299,8 @@ export function sectionsFor(isAdmin, opts = {}) {
       ...section,
       items: section.items.filter(item => (isAdmin || !item.admin)
         && (provider || TENANT_KEYS.has(item.key))
-        && (!item.provider || provider)),
+        && (!item.provider || provider)
+        && (!item.when || opts[item.when])),
     }))
     .filter(section => section.items.length)
 }

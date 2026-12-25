@@ -126,6 +126,9 @@ const routes = [
       { path: 'devices/special', name: 'SpecialSystems', component: () => import('../views/SpecialSystems.vue') },
       { path: 'devices/docker', name: 'DockerStacks', component: () => import('../views/DockerStacks.vue'), meta: { admin: true } },
       { path: 'devices/db-servers', name: 'DbServers', component: () => import('../views/DbServers.vue'), meta: { admin: true } },
+      // Familie (Kindersicherung)
+      { path: 'family', name: 'Family', component: () => import('../views/family/FamilyOverview.vue') },
+      { path: 'family/:id(\\d+)/:tab?', name: 'FamilyChild', component: () => import('../views/family/FamilyChild.vue') },
       // Mobilgeraete (MDM)
       { path: 'mdm', name: 'MdmOverview', component: () => import('../views/mdm/MdmOverview.vue') },
       { path: 'mdm/devices', name: 'MdmDevices', component: () => import('../views/mdm/MdmDevices.vue') },

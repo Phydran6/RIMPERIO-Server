@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.67.0 (2026-12-25) – Familie: Kindersicherung
+
+- **Neuer Bereich „Familie“.** Je Kind einmal einstellen, wann und wie lange es Geräte benutzen darf – das gilt auf Android,
+  iPhone und iPad, auf Windows- und Linux-PCs und über die FRITZ!Box auch an Konsole und Fernseher.
+- **Regeln:** Zeiten je Wochentag, Höchstzeit am Tag über alle Geräte zusammen, Zeit je App, gesperrte Apps und Programme,
+  Webfilter, neue Apps erst nach Nachfrage, Altersfreigabe, Ferien.
+- **Mit einem Tipp:** Pause (auch für alle Kinder), mehr Zeit, Lernzeit, alles freigeben.
+- **Wünsche:** Das Kind bittet auf seiner eigenen Seite oder in der App um mehr Zeit, Eltern bekommen eine Benachrichtigung.
+- **Eltern** brauchen keine Admin-Rechte und sehen nur ihre Kinder.
+- **Gut zu wissen:** Auf dem iPhone gehen feste Zeiten und Pause, aber keine Höchstzeit in Minuten – Apple gibt Nutzungszeiten
+  nicht heraus. PCs brauchen den Agent 0.67.0, Android die Verwaltungs-App 1.1.0. [Anleitung](../family/README.md)
+
 ## v0.66.0 (2026-12-25) – Mobilgeräte: Android
 
 - **Android-Handys und -Tablets verwalten** – mit einer eigenen Verwaltungs-App, ohne Google-Konto und ohne Vertrag mit Google.

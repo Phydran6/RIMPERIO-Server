@@ -60,6 +60,7 @@ export default {
   nav: {
     // Bereiche des linken Menüs (siehe src/navigation.js)
     secDevices: 'Geräte',
+    family: 'Familie',
     secMdm: 'Mobilgeräte',
     secLogs: 'Logs',
     secMonitoring: 'Überwachung',

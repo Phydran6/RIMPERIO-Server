@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.0 — Familie (Kindersicherung)
+
+### Added
+- `views/family/*`, `components/family/*`: Übersicht mit einer Karte je Kind und Schnellknöpfen, Seite je Kind (Heute, Regeln, Geräte, Verlauf), Bildschirmzeit als Balken je Tag.
+- Menüpunkt *Familie* nur zu Hause oder wenn es Kinder gibt (`when` in `navigation.js`).
+
 ## 0.66.0 — Mobilgeräte: Android
 
 ### Added

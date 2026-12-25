@@ -13,7 +13,8 @@
       <section class="card ms-gap"><div class="card-header"><h2 class="card-title">Firma oder Zuhause?</h2></div>
         <div class="card-body space-y-3 text-sm"><div class="ms-modes" role="radiogroup" aria-label="Betriebsart">
           <button v-for="m in MODES" :key="m.key" type="button" role="radio" :aria-checked="chosen && s.mode === m.key" class="ms-mode" :class="{ 'is-on': chosen && s.mode === m.key }" :disabled="!auth.isAdmin || busy" @click="setMode(m.key)"><strong>{{ m.title }}</strong><span class="rmm-muted">{{ m.text }}</span></button></div>
-          <p class="rmm-muted">Es fehlt in keiner Betriebsart eine Funktion – es ändern sich nur Vorlagen, Vorgaben und Wortwahl. Wechseln geht jederzeit.</p></div></section>
+          <p class="rmm-muted">Es fehlt in keiner Betriebsart eine Funktion – es ändern sich nur Vorlagen, Vorgaben und Wortwahl. Wechseln geht jederzeit.</p>
+          <p><router-link to="/family">Kindersicherung für die Familie einrichten</router-link></p></div></section>
 
       <form class="card ms-gap" @submit.prevent="save"><div class="card-header"><h2 class="card-title">Grunddaten</h2></div>
         <div class="card-body space-y-3 text-sm"><fieldset :disabled="!auth.isAdmin" class="rmm-form">

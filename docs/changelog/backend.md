@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.0 — Familie (Kindersicherung)
+
+### Added
+- **Paket `app/family/`**: `plan.py` (Regeln → Plan für acht Tage, reine Rechnung), `policies.py` (Regeln → Richtlinien für Apple und Android), `engine.py` (Nutzung zählen, Geräte umschalten, Wünsche, FRITZ!Box über TR-064 `X_AVM-DE_HostFilter`), `page.py` (Seite des Kindes, ohne JavaScript).
+- Routen `/api/family/*`; `/api/family/ask/{token}` ohne Anmeldung, begrenzt. `POST /api/mdm/android/family/ask` für die Verwaltungs-App. Check-in und `wait` des Agents nehmen und liefern `family`. Fähigkeit `family`.
+- Richtlinien der Familie laufen über `app/mdm`, sind in der Liste ausgeblendet und dort nicht änderbar.
+- `tests/family_cases.json`: gemeinsame Fälle für Server, PC-Agent und Verwaltungs-App; `tests/db/test_family.py`.
+
 ## 0.66.0 — Mobilgeräte: Android
 
 ### Added
