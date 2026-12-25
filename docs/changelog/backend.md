@@ -9,6 +9,9 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `POST /api/mdm/android/progress`: Die Verwaltungs-App meldet Schritte vor der Registrierung (Ausweis: Einladungscode). 403, wenn die Einladung nicht mehr gilt.
 - Abgewiesene Registrierungen (`/android/enroll`) vermerken ihren Grund an der Einladung.
 
+### Fixed
+- Der Server holt neue Fassungen der Verwaltungs-App auch, wenn Android-Geräte erst eingeladen und noch nicht angemeldet sind.
+
 ## 0.67.2 — Log-Nummern mit 64 Bit
 
 ### Changed

@@ -119,6 +119,19 @@ class TestEnroll(AndroidCase):
         await report("failed", 403)
         self.assertEqual((await state())["step"], "done")
 
+    async def test_new_agent_also_for_invited_devices(self):
+        from unittest import mock
+        from app.mdm import agentapk, engine
+        await self.ready()
+        with mock.patch.object(agentapk, "refresh", mock.AsyncMock(return_value={})) as refresh:
+            async with self.session() as db:
+                await engine._android_agent(db)
+            refresh.assert_not_awaited()
+            await self.api("POST", "/enrollments", {"platform": "android", "channel": "work", "max_uses": 1})
+            async with self.session() as db:
+                await engine._android_agent(db)
+            refresh.assert_awaited_once()
+
     async def test_foreign_tokens(self):
         await self.ready()
         for token in ("", "x" * 60):
