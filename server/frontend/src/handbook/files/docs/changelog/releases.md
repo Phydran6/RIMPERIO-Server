@@ -25,6 +25,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Nötig:** eine von außen erreichbare HTTPS-Adresse und das kostenlose Push-Zertifikat von Apple – [Anleitung](../mdm/README.md).
 - Verwaltete Geräte zählen in *Lizenz & Abrechnung* als „Mobilgerät“. Android folgt.
 
+## v0.63.4 (2026-12-25) – Abhängigkeiten aktualisiert
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 2 updates (#150)
+
 ## v0.63.3 (2026-12-23) – Tresor zurückspielen: Schlüsselwechsel zuverlässig
 
 - **Zurückspielen des Tresors** endete selten mit „neue Teile fehlen“: Der Host-Helfer erzeugte den neuen

@@ -1,5 +1,5 @@
 # 0.115.x bringt Starlette 0.41: behebt CVE-2024-47874 (Multipart-DoS)
-fastapi==0.168.3
+fastapi==0.168.4
 uvicorn[standard]==0.58.0
 sqlalchemy[asyncio]==2.1.10
 asyncpg==0.32.0
@@ -40,4 +40,4 @@ PyYAML>=6.0.5,<7
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort
-boto3==1.45.5
+boto3==1.45.6
