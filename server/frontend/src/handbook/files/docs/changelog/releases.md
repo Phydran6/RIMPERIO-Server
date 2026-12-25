@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.67.2 (2026-12-25) – Genug Nummern für alle Logs
+
+- **Der Log-Empfang bleibt auch nach Milliarden Zeilen nicht stehen.** Jede Logzeile bekommt eine Nummer; bisher waren nach
+  2,1 Milliarden Schluss – bei 100 Zeilen je Sekunde nach acht Monaten. Neue Installationen haben jetzt praktisch unbegrenzt viele.
+- **Bestehende Installationen** ändern sich nicht von selbst: Die *Systemprüfung* zeigt den Verbrauch, warnt ab 50 % und nennt
+  den Befehl zum Umstellen. Der Empfang läuft dabei ohne Verlust weiter.
+
 ## v0.67.1 (2026-12-25) – Schneller bei vielen Geräten
 
 - **Listen laden nur noch, was sie zeigen.** Bisher las der Server für fast jede Übersicht die komplette Inventur aller Geräte

@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.67.2 — Log-Nummern mit 64 Bit
+
+### Changed
+- `logs.id` ist in neuen Installationen `BIGINT`; das Modell rechnet überall mit 64 Bit.
+
+### Added
+- Systemprüfung `db_log_ids`: verbrauchte 32-Bit-Nummern, Warnung ab 50 %, Fehler ab 85 %, mit Befehl zum Umstellen.
+
 ## 0.67.1 — Schneller bei vielen Geräten
 
 ### Changed

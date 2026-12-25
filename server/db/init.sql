@@ -38,7 +38,8 @@ CREATE INDEX IF NOT EXISTS idx_agents_mac ON agents(mac_address);
 
 -- Logs-Tabelle
 CREATE TABLE IF NOT EXISTS logs (
-    id SERIAL PRIMARY KEY,
+    -- 64 Bit: 32 Bit sind bei 100 Zeilen je Sekunde nach acht Monaten aufgebraucht
+    id BIGSERIAL PRIMARY KEY,
     agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,
     hostname VARCHAR(255),
     ip_address VARCHAR(45),

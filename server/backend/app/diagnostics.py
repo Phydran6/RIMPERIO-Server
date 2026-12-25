@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.29.05
+# Version:     2026.12.25.13.54.01
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -292,6 +292,44 @@ async def check_database_indexes() -> Check:
         )
     return _ok("db_indexes", "Datenbank-Indizes", "Kern", "Vorhanden",
                f"{len(present)} Indizes im Schema, die wichtigen sind dabei.")
+
+
+LOG_ID_MAX = 2_147_483_647
+LOG_ID_WARN = 50                                                    # Prozent
+LOG_ID_FAIL = 85
+WIDEN_SQL = "ALTER SEQUENCE logs_id_seq AS bigint; ALTER TABLE logs ALTER COLUMN id TYPE bigint;"
+
+
+async def check_log_ids() -> Check:
+    """Wie viele der 32-Bit-Nummern sind verbraucht? Neue Installationen haben 64 Bit.
+
+    Bewusst nur eine Warnung statt einer Umstellung beim Start: Sie schreibt die
+    Tabelle samt Indexen neu und sperrt sie so lange (gemessen 25 MB je Sekunde).
+    """
+    name = ("db_log_ids", "Nummern der Logs", "Kern")
+    try:
+        kind, last, size = (await _get_rows(
+            "SELECT format_type(a.atttypid, NULL), "
+            "COALESCE(pg_sequence_last_value(to_regclass(pg_get_serial_sequence('logs', 'id'))), 0), "
+            "pg_total_relation_size('logs') "
+            "FROM pg_attribute a WHERE a.attrelid = 'logs'::regclass AND a.attname = 'id'"))[0]
+    except Exception as exc:
+        return _skip(*name, "Nicht pruefbar", str(exc))
+    if kind != "integer":
+        return _ok(*name, "64 Bit", "Der Vorrat an Nummern ist praktisch unbegrenzt.")
+    used = 100 * last // LOG_ID_MAX
+    if used < LOG_ID_WARN:
+        return _ok(*name, f"{used} % verbraucht", "32 Bit, noch genug Vorrat.", used_percent=used)
+    report = _fail if used >= LOG_ID_FAIL else _warn
+    return report(
+        *name, f"{used} % verbraucht",
+        "Jede Logzeile bekommt eine Nummer, 2,1 Milliarden gibt es. Sind sie aufgebraucht, nimmt "
+        "RIMPERIO keine Logs mehr an.",
+        "Erst eine Sicherung anlegen, dann in einem ruhigen Moment auf 64 Bit umstellen: "
+        f"docker compose exec postgres sh -c 'psql -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\" -c \"{WIDEN_SQL}\"' - "
+        f"dafuer muessen rund {size // 1024 ** 3 + 1} GB frei sein, und der Log-Empfang wartet so lange "
+        f"(grob {size // (25 * 1024 ** 2) // 60 + 1} Minuten).",
+        used_percent=used)
 
 
 async def check_disk() -> Check:
@@ -882,6 +920,7 @@ ALL_CHECKS: List[Callable] = [
     check_database,
     check_database_schema,
     check_database_indexes,
+    check_log_ids,
     check_disk,
     check_memory,
     check_cpu,
