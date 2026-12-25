@@ -1,15 +1,15 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.20.09.00.00
+# Version:     2026.12.25.07.03.46
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Netzwerk API (DNS-Verwaltung fuer den Backend-Container)
 #               Standard: per DHCP vergebener System-DNS, optional eigene Server.
 # ==============================================================================
 
+import asyncio
 import logging
 import os
-import socket
 from pathlib import Path
 from typing import List
 
@@ -200,7 +200,9 @@ async def set_dns(data: DnsConfigUpdate, db: AsyncSession = Depends(get_db), _=D
 async def test_dns(data: DnsTestRequest, _=Depends(get_current_admin)):
     host = data.host.strip()
     try:
-        infos = socket.getaddrinfo(host, None)
+        # Nicht in der Ereignisschleife: ein stummer DNS-Server hielte sonst
+        # den ganzen Server fuer die Dauer der Zeitueberschreitung an.
+        infos = await asyncio.get_running_loop().getaddrinfo(host, None)
         addresses = sorted({info[4][0] for info in infos})
         return DnsTestResponse(host=host, resolved=True, addresses=addresses)
     except Exception as exc:

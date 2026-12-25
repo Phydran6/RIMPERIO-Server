@@ -28,17 +28,36 @@ Bei Hunderten Nachrichten pro Sekunde wäre der naive Weg — pro Nachricht ein
 `SELECT` für das Gerät, ein `INSERT` für die Zeile, ein `UPDATE` für
 `last_seen` — der Flaschenhals. Stattdessen:
 
-- **Agent-Cache im Speicher** (5 min), statt pro Nachricht nachzuschlagen
-- **Sammel-Einfügungen** per PostgreSQL `COPY` (100 Zeilen oder 2 Sekunden)
-- **`last_seen` gebündelt** alle 2 Sekunden
+- **Geräte im Speicher** (5 min), statt pro Nachricht nachzuschlagen
+- **Sammel-Einfügungen** per PostgreSQL `COPY` (alle 2 Sekunden oder ab 500 Zeilen)
+- **`last_seen` gebündelt** alle 10 Sekunden, Wiederholungen alle 30 Sekunden
+- **Annehmen und Schreiben getrennt**: Das Annehmen wartet nie auf die Datenbank
 
-Ergebnis: rund 2 statt 96 Datenbankvorgänge pro Sekunde.
+Ergebnis: rund 2 statt 96 Datenbankvorgänge pro Sekunde. Bei 10.000 Nachrichten
+pro Sekunde braucht der Empfänger knapp ein Drittel eines Prozessorkerns.
+
+## Was gespeichert wird
+
+Vor dem Speichern läuft jede Nachricht durch den Rauschfilter, die eigenen
+Sperrregeln und die Dublettenprüfung — beschrieben unter
+[Logs](../../docs/operate/logs.md). `lognoise.py` und `lognoise.json` sind Kopien aus dem
+Backend (`scripts/lognoise.sh sync`). Ein Gerät, von dem nur Rauschen kommt, gilt
+trotzdem als erreichbar.
+
+## Datenbank kurz weg
+
+Neustart, Update oder ein Wechsel im Cluster: Die Nachrichten warten im Speicher
+(höchstens `SYSLOG_BUFFER_MAX`, Standard 50.000 Zeilen, rund 1 KB je Zeile) und
+werden danach geschrieben. Ist der Puffer voll, wartet TCP, UDP verwirft und
+meldet die Anzahl im Protokoll. Beim Beenden (`docker stop`) schreibt der
+Empfänger seinen Puffer noch weg.
 
 ## Konfiguration
 
 Über die Umgebung (siehe [`../docker-compose.yml`](../../docker-compose.yml)):
 `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DATABASE_URL`,
-`DB_SSLMODE`, `SYSLOG_PORT`.
+`DB_SSLMODE`, `SYSLOG_PORT`, `SYSLOG_BUFFER_MAX`, `DISK_INGEST_STOP`,
+`SYSLOG_TCP_MAX_CONNECTIONS`, `SYSLOG_TCP_MAX_PER_SOURCE`, `SYSLOG_TCP_IDLE_TIMEOUT`.
 
 ## Geräte anbinden
 

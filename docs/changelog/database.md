@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Rauschfilter
+
+### Added
+- Tabelle `log_noise`: was der Rauschfilter weggelassen hat, je Tag, Gerät und Regel. Das Konto des Syslog-Empfängers darf sie lesen und ergänzen, nicht löschen.
+
 ## 0.58.0 — Kurzlebige Datenbank-Konten im Cluster
 
 ### Added

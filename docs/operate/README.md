@@ -300,7 +300,8 @@ Art geraten: Linux, Windows, Netzwerkgerät, Drucker, NAS, IoT, Smartphone.
 | Smartphone, Tablet | nicht einbindbar |
 
 Die Regel dahinter: **HTTPS-Agent überall dort, wo einer läuft; Syslog nur, wo
-nichts anderes geht.**
+nichts anderes geht.** Was davon gespeichert wird und was als Routine wegfällt,
+steht unter [Logs](logs.md).
 
 **Linux automatisch einbinden.** Bei einem Linux-System genügt in der
 Detailansicht *Automatisch einbinden (SSH)*. RIMPERIO zeigt zuerst den

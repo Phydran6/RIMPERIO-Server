@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.23.13.00.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - kurzlebige Datenbank-Konten und JWT-Geheimnis aus
 #               OpenBao (Sicherheitsumbau Stufe 4b); versiegelt: Entsperr-Seite
 #               (app/sealed.py) bis zum Wiederherstellungsschluessel
@@ -229,8 +229,9 @@ async def grant_syslog(db) -> None:
         f"THEN CREATE ROLE {SYSLOG_GROUP} NOLOGIN; END IF; END$$"))
     for stmt in GRANTS:
         await db.execute(text(stmt))
-    if (await db.execute(text("SELECT to_regclass('public.log_rules') IS NOT NULL"))).scalar():
-        await db.execute(text(f"GRANT SELECT, UPDATE ON log_rules TO {SYSLOG_GROUP}"))
+    for table, rights in (("log_rules", "SELECT, UPDATE"), ("log_noise", "SELECT, INSERT, UPDATE")):
+        if (await db.execute(text("SELECT to_regclass(:t) IS NOT NULL"), {"t": f"public.{table}"})).scalar():
+            await db.execute(text(f"GRANT {rights} ON {table} TO {SYSLOG_GROUP}"))
     for table in ("agents", "logs"):
         seq = (await db.execute(text("SELECT pg_get_serial_sequence(:t, 'id')"), {"t": table})).scalar()
         if seq:
@@ -317,6 +318,6 @@ async def loop() -> None:
                 logger.warning("Datenbank-Konto (%s) nicht verlängert: %s", what, exc)
         try:
             async with async_session() as db:
-                await grant_syslog(db)          # log_rules kommt evtl. spaeter dazu
+                await grant_syslog(db)          # log_rules, log_noise kommen evtl. spaeter dazu
         except Exception as exc:                                    # defensiv
             logger.debug("Syslog-Rechte: %s", exc)

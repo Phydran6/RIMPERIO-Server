@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.29.12.00.00
+// Version:      2026.12.25.07.03.46
 //
 // Beschreibung: Log-Quelle unter Windows: das Ereignisprotokoll über die
 //               Windows-API (wevtapi.dll: EvtQuery/EvtNext/EvtRender/
@@ -15,6 +15,12 @@
 //
 //               Der Agent läuft als SYSTEM und darf so auch das
 //               Sicherheitsprotokoll lesen.
+//
+//               Mindeststufe und Rauschfilter entscheiden anhand von Nummer,
+//               Stufe und Ereignisdaten. Erst was übrig bleibt, bekommt seinen
+//               lesbaren Text: den zu formatieren ist der teure Schritt — und
+//               im Sicherheitsprotokoll eines Servers fielen sonst tausende
+//               Zeilen an, die gleich danach verworfen werden.
 // ---------------------------------------------------------------------------
 
 //go:build windows
@@ -25,11 +31,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -80,9 +88,14 @@ const (
 
 type winReader struct {
 	file       string
-	pos        map[string]uint64 // Kanal → letzte gelesene EventRecordID
+	channels   []string
+	pos        map[string]uint64    // Kanal → letzte gelesene EventRecordID
+	looked     map[string]time.Time // Kanal → zuletzt nach der neuesten Nummer gesehen
 	publishers map[string]uintptr
 }
+
+// So oft wird ein ruhiger Kanal gefragt, ob sein Protokoll geleert wurde.
+const winResetCheck = time.Minute
 
 func logStateDir() string { return ConfigDir() }
 
@@ -103,12 +116,16 @@ func newLogReader() (logReader, error) {
 	if err := modwevtapi.Load(); err != nil {
 		return nil, fmt.Errorf("wevtapi.dll: %w", err)
 	}
-	r := &winReader{file: filepath.Join(logStateDir(), "logs.pos"), pos: map[string]uint64{},
-		publishers: map[string]uintptr{}}
+	return newWinReader(filepath.Join(logStateDir(), "logs.pos"), winLogChannels), nil
+}
+
+func newWinReader(file string, channels []string) *winReader {
+	r := &winReader{file: file, channels: slices.Sorted(slices.Values(channels)), pos: map[string]uint64{},
+		looked: map[string]time.Time{}, publishers: map[string]uintptr{}}
 	if data, err := os.ReadFile(r.file); err == nil {
 		_ = json.Unmarshal(data, &r.pos)
 	}
-	for _, ch := range winLogChannels {
+	for _, ch := range r.channels {
 		if _, ok := r.pos[ch]; !ok {
 			if newest, err := newestRecord(ch); err == nil {
 				r.pos[ch] = newest // ab jetzt
@@ -116,7 +133,7 @@ func newLogReader() (logReader, error) {
 		}
 	}
 	_ = r.Commit(r.encode(r.pos))
-	return r, nil
+	return r
 }
 
 func (r *winReader) Name() string { return "Windows-Ereignisprotokoll" }
@@ -140,7 +157,7 @@ func (r *winReader) Commit(pos string) error {
 }
 
 func (r *winReader) Reset() error {
-	for _, ch := range winLogChannels {
+	for _, ch := range r.channels {
 		if newest, err := newestRecord(ch); err == nil {
 			r.pos[ch] = newest
 		}
@@ -148,54 +165,50 @@ func (r *winReader) Reset() error {
 	return r.Commit(r.encode(r.pos))
 }
 
-func (r *winReader) Read(minPrio, max int) ([]LogEvent, string, bool, error) {
-	next := map[string]uint64{}
-	for k, v := range r.pos {
-		next[k] = v
+// newest fragt höchstens einmal je winResetCheck nach der neuesten Nummer.
+func (r *winReader) newest(channel string) (uint64, bool) {
+	if time.Since(r.looked[channel]) < winResetCheck {
+		return 0, false
 	}
+	r.looked[channel] = time.Now()
+	record, err := newestRecord(channel)
+	return record, err == nil
+}
+
+func (r *winReader) Read(sieve *logSieve, max int) ([]LogEvent, string, bool, error) {
+	next := maps.Clone(r.pos)
 	var events []LogEvent
-	more := false
-	channels := append([]string(nil), winLogChannels...)
-	sort.Strings(channels)
-	for _, ch := range channels {
+	for _, ch := range r.channels {
 		after, known := next[ch]
-		if !known {
-			newest, err := newestRecord(ch)
-			if err != nil {
-				continue // Kanal gibt es auf diesem Rechner nicht
+		if !known { // gibt es auf diesem Rechner (noch) nicht
+			if newest, ok := r.newest(ch); ok {
+				next[ch] = newest
 			}
-			next[ch] = newest
 			continue
 		}
-		// Protokoll geleert? Dann beginnt die Nummer neu.
-		if newest, err := newestRecord(ch); err == nil && newest < after {
-			after = 0
-			next[ch] = 0
+		if len(events) >= max {
+			return events, r.encode(next), true, nil
 		}
-		left := max - len(events)
-		if left <= 0 {
-			more = true
-			break
-		}
-		got, last, full, err := r.readChannel(ch, after, left, minPrio)
+		got, last, full, err := r.readChannel(ch, after, max-len(events), sieve)
 		if err != nil {
 			continue
 		}
 		events = append(events, got...)
-		if last > next[ch] {
+		if last > after {
 			next[ch] = last
+		} else if newest, ok := r.newest(ch); ok && newest < after {
+			next[ch] = 0 // Protokoll geleert: die Nummer beginnt neu, gleich von vorn lesen
 		}
 		if full {
-			more = true
-			break
+			return events, r.encode(next), true, nil
 		}
 	}
-	return events, r.encode(next), more, nil
+	return events, r.encode(next), false, nil
 }
 
-// readChannel liest Ereignisse mit EventRecordID > after, höchstens max
-// gefilterte, und liefert die letzte gelesene Nummer.
-func (r *winReader) readChannel(channel string, after uint64, max, minPrio int) ([]LogEvent, uint64, bool, error) {
+// readChannel liest Ereignisse mit EventRecordID > after, höchstens max nach
+// dem Sieb, und liefert die letzte gelesene Nummer.
+func (r *winReader) readChannel(channel string, after uint64, max int, sieve *logSieve) ([]LogEvent, uint64, bool, error) {
 	query := fmt.Sprintf("*[System[(EventRecordID>%d)]]", after)
 	h, err := evtQuery(channel, query, evtQueryChannelPath|evtQueryForwardDirection)
 	if err != nil {
@@ -219,11 +232,11 @@ func (r *winReader) readChannel(channel string, after uint64, max, minPrio int) 
 		for i := 0; i < int(returned); i++ {
 			ev := handles[i]
 			if len(out) < max {
-				if we := r.render(ev, channel); we != nil {
+				if we := r.render(ev, channel, sieve); we != nil {
 					if we.Record > last {
 						last = we.Record
 					}
-					if we.Prio <= minPrio {
+					if we.Prio <= sieve.minPrio {
 						out = append(out, we.Event)
 					}
 				}
@@ -236,19 +249,19 @@ func (r *winReader) readChannel(channel string, after uint64, max, minPrio int) 
 	}
 }
 
-func (r *winReader) render(ev uintptr, channel string) *winEvent {
+// render liest ein Ereignis. Lässt das Sieb es nicht durch, bleibt der
+// (teure) Text weg und Prio steht auf 8 — die Nummer zählt trotzdem als gelesen.
+func (r *winReader) render(ev uintptr, channel string, sieve *logSieve) *winEvent {
 	raw, err := evtRenderXML(ev)
 	if err != nil {
 		return nil
 	}
-	we, err := parseWinEventXML([]byte(raw), channel, "")
+	we, err := parseWinEventXML([]byte(raw), channel)
 	if err != nil {
 		return nil
 	}
-	if msg := r.formatMessage(we.Provider, ev); msg != "" {
-		if again, err := parseWinEventXML([]byte(raw), channel, msg); err == nil {
-			return again
-		}
+	if sieve.passEvent(we) {
+		we.setMessage(r.formatMessage(we.Provider, ev))
 	}
 	return we
 }
@@ -362,7 +375,7 @@ func newestRecord(channel string) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	we, err := parseWinEventXML([]byte(raw), channel, "x")
+	we, err := parseWinEventXML([]byte(raw), channel)
 	if err != nil {
 		return 0, err
 	}

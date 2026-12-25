@@ -88,6 +88,10 @@ Antwort:
 { "accepted": 1, "duplicates": 0, "message": "ok", "agent_id": 42 }
 ```
 
+`duplicates` zählt alles, was angenommen, aber nicht gespeichert wurde: Dubletten,
+bekannte Routine ([Rauschfilter](../operate/logs.md#rauschfilter)) und Treffer von
+Sperrregeln. Der Agent darf das Paket in jedem Fall abhaken.
+
 **Bereit für Agents über HTTPS — was dafür da ist:**
 
 | Punkt | Umsetzung |
@@ -178,6 +182,8 @@ ablesen, was dieser Server kann, statt es auszuprobieren.
 | `GET /api/logs/{id}/parsed` | eine Zeile zerlegt: Felder, Abzeichen |
 | `GET /api/logs/export?format=csv` | Export, auch `json`, mit denselben Filtern |
 | `GET /api/logs/stats` | Statistik |
+| `GET /api/log-handling/noise-filter?days=7` | Rauschfilter: Stufe, Regeln, was sie weggelassen haben |
+| `PUT /api/log-handling/noise-filter` | Stufe und abgeschaltete Regeln setzen (Administratoren): `{ "mode": "standard", "keep": ["cron"] }` |
 
 ---
 

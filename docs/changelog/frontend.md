@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Rauschfilter
+
+### Added
+- `LogHandling.vue`: Reiter *Rauschfilter* mit Stufe, Regeln je Bereich (Beispiel, weggelassene Zeilen, an/aus) und den lautesten Geräten. In der Liste *Rauschen* ist gekennzeichnet, was der Filter schon abdeckt.
+
 ## 0.63.2 — Schwachstellen: wer ist dran?
 
 ### Added

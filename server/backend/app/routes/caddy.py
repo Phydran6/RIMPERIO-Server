@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.12.14.00.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - Caddy Management API (Config Apply + Cert Upload)
 #
 # Grundsatz: Das UI darf sich NIE aussperren.
@@ -313,7 +313,7 @@ def _https_only_block(domain: str, hosts: List[str]) -> str:
             "}\n")
 
 
-def _dns_warning(domain: str) -> Optional[str]:
+async def _dns_warning(domain: str) -> Optional[str]:
     """Prueft die Aufloesbarkeit - als Hinweis, nicht als Abbruchgrund.
 
     Im Container kann der Resolver ein anderer sein als im restlichen Netz;
@@ -322,9 +322,9 @@ def _dns_warning(domain: str) -> Optional[str]:
     if not domain:
         return None
     try:
-        socket.getaddrinfo(domain, None)
+        await asyncio.get_running_loop().getaddrinfo(domain, None)
         return None
-    except socket.gaierror:
+    except (socket.gaierror, UnicodeError):
         return (
             f"'{domain}' ist aus dem Backend-Container heraus nicht auflösbar. "
             "Für Let's Encrypt muss der Name öffentlich auf diesen Server zeigen. "
@@ -394,6 +394,34 @@ async def _apply_caddyfile(caddyfile: str) -> None:
 
     if resp.status_code >= 400:
         raise HTTPException(status_code=resp.status_code, detail=resp.text or "Caddy-Fehler beim Laden")
+
+
+# Laden und Speichern gehoeren zusammen. Dazwischen darf der Waechter (unten)
+# nicht pruefen: er saehe die neue Konfiguration laufen, die alte gespeichert -
+# und spielte die alte zurueck.
+_config_lock = asyncio.Lock()
+
+
+async def _apply_or_rollback(caddyfile: str) -> None:
+    """Laedt eine Caddyfile; scheitert das, kommt der laufende Stand zurueck."""
+    previous = await _get_running_config()
+    failure: Optional[HTTPException] = None
+    try:
+        await _apply_caddyfile(caddyfile)
+        if await _caddy_alive():
+            return
+        failure = HTTPException(
+            status_code=502,
+            detail="Caddy antwortet nach dem Laden nicht mehr - vorherige Konfiguration wurde wiederhergestellt.")
+    except HTTPException as exc:
+        failure = exc
+    if previous:
+        try:
+            await _load_json_config(previous)
+            logger.warning("Caddy-Config fehlgeschlagen - vorherige Konfiguration wiederhergestellt.")
+        except Exception as exc:
+            logger.error("Rollback der Caddy-Config fehlgeschlagen: %s", exc)
+    raise failure
 
 
 async def _caddy_alive() -> bool:
@@ -481,7 +509,7 @@ async def apply_caddy_config(
                                     data.extra_hosts, trusted_proxies=data.trusted_proxies,
                                     https_only=data.https_only)
         if data.mode == "letsencrypt":
-            warning = _dns_warning((data.domain or "").strip())
+            warning = await _dns_warning((data.domain or "").strip())
             if warning:
                 warnings.append(warning)
     else:
@@ -493,35 +521,16 @@ async def apply_caddy_config(
     # 1) Syntax pruefen, ohne etwas zu veraendern
     await _adapt_caddyfile(effective)
 
-    # 2) Laufende Config fuer den Rollback merken
-    previous = await _get_running_config()
-
-    # 3) Anwenden - bei Fehler den alten Stand zurueckholen
-    try:
-        await _apply_caddyfile(effective)
-    except HTTPException:
-        if previous:
-            try:
-                await _load_json_config(previous)
-                logger.warning("Caddy-Config fehlgeschlagen - vorherige Konfiguration wiederhergestellt.")
-            except Exception as exc:
-                logger.error("Rollback der Caddy-Config fehlgeschlagen: %s", exc)
-        raise
-
-    # 4) Kurzer Lebenszeichen-Check
-    if not await _caddy_alive():
-        if previous:
-            try:
-                await _load_json_config(previous)
-            except Exception as exc:
-                logger.error("Rollback der Caddy-Config fehlgeschlagen: %s", exc)
-        raise HTTPException(
-            status_code=502,
-            detail="Caddy antwortet nach dem Laden nicht mehr - vorherige Konfiguration wurde wiederhergestellt.",
-        )
-
-    if data.save:
-        await _save_setting(db, "caddy_caddyfile", effective)
+    # 2) Anwenden, Lebenszeichen pruefen - bei Fehler den alten Stand zurueckholen
+    async with _config_lock:
+        await _apply_or_rollback(effective)
+        if data.save:
+            await _save_setting(db, "caddy_caddyfile", effective)
+            _unsaved["json"] = None
+        else:
+            # Nur zum Ausprobieren geladen: der Waechter laesst sie bis zum
+            # naechsten Neustart von Caddy in Ruhe.
+            _unsaved["json"] = _canonical(await _get_running_config())
 
     return {
         "message": "Caddy-Konfiguration geladen",
@@ -541,7 +550,7 @@ async def build_caddy_template(
                                 https_only=req.https_only)
     warnings = []
     if req.mode == "letsencrypt":
-        warning = _dns_warning((req.domain or "").strip())
+        warning = await _dns_warning((req.domain or "").strip())
         if warning:
             warnings.append(warning)
     return {"caddyfile": caddyfile, "warnings": warnings}
@@ -657,17 +666,9 @@ async def auto_adopt_external_proxy(request: Request, db: AsyncSession = Depends
 
     caddyfile = _build_template(domain, "external", trusted_proxies=proxies)
     await _adapt_caddyfile(caddyfile)
-    previous = await _get_running_config()
-    try:
-        await _apply_caddyfile(caddyfile)
-    except HTTPException:
-        if previous:
-            try:
-                await _load_json_config(previous)
-            except Exception as exc:                                # defensiv
-                logger.error("Rollback der Caddy-Config fehlgeschlagen: %s", exc)
-        raise
-    await _save_setting(db, "caddy_caddyfile", caddyfile)
+    async with _config_lock:
+        await _apply_or_rollback(caddyfile)
+        await _save_setting(db, "caddy_caddyfile", caddyfile)
     proxy_detect.mark_trusted()
     logger.warning("Externer HTTPS-Proxy %s automatisch übernommen (https://%s), ausgelöst von %s",
                    peer, domain or "?", getattr(admin, "username", "?"))
@@ -714,7 +715,8 @@ async def upload_certificates(
     reloaded = False
     saved = await _get_saved_caddyfile(db)
     if saved and "custom.crt" in saved:
-        await _apply_caddyfile(saved)
+        async with _config_lock:
+            await _apply_caddyfile(saved)
         reloaded = True
 
     message = "Zertifikat gespeichert"
@@ -762,28 +764,32 @@ async def reset_caddy_config(
     _=Depends(get_current_admin),
 ):
     """Notausstieg: zurück auf reines HTTP (Port 80), gespeicherte Config wird ersetzt."""
-    await _apply_caddyfile(DEFAULT_CADDYFILE)
-    await _save_setting(db, "caddy_caddyfile", DEFAULT_CADDYFILE)
+    async with _config_lock:
+        await _apply_caddyfile(DEFAULT_CADDYFILE)
+        await _save_setting(db, "caddy_caddyfile", DEFAULT_CADDYFILE)
     return {"message": "Zurückgesetzt auf HTTP (Port 80)", "caddyfile": DEFAULT_CADDYFILE}
 
 
-async def ensure_caddy_config_on_startup(session_factory=None):
+async def ensure_caddy_config_on_startup(session_factory=None) -> bool:
     """
     Laedt die gespeicherte Caddyfile beim App-Start.
     Schlaegt das fehl, wird die HTTP-Grundkonfiguration geladen, damit die
     Oberflaeche in jedem Fall erreichbar bleibt.
     session_factory: optional dependency injection fuer Tests.
-    """
-    session_factory = session_factory or async_session
 
+    False: Caddy war nicht da, spaeter noch einmal versuchen.
+    """
     # Caddy startet laut depends_on NACH dem Backend. Ohne Warten ging das
     # Laden der gespeicherten Config beim ersten Start regelmaessig ins Leere -
     # und Caddy blieb bei reinem HTTP.
     if not await wait_for_caddy():
-        logger.warning("Caddy nach %ss nicht erreichbar - der Wächter lädt die Config nach, "
-                       "sobald Caddy da ist.", STARTUP_WAIT_SECONDS)
-        return
+        return False
+    async with _config_lock:
+        await _load_startup_config(session_factory or async_session)
+    return True
 
+
+async def _load_startup_config(session_factory) -> None:
     # Notausstieg per Umgebungsvariable: zurueck auf HTTP, gespeicherte Config verwerfen.
     if settings.caddy_force_http:
         logger.warning("CADDY_FORCE_HTTP gesetzt - starte mit reinem HTTP auf Port 80.")
@@ -871,6 +877,8 @@ async def ensure_caddy_config_on_startup(session_factory=None):
 STARTUP_WAIT_SECONDS = 120
 WATCH_INTERVAL_SECONDS = 30
 _adapted_cache: dict = {"source": None, "json": None}
+# Geladen, aber ausdruecklich nicht gespeichert (POST /apply mit save=false).
+_unsaved: dict = {"json": None}
 
 
 async def wait_for_caddy(max_seconds: float = STARTUP_WAIT_SECONDS) -> bool:
@@ -893,7 +901,11 @@ async def reload_if_drifted(session_factory=None) -> bool:
     """Einmal pruefen; True, wenn neu geladen wurde."""
     if settings.caddy_force_http:
         return False
-    session_factory = session_factory or async_session
+    async with _config_lock:
+        return await _reload_if_drifted(session_factory or async_session)
+
+
+async def _reload_if_drifted(session_factory) -> bool:
     async with session_factory() as db:
         saved = await _get_saved_caddyfile(db)
     if not saved and cluster.ENABLED:
@@ -907,7 +919,8 @@ async def reload_if_drifted(session_factory=None) -> bool:
     if _adapted_cache["source"] != source:
         adapted = await _adapt_caddyfile(saved)
         _adapted_cache.update(source=source, json=_canonical(adapted.get("result", adapted)))
-    if _canonical(running) == _adapted_cache["json"]:
+    current = _canonical(running)
+    if current in (_adapted_cache["json"], _unsaved["json"]):
         return False
     logger.warning("Laufende Caddy-Konfiguration weicht von der gespeicherten ab "
                    "(Caddy neu gestartet?) - lade die gespeicherte erneut.")
@@ -915,8 +928,27 @@ async def reload_if_drifted(session_factory=None) -> bool:
     return True
 
 
+async def run() -> None:
+    """Hintergrundaufgabe: gespeicherte Config laden, danach darueber wachen.
+
+    Nebenher und nicht im Start selbst: Caddy startet laut depends_on nach dem
+    Backend. Auf ihn zu warten hielt sonst die ganze API an - bis zu zwei
+    Minuten, wenn Caddy nicht hochkommt.
+    """
+    try:
+        warned = False
+        while not await ensure_caddy_config_on_startup():
+            if not warned:
+                logger.warning("Caddy nach %ss nicht erreichbar - die Konfiguration wird geladen, "
+                               "sobald Caddy da ist.", STARTUP_WAIT_SECONDS)
+                warned = True
+    except Exception as exc:                                        # defensiv
+        logger.warning("Caddy-Config beim Start nicht geladen: %s", exc)
+    await watch_caddy()
+
+
 async def watch_caddy() -> None:
-    """Hintergrundaufgabe: haelt Caddy auf der gespeicherten Konfiguration."""
+    """Haelt Caddy auf der gespeicherten Konfiguration."""
     failures = 0
     while True:
         await asyncio.sleep(WATCH_INTERVAL_SECONDS)

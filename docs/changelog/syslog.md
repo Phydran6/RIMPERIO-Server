@@ -3,6 +3,22 @@
 Syslog-Empfang & Parsing (`syslog/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
 
+## 0.64.0 — Rauschfilter, übersteht Ausfälle der Datenbank
+
+### Added
+- **Rauschfilter** (`lognoise.py`, `lognoise.json`, Kopien aus dem Backend) vor den Sperrregeln; Einstellung aus `settings.log_noise_filter`, Zähler in `log_noise`.
+- `SYSLOG_BUFFER_MAX` (50.000): so viele Zeilen warten im Speicher, wenn die Datenbank weg ist. Die Grenzen für TCP lassen sich jetzt über die `.env` setzen – die Compose-Datei reichte sie nicht durch.
+
+### Changed
+- Annehmen und Schreiben sind getrennt; Annehmen wartet nie. Bei vollem Puffer bremst TCP den Absender, UDP verwirft und meldet die Anzahl. Samt Rauschfilter rund ein Sechstel weniger CPU als vorher.
+- Wiederholungen werden über die ID der Zeile nachgetragen statt über eine Suche nach dem Text.
+- TCP versteht Meldungen mit Längenangabe (RFC 6587).
+
+### Fixed
+- Datenbank kurz weg oder `docker stop`: Zeilen gingen verloren (4 Sekunden Ausfall: 2.049 von 6.000 kamen an, jetzt alle).
+- Ein Gerät, dessen Zeilen alle verworfen werden, galt als offline.
+- Mehrzeilige BSD-Meldungen verloren Stufe und Programm; strukturierte Daten mit Leerzeichen landeten im Text; `warn` in JSON galt als Hinweis.
+
 ## 0.58.0 — Kurzlebiges Konto auch im Cluster
 
 ### Changed

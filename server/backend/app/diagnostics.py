@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.25.07.03.46
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -47,7 +47,7 @@ from . import archiving as archiving_module
 from . import diskguard
 from . import dockerapi, hostd, hostexec
 from . import proxy_detect
-from . import ldap_auth
+from . import ldap_auth, loghandling
 from . import updater
 
 logger = logging.getLogger("rimperio.diagnostics")
@@ -605,7 +605,7 @@ async def check_database_tls() -> Check:
 async def check_log_flow() -> Check:
     try:
         async with async_session() as session:
-            newest = (await session.execute(select(func.max(Log.timestamp)))).scalar()
+            newest = await loghandling.last_log_at(session)
             last_hour = (await session.execute(
                 select(func.count(Log.id)).where(
                     Log.timestamp >= datetime.utcnow() - timedelta(hours=1))

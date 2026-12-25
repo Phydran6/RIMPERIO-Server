@@ -2,6 +2,28 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.0 — Rauschfilter, schnellerer Log-Eingang, Startpasswort
+
+### Added
+- **`app/lognoise.json`, `app/lognoise.py`:** 89 Regeln für bekannte Routine und die Prüfung dazu (Stufen `standard`, `strict`, `off`). Kopien im Syslog-Empfänger und im Agent; `scripts/lognoise.sh sync|check`. Beispielzeilen in `tests/lognoise_samples.json` prüfen Python und Go gegeneinander.
+- **`app/noisefilter.py`:** Einstellung `log_noise_filter` (`mode`, `keep`), Tabelle `log_noise` (Tag, Gerät, Regel, Anzahl; 30 Tage). `GET`/`PUT /api/log-handling/noise-filter`. Der Check-in liefert `logs.noise` und nimmt `log_noise` entgegen.
+- **`app/schema.py`:** Spalten beim Start nur anlegen, wenn sie fehlen. `ALTER TABLE … IF NOT EXISTS` sperrt die Tabelle auch dann, wenn nichts zu tun ist, und hing hinter einer laufenden Sicherung.
+
+### Security
+- **`app/startpassword.py`:** Der Tausch von `admin/admin` scheiterte beim allerersten Start (Spalten von `users` fehlten noch). Die Spalten stehen jetzt vorher; zusätzlich weist die Anmeldung `admin/admin` immer ab und holt den Tausch nach.
+
+### Changed
+- `logingest.store_events` speichert eine Lieferung mit einer Anweisung (Spalten als Arrays) statt Stück für Stück und committet selbst. `raw_message` bleibt leer, wenn sie `message` gleicht; `Log.raw_message` setzt den Text beim Lesen ein.
+- Dubletten merkt sich der Eingang über die ID der Zeile. Die Suche nach dem Text kostete auf großen Tabellen bis zu hunderte Millisekunden.
+- bcrypt und DNS-Abfragen laufen nicht mehr in der Ereignisschleife; dasselbe gilt für die Statistik unter *Log-Handling*.
+- Caddy: Laden und Überwachen im Hintergrund, auch ohne Cluster. Eine nur zum Ausprobieren geladene Konfiguration bleibt bis zum Neustart von Caddy.
+- Wächter und Systemcheck zählen eine weggelassene Zeile als Lebenszeichen – sonst käme auf ruhigen Rechnern „Keine neuen Logs“.
+
+### Fixed
+- Eine gescheiterte Lieferung merkte sich ihre Zeilen als gesehen; die Wiederholung des Agents verwarf sie als doppelt.
+- `logexplain`: Ereignisnummern zählen nur zusammen mit ihrem Anbieter; `unit/programm` wird für die Themen erkannt.
+- Tests: `test_startup.py`, `test_lognoise.py`, `test_syslog_server.py`, `test_agent_logs.py`.
+
 ## 0.63.2 — Schwachstellen: laufender Kernel
 
 ### Fixed

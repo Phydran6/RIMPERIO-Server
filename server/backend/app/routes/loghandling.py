@@ -11,6 +11,8 @@ Alles rund um "was wird ueberhaupt gespeichert und wie lange":
     GET    /api/log-handling/overview          Fristen, Dubletten, Regeln, Verteilung
     PUT    /api/log-handling/tiers             Aufbewahrung je Stufe        (Admin)
     PUT    /api/log-handling/dedup             Dubletten-Fenster            (Admin)
+    GET    /api/log-handling/noise-filter      Rauschfilter: Regeln und Zaehler
+    PUT    /api/log-handling/noise-filter      Stufe, Regeln an/aus         (Admin)
     GET    /api/log-handling/noise             Rausch-Erkennung
     GET    /api/log-handling/categories        Juengste Zeilen nach Themen
     GET    /api/log-handling/category/{key}    Zeilen eines Themas
@@ -32,7 +34,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import ai, journal, logexplain, loghandling, logparse
+from .. import ai, journal, logexplain, loghandling, logparse, noisefilter
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import Log, LogRule
@@ -54,6 +56,11 @@ class RuleIn(BaseModel):
     sample: str = ""
     note: str = ""
     purge_existing: bool = False
+
+
+class NoiseFilterIn(BaseModel):
+    mode: Optional[str] = Field(default=None, pattern="^(standard|strict|off)$")
+    keep: Optional[List[str]] = Field(default=None, max_length=500)
 
 
 class FromLogIn(BaseModel):
@@ -103,6 +110,25 @@ async def put_dedup(data: dict, db: AsyncSession = Depends(get_db), admin=Depend
     journal.fire(category="settings", event="logs.dedup", actor=admin.username,
                  message=f"Dubletten-Erkennung: {'an' if cfg['enabled'] else 'aus'}, {cfg['window_seconds']} s")
     return cfg
+
+
+@router.get("/noise-filter")
+async def get_noise_filter(days: int = Query(7, ge=1, le=noisefilter.COUNT_DAYS),
+                           db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+    return await noisefilter.overview(db, days=days)
+
+
+@router.put("/noise-filter")
+async def put_noise_filter(data: NoiseFilterIn, db: AsyncSession = Depends(get_db),
+                           admin=Depends(get_current_admin)):
+    try:
+        cfg = await noisefilter.save(db, mode=data.mode, keep=data.keep)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    name = {"standard": "Standard", "strict": "Streng", "off": "aus"}[cfg["mode"]]
+    journal.fire(category="settings", event="logs.noise_filter", actor=admin.username,
+                 message=f"Rauschfilter: {name}" + (f", ausgenommen: {', '.join(cfg['keep'])}" if cfg["keep"] else ""))
+    return await noisefilter.overview(db)
 
 
 @router.get("/noise")
@@ -200,7 +226,8 @@ async def rule_from_log(data: FromLogIn, db: AsyncSession = Depends(get_db),
                             detail="Fehler und kritische Meldungen lassen sich hier nicht sperren – "
                                    "das wäre ein blinder Fleck. Bitte die Ursache beheben.")
     tpl = logexplain.template(log.message or "")
-    exp = logexplain.explain(log.message or "", app=log.source or "") or {}
+    exp = logexplain.explain(log.message or "", app=log.source or "",
+                             event_id=(log.extra_data or {}).get("event_id")) or {}
     payload = {"name": (exp.get("title") or tpl)[:150], "action": data.action,
                "hostname": log.hostname if data.scope == "host" else "",
                "source": log.source or "", "levels": [level], "match": "template",

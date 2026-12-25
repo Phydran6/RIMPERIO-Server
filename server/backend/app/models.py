@@ -1,12 +1,13 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.20.00.00
+# Version:     2026.12.25.07.03.46
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, JSON, Float, UniqueConstraint
+from sqlalchemy import BigInteger, Column, Integer, String, Text, Boolean, Date, DateTime, ForeignKey, JSON, Float, UniqueConstraint, func
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import relationship
 from .database import Base
 
@@ -164,13 +165,30 @@ class Log(Base):
     level = Column(String(20))
     source = Column(String(100))
     message = Column(Text)
-    raw_message = Column(Text)
+    # Die Zeile, wie sie ankam - nur gespeichert, wenn sie anders aussah als
+    # `message` (Syslog mit seinem Kopf). Agents liefern den reinen Text; der
+    # stand frueher doppelt in der Datenbank. Gelesen wird ueber `raw_message`.
+    raw_stored = Column("raw_message", Text)
     extra_data = Column(JSON, default=dict)
     created_at = Column(DateTime, default=datetime.utcnow)
     # Duplikat-Erkennung beim HTTPS-Ingest (SHA256 aus Host/Zeit/Ereignis/Text).
     # NULL = keine Pruefung (z.B. Syslog), Unique-Index greift nur auf NOT NULL.
     dedup_key = Column(String(64), nullable=True)
     agent = relationship("Agent", back_populates="logs")
+
+    @hybrid_property
+    def raw_message(self):
+        """Die Originalzeile - ist keine eigene gespeichert, der Text selbst."""
+        return self.raw_stored if self.raw_stored is not None else self.message
+
+    @raw_message.inplace.setter
+    def _set_raw_message(self, value):
+        self.raw_stored = value
+
+    @raw_message.inplace.expression
+    @classmethod
+    def _raw_message_sql(cls):
+        return func.coalesce(cls.raw_stored, cls.message).label("raw_message")
 
 class Webhook(Base):
     __tablename__ = "webhooks"
@@ -871,7 +889,18 @@ class LogRule(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
-LOG_TABLES = [LogRule.__table__]
+class LogNoise(Base):
+    """Was der Rauschfilter weggelassen hat (app/noisefilter.py): je Tag, Geraet
+    und Regel eine Zahl. Die Zeilen selbst gibt es nicht mehr."""
+    __tablename__ = "log_noise"
+    day = Column(Date, primary_key=True)
+    agent_id = Column(Integer, ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    rule = Column(String(40), primary_key=True)
+    lines = Column(BigInteger, default=0, nullable=False)
+    last_at = Column(DateTime, nullable=False)
+
+
+LOG_TABLES = [LogRule.__table__, LogNoise.__table__]
 
 
 class AppDevice(Base):

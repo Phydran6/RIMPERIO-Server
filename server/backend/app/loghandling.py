@@ -11,7 +11,11 @@ viele, von allem anderen wenig bis keine. Wer jede Info-Zeile so lange behaelt
 wie einen Fehler und jede Wiederholung einzeln speichert, fuellt die Platte mit
 Rauschen und findet die wichtigen Zeilen nicht mehr.
 
-Vier Werkzeuge dagegen:
+Fuenf Werkzeuge dagegen:
+
+0. **Rauschfilter** (lognoise.py, noisefilter.py). Bekannte Routine - Cron-
+   Aufrufe, Sitzungen auf/zu, Zwischenschritte von systemd ... - wird gar nicht
+   erst uebertragen oder gespeichert. Ab Werk eingeschaltet.
 
 1. **Aufbewahrung nach Stufen** (`log_retention_tiers`). Jede Stufe hat ihre
    eigene Frist - Debug einen Tag, Info eine Woche, Fehler ein halbes Jahr.
@@ -35,6 +39,7 @@ Vier Werkzeuge dagegen:
 
 from __future__ import annotations
 
+import asyncio
 import fnmatch
 import logging
 import re
@@ -43,16 +48,20 @@ from collections import OrderedDict, Counter
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import desc, func, select, text
+from sqlalchemy import cast, desc, func, select, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import logexplain
+from . import logexplain, noisefilter
 from .database import Base, async_session, engine
 from .models import APP_TABLES, LOG_TABLES, Log, LogRule, Setting
 
 logger = logging.getLogger("rimperio.loghandling")
 
 LOW_LEVELS = ("debug", "info", "informational", "notice")
+
+# Ereignisnummer aus Windows: ohne sie erklaert logexplain ein Ereignis nur am Text.
+EVENT_ID = func.jsonb_extract_path_text(cast(Log.extra_data, JSONB), "event_id")
 
 # Stufen-Gruppen und ihre Schreibweisen in der Datenbank.
 LEVEL_GROUPS: Dict[str, Tuple[str, ...]] = {
@@ -82,9 +91,20 @@ async def ensure_schema() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=LOG_TABLES + APP_TABLES))
-        logger.info("log_rules bereit")
+        from . import dbcreds
+        if dbcreds.active():                                        # neue Tabellen fuer das Syslog-Konto freigeben
+            async with async_session() as db:
+                await dbcreds.grant_syslog(db)
+        logger.info("log_rules, log_noise bereit")
     except Exception as exc:                                        # defensiv
-        logger.error("log_rules nicht angelegt: %s", exc)
+        logger.error("log_rules, log_noise nicht angelegt: %s", exc)
+
+
+def _int(value: Any) -> Optional[int]:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 
 # =============================================================================
@@ -170,6 +190,16 @@ async def save_dedup(db: AsyncSession, incoming: dict) -> dict:
     return cfg
 
 
+async def last_log_at(db: AsyncSession) -> Optional[datetime]:
+    """Wann kam zuletzt etwas an? Auch eine Zeile, die der Rauschfilter
+    weggelassen hat, ist ein Lebenszeichen: Auf ruhigen Rechnern vergehen sonst
+    Stunden bis zur naechsten gespeicherten. Zeitstempel aus der Zukunft
+    (falsche Uhr am Geraet) zaehlen nicht - sie wuerden Funkstille verdecken."""
+    newest = (await db.execute(
+        select(func.max(Log.timestamp)).where(Log.timestamp <= datetime.utcnow() + timedelta(minutes=5)))).scalar()
+    return max((at for at in (newest, await noisefilter.last_seen(db)) if at), default=None)
+
+
 async def enforce_tiers(db: AsyncSession, global_days: int, delete_older_than) -> Tuple[int, List[str]]:
     """Loescht je Stufe, was aelter als deren Frist ist (wird von diskguard
     aufgerufen, der das haeppchenweise Loeschen mitbringt)."""
@@ -253,6 +283,7 @@ async def refresh_rules(force: bool = False) -> List[LogRule]:
                                      .order_by(LogRule.id))).scalars().all()
             for r in rows:
                 db.expunge(r)
+            await noisefilter.load(db)
         _rules_cache = list(rows)
         _compiled.clear()
         for r in _rules_cache:
@@ -273,7 +304,6 @@ async def _flush_hits() -> None:
     if not _hits:
         return
     pending = dict(_hits)
-    _hits.clear()
     try:
         async with async_session() as db:
             now = datetime.utcnow()
@@ -281,6 +311,10 @@ async def _flush_hits() -> None:
                 await db.execute(text("UPDATE log_rules SET hits = hits + :n, last_hit_at = :t WHERE id = :id"),
                                  {"n": n, "t": now, "id": rid})
             await db.commit()
+        _hits.subtract(pending)                                     # erst abziehen, wenn gebucht
+        for rid in pending:
+            if _hits[rid] <= 0:
+                del _hits[rid]
     except Exception as exc:                                        # defensiv
         logger.debug("Treffer nicht gespeichert: %s", exc)
 
@@ -393,61 +427,111 @@ class Deduper:
     """
 
     def __init__(self, max_keys: int = 50000) -> None:
-        self.recent: "OrderedDict[tuple, list]" = OrderedDict()
+        # Schluessel -> (Zeitpunkt der ersten Zeile, logs.id, Ankunft); aelteste vorn
+        self.recent: "OrderedDict[tuple, Tuple[datetime, int, float]]" = OrderedDict()
+        # logs.id -> [ausstehende Wiederholungen, zuletzt]
+        self.repeats: Dict[int, list] = {}
         self.max_keys = max_keys
 
-    def seen(self, agent_id: Optional[int], level: str, source: str, message: str,
-             now: Optional[float] = None) -> bool:
-        cfg = _dedup_cfg_cache
-        if not cfg.get("enabled") or not cfg.get("window_seconds"):
-            return False
-        if (level or "").lower() not in LOW_LEVELS:
-            return False
-        now = now or time.monotonic()
-        key = (agent_id, (level or "").lower(), source or "", logexplain.template(message, 200))
-        entry = self.recent.get(key)
-        if entry and now - entry[0] <= cfg["window_seconds"]:
-            entry[1] += 1
-            entry[3] = datetime.utcnow()
-            return True
-        # [erstes Auftreten (monotonic), ausstehende Wiederholungen, Originaltext, zuletzt]
-        self.recent[key] = [now, 0, message, None]
+    def remember(self, key: tuple, moment: datetime, log_id: int) -> None:
+        now = time.monotonic()
+        self.recent[key] = (moment, log_id, now)
         self.recent.move_to_end(key)
-        while len(self.recent) > self.max_keys:
-            self.recent.popitem(last=False)
+        # Vorn liegen die aeltesten: Abgelaufenes gleich mit wegraeumen.
+        window = _dedup_cfg_cache.get("window_seconds") or 0
+        for _ in range(4):
+            oldest = next(iter(self.recent))
+            if now - self.recent[oldest][2] <= window and len(self.recent) <= self.max_keys:
+                break
+            del self.recent[oldest]
+
+    def add(self, log_id: int, count: int, last: datetime) -> None:
+        entry = self.repeats.setdefault(log_id, [0, last])
+        entry[0] += count
+        entry[1] = max(entry[1], last)
+
+
+class Delivery:
+    """Dubletten-Pruefung fuer EINE Lieferung.
+
+    Gemerkt und gezaehlt wird erst, wenn die Lieferung gespeichert ist
+    (`stored`). Vorher galten ihre Zeilen schon beim Pruefen als "gesehen":
+    scheiterte das Speichern (Datenbank kurz weg) und der Agent schickte
+    dieselbe Lieferung noch einmal, wurden alle Info-Zeilen als Dubletten
+    verworfen - von Zeilen, die es nie gab.
+    """
+
+    def __init__(self, deduper: Deduper) -> None:
+        self.deduper = deduper
+        self.window = _dedup_cfg_cache.get("window_seconds") if _dedup_cfg_cache.get("enabled") else 0
+        self.first: Dict[tuple, dict] = {}                          # Schluessel -> Zeile dieser Lieferung
+        self.hits: List[Tuple[int, datetime]] = []                  # (logs.id, Zeitpunkt)
+
+    def key(self, agent_id: Optional[int], level: str, source: str, message: str) -> Optional[tuple]:
+        """Woran eine Dublette erkannt wird. None: diese Zeile bleibt immer einzeln."""
+        level = (level or "").lower()
+        if not self.window or level not in LOW_LEVELS:
+            return None
+        return agent_id, level, source or "", logexplain.template(message, 200)
+
+    def seen(self, key: Optional[tuple], moment: datetime) -> bool:
+        """Kam das gerade schon? Dann ist es damit gezaehlt.
+
+        Massgeblich ist die Zeit des Ereignisses, nicht die der Ankunft: holt
+        ein Agent nach einem Ausfall Stunden nach, bleiben Zeilen getrennt, die
+        weiter auseinander liegen als das Fenster."""
+        if key is None:
+            return False
+        row = self.first.get(key)
+        if row is not None and abs((moment - row["timestamp"]).total_seconds()) <= self.window:
+            extra = row["extra_data"]
+            extra["repeat"] = extra.get("repeat", 1) + 1
+            extra["repeat_last"] = max(moment.isoformat(), extra.get("repeat_last", ""))
+            extra["repeat_similar"] = True
+            return True
+        known = self.deduper.recent.get(key)
+        if known is not None and abs((moment - known[0]).total_seconds()) <= self.window:
+            self.hits.append((known[1], moment))
+            return True
         return False
 
-    def pending(self) -> List[Tuple[Optional[int], str, int, datetime]]:
-        out = []
-        for key, entry in self.recent.items():
-            if entry[1]:
-                out.append((key[0], entry[2], entry[1], entry[3] or datetime.utcnow()))
-                entry[1] = 0
-        return out
+    def stored(self) -> None:
+        """Die Lieferung steht in der Datenbank: ab jetzt zaehlt sie."""
+        for log_id, moment in self.hits:
+            self.deduper.add(log_id, 1, moment)
+        for key, row in self.first.items():
+            if row.get("id"):
+                self.deduper.remember(key, row["timestamp"], row["id"])
 
 
 ingest_deduper = Deduper()
 
 
 async def flush_repeats(db: AsyncSession, deduper: Deduper = ingest_deduper) -> int:
-    """Ausstehende Wiederholungen auf die jeweils juengste Zeile buchen."""
-    done = 0
-    for agent_id, message, n, last in deduper.pending():
-        try:
-            await db.execute(text(
-                "UPDATE logs SET extra_data = (jsonb_set(jsonb_set(jsonb_set(COALESCE(extra_data::jsonb, '{}'::jsonb), "
-                "'{repeat}', to_jsonb(COALESCE((extra_data::jsonb->>'repeat')::int, 1) + :n)), "
-                "'{repeat_last}', to_jsonb(CAST(:last AS text))), '{repeat_similar}', 'true'::jsonb))::json "
-                "WHERE id = (SELECT id FROM logs WHERE agent_id IS NOT DISTINCT FROM :aid AND message = :msg "
-                "ORDER BY id DESC LIMIT 1)"),
-                {"n": n, "last": last.isoformat(), "aid": agent_id, "msg": message})
-            done += 1
-        except Exception as exc:                                    # defensiv
-            logger.debug("Wiederholung nicht gebucht: %s", exc)
-            await db.rollback()
-    if done:
+    """Ausstehende Wiederholungen auf ihre Zeile buchen.
+
+    Ueber die Zeilen-ID, nicht ueber den Text: die Suche nach dem Text kostete
+    auf einer grossen Tabelle hunderte Millisekunden je Meldung."""
+    if not deduper.repeats:
+        return 0
+    pending, deduper.repeats = deduper.repeats, {}
+    ids = sorted(pending)
+    try:
+        await db.execute(text(
+            "UPDATE logs l SET extra_data = COALESCE(l.extra_data::jsonb, '{}'::jsonb) || jsonb_build_object("
+            "'repeat', COALESCE((l.extra_data::jsonb->>'repeat')::int, 1) + u.n, "
+            "'repeat_last', u.last, 'repeat_similar', true) "
+            "FROM unnest(CAST(:ids AS bigint[]), CAST(:counts AS int[]), CAST(:lasts AS text[])) AS u(id, n, last) "
+            "WHERE l.id = u.id"),
+            {"ids": ids, "counts": [pending[i][0] for i in ids],
+             "lasts": [pending[i][1].isoformat() for i in ids]})
         await db.commit()
-    return done
+    except Exception:
+        for log_id, (count, last) in pending.items():               # beim naechsten Takt noch einmal
+            deduper.add(log_id, count, last)
+        await db.rollback()
+        raise
+    return len(ids)
 
 
 CRITICAL_NAMES = LEVEL_GROUPS["critical"]
@@ -467,16 +551,16 @@ async def scan_problem_logs(db: AsyncSession) -> int:
         _problem_last_id = (await db.execute(select(func.max(Log.id)))).scalar() or 0
         return 0
     rows = (await db.execute(
-        select(Log.id, Log.hostname, Log.level, Log.source, Log.message)
+        select(Log.id, Log.hostname, Log.level, Log.source, Log.message, EVENT_ID)
         .where(Log.id > _problem_last_id,
                func.lower(Log.level).in_(CRITICAL_NAMES + ERROR_NAMES))
         .order_by(Log.id).limit(1000))).all()
     newest = (await db.execute(select(func.max(Log.id)))).scalar() or _problem_last_id
     _problem_last_id = max(_problem_last_id, newest)
     groups: Dict[Tuple[str, str], List[str]] = {}
-    for lid, host, lv, src, msg in rows:
+    for lid, host, lv, src, msg, event in rows:
         group = "critical" if (lv or "").lower() in CRITICAL_NAMES else "error"
-        exp = logexplain.explain(msg or "", app=src or "") or {}
+        exp = logexplain.explain(msg or "", app=src or "", event_id=event) or {}
         groups.setdefault((host or "?", group), []).append(exp.get("title") or (msg or "")[:200])
     for (host, group), titles in groups.items():
         word = "kritische Logzeile(n)" if group == "critical" else "Fehler-Logzeile(n)"
@@ -491,13 +575,14 @@ async def scan_problem_logs(db: AsyncSession) -> int:
 
 async def housekeeping_loop() -> None:
     """Regeln neu laden, Treffer zaehlen, Wiederholungen buchen, Probleme melden."""
-    import asyncio
+    # Der erste Durchlauf laedt auch den Rauschfilter; bis dahin gilt "standard".
     await asyncio.sleep(10)
     while True:
         try:
             async with async_session() as db:
                 _dedup_cfg_cache.update(await load_dedup(db))
                 await flush_repeats(db)
+                await noisefilter.flush(db)
                 await scan_problem_logs(db)
             await refresh_rules(force=True)
         except Exception as exc:                                    # defensiv
@@ -508,13 +593,52 @@ async def housekeeping_loop() -> None:
 # =============================================================================
 # Rausch-Erkennung
 # =============================================================================
+def _noise_groups(rows, low_window: int) -> List[dict]:
+    """Der Rechenteil von noise_report - laeuft neben der Ereignisschleife."""
+    groups: Dict[tuple, dict] = {}
+    for lid, host, src, lv, msg, repeat, event in rows:
+        tpl = logexplain.template(msg or "", 200)
+        key = ((host or "").lower(), (src or "").lower(), tpl)
+        g = groups.get(key)
+        if g is None:
+            g = groups[key] = {"hostname": host, "source": src, "level": (lv or "").lower(),
+                               "template": tpl, "sample": msg or "", "sample_id": lid, "event": _int(event),
+                               "rows": 0, "events": 0}
+        g["rows"] += 1
+        g["events"] += max(1, _int(repeat) or 1)
+
+    scale = (low_window / len(rows)) if rows and low_window else 1.0
+    out = []
+    for g in sorted(groups.values(), key=lambda x: x["rows"], reverse=True)[:60]:
+        exp = logexplain.explain(g["sample"], app=g["source"] or "", event_id=g["event"]) or {}
+        share = g["rows"] / len(rows)
+        blocked = any(rule_matches(r, g["hostname"] or "", g["source"] or "", g["level"],
+                                   g["sample"]) for r in _rules_cache)
+        # Der Rauschfilter kennt sie: Das sind nur noch die Zeilen von frueher.
+        rule = noisefilter.FILTER.check(g["source"] or "", g["level"], g["sample"], g["event"])
+        filtered = rule is not None and rule.drop
+        score = min(100, int(share * 400) + (30 if exp.get("noise") else 0) + (10 if g["events"] > g["rows"] else 0))
+        out.append({
+            "hostname": g["hostname"], "source": g["source"], "level": g["level"],
+            "template": g["template"], "sample": g["sample"][:500], "sample_id": g["sample_id"],
+            "rows_in_sample": g["rows"], "events_in_sample": g["events"],
+            "estimated_rows": int(g["rows"] * scale), "share_percent": round(share * 100, 1),
+            "title": exp.get("title") or "", "category": exp.get("category") or "other",
+            "category_label": logexplain.category_label(exp.get("category")),
+            "known_noise": bool(exp.get("noise")), "score": score, "blocked": blocked, "filtered": filtered,
+            "suggestion": ("" if filtered else "sperren" if score >= 60 else "beobachten" if score >= 30 else ""),
+        })
+    return out
+
+
 async def noise_report(db: AsyncSession, hours: int = 24, sample: int = 20000,
                        hostname: Optional[str] = None) -> dict:
     """Was frisst den meisten Platz? Gruppiert die juengsten Info/Hinweis/Debug-
     Zeilen nach Vorlage. Eine Stichprobe statt der ganzen Tabelle - das reicht,
     um Rauschen zu finden, und dauert Sekundenbruchteile statt Minuten."""
     since = datetime.utcnow() - timedelta(hours=hours)
-    q = (select(Log.id, Log.hostname, Log.source, Log.level, Log.message, Log.extra_data)
+    q = (select(Log.id, Log.hostname, Log.source, Log.level, Log.message,
+                func.jsonb_extract_path_text(cast(Log.extra_data, JSONB), "repeat"), EVENT_ID)
          .where(Log.timestamp >= since, func.lower(Log.level).in_(LOW_LEVELS))
          .order_by(desc(Log.id)).limit(sample))
     if hostname:
@@ -528,60 +652,18 @@ async def noise_report(db: AsyncSession, hours: int = 24, sample: int = 20000,
     low_window = sum(v for k, v in level_counts.items() if k in LOW_LEVELS)
 
     await refresh_rules()
-    groups: Dict[tuple, dict] = {}
-    for lid, host, src, lv, msg, extra in rows:
-        tpl = logexplain.template(msg or "", 200)
-        key = ((host or "").lower(), (src or "").lower(), tpl)
-        g = groups.get(key)
-        repeat = 1
-        if isinstance(extra, dict):
-            try:
-                repeat = max(1, int(extra.get("repeat") or 1))
-            except (TypeError, ValueError):
-                repeat = 1
-        if g is None:
-            g = groups[key] = {"hostname": host, "source": src, "level": (lv or "").lower(),
-                               "template": tpl, "sample": msg or "", "sample_id": lid,
-                               "rows": 0, "events": 0, "hosts": set()}
-        g["rows"] += 1
-        g["events"] += repeat
-        g["hosts"].add(host)
-
-    scale = (low_window / len(rows)) if rows and low_window else 1.0
-    out = []
-    for g in sorted(groups.values(), key=lambda x: x["rows"], reverse=True)[:60]:
-        exp = logexplain.explain(g["sample"], app=g["source"] or "") or {}
-        share = g["rows"] / len(rows) if rows else 0
-        blocked = any(rule_matches(r, g["hostname"] or "", g["source"] or "", g["level"],
-                                   g["sample"]) for r in _rules_cache)
-        score = min(100, int(share * 400) + (30 if exp.get("noise") else 0) + (10 if g["events"] > g["rows"] else 0))
-        out.append({
-            "hostname": g["hostname"], "source": g["source"], "level": g["level"],
-            "template": g["template"], "sample": g["sample"][:500], "sample_id": g["sample_id"],
-            "rows_in_sample": g["rows"], "events_in_sample": g["events"],
-            "estimated_rows": int(g["rows"] * scale), "share_percent": round(share * 100, 1),
-            "title": exp.get("title") or "", "category": exp.get("category") or "other",
-            "category_label": logexplain.category_label(exp.get("category")),
-            "known_noise": bool(exp.get("noise")), "score": score, "blocked": blocked,
-            "suggestion": ("sperren" if score >= 60 else "beobachten" if score >= 30 else ""),
-        })
+    out = await asyncio.to_thread(_noise_groups, rows, low_window)
     return {"hours": hours, "sample_size": len(rows), "window_total": total_window,
             "window_low": low_window,
             "low_share_percent": round(100 * low_window / total_window, 1) if total_window else 0,
             "by_level": level_counts, "groups": out}
 
 
-async def categories_report(db: AsyncSession, hours: int = 24, sample: int = 5000,
-                            problems_only: bool = True) -> dict:
-    """Juengste Zeilen nach Themenbereich (Anmeldung, Netzwerk, Dienste …)."""
-    since = datetime.utcnow() - timedelta(hours=hours)
-    q = select(Log.id, Log.hostname, Log.source, Log.level, Log.message).where(Log.timestamp >= since)
-    if problems_only:
-        q = q.where(func.lower(Log.level).notin_(LOW_LEVELS))
-    rows = (await db.execute(q.order_by(desc(Log.id)).limit(sample))).all()
+def _by_category(rows) -> List[dict]:
+    """Der Rechenteil von categories_report."""
     cats: Dict[str, dict] = {}
-    for lid, host, src, lv, msg in rows:
-        exp = logexplain.explain(msg or "", app=src or "") or {}
+    for lid, host, src, lv, msg, event in rows:
+        exp = logexplain.explain(msg or "", app=src or "", event_id=event) or {}
         cat = exp.get("category") or "other"
         c = cats.setdefault(cat, {"key": cat, "label": logexplain.category_label(cat), "count": 0,
                                   "hosts": Counter(), "latest": None})
@@ -594,4 +676,16 @@ async def categories_report(db: AsyncSession, hours: int = 24, sample: int = 500
     items = sorted(cats.values(), key=lambda c: (-c["count"], order.index(c["key"]) if c["key"] in order else 99))
     for c in items:
         c["top_hosts"] = [{"host": h, "count": n} for h, n in c.pop("hosts").most_common(5)]
+    return items
+
+
+async def categories_report(db: AsyncSession, hours: int = 24, sample: int = 5000,
+                            problems_only: bool = True) -> dict:
+    """Juengste Zeilen nach Themenbereich (Anmeldung, Netzwerk, Dienste …)."""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    q = select(Log.id, Log.hostname, Log.source, Log.level, Log.message, EVENT_ID).where(Log.timestamp >= since)
+    if problems_only:
+        q = q.where(func.lower(Log.level).notin_(LOW_LEVELS))
+    rows = (await db.execute(q.order_by(desc(Log.id)).limit(sample))).all()
+    items = await asyncio.to_thread(_by_category, rows)
     return {"hours": hours, "sample_size": len(rows), "problems_only": problems_only, "items": items}

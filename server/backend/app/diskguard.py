@@ -400,10 +400,11 @@ async def enforce_retention(session) -> Tuple[int, list]:
     # Aufbewahrung nach Stufen (app/loghandling.py): Debug/Info/Hinweis gehen
     # frueher, Fehler und Kritisches bleiben lange. Die allgemeine Frist oben
     # ist die Obergrenze fuer alle.
-    from . import loghandling
+    from . import loghandling, noisefilter
     count, tier_steps = await loghandling.enforce_tiers(session, days, delete_older_than)
     deleted += count
     steps.extend(tier_steps)
+    await noisefilter.clean_up(session)
     return deleted, steps
 
 
