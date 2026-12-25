@@ -184,6 +184,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -299,14 +300,14 @@ async function cancel() {
 }
 
 onMounted(async () => {
+  timer = every(async () => {
+    if (current.value && ACTIVE.includes(current.value.status)) await load()
+    else if (items.value.some(m => ACTIVE.includes(m.status))) await load()
+  }, 5000)
   await load()
   if (route.query.id) await run(() => open(Number(route.query.id)))
-  timer = setInterval(() => {
-    if (current.value && ACTIVE.includes(current.value.status)) load()
-    else if (items.value.some(m => ACTIVE.includes(m.status))) load()
-  }, 5000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

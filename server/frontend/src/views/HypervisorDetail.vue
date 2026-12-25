@@ -407,6 +407,7 @@ import {
   STATUS_COLOR, STORAGE_STATE, TOOLS, barClass, fmtBps, fmtBytes, guestKey, pct, storageKey, toolsHint,
 } from '../utils/hypervisor'
 import { serverDate } from '../utils/time'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -510,8 +511,8 @@ async function refresh() {
 }
 
 watch(key, () => { open.value = ''; chartObj.value = ''; load() })
-onMounted(() => { load(); loadSettings(); timer = setInterval(load, 60000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); loadSettings(); timer = every(load, 60000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

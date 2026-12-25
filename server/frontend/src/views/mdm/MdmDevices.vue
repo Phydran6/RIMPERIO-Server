@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.13.42.38
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Geraete: Liste mit Suche, Filter und Sammelbefehlen.
      ============================================================================== -->
@@ -66,6 +66,7 @@ import AppIcon from '../../components/AppIcon.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import { fmtAgo } from '../../utils/rmm'
 import { badge, COMPLIANCE, DEVICE_STATUS, deviceName, PLATFORM } from '../../utils/mdm'
+import { every } from '../../utils/poll'
 
 const BULK = [
   { key: 'sync', label: 'Jetzt abgleichen', hint: 'Geräte wecken, fehlende Einstellungen und Apps nachschicken.', fields: [] },
@@ -111,10 +112,10 @@ watch([status, compliance, group], load)
 watch(q, () => { clearTimeout(delay); delay = setTimeout(load, 250) })
 onMounted(async () => {
   load()
-  timer = setInterval(load, 30000)
+  timer = every(load, 30000)
   try { groups.value = await auth.api('/api/mdm/groups') } catch { /* Filter bleibt leer */ }
 })
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(delay) })
+onBeforeUnmount(() => { timer?.(); clearTimeout(delay) })
 </script>
 
 <style scoped>

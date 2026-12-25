@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.21.00.00
+     Version:     2026.12.25.13.42.38
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Familie: ein Kind - Heute, Regeln, Geraete, Verlauf
      ============================================================================== -->
@@ -55,6 +55,7 @@ import FamilyUsage from '../../components/family/FamilyUsage.vue'
 import { colorOf, fmtMinutes, nowText } from '../../utils/family'
 import { fmtTime } from '../../utils/rmm'
 import { safeUrl } from '../../utils/safeUrl'
+import { every } from '../../utils/poll'
 
 const TABS = { heute: 'Heute', regeln: 'Regeln', geraete: 'Geräte', verlauf: 'Verlauf' }
 const WISH = { open: ['badge-warning', 'offen'], approved: ['badge-success', 'erlaubt'], denied: ['badge-neutral', 'abgelehnt'], expired: ['badge-neutral', 'verfallen'] }
@@ -96,8 +97,8 @@ onBeforeRouteLeave(guard)
 onBeforeRouteUpdate(guard)
 watch(() => route.params.id, id => { if (id) { c.value = null; load() } })
 watch(tab, t => { if (t === 'verlauf') history() }, { immediate: true })
-onMounted(() => { load(); timer = setInterval(() => { if (!document.hidden && tab.value === 'heute' && !until.value === !c.value?.holiday_until) { load(); wishes.value?.load() } }, 30000) })
-onBeforeUnmount(() => { clearInterval(timer); clearTimeout(hide) })
+onMounted(() => { load(); timer = every(() => tab.value === 'heute' && !until.value === !c.value?.holiday_until && Promise.all([load(), wishes.value?.load()]), 30000) })
+onBeforeUnmount(() => { timer?.(); clearTimeout(hide) })
 </script>
 
 <style scoped>

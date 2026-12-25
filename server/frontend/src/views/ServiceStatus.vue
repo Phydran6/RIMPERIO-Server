@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Dienste & Endpunkte: sind alle Teile des Servers online?
 
@@ -183,6 +183,7 @@ import CheckStep from '../components/CheckStep.vue'
 import RequestRunner from '../components/RequestRunner.vue'
 import { MONITORING_ENDPOINTS, SERVICE_INFO, TOKEN_STEPS } from '../utils/serviceCatalog'
 import { serverDate } from '../utils/time'
+import { every } from '../utils/poll'
 
 const AUTO_SECONDS = 30
 const AUTO_KEY = 'rimperio.status.auto'
@@ -279,8 +280,8 @@ function readAuto() {
   try { return localStorage.getItem(AUTO_KEY) !== '0' } catch { return true }
 }
 function schedule() {
-  clearInterval(timer)
-  timer = autoRefresh.value ? setInterval(() => { if (!document.hidden) load(false) }, AUTO_SECONDS * 1000) : null
+  timer?.()
+  timer = autoRefresh.value ? every(() => load(false), AUTO_SECONDS * 1000) : null
 }
 watch(autoRefresh, value => {
   try { localStorage.setItem(AUTO_KEY, value ? '1' : '0') } catch { /* egal */ }
@@ -291,7 +292,7 @@ onMounted(() => {
   load(false)
   schedule()
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

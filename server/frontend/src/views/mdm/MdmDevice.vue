@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.13.42.38
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Verlauf.
      ============================================================================== -->
@@ -123,6 +123,7 @@ import { useAuthStore } from '../../stores/auth'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import { fmtAgo, fmtTime } from '../../utils/rmm'
 import { badge, COMMAND, COMPLIANCE, day, DEVICE_STATUS, deviceName, PLATFORM, STATE } from '../../utils/mdm'
+import { every } from '../../utils/poll'
 
 const TABS = [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' }, { key: 'history', label: 'Verlauf' }]
 const QUICK = ['sync', 'lock', 'lost_on', 'lost_off', 'locate']
@@ -210,10 +211,10 @@ function done(text) { command.value = null; menu.value = false; notice.value = t
 watch(tab, () => load())
 onMounted(async () => {
   await load(true)
-  timer = setInterval(() => load(), 10000)
+  timer = every(() => load(), 10000)
   if (auth.isAdmin) try { groups.value = await auth.api('/api/mdm/groups') } catch { /* ohne Gruppen */ }
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

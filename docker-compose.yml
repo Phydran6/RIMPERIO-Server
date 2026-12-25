@@ -58,6 +58,10 @@ services:
     hostname: postgres
     restart: unless-stopped
     logging: *default-logging
+    # Parallele Abfragen tauschen Daten ueber /dev/shm aus. Die Docker-Vorgabe
+    # von 64 MB reicht bei vielen Logs nicht ("could not resize shared memory
+    # segment"). Nur eine Obergrenze - belegt wird, was gerade gebraucht wird.
+    shm_size: 256m
     # Kein Prozess im Container darf sich ueber setuid-Programme mehr Rechte
     # holen, als er beim Start hat. Kostet nichts, schliesst eine ganze
     # Klasse von Ausbruechen. (Das Backend braucht bewusst mehr, siehe dort.)

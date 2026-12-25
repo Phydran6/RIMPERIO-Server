@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.21.00.00
+     Version:     2026.12.25.13.42.38
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Familie: Uebersicht - ein Kind je Karte, Schnellknoepfe, Wuensche
      ============================================================================== -->
@@ -41,6 +41,7 @@ import FamilyActions from '../../components/family/FamilyActions.vue'
 import FamilyChildDialog from '../../components/family/FamilyChildDialog.vue'
 import FamilyRequests from '../../components/family/FamilyRequests.vue'
 import { colorOf, fmtMinutes, nowText } from '../../utils/family'
+import { every } from '../../utils/poll'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -54,8 +55,8 @@ const replace = child => { error.value = ''; data.value.children = data.value.ch
 async function load() {
   try { data.value = await auth.api('/api/family'); error.value = '' } catch (e) { error.value = e.message }
 }
-onMounted(() => { load(); timer = setInterval(() => { if (!document.hidden) { load(); wishes.value?.load() } }, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(() => Promise.all([load(), wishes.value?.load()]), 30000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

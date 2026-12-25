@@ -49,6 +49,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Nötig:** eine von außen erreichbare HTTPS-Adresse und das kostenlose Push-Zertifikat von Apple – [Anleitung](../mdm/README.md).
 - Verwaltete Geräte zählen in *Lizenz & Abrechnung* als „Mobilgerät“. Android folgt.
 
+## v0.64.3 (2026-12-25) – Weniger Last durch offene Tabs
+
+- **Offene Browser-Tabs im Hintergrund** fragen den Server nicht mehr laufend ab (Übersicht, Geräte, Patches, Alarme,
+  Hypervisoren, SNMP, Cluster, Glocke …). Beim Zurückkommen lädt die Seite sofort nach.
+- Drei Seiten (Proxmox-Updates, Datenbank-Updates, SNMP-Gerät) fragten nach schnellem Verlassen endlos weiter ab.
+- Der Verlauf des Autopiloten zeigt Ortszeit statt UTC.
+- **Datenbank:** mehr gemeinsamer Speicher (`shm_size: 256m`) für große parallele Abfragen. Nur eine Obergrenze.
+
 ## v0.64.2 (2026-12-25) – Server-Sicherung ohne Lücken
 
 - **Sicherung des Servers:** Löschte die Aufbewahrung alte Logs, während die Sicherung lief, konnten andere Log-Zeilen in der

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.13.42.38
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Uebersicht: Einrichtung, Zustand, Probleme, Verlauf.
      ============================================================================== -->
@@ -77,6 +77,7 @@ import { useAuthStore } from '../../stores/auth'
 import AppIcon from '../../components/AppIcon.vue'
 import { fmtAgo } from '../../utils/rmm'
 import { PLATFORM } from '../../utils/mdm'
+import { every } from '../../utils/poll'
 
 const auth = useAuthStore()
 const data = ref(null)
@@ -93,8 +94,8 @@ const platforms = computed(() => Object.entries(data.value.devices.platform).map
 async function load() {
   try { data.value = await auth.api('/api/mdm/overview'); error.value = '' } catch (e) { error.value = e.message }
 }
-onMounted(() => { load(); timer = setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 30000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>
