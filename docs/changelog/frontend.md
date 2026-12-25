@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.68.0 — Stand der Anmeldung
+
+### Added
+- `components/mdm/MdmProgress.vue`: Stand einer Einladung; in *Registrieren* (Tabelle und frische Einladung, alle 5 s) und unter *Geräte* („Noch nicht angemeldet“).
+
 ## 0.67.0 — Familie (Kindersicherung)
 
 ### Added

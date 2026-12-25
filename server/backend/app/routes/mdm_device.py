@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.00.00
+# Version:     2026.12.25.23.00.00
 # Beschreibung: RIMPERIO - Adressen, die Mobilgeräte selbst aufrufen (ohne Anmeldung am Portal)
 # ==============================================================================
 """
@@ -24,6 +24,7 @@ import base64
 import json
 import logging
 import plistlib
+import re
 import time
 from datetime import datetime
 from typing import Any, Dict
@@ -275,7 +276,12 @@ async def enroll_page(request: Request, token: str, db: AsyncSession = Depends(g
     if reason:
         return _page(pages.message("Einladung gilt nicht", reason), 404 if row is None else 410)
     org = await orgs.ensure(db, row.tenant_id)
-    return _page(pages.invitation(org, row, enroll.normalize(token), request.headers.get("user-agent") or ""))
+    agent = request.headers.get("user-agent") or ""
+    page = pages.invitation(org, row, enroll.normalize(token), agent)
+    if re.search(r"iPhone|iPad|Android", agent):            # nicht die Vorschau eines Mailprogramms
+        enroll.track(row, "opened")
+        await db.commit()
+    return _page(page)
 
 
 @router.get("/enroll/{token}/profile", include_in_schema=False)
@@ -425,8 +431,25 @@ async def agent_apk(request: Request, db: AsyncSession = Depends(get_db)):
 @router.post("/android/enroll", include_in_schema=False)
 @limiter.limit("20/minute")
 async def android_enroll(request: Request, db: AsyncSession = Depends(get_db)):
+    data = await _json(request, SCEP_LIMIT)
     try:
-        return await android.enroll_device(db, await _json(request, SCEP_LIMIT))
+        return await android.enroll_device(db, data)
+    except android.Refused as exc:
+        await db.rollback()
+        await android.note_failure(db, str(data.get("code") or ""), exc.text, data.get("info"))
+        return _refused(exc)
+    except Exception:
+        await db.rollback()
+        await android.note_failure(db, str(data.get("code") or ""), "Fehler auf dem Server - Einzelheiten im Protokoll des "
+                                                                    "Backends.", data.get("info"))
+        raise
+
+
+@router.post("/android/progress", include_in_schema=False)
+@limiter.limit("30/minute")
+async def android_progress(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        return await android.progress(db, await _json(request, 16 * 1024))
     except android.Refused as exc:
         await db.rollback()
         return _refused(exc)

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.00.00
+# Version:     2026.12.25.23.30.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -28,13 +28,13 @@ from collections import OrderedDict
 from datetime import datetime, timedelta
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import background, journal, tenancy
 from ..database import async_session
 from ..events import bus
-from ..models import (MdmApp, MdmCertificate, MdmChallenge, MdmCommand, MdmConnection, MdmDevice, MdmDeviceApp,
+from ..models import (MdmApp, MdmCertificate, MdmChallenge, MdmCommand, MdmConnection, MdmDevice, MdmDeviceApp, MdmEnrollment,
                       MdmDeviceProfile, MdmEvent, MdmGroup, MdmOrg, MdmProfile, MdmPushCert)
 from . import alerting, apns, catalog, commands, compliance, ddm, groups, osupdates, pki, profiles, store
 from . import org as orgs
@@ -708,8 +708,16 @@ async def _evaluate_all(db: AsyncSession) -> None:
 async def _android_agent(db: AsyncSession) -> None:
     """Neue Fassung der Verwaltungs-App? Die Geräte aktualisieren sich dann selbst."""
     from . import agentapk
-    if (await db.execute(select(MdmDevice.id).where(MdmDevice.platform == "android", MdmDevice.status == "enrolled").limit(1)
-                         .execution_options(**ALL))).first() is None:
+    enrolled = select(MdmDevice.id).where(MdmDevice.platform == "android", MdmDevice.status == "enrolled")
+    # Auch wer erst eingeladen ist, soll die neueste Fassung laden - gerade dann, wenn die alte nicht durchkam.
+    invited = select(MdmEnrollment.id).where(
+        MdmEnrollment.platform == "android", MdmEnrollment.revoked.isnot(True),
+        or_(MdmEnrollment.expires_at.is_(None), MdmEnrollment.expires_at > datetime.utcnow()),
+        or_(MdmEnrollment.max_uses == 0, MdmEnrollment.uses < MdmEnrollment.max_uses))
+    for query in (enrolled, invited):
+        if (await db.execute(query.limit(1).execution_options(**ALL))).first() is not None:
+            break
+    else:
         return
     before = (await agentapk.info(db)).get("sha256")
     try:

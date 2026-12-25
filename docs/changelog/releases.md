@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.68.0 (2026-12-25) – Mobilgeräte: sehen, wo die Anmeldung hängt
+
+- **Das Web zeigt den Stand schon vor der Anmeldung.** Bisher blieb alles leer, bis ein Gerät fertig angemeldet war – scheiterte es
+  vorher, sah man nichts. Jetzt steht an jeder Einladung, wie weit das Gerät ist: Link geöffnet, App geöffnet, Arbeitsprofil,
+  angemeldet – oder woran es scheitert, samt Gerät und Grund. Die Anzeige aktualisiert sich von selbst.
+- **Unter *Geräte*** steht oben, was angefangen, aber noch nicht fertig ist.
+- **Neue Verwaltungs-App 1.2.0** (kommt mit RIMPERIO-App 0.39.0): neu gestaltet, sagt bei Problemen, was zu tun ist, und lässt
+  nach einem Fehler kein unsichtbares Arbeitsprofil mehr zurück. Angefangene Anmeldungen laufen nach dem Update der App weiter.
+
 ## v0.67.2 (2026-12-25) – Genug Nummern für alle Logs
 
 - **Der Log-Empfang bleibt auch nach Milliarden Zeilen nicht stehen.** Jede Logzeile bekommt eine Nummer; bisher waren nach

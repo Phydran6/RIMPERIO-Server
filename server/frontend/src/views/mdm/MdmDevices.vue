@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.13.42.38
+     Version:     2026.12.25.23.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Geraete: Liste mit Suche, Filter und Sammelbefehlen.
      ============================================================================== -->
@@ -13,6 +13,11 @@
     </div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
+
+    <section v-if="underway.length" class="card md-underway" aria-live="polite">
+      <div class="card-header"><h2 class="card-title">Noch nicht angemeldet</h2><router-link class="btn btn-ghost btn-sm" to="/mdm/enroll">Einladungen</router-link></div>
+      <ul class="card-body text-sm"><li v-for="e in underway" :key="e.id"><strong>{{ e.label || e.user_name || e.user_email || `Einladung Nr. ${e.id}` }}</strong><MdmProgress :row="e" /></li></ul>
+    </section>
 
     <div class="rmm-actions md-filter">
       <input v-model="q" type="search" class="input" placeholder="Name, Person, Seriennummer, IMEI" aria-label="Geräte suchen" />
@@ -63,6 +68,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import AppIcon from '../../components/AppIcon.vue'
+import MdmProgress from '../../components/mdm/MdmProgress.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import { fmtAgo } from '../../utils/rmm'
 import { badge, COMPLIANCE, DEVICE_STATUS, deviceName, PLATFORM } from '../../utils/mdm'
@@ -78,6 +84,8 @@ const auth = useAuthStore()
 const route = useRoute()
 const rows = ref([])
 const groups = ref([])
+const invites = ref([])
+const underway = computed(() => invites.value.filter(e => !e.blocked && !['waiting', 'done'].includes(e.progress?.step)))
 const loaded = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -107,19 +115,25 @@ async function load() {
     error.value = ''
   } catch (e) { error.value = e.message } finally { loaded.value = true }
 }
+async function loadInvites() {
+  try { invites.value = await auth.api('/api/mdm/enrollments') } catch { /* Hinweis bleibt aus */ }
+}
 function done(text) { command.value = null; notice.value = text; picked.value = []; load() }
 watch([status, compliance, group], load)
 watch(q, () => { clearTimeout(delay); delay = setTimeout(load, 250) })
 onMounted(async () => {
   load()
-  timer = every(load, 30000)
+  loadInvites()
+  timer = every(() => { load(); loadInvites() }, 10000)
   try { groups.value = await auth.api('/api/mdm/groups') } catch { /* Filter bleibt leer */ }
 })
 onBeforeUnmount(() => { timer?.(); clearTimeout(delay) })
 </script>
 
 <style scoped>
-.md-filter { margin-bottom: 1rem; }
+.md-filter, .md-underway { margin-bottom: 1rem; }
+.md-underway ul { display: grid; gap: .9rem; }
+.md-underway li { display: grid; gap: .25rem; }
 .md-filter .input { width: 18rem; max-width: 100%; }
 .md-filter .select { width: auto; }
 </style>
