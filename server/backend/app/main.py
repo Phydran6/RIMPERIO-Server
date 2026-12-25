@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.29.05
+# Version:     2026.12.25.11.54.25
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -174,8 +174,9 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# GZip für alle Responses > 1 KB
-app.add_middleware(GZipMiddleware, minimum_size=1024)
+# GZip für alle Responses > 1 KB. Stufe 5 statt 9: bei Log-Listen ein Sechstel
+# der Rechenzeit für gut ein Zehntel mehr Daten.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 # CORS. Frueher stand hier als Vorgabe ein "*" - jede fremde Seite durfte damit
 # Antworten dieser API lesen. Gebraucht wird das nicht: Oberflaeche und API

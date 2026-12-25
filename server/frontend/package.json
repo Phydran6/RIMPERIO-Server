@@ -1,6 +1,6 @@
 {
   "name": "rimperio-frontend",
-  "version": "0.64.0",
+  "version": "0.64.2",
   "type": "module",
   "scripts": {
     "dev": "vite",

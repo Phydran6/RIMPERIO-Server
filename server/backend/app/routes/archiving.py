@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.08.02.16.00.00
+# Version:     2026.12.25.11.47.27
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Archivierung: Einstellungen, Test, Lauf, Historie
 # ==============================================================================
@@ -40,7 +40,8 @@ class ArchivingConfigUpdate(BaseModel):
 @router.get("/config")
 async def get_config(db: AsyncSession = Depends(get_db), _admin: User = Depends(get_current_admin)):
     """GET /api/archiving/config - Einstellungen ohne Passwort."""
-    return archiving.public_config(await archiving.load_config(db))
+    config = await archiving.load_config(db)
+    return {**archiving.public_config(config), "deleted_earlier": await archiving.deleted_earlier(db, config)}
 
 
 @router.put("/config")
@@ -67,7 +68,7 @@ async def update_config(
             raise HTTPException(400, "Zielordner fehlt")
 
     await archiving.save_config(db, config)
-    return archiving.public_config(config)
+    return {**archiving.public_config(config), "deleted_earlier": await archiving.deleted_earlier(db, config)}
 
 
 @router.post("/test")

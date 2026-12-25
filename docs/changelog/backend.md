@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.2 — Server-Sicherung ohne Lücken
+
+### Fixed
+- `backup._dump_table`: ein Cursor statt Seiten mit `OFFSET` (Zeilen fehlten bei gleichzeitigem Löschen). Packen, Verschlüsseln und Schreiben in Threads; die Datei entsteht als `.part` und wird erst fertig umbenannt.
+- `backupjobs._store_bytes_or_file`: Kopieren in einem Thread.
+- `Dockerfile`: `--timeout-graceful-shutdown 4`, damit offene Warte-Anfragen der Agents den Stopp nicht aufhalten.
+
+### Changed
+- GZip-Stufe 5 statt 9.
+
+## 0.64.1 — Archivierung: nur noch Neues
+
+### Changed
+- `archiving`: merkt sich Ziel und Stand (`archiving_state`); Packen in einem eigenen Thread, Löschen in Häppchen mit je einem Commit. `GET`/`PUT /api/archiving/config` liefern `deleted_earlier` (Stufe → Tage).
+
 ## 0.64.0 — Rauschfilter, schnellerer Log-Eingang, Startpasswort
 
 ### Added
