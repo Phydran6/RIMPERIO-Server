@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.18.12.00.00
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
                    Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
@@ -217,6 +217,7 @@ import FritzTr064 from '../components/fritz/FritzTr064.vue'
 import LineCheckCard from '../components/LineCheckCard.vue'
 import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtRate, fmtUptime } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -348,8 +349,8 @@ async function remove() {
   try { await auth.api(`/api/fritzbox/${route.params.id}`, { method: 'DELETE' }); router.push('/devices/fritzbox') } catch (e) { edit.value.error = e.message } finally { busy.value = false }
 }
 
-onMounted(() => { load(); timer = setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 30000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

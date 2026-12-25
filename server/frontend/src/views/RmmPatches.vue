@@ -396,6 +396,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime, PATCH_STATUS, RISK, RUN_STATUS, TIER, URGENCY } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const TABS = [
   { key: 'overview', label: 'Übersicht' }, { key: 'approvals', label: 'Freigaben' },
@@ -613,9 +614,9 @@ onMounted(() => {
   loadPve()
   // Link von einem Rechner (?tab=runs&run=12): den Lauf gleich aufklappen.
   if (route.query.run) openRun(Number(route.query.run))
-  timer = setInterval(load, 20000)
+  timer = every(load, 20000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

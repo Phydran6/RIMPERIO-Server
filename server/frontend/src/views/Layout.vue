@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.01.18.00.00
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -329,6 +329,7 @@ import { sectionsFor, isEntryActive, findActive, rowsFor } from '../navigation'
 import AppIcon from '../components/AppIcon.vue'
 import NotificationBell from '../components/NotificationBell.vue'
 import pkg from '../../package.json'
+import { every } from '../utils/poll'
 
 const route = useRoute()
 const router = useRouter()
@@ -679,14 +680,14 @@ onMounted(() => {
   checkLicense()
   adoptExternalProxy()
   loadCounters()
-  counterTimer = setInterval(loadCounters, 60000)
+  counterTimer = every(loadCounters, 60000)
 })
 
 onBeforeUnmount(() => {
   mediaQuery?.removeEventListener('change', syncWidth)
   window.removeEventListener('keydown', onKey)
   updateStream?.close()
-  if (counterTimer) clearInterval(counterTimer)
+  counterTimer?.()
 })
 
 function toggleTheme() {

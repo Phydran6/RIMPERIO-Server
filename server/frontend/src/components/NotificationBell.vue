@@ -39,6 +39,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from './AppIcon.vue'
 import { fmtAgo } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const router = useRouter()
@@ -83,11 +84,11 @@ function outside(e) {
 
 onMounted(() => {
   load()
-  timer = setInterval(load, 30000)
+  timer = every(load, 30000)
   document.addEventListener('click', outside)
 })
 onBeforeUnmount(() => {
-  clearInterval(timer)
+  timer?.()
   document.removeEventListener('click', outside)
 })
 </script>

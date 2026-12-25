@@ -250,6 +250,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useAuthStore, tenantHeaders } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL, powerDot, powerLabel, RAID_BADGE, RAID_LABEL } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const agents = ref([])
@@ -482,8 +483,8 @@ async function load() {
   }
 }
 
-onMounted(() => { load(); loadUpd(); timer = setInterval(() => { load(); loadUpd() }, 30000) })
-onUnmounted(() => clearInterval(timer))
+onMounted(() => { load(); loadUpd(); timer = every(() => Promise.all([load(), loadUpd()]), 30000) })
+onUnmounted(() => timer?.())
 </script>
 
 <style scoped>

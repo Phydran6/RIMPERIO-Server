@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.10.12.00.00
+     Version:     2026.12.25.12.18.29
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Geraete -> Provider-Check: alle Internetleitungen
                    auf einen Blick (gemessen gegen Modem bzw. Vertrag), eine
@@ -100,6 +100,7 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import LineCheckCard from '../components/LineCheckCard.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -139,8 +140,8 @@ async function create() {
 }
 
 watch(() => route.params.id, load)
-onMounted(() => { load(); timer = setInterval(load, 60000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 60000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

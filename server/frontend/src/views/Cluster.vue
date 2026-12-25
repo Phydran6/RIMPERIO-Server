@@ -249,6 +249,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 
@@ -437,9 +438,9 @@ async function failbackNow() {
 
 onMounted(() => {
   load()
-  timer = setInterval(load, 10000)
+  timer = every(load, 10000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

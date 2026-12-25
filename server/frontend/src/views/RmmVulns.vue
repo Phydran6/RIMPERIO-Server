@@ -153,6 +153,7 @@ import AppIcon from '../components/AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'
 import { serverDate } from '../utils/time'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const hosts = ref([])
@@ -234,8 +235,8 @@ async function scan () {
   } catch (e) { error.value = e.message }
 }
 
-onMounted(() => { load(); timer = setInterval(load, 120000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(() => { load(); timer = every(load, 120000) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

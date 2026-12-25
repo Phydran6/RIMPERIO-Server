@@ -132,6 +132,7 @@ import { useAuthStore } from '../stores/auth'
 import MetricChart from '../components/MetricChart.vue'
 import LineCheckCard from '../components/LineCheckCard.vue'
 import { fmtAgo, fmtRate, fmtTime, fmtUptime, SNMP_STATUS } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -225,8 +226,8 @@ async function remove() {
 }
 watch(edit, v => { if (v) customText.value = JSON.stringify(v.custom || [], null, 2) })
 
-onMounted(async () => { await load(); await loadMeta().catch(() => {}); timer = setInterval(load, 30000) })
-onBeforeUnmount(() => clearInterval(timer))
+onMounted(async () => { timer = every(load, 30000); await load(); await loadMeta().catch(() => {}) })
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>

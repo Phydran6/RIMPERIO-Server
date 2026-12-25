@@ -173,6 +173,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtTime } from '../utils/rmm'
+import { every } from '../utils/poll'
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
 const RUN_BADGE = { running: 'badge-primary', succeeded: 'badge-success', failed: 'badge-danger' }
@@ -293,12 +294,12 @@ async function reboot(h, n) {
 }
 
 onMounted(async () => {
-  await load()
-  timer = setInterval(() => {
-    if (jobs.value.some(j => j.status === 'running') || (patching.value?.runs || []).some(r => r.status === 'running')) pollJobs()
+  timer = every(async () => {
+    if (jobs.value.some(j => j.status === 'running') || (patching.value?.runs || []).some(r => r.status === 'running')) await pollJobs()
   }, 4000)
+  await load()
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => timer?.())
 </script>
 
 <style scoped>
