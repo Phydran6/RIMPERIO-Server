@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.25.11.47.27
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Archivierung alter Logs auf FTP/SFTP/SMB einrichten.
      ============================================================================== -->
@@ -119,6 +119,10 @@
               <input v-model.number="form.age_days" type="number" min="1" max="3650" class="input w-24">
               <span class="text-sm" style="color: var(--color-text-muted)">Tage</span>
             </div>
+            <p v-if="deletedEarlier" class="text-xs mt-1" style="color: var(--color-warning)">
+              Kommt nicht ins Archiv, weil die Aufbewahrung es vorher löscht: {{ deletedEarlier }}.
+              Dafür hier weniger Tage eintragen oder die Aufbewahrung verlängern.
+            </p>
           </div>
 
           <div>
@@ -253,6 +257,7 @@ const DEFAULTS = {
 const form = ref({ ...DEFAULTS })
 const passwordSet = ref(false)
 const history = ref([])
+const earlier = ref({})            // Stufe -> Tage, vom Server zum gespeicherten Alter
 const loading = ref(false)
 const testing = ref(false)
 const running = ref(false)
@@ -262,6 +267,10 @@ const messageOk = ref(true)
 const defaultPort = computed(() => DEFAULT_PORTS[form.value.protocol] ?? 0)
 const protocolHint = computed(() => HINTS[form.value.protocol] || '')
 const passwordPlaceholder = computed(() => (passwordSet.value ? '•••••••• (gespeichert)' : 'Passwort'))
+
+const deletedEarlier = computed(() => (
+  Object.entries(earlier.value).map(([level, days]) => `${level} (nach ${days} Tagen)`).join(', ')
+))
 
 onMounted(async () => {
   await load()
@@ -273,7 +282,9 @@ async function load() {
   try {
     const data = await auth.api('/api/archiving/config')
     passwordSet.value = !!data.password_set
-    form.value = { ...DEFAULTS, ...data, password: '' }
+    const { deleted_earlier, ...config } = data
+    earlier.value = deleted_earlier || {}
+    form.value = { ...DEFAULTS, ...config, password: '' }
   } catch (e) {
     show(e.message, false)
   } finally {
@@ -295,6 +306,7 @@ async function save() {
   try {
     const data = await auth.api('/api/archiving/config', { method: 'PUT', body: { ...form.value } })
     passwordSet.value = !!data.password_set
+    earlier.value = data.deleted_earlier || {}
     form.value.password = ''
     show('Einstellungen gespeichert.', true)
   } catch (e) {

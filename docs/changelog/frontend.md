@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.1 — Archivierung
+
+### Changed
+- `ArchivingSettings.vue`: nennt Stufen, die vor der Archivierung gelöscht werden.
+
 ## 0.64.0 — Rauschfilter
 
 ### Added

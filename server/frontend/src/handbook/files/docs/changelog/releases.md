@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.64.1 (2026-12-25) – Archivierung: nur noch Neues
+
+- **Archivierung ohne Löschen** übertrug jede Nacht wieder den ganzen alten Bestand. Jetzt geht nur mit, was seit dem letzten
+  Lauf dazukam, auch nachgelieferte alte Logs. Nach einem Wechsel des Ziels einmal alles.
+- **Hinweis auf Lücken:** Die Seite nennt die Stufen, die die Aufbewahrung löscht, bevor sie ins Archiv kämen – ab Werk zum
+  Beispiel Info-Zeilen nach 7 Tagen.
+- Während der Archivierung bleibt die Oberfläche bedienbar.
+- **README:** Der Einzeiler zur Installation enthielt ein überzähliges `\n` und brach ab.
+
 ## v0.64.0 (2026-12-25) – Rauschfilter: Logs ohne Routine
 
 - **Rauschfilter ab Werk.** Bekannte Routine – Cron-Aufrufe, Sitzungen auf und zu, Zwischenschritte von systemd, Docker und

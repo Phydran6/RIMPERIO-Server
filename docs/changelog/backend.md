@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.64.1 — Archivierung: nur noch Neues
+
+### Changed
+- `archiving`: merkt sich Ziel und Stand (`archiving_state`); Packen in einem eigenen Thread, Löschen in Häppchen mit je einem Commit. `GET`/`PUT /api/archiving/config` liefern `deleted_earlier` (Stufe → Tage).
+
 ## 0.64.0 — Rauschfilter, schnellerer Log-Eingang, Startpasswort
 
 ### Added
