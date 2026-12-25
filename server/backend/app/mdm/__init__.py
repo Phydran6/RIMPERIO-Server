@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Mobilgeräteverwaltung (MDM) für iPhone, iPad und Android
 # ==============================================================================
 """
@@ -31,6 +31,7 @@ steht kein fremder MDM-Dienst dazwischen. Was wohin gehört:
 ``commands``  alle Befehle, Warteschlange, Freigabe durch eine zweite Person
 ``inventory`` Bestandsdaten einlesen
 ``apps``      Katalog, App Store, eigene App-Dateien
+``appbackup`` Family: Apps sichern und zurückholen
 ``devicesettings`` Gerätename, Hintergrundbild und andere Schalter
 ``links``     unterschriebene Adressen für ein einzelnes Gerät
 ``pages``     Seiten, die auf dem Handy erscheinen

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -28,7 +28,7 @@ from .. import public_url, tenancy
 from ..models import MdmOrg, Tenant
 
 DEFAULTS: Dict[str, Any] = {
-    # company = Firma, home = Zuhause/Homelab. Ändert Vorlagen, Wortwahl und Vorgaben - keine Funktion fehlt.
+    # company = Enterprise, home = Family. Family hat Kindersicherung und App-Sicherungen, Enterprise nicht.
     "mode": "company",
     "approval": False,               # Zurücksetzen und Abmelden erst nach Freigabe durch eine zweite Person
     "inventory_hours": 12,           # so oft wird der Bestand neu abgefragt
@@ -44,10 +44,16 @@ DEFAULTS: Dict[str, Any] = {
     "notify_unenroll": True,         # melden, wenn sich ein Gerät abmeldet
     "android_instant": True,         # Android: Verbindung für sofortige Befehle offen halten
     "events_days": 365,              # so lange bleiben Befehle und Verlauf eines Geräts stehen
+    "app_backup": True,              # Family: Apps der Android-Geräte sichern (app/mdm/appbackup.py)
+    "backup_files": True,            # dazu Dateien, die eine App offen ablegt
+    "backup_self": True,             # die Person darf am Gerät selbst zurückholen (nie auf Kindergeräten)
+    "backup_keep": 3,                # Sicherungen je App
+    "backup_quota_gb": 20,           # Platz je Gerät
+    "backup_folders": {},            # {Paket: [Ordner]}
     "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
     "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
 }
-RANGES = {"inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
+RANGES = {"backup_keep": (1, 20), "backup_quota_gb": (1, 2000), "inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
 CHOICES = {"location": ("never", "lost", "always"), "mode": ("company", "home")}
 # Was die Wahl „Firma“ oder „Zuhause“ beim Einrichten vorbelegt
 MODES: Dict[str, Dict[str, Any]] = {
@@ -121,6 +127,9 @@ def clean_settings(values: Dict[str, Any], current: Dict[str, Any]) -> Dict[str,
             out[key] = value[:255]
         elif key == "tls_ca":
             out[key] = _clean_ca(str(value or ""))
+        elif key == "backup_folders":
+            from . import appbackup
+            out[key] = appbackup.clean_folders(value or {})
     return out
 
 

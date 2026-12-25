@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.70.0 — App-Sicherungen
+
+### Added
+- Tabelle `mdm_app_backups` mit Zeilenschutz je Mandant. Die Dateien selbst liegen im Datenverzeichnis des Backends (`mdm/backups`), nicht in der Datenbank und nicht in der Sicherung.
+
 ## 0.67.0 — Familie (Kindersicherung)
 
 ### Added

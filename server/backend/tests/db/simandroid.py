@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.15.00.00
+# Version:     2026.12.25.21.29.15
 # Beschreibung: RIMPERIO - Nachgebautes Android-Gerät und kleine Test-Pakete (.apk)
 # ==============================================================================
 """Spricht dieselbe Schnittstelle wie android-agent/ in RIMPERIO-App. Wer dort etwas ändert, zieht es hier nach."""
@@ -150,6 +150,27 @@ class SimAndroid:
         if fresh or done or "apps" in (out.get("want") or []):
             done += await self.checkin(apps="apps" in (out.get("want") or []) or fresh)
         return done
+
+    async def raw(self, method, path, status=200, **more):
+        response = await self.http.request(method, f"/api/mdm/android/backup{path}", headers={"Authorization": f"Bearer {self.token}"}, **more)
+        assert status is None or response.status_code == status, f"{path}: {response.status_code} {response.text[:500]}"
+        return response
+
+    async def save(self, package, apks, *, data=None, mark="m1", version="1.0", code="1", permissions=(), status=200):
+        """Eine App sichern, wie Backup.kt es tut. Rückgabe: Zahl der hochgeladenen Dateien."""
+        def part(content):
+            return {"size": len(content), "sha256": hashlib.sha256(content).hexdigest()}
+        body = {"package": package, "name": package.split(".")[-1], "version": version, "version_code": code, "mark": mark,
+                "permissions": list(permissions), "apks": [{"name": n, **part(c)} for n, c in apks.items()],
+                "data": {**part(data), "count": 2, "roots": [f"Android/media/{package}"]} if data else None}
+        out = (await self.raw("POST", "", status, json=body)).json()
+        if status != 200:
+            return out
+        known = {part(c)["sha256"]: c for c in [*apks.values(), *([data] if data else [])]}
+        for sha256 in out["missing"]:
+            await self.raw("PUT", f"/files/{sha256}", content=known[sha256])
+        await self.raw("POST", f"/{out['id']}/done")
+        return len(out["missing"])
 
     async def install(self):
         self.states = {}

@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.12.15.12.00.00
+ * Version:        2026.12.25.22.30.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -133,6 +133,7 @@ const routes = [
       { path: 'mdm', name: 'MdmOverview', component: () => import('../views/mdm/MdmOverview.vue') },
       { path: 'mdm/devices', name: 'MdmDevices', component: () => import('../views/mdm/MdmDevices.vue') },
       { path: 'mdm/devices/:id', name: 'MdmDevice', component: () => import('../views/mdm/MdmDevice.vue') },
+      { path: 'mdm/backups', name: 'MdmBackups', component: () => import('../views/mdm/MdmBackups.vue'), meta: { admin: true } },
       { path: 'mdm/enroll', name: 'MdmEnroll', component: () => import('../views/mdm/MdmEnroll.vue'), meta: { admin: true } },
       { path: 'mdm/policies', name: 'MdmPolicies', component: () => import('../views/mdm/MdmPolicies.vue') },
       { path: 'mdm/policies/:id', name: 'MdmPolicy', component: () => import('../views/mdm/MdmPolicy.vue') },

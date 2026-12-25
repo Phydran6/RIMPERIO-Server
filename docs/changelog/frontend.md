@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.70.0 — Enterprise und Family, App-Sicherungen
+
+### Added
+- `views/mdm/MdmBackups.vue`, `components/mdm/MdmAppBackups.vue`: App-Sicherungen aller Geräte und je Gerät, mit Wiederherstellen.
+- *Geräte* mit den Reitern *Familiengeräte* und *Kindersicherung*, *Registrieren* mit „Für wen?“.
+
+### Changed
+- Der Bereich *Mobilgeräte* richtet sich nach der Betriebsart (`homeTitle`, `homeGroup` in `navigation.js`). *Familie* heißt jetzt *Kindersicherung* und steht dort.
+
 ## 0.69.0 — Gerätedaten und Logs von Android
 
 ### Added

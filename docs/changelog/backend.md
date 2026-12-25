@@ -2,6 +2,18 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.70.0 — Enterprise und Family, App-Sicherungen
+
+### Added
+- `mdm/appbackup.py`, `routes/mdm_backup.py`, Tabelle `mdm_app_backups`: App-Dateien, Rechte und abgelegte Dateien je Gerät; gleiche Dateien liegen je Mandant nur einmal (`mdm/backups/t<Mandant>/<sha256>`). Befehle `app_backup` und `app_restore`.
+- Einstellungen `app_backup`, `backup_files`, `backup_self` (an), `backup_keep` (3), `backup_quota_gb` (20), `backup_folders`.
+- Einladungen mit `child_id`: Das Gerät steht nach der Anmeldung gleich unter der Kindersicherung (Android und Apple).
+- `GET /api/mdm/devices?area=family|child`, Feld `child` am Gerät; Fähigkeiten `mdm-areas`, `mdm-app-backup`.
+
+### Changed
+- Family schaltet auf verwalteten Android-Geräten die Google-Sicherung frei (sonst ist sie dort aus).
+- Kinder lassen sich nur noch im Family-Betrieb anlegen. Zurück zu Enterprise geht es erst ohne Kinder und App-Sicherungen (409).
+
 ## 0.69.0 — Gerätedaten und Logs von Android
 
 ### Added

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -42,12 +42,14 @@ from .. import agentwake, tenancy
 from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
-from . import agentapk, androidpolicy, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
+from . import agentapk, androidpolicy, appbackup, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
 from . import org as orgs
 
 ALL = tenancy.ALL_TENANTS
 logger = logging.getLogger("rimperio.mdm.android")
 RESEND_AFTER = timedelta(minutes=3)
+RESEND_LONG = timedelta(hours=2)                 # laufen im Hintergrund, das Ergebnis kommt später
+LONG = ("app_backup", "app_restore")
 MAX_ATTEMPTS = 6
 CHECKIN_MINUTES = 15
 
@@ -161,10 +163,13 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         if (await db.execute(select(MdmGroupMember.id).where(MdmGroupMember.group_id == int(group_id),
                                                              MdmGroupMember.device_id == device.id))).first() is None:
             db.add(MdmGroupMember(group_id=int(group_id), device_id=device.id))
+    effects = await family.join(db, device, (row.options or {}).get("child_id"))
     enroll.track(row, "done", device=device.name)
     commands.event(db, device, "enroll", "Registrierung abgeschlossen.")
     await engine.reconcile(db, device, org=org)
     await db.commit()
+    effects.mdm.discard(device.id)
+    effects.fire()
     who = f" ({device.user_name})" if device.user_name else ""
     journal.fire(category="mdm", event="device.enrolled", actor=device.user_name or "Gerät",
                  message=f"{device.name}{who} ist jetzt verwaltet.")
@@ -302,7 +307,13 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     child = await family.for_android(db, device)
     if child is not None:
         policy["family"] = child
-    policy["report"] = {"apps": "all" if child is not None or inventory.personal_apps_allowed(device, org) else "managed",
+    saving = await appbackup.for_android(db, device, org)
+    if saving is not None:
+        policy["app_backup"] = saving
+        # Googles eigene Sicherung ist auf verwalteten Geräten ab Werk aus. Sie allein kennt das Innere der Apps.
+        if "backup_service" not in (policy.get("restrictions") or []) + (policy.get("off") or []):
+            policy["backup"] = True
+    policy["report"] = {"apps": "all" if child is not None or saving is not None or inventory.personal_apps_allowed(device, org) else "managed",
                         "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES,
                         **devicelogs.wanted(device, settings)}
     agent = await agentapk.info(db)
@@ -402,8 +413,13 @@ async def has_work(db: AsyncSession, device: MdmDevice) -> bool:
     """Lohnt es sich für das Gerät, sich jetzt zu melden?"""
     if pending(device):
         return True
-    limit = datetime.utcnow() - RESEND_AFTER
-    return any(c.status != "sent" or (c.sent_at and c.sent_at < limit) for c in await commands.open_commands(db, device.id))
+    return any(c.status != "sent" or _again(c) for c in await commands.open_commands(db, device.id))
+
+
+def _again(command: MdmCommand) -> bool:
+    """Zugestellt, aber lange ohne Antwort."""
+    wait = RESEND_LONG if command.kind in LONG else RESEND_AFTER
+    return bool(command.sent_at and datetime.utcnow() - command.sent_at >= wait)
 
 
 # =============================================================================
@@ -470,7 +486,7 @@ async def _next(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> List[Dict[s
         if command.expires_at and command.expires_at < now:
             commands.finish(command, "canceled", error="Zu spät: Das Gerät war nicht rechtzeitig erreichbar.")
             continue
-        if command.status == "sent" and command.sent_at and now - command.sent_at < RESEND_AFTER:
+        if command.status == "sent" and command.sent_at and not _again(command):
             continue
         if (command.attempts or 0) >= MAX_ATTEMPTS:
             commands.finish(command, "error", error="Das Gerät beantwortet diesen Befehl nicht.")
@@ -497,6 +513,9 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
         commands.finish(command, "error", error=error)
         if command.kind == "wipe" and device.status == "wiping":
             device.status, device.status_reason = "enrolled", ""
+        if command.kind == "app_restore":
+            commands.event(db, device, "app_restore", f"„{(command.payload or {}).get('name')}“ ließ sich nicht wiederherstellen: {error}",
+                           level="error")
         return
     commands.finish(command, "done")
     kind = command.kind
@@ -519,6 +538,9 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
                            "at": _text(values.get("at"), 32) or datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
                            "source": "lost" if device.lost_mode else "request"}
         command.result = {"found": True}
+    elif kind == "app_restore":
+        commands.event(db, device, "app_restore", f"„{(command.payload or {}).get('name')}“ ist wiederhergestellt.")
+        command.result = {"text": _text(values.get("text"), 500)}
     elif kind == "logs":
         command.result = {"text": str(values.get("text") or "")[-60_000:]}
 
@@ -569,7 +591,7 @@ async def _apply_info(db: AsyncSession, device: MdmDevice, org: MdmOrg, info: Di
 async def _apply_apps(db: AsyncSession, device: MdmDevice, org: MdmOrg, items: List[Any]) -> None:
     from . import engine
     rows, ids, seen = {r.identifier: r for r in await engine.app_rows(db, device)}, await inventory.catalog_ids(db, device), set()
-    everything = inventory.personal_apps_allowed(device, org) or await family.link_of(db, device.id) is not None
+    everything = inventory.personal_apps_allowed(device, org) or appbackup.active(device, org) or await family.link_of(db, device.id) is not None
     for item in items[:5000]:
         if not isinstance(item, dict):
             continue

@@ -8,22 +8,36 @@ Zu finden unter **Mobilgeräte** im Menü.
 | iPhone und iPad | ab iOS/iPadOS 15, volle Funktion ab 17 |
 | Android | ab Android 9, volle Funktion ab 14 – mit eigener Verwaltungs-App, ohne Google-Konto |
 
-Regeln für Kinder stehen in einem eigenen Bereich: [Familie](../family/README.md).
+Regeln für Kinder: [Kindersicherung](../family/README.md).
 
 ← [Dokumentation](../README.md)
 
 ---
 
-## Firma oder Zuhause
+## Enterprise oder Family
 
-Beim ersten Öffnen fragt RIMPERIO, wofür die Verwaltung gedacht ist. Es fehlt in keiner Betriebsart eine Funktion – es ändern
-sich Vorlagen, Vorgaben und Wortwahl. Wechseln geht jederzeit unter *Mobilgeräte → Einrichtung*.
+Jede RIMPERIO-Instanz (und jeder [Mandant](../tenants/README.md) für sich) ist eines von beiden. Gefragt wird beim ersten Öffnen,
+ändern lässt es sich unter *Mobilgeräte → Einrichtung*.
 
-| | Firma | Zuhause / Homelab |
+| | Enterprise | Family |
 |---|---|---|
+| Gedacht für | Firmen | zu Hause, Familie, Homelab |
+| Bereiche | ein Bereich für alle Geräte | **Familiengeräte** und **Kindersicherung** getrennt |
+| [Kindersicherung](../family/README.md) | nein | ja |
+| [App-Sicherungen](#app-sicherungen-family) | nein – Apps und Daten der Mitarbeiter gehen die Firma nichts an | ja, auf Android |
 | Vorlagen | Grundschutz, Trennung von Firma und Privat, WLAN mit Zertifikat, Kiosk, Compliance, Update-Frist | Grundschutz, „Unser WLAN“, eigener DNS (Pi-hole, AdGuard Home), Wandtablet mit Dashboard, Zertifikat des Homelabs, Updates nachts |
 | Zurücksetzen und Abmelden | erst nach Freigabe durch einen zweiten Administrator | sofort, nach Eingabe des Gerätenamens |
 | Apple Business | steht in der Einrichtung | ausgeblendet, auf Wunsch da |
+
+Richtlinien, Apps, Gruppen, Regeln, Updates und Fernbefehle gibt es in beiden; bei Family stehen die selteneren unter *Erweitert*.
+
+**Die zwei Bereiche bei Family:**
+
+- **Familiengeräte** – das ganze Handy verwalten: Apps, WLAN, Updates, Hilfe bei Verlust, App-Sicherungen. Keine Zeiten und Sperren.
+- **Kindersicherung** – Geräte, die einem Kind zugeordnet sind. Für sie gelten zusätzlich dessen Regeln. Wählen lässt sich das
+  gleich beim Registrieren („Für wen?“) oder später beim Kind unter *Geräte*.
+
+**Zurück zu Enterprise** geht es erst, wenn keine Kinder und keine App-Sicherungen mehr angelegt sind.
 
 ## Einrichten
 
@@ -195,6 +209,39 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
   steht dann im Protokoll des Agents.
 - Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
 
+## App-Sicherungen (Family)
+
+Vollständig verwaltete Android-Geräte sichern einmal am Tag ihre Apps auf den Server – im WLAN und am Ladekabel, nur was sich
+geändert hat. Ist eine App kaputt, gelöscht oder nach einem Update unbrauchbar, kommt sie von dort zurück.
+
+| Gesichert | Wie |
+|---|---|
+| Die App selbst, in genau der installierten Fassung | immer |
+| Ihre Rechte (Kamera, Kontakte …) | immer |
+| Dateien, die sie im gemeinsamen Speicher ablegt, z. B. die Chat-Sicherung von WhatsApp | ab Android 11; am Gerät einmal den **Dateizugriff** einschalten – die App führt hin |
+| Weitere Ordner, z. B. die Sicherung von Signal | unter *Einrichtung → App-Sicherungen* eintragen: `Paketname = Ordner` |
+| **Nicht:** das Innenleben einer App – Anmeldungen, Einstellungen, Spielstände | Android gibt es an keine Verwaltung heraus. RIMPERIO schaltet dafür die **Google-Sicherung** des Geräts frei; einschalten muss die Person sie selbst |
+| **Nicht:** Apps, die das Gerät mitbringt, und Bilder und Videos aus WhatsApp | – |
+
+**Wiederherstellen**
+
+- **Selbst am Gerät:** *RIMPERIO Verwaltung → Apps wiederherstellen*, App wählen, fertig. Abschaltbar; auf Kindergeräten geht es nie.
+- **Durch Admins:** beim Gerät unter *Sicherungen* oder in der RIMPERIO-App – auch auf ein anderes Gerät, etwa ein neues Handy.
+- Zurück kommt wahlweise die App, ihre Rechte oder nur die Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben liegen.
+- Auf eine **ältere Fassung** geht Android nur zurück, wenn die neuere vorher entfernt wird. Dabei gehen die Daten in der App
+  verloren – darum fragt RIMPERIO danach eigens.
+
+**iPhone und iPad:** Apple erlaubt einer Verwaltung keine App-Sicherung. Dort hilft nur die iCloud-Sicherung.
+
+**Gut zu wissen**
+
+- Vorgaben: drei Fassungen je App, höchstens 20 GB je Gerät, Dateien einer App bis 2 GB.
+- Die Sicherungen liegen **unverschlüsselt** im Datenverzeichnis des Servers (`mdm/backups`) und sind **nicht** Teil der
+  RIMPERIO-Sicherung. Wer den Server verliert, verliert auch sie.
+- Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
+- Wird ein Gerät gelöscht, verschwinden seine Sicherungen mit. Nach einem Wechsel des Handys also erst zurückspielen, dann löschen.
+- Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.4.0.
+
 ## Datenschutz
 
 Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten
@@ -207,7 +254,7 @@ Datenschutz.
   Push-Zertifikat. Ohne eigenes gilt das des Betreibers.
 - Ein verwaltetes Gerät zählt als „Mobilgerät“ in [Lizenz & Abrechnung](../license/README.md).
 - Die [Sicherung](../backup/README.md) enthält Geräte, Richtlinien, Schlüssel und Zertifikate. Ohne sie wären nach einem
-  Totalausfall alle Geräte neu zu registrieren.
+  Totalausfall alle Geräte neu zu registrieren. App-Sicherungen sind nicht dabei.
 
 ## Fehlersuche
 
@@ -221,5 +268,7 @@ Datenschutz.
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
+| App-Sicherung: „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
+| „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
 | Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |

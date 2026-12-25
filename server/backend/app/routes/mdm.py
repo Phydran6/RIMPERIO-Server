@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -36,10 +36,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
-from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, apps, catalog, commands, compliance,
+from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, apps, catalog, commands, compliance,
                    devicelogs, engine, enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
-from ..models import (MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
+from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
                       MdmGroupMember, MdmProfile, MdmPushCert, MdmUpdatePlan, User)
 
@@ -104,10 +104,23 @@ async def get_org(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
     return orgs.public(await _org(db))
 
 
+async def _leave_family(db: AsyncSession, org) -> None:
+    """Family → Enterprise nur ohne Kinder und App-Sicherungen: In einer Firma haben sie nichts verloren."""
+    mine = groups.of_tenant(MdmDevice, org.tenant_id)
+    kids = (await db.execute(select(FamilyChild.id).where(groups.of_tenant(FamilyChild, org.tenant_id)).limit(1))).first()
+    saved = (await db.execute(select(MdmAppBackup.id).join(MdmDevice, MdmDevice.id == MdmAppBackup.device_id).where(mine).limit(1))).first()
+    left = [text for found, text in ((kids, "die Kinder unter Kindersicherung"), (saved, "die App-Sicherungen")) if found]
+    if left:
+        raise HTTPException(status_code=409, detail=f"Vor dem Wechsel zu Enterprise bitte löschen: {' und '.join(left)}. "
+                                                    "Beides gibt es nur im Family-Betrieb.")
+
+
 @router.put("/org")
 async def put_org(data: OrgIn, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     org = await _org(db)
     before = orgs.server_url(org)
+    if data.settings.get("mode") == "company" and orgs.settings(org)["mode"] == "home":
+        await _leave_family(db, org)
     try:
         for key in ("name", "phone", "email", "note"):
             value = getattr(data, key)
@@ -344,6 +357,7 @@ async def delete_vendor(db: AsyncSession = Depends(get_db), admin: User = Depend
 # =============================================================================
 @router.get("/devices")
 async def list_devices(q: str = "", status: str = "", platform: str = "", compliance_state: str = "",
+                       area: str = Query(default="", pattern="^(child|family)?$"),
                        group: Optional[int] = None, limit: int = Query(default=1000, ge=1, le=5000), offset: int = 0,
                        db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     query = select(MdmDevice)
@@ -360,7 +374,9 @@ async def list_devices(q: str = "", status: str = "", platform: str = "", compli
     if group is not None:
         query = query.where(MdmDevice.id.in_(select(MdmGroupMember.device_id).where(MdmGroupMember.group_id == group)))
     rows = (await db.execute(query.order_by(MdmDevice.name, MdmDevice.id).offset(offset).limit(limit))).scalars().all()
-    return [views.device_row(d) for d in rows]
+    # Kinder sehen sonst nur ihre Eltern (routes/family.py) - hier nur Admins.
+    kids = await views.children(db, [d.id for d in rows]) if user.role == "admin" else {}
+    return [{**views.device_row(d), "child": kids.get(d.id)} for d in rows if not area or (area == "child") == (d.id in kids)]
 
 
 async def _device(db: AsyncSession, device_id: int) -> MdmDevice:
@@ -374,6 +390,9 @@ async def get_device(device_id: int, db: AsyncSession = Depends(get_db), user: U
     out["groups"] = [{"id": g.id, "name": g.name, "kind": g.kind} for g in (await db.execute(
         select(MdmGroup).join(MdmGroupMember, MdmGroupMember.group_id == MdmGroup.id)
         .where(MdmGroupMember.device_id == device.id).order_by(MdmGroup.name))).scalars()]
+    out["child"] = (await views.children(db, [device.id])).get(device.id) if user.role == "admin" else None
+    # Auch ausgeschaltet zeigen, solange noch etwas da ist - sonst ließe es sich nicht löschen.
+    out["app_backup"] = appbackup.active(device, await orgs.find(db, device.tenant_id)) or bool(await appbackup.used(db, device.id))
     out["policies"] = await views.device_policies(db, device)
     out["certificates"] = [views.certificate_row(c, device) for c in (await db.execute(
         select(MdmCertificate).where(MdmCertificate.device_id == device.id, MdmCertificate.revoked_at.is_(None))
@@ -481,6 +500,7 @@ async def delete_device(device_id: int, confirm: str = "", db: AsyncSession = De
                      .values(revoked_at=datetime.utcnow()))
     await db.execute(delete(MdmAssignment).where(MdmAssignment.target == "device", MdmAssignment.target_id == device.id))
     await store.delete(db, f"device/{device.id}")
+    await appbackup.forget(db, device)
     await engine.wake(db, device)                                   # damit es gleich geschieht
     await db.delete(device)
     await db.commit()
@@ -659,6 +679,7 @@ class EnrollmentIn(BaseModel):
     max_uses: int = Field(default=1, ge=0, le=10000)
     days: int = Field(default=7, ge=0, le=365)
     options: Dict[str, Any] = Field(default_factory=dict)
+    child_id: Optional[int] = None          # Family: gleich unter die Kindersicherung stellen
     send_mail: bool = False
 
 
@@ -684,6 +705,12 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
                                                         "sich unter Einrichtung auch von Hand hochladen.") from exc
     if data.platform != "android" and await apns.active(db, org.tenant_id) is None:
         raise HTTPException(status_code=409, detail="Zuerst unter Einrichtung das Push-Zertifikat von Apple hinterlegen.")
+    if data.child_id is not None:
+        if orgs.settings(org)["mode"] != "home":
+            raise HTTPException(status_code=409, detail="Die Kindersicherung gibt es nur im Family-Betrieb.")
+        crit = FamilyChild.tenant_id.is_(None) if org.tenant_id is None else FamilyChild.tenant_id == org.tenant_id
+        if (await db.execute(select(FamilyChild.id).where(FamilyChild.id == data.child_id, crit))).first() is None:
+            raise HTTPException(status_code=400, detail="Dieses Kind gibt es nicht.")
     if data.group_ids:
         known = set((await db.execute(select(MdmGroup.id).where(
             MdmGroup.id.in_(data.group_ids), MdmGroup.kind == "static", groups.of_tenant(MdmGroup, org.tenant_id)))).scalars())
@@ -871,7 +898,7 @@ async def put_assignments(kind: str, object_id: int, data: List[AssignmentIn], d
 def _free(profile: MdmProfile) -> MdmProfile:
     """Richtlinien einer Kindersicherung schreibt nur app/family."""
     if (profile.options or {}).get("family"):
-        raise HTTPException(status_code=409, detail="Diese Richtlinie gehört zu „Familie“. Bitte dort die Regeln des Kindes ändern.")
+        raise HTTPException(status_code=409, detail="Diese Richtlinie gehört zur Kindersicherung. Bitte dort die Regeln des Kindes ändern.")
     return profile
 
 

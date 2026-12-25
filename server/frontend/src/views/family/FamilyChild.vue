@@ -1,13 +1,13 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.13.42.38
+     Version:     2026.12.25.21.29.15
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Familie: ein Kind - Heute, Regeln, Geraete, Verlauf
      ============================================================================== -->
 <template>
   <div class="page">
-    <router-link to="/family" class="rmm-muted">← Familie</router-link>
+    <router-link to="/family" class="rmm-muted">← Kindersicherung</router-link>
     <p v-if="error" class="rmm-note is-error" role="alert">{{ error }}</p><p v-if="notice" class="rmm-note is-ok" role="status">{{ notice }}</p>
     <template v-if="c">
       <div class="page-header fk-head"><div class="fk-title"><span class="fk-face" :style="{ background: colorOf(c) }" aria-hidden="true">{{ c.name.charAt(0).toUpperCase() }}</span>

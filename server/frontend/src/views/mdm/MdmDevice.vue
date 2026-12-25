@@ -1,9 +1,9 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.21.00.00
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Verlauf, alle Daten, Logs.
+     Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -17,6 +17,7 @@
           <div class="rmm-actions">
             <span class="badge" :class="DEVICE_STATUS[d.status]">{{ d.status_label }}</span>
             <span v-if="d.status === 'enrolled'" class="badge" :class="badge(COMPLIANCE, d.compliance)[0]">{{ badge(COMPLIANCE, d.compliance)[1] }}</span>
+            <router-link v-if="d.child" class="badge badge-primary" :to="`/family/${d.child.id}`">Kindersicherung: {{ d.child.name }}</router-link>
             <span v-if="d.lost_mode" class="badge badge-danger">Verloren-Modus</span>
             <span v-if="d.quarantine" class="badge badge-danger">Richtlinien entzogen</span>
             <span v-if="d.awaiting" class="badge badge-primary">wird eingerichtet</span>
@@ -74,7 +75,7 @@
           </form></section>
         <section v-if="auth.isAdmin" class="card dv-gap"><div class="card-header"><h2 class="card-title">Eintrag löschen</h2></div>
           <div class="card-body space-y-3">
-            <p class="rmm-muted">{{ d.status === 'enrolled' ? 'Löscht das Gerät aus RIMPERIO und nimmt ihm alle Einstellungen und zugewiesenen Apps. Besser ist meist „Verwaltung beenden“.' : 'Entfernt den Eintrag samt Verlauf. Am Gerät ändert sich nichts.' }}</p>
+            <p class="rmm-muted">{{ d.status === 'enrolled' ? 'Löscht das Gerät aus RIMPERIO und nimmt ihm alle Einstellungen und zugewiesenen Apps. Besser ist meist „Verwaltung beenden“.' : 'Entfernt den Eintrag samt Verlauf. Am Gerät ändert sich nichts.' }}{{ d.app_backup ? ' Die App-Sicherungen dieses Geräts werden mitgelöscht.' : '' }}</p>
             <div class="rmm-actions"><input v-if="d.status === 'enrolled'" v-model="confirm" class="input dv-confirm" :placeholder="`Name: ${d.display_name}`" aria-label="Name zur Bestätigung" />
               <button class="btn btn-danger btn-sm" :disabled="busy || (d.status === 'enrolled' && confirm.trim() !== d.display_name)" @click="remove">Eintrag löschen</button></div></div></section>
       </template>
@@ -102,6 +103,7 @@
             <tr v-if="!shownApps.length"><td colspan="4" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
       </section>
 
+      <MdmAppBackups v-if="tab === 'backups'" :id="d.id" />
       <MdmDetails v-if="tab === 'details'" :base="base" />
       <MdmLogs v-if="tab === 'logs'" :base="base" />
 
@@ -124,6 +126,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
+import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import MdmDetails from '../../components/mdm/MdmDetails.vue'
 import MdmLogs from '../../components/mdm/MdmLogs.vue'
@@ -139,7 +142,7 @@ const d = ref(null)
 const apps = ref([])
 const history = ref({ commands: [], events: [] })
 const groups = ref([])
-const tab = ref('info')
+const tab = ref(route.query.tab === 'backups' && auth.isAdmin ? 'backups' : 'info')
 const menu = ref(false)
 const command = ref(null)
 const error = ref('')
@@ -156,6 +159,7 @@ const base = computed(() => `/api/mdm/devices/${route.params.id}`)
 const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
 const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },
+  ...(auth.isAdmin && d.value?.app_backup ? [{ key: 'backups', label: 'Sicherungen' }] : []),
   ...(d.value?.platform === 'android' ? [{ key: 'details', label: 'Alle Daten' }, ...(auth.isAdmin ? [{ key: 'logs', label: 'Logs' }] : [])] : []),
   { key: 'history', label: 'Verlauf' }])
 const STORES = { 'com.android.vending': 'Google Play', 'com.sec.android.app.samsungapps': 'Galaxy Store', 'org.fdroid.fdroid': 'F-Droid', 'com.google.android.packageinstaller': 'Datei (APK)', 'de.phytech.rimperio.mdm': 'RIMPERIO' }

@@ -60,8 +60,9 @@ export default {
   nav: {
     // Bereiche des linken Menüs (siehe src/navigation.js)
     secDevices: 'Geräte',
-    family: 'Familie',
-    secMdm: 'Mobilgeräte',
+    family: 'Kindersicherung',
+    secMdmEnterprise: 'Mobilgeräte (Enterprise)',
+    secMdmFamily: 'Mobilgeräte (Family)',
     secLogs: 'Logs',
     secMonitoring: 'Überwachung',
     secIntegrations: 'Integrationen',
@@ -81,11 +82,13 @@ export default {
     grpServices: 'KI',
     grpNas: 'NAS, FRITZ!Box & Spezialsysteme',
     grpSecrets: 'Zugangsdaten',
+    grpMdmMore: 'Erweitert',
     // Menüpunkte
     overview: 'Übersicht',
     computers: 'Rechner',
     snmp: 'Netzwerkgeräte (SNMP)',
     mdmDevices: 'Geräte',
+    mdmBackups: 'App-Sicherungen',
     mdmEnroll: 'Registrieren',
     mdmPolicies: 'Richtlinien',
     mdmApps: 'Apps',

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -414,17 +414,22 @@ const roleLabel = computed(() => (
 // =============================================================================
 // Menü
 // =============================================================================
-// „Familie“ nur, wo es passt. Nach dem Anlegen des ersten Kindes neu fragen.
+// Family oder Enterprise? Danach richtet sich der Bereich Mobilgeräte. Nach dem
+// Umstellen und nach dem Anlegen des ersten Kindes neu fragen.
 const family = ref(false)
+const home = ref(false)
 async function askFamily() {
   try {
     const data = await auth.api('/api/family')
-    family.value = data.children.length > 0 || (data.can_manage && data.mode === 'home')
+    home.value = data.mode === 'home'
+    family.value = data.children.length > 0 || (data.can_manage && home.value)
   } catch { /* älterer Server oder gerade nicht erreichbar */ }
 }
 watch(() => route.name, name => { if (/^(Family|MdmSetup)/.test(String(name))) askFamily() })
+window.addEventListener('rimperio:mdm-mode', askFamily)
+onBeforeUnmount(() => window.removeEventListener('rimperio:mdm-mode', askFamily))
 askFamily()
-const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, family: family.value }))
+const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, home: home.value, family: family.value }))
 const active = computed(() => findActive(sections.value, route))
 
 const searching = computed(() => query.value.trim().length > 0)

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.23.00.00
+     Version:     2026.12.25.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Geraete: Liste mit Suche, Filter und Sammelbefehlen.
      ============================================================================== -->
@@ -18,6 +18,8 @@
       <div class="card-header"><h2 class="card-title">Noch nicht angemeldet</h2><router-link class="btn btn-ghost btn-sm" to="/mdm/enroll">Einladungen</router-link></div>
       <ul class="card-body text-sm"><li v-for="e in underway" :key="e.id"><strong>{{ e.label || e.user_name || e.user_email || `Einladung Nr. ${e.id}` }}</strong><MdmProgress :row="e" /></li></ul>
     </section>
+
+    <div v-if="areas" class="rmm-tabs" role="tablist"><button v-for="a in AREAS" :key="a.key" role="tab" :aria-selected="area === a.key" :class="{ 'is-active': area === a.key }" @click="area = a.key">{{ a.label }}</button></div>
 
     <div class="rmm-actions md-filter">
       <input v-model="q" type="search" class="input" placeholder="Name, Person, Seriennummer, IMEI" aria-label="Geräte suchen" />
@@ -40,6 +42,7 @@
             <tr v-for="d in rows" :key="d.id">
               <td v-if="auth.isAdmin"><input v-model="picked" type="checkbox" :value="d.id" :aria-label="`${deviceName(d)} auswählen`" /></td>
               <td><router-link :to="`/mdm/devices/${d.id}`"><strong>{{ deviceName(d) }}</strong></router-link>
+                <router-link v-if="d.child" class="badge badge-primary md-child" :to="`/family/${d.child.id}`" title="Steht unter der Kindersicherung">{{ d.child.name }}</router-link>
                 <span v-if="d.lost_mode" class="badge badge-danger">verloren</span>
                 <div class="rmm-muted">{{ d.model }}{{ d.serial ? ` · ${d.serial}` : '' }}</div></td>
               <td>{{ d.user_name || '–' }}<div class="rmm-muted">{{ d.user_email }}</div></td>
@@ -80,6 +83,8 @@ const BULK = [
   { key: 'lock', label: 'Sperren', hint: 'Bildschirm sofort sperren.', fields: [{ name: 'message', label: 'Text auf dem Sperrbildschirm', type: 'string', max: 250 }] },
   { key: 'restart', label: 'Neu starten', hint: 'Nur betreute oder vollständig verwaltete Geräte.', danger: true, fields: [] },
 ]
+// Die zwei Bereiche im Family-Betrieb
+const AREAS = [{ key: '', label: 'Alle' }, { key: 'family', label: 'Familiengeräte' }, { key: 'child', label: 'Kindersicherung' }]
 const auth = useAuthStore()
 const route = useRoute()
 const rows = ref([])
@@ -93,9 +98,11 @@ const q = ref('')
 const status = ref('')
 const compliance = ref(String(route.query.compliance || ''))
 const group = ref(route.query.group ? Number(route.query.group) : '')
+const area = ref(['family', 'child'].includes(route.query.area) ? route.query.area : '')
+const areas = ref(!!area.value)
 const picked = ref([])
 const command = ref(null)
-const filtered = computed(() => !!(q.value || status.value || compliance.value || group.value))
+const filtered = computed(() => !!(q.value || status.value || compliance.value || group.value || area.value))
 let timer = null
 let delay = null
 let run = 0
@@ -107,6 +114,7 @@ async function load() {
   if (status.value) p.set('status', status.value)
   if (compliance.value) p.set('compliance_state', compliance.value)
   if (group.value) p.set('group', group.value)
+  if (area.value) p.set('area', area.value)
   try {
     const out = await auth.api(`/api/mdm/devices?${p}`)
     if (mine !== run) return               // eine neuere Suche ist schon unterwegs
@@ -119,18 +127,20 @@ async function loadInvites() {
   try { invites.value = await auth.api('/api/mdm/enrollments') } catch { /* Hinweis bleibt aus */ }
 }
 function done(text) { command.value = null; notice.value = text; picked.value = []; load() }
-watch([status, compliance, group], load)
+watch([status, compliance, group, area], load)
 watch(q, () => { clearTimeout(delay); delay = setTimeout(load, 250) })
 onMounted(async () => {
   load()
   loadInvites()
   timer = every(() => { load(); loadInvites() }, 10000)
   try { groups.value = await auth.api('/api/mdm/groups') } catch { /* Filter bleibt leer */ }
+  try { areas.value = (await auth.api('/api/mdm/org')).settings.mode === 'home' } catch { /* ohne Reiter */ }
 })
 onBeforeUnmount(() => { timer?.(); clearTimeout(delay) })
 </script>
 
 <style scoped>
+.md-child { margin-left: .4rem; }
 .md-filter, .md-underway { margin-bottom: 1rem; }
 .md-underway ul { display: grid; gap: .9rem; }
 .md-underway li { display: grid; gap: .25rem; }

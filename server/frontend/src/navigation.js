@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.21.00.00
+// Version:     2026.12.25.22.30.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -14,12 +14,12 @@
 // Jetzt: ein RMM. Das Menue folgt der Arbeit, die man damit macht:
 //
 //   Uebersicht         Wie steht es um alles?
-//   Familie            Kindersicherung             nur zu Hause oder wenn es Kinder gibt
 //   Geraete            Was verwalte ich?            Rechner, SNMP-Geraete, Netzwerksuche,
 //                                                   Proxmox VE (anbinden, Knoten patchen),
 //                                                   NAS (Synology per HTTPS), FRITZ!Box (ueber
 //                                                   einen Agent als Sonde) & Raspberry Pi
-//   Mobilgeraete       Telefone und Tablets (MDM)  Geraete, Richtlinien, Apps, Regeln, Updates
+//   Mobilgeraete       Telefone und Tablets (MDM)  Enterprise: Geraete, Apps, Richtlinien, Regeln, Updates
+//                                                   Family: Geraete, Kindersicherung, App-Sicherungen
 //   Logs               Was protokollieren sie?      Ansicht, Quellen, Aufbewahrung
 //   Ueberwachung       Was ist kaputt?              Alarme, Checks
 //   Patchmanagement    Was muss aktualisiert werden?
@@ -48,6 +48,7 @@
 //   when    nur, wenn opts[when] gesetzt ist (siehe sectionsFor)
 //   group   Untermenue innerhalb des Bereichs (i18n nav.<group>); Eintraege
 //           mit gleicher Gruppe stehen zusammen unter einer aufklappbaren Zeile
+//   homeGroup  wie group, aber nur im Family-Betrieb (opts.home)
 //   label   Schluessel in i18n (nav.<label>)
 // ==============================================================================
 
@@ -57,8 +58,6 @@ export const NAV_SECTIONS = [
     flat: true,            // ohne Ueberschrift - steht ganz oben
     items: [
       { key: 'dashboard', to: '/', name: 'Dashboard', icon: 'dashboard', label: 'overview' },
-      // Nur zu Hause oder wenn es Kinder gibt - eine Firma braucht den Punkt nicht.
-      { key: 'family', to: '/family', name: 'Family', match: ['FamilyChild'], icon: 'users', label: 'family', when: 'family' },
       { key: 'ai-chat', to: '/chat', name: 'AiChat', icon: 'ai', label: 'aiChat' },
     ],
   },
@@ -84,20 +83,26 @@ export const NAV_SECTIONS = [
     ],
   },
   {
-    // Telefone und Tablets (MDM): registrieren, einstellen, Apps, Regeln, Updates.
+    // Telefone und Tablets (MDM). Family (zu Hause) hat zwei Bereiche: die
+    // Geraete der Familie samt App-Sicherungen und die Kindersicherung. Was eine
+    // Familie selten braucht, liegt dort unter "Erweitert" (homeGroup);
+    // Enterprise (Firma) zeigt alles nebeneinander und keine Kindersicherung.
     key: 'mdm',
-    title: 'secMdm',
+    title: 'secMdmEnterprise',
+    homeTitle: 'secMdmFamily',
     icon: 'mobile',
     items: [
       { key: 'mdm-overview', to: '/mdm', name: 'MdmOverview', icon: 'dashboard', label: 'overview' },
       { key: 'mdm-devices', to: '/mdm/devices', name: 'MdmDevices', match: ['MdmDevice'], icon: 'mobile', label: 'mdmDevices' },
+      { key: 'family', to: '/family', name: 'Family', match: ['FamilyChild'], icon: 'users', label: 'family', when: 'family' },
+      { key: 'mdm-backups', to: '/mdm/backups', name: 'MdmBackups', icon: 'restore', label: 'mdmBackups', admin: true, when: 'home' },
       { key: 'mdm-enroll', to: '/mdm/enroll', name: 'MdmEnroll', icon: 'plus', label: 'mdmEnroll', admin: true },
-      { key: 'mdm-policies', to: '/mdm/policies', name: 'MdmPolicies', match: ['MdmPolicy'], icon: 'shield', label: 'mdmPolicies' },
       { key: 'mdm-apps', to: '/mdm/apps', name: 'MdmApps', icon: 'stacks', label: 'mdmApps' },
-      { key: 'mdm-groups', to: '/mdm/groups', name: 'MdmGroups', icon: 'users', label: 'mdmGroups' },
-      { key: 'mdm-compliance', to: '/mdm/compliance', name: 'MdmCompliance', icon: 'check', label: 'mdmCompliance' },
-      { key: 'mdm-updates', to: '/mdm/updates', name: 'MdmUpdates', icon: 'download', label: 'mdmUpdates' },
-      { key: 'mdm-approvals', to: '/mdm/approvals', name: 'MdmApprovals', icon: 'lock', label: 'mdmApprovals', admin: true },
+      { key: 'mdm-policies', homeGroup: 'grpMdmMore', to: '/mdm/policies', name: 'MdmPolicies', match: ['MdmPolicy'], icon: 'shield', label: 'mdmPolicies' },
+      { key: 'mdm-groups', homeGroup: 'grpMdmMore', to: '/mdm/groups', name: 'MdmGroups', icon: 'users', label: 'mdmGroups' },
+      { key: 'mdm-compliance', homeGroup: 'grpMdmMore', to: '/mdm/compliance', name: 'MdmCompliance', icon: 'check', label: 'mdmCompliance' },
+      { key: 'mdm-updates', homeGroup: 'grpMdmMore', to: '/mdm/updates', name: 'MdmUpdates', icon: 'download', label: 'mdmUpdates' },
+      { key: 'mdm-approvals', homeGroup: 'grpMdmMore', to: '/mdm/approvals', name: 'MdmApprovals', icon: 'lock', label: 'mdmApprovals', admin: true },
       { key: 'mdm-setup', to: '/mdm/setup', name: 'MdmSetup', icon: 'settings', label: 'mdmSetup', admin: true },
     ],
   },
@@ -264,7 +269,7 @@ export const TENANT_KEYS = new Set([
   'logs', 'log-sources', 'alarms', 'hypervisors', 'raid', 'hardware', 'vulns', 'checks', 'patch-center', 'db-updates', 'policies',
   'sources', 'scripts', 'users', 'password', 'security', 'app', 'about', 'handbook',
   'mdm-overview', 'mdm-devices', 'mdm-enroll', 'mdm-policies', 'mdm-apps', 'mdm-groups', 'mdm-compliance', 'mdm-updates',
-  'mdm-approvals', 'mdm-setup', 'family',
+  'mdm-approvals', 'mdm-setup', 'mdm-backups', 'family',
   'nas', 'fritzbox', 'linechecks', 'special', 'backup-jobs', 'backup-targets', 'backup-runs',
 ])
 
@@ -289,6 +294,7 @@ export function tenantMayOpen(route) {
 /**
  * Menue fuer diesen Benutzer: ohne Admin-Punkte, leere Bereiche fallen weg.
  * opts.provider  = Konto ohne Mandant (Betreiber); false = Mandanten-Konto
+ * opts.home      = Mobilgeraete im Family-Betrieb; sonst Enterprise
  * opts.family    = Kindersicherung zeigen
  */
 export function sectionsFor(isAdmin, opts = {}) {
@@ -297,7 +303,8 @@ export function sectionsFor(isAdmin, opts = {}) {
     .filter(section => isAdmin || !section.admin)
     .map(section => ({
       ...section,
-      items: section.items.filter(item => (isAdmin || !item.admin)
+      title: (opts.home && section.homeTitle) || section.title,
+      items: section.items.map(item => (opts.home && item.homeGroup ? { ...item, group: item.homeGroup } : item)).filter(item => (isAdmin || !item.admin)
         && (provider || TENANT_KEYS.has(item.key))
         && (!item.provider || provider)
         && (!item.when || opts[item.when])),

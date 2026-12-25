@@ -1,14 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.15.00.00
+     Version:     2026.12.25.21.29.15
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: fertige Vorlagen fuer Firma und Zuhause.
                    Vorlagen, denen noch etwas fehlt (WLAN-Name ...), oeffnen den Editor.
      ============================================================================== -->
 <template>
   <details v-if="shown.length" class="card mt" :open="shownOpen" @toggle="shownOpen = $event.target.open">
-    <summary class="card-header"><h2 class="card-title">Vorlagen</h2><span class="rmm-muted">{{ mode === 'home' ? 'für Zuhause' : 'für Firmen' }}</span></summary>
+    <summary class="card-header"><h2 class="card-title">Vorlagen</h2><span class="rmm-muted">{{ mode === 'home' ? 'für Family' : 'für Enterprise' }}</span></summary>
     <div class="card-body">
       <ul class="mt-list">
         <li v-for="t in shown" :key="t.key">
@@ -21,7 +21,7 @@
         </li>
       </ul>
       <p v-if="error" class="rmm-note is-error">{{ error }}</p>
-      <label class="rmm-muted"><input v-model="all" type="checkbox" /> auch Vorlagen für {{ mode === 'home' ? 'Firmen' : 'Zuhause' }} zeigen</label>
+      <label class="rmm-muted"><input v-model="all" type="checkbox" /> auch Vorlagen für {{ mode === 'home' ? 'Enterprise' : 'Family' }} zeigen</label>
     </div>
   </details>
 </template>

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.18.00.00
+# Version:     2026.12.25.22.30.00
 # Beschreibung: RIMPERIO - Familie: Plan an die Geräte geben, Minuten zählen, Wünsche des Kindes
 # ==============================================================================
 """
@@ -215,6 +215,17 @@ async def _payload(db: AsyncSession, child: FamilyChild, link: FamilyDevice) -> 
 async def link_of(db: AsyncSession, device_id: int) -> Optional[FamilyDevice]:
     return (await db.execute(select(FamilyDevice).where(FamilyDevice.mdm_device_id == device_id)
                              .execution_options(**ALL))).scalar_one_or_none()
+
+
+async def join(db: AsyncSession, device: MdmDevice, child_id: Any) -> Effects:
+    """Frisch registriertes Gerät gleich mit dem Kind aus der Einladung verbinden (ohne commit)."""
+    child = await lock(db, int(child_id)) if child_id else None
+    if child is None or child.tenant_id != device.tenant_id or await link_of(db, device.id) is not None:
+        return Effects()
+    db.add(FamilyDevice(child_id=child.id, kind="mdm", label="", mdm_device_id=device.id, state={}))
+    await db.flush()
+    await log(db, child, "Gerät verbunden", "Einladung", kind="device")
+    return await sync(db, child)
 
 
 async def for_android(db: AsyncSession, device: MdmDevice) -> Optional[Dict[str, Any]]:

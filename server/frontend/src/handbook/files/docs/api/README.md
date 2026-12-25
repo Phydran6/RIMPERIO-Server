@@ -253,11 +253,13 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | Weg | Zweck |
 |-----|-------|
 | `GET /api/mdm/overview` | Zahlen, offene Einrichtungsschritte, letzte Ereignisse |
-| `GET /api/mdm/devices[?q=&status=&platform=&compliance_state=&group=]` | Geräte |
+| `GET /api/mdm/devices[?q=&status=&platform=&compliance_state=&group=&area=family\|child]` | Geräte |
 | `GET /api/mdm/devices/{id}`, `…/apps`, `…/history` | ein Gerät mit Richtlinien, Apps, Verlauf |
 | `POST /api/mdm/devices/{id}/commands` | Befehl (`kind`, `values`); `wipe` und `unenroll` verlangen den Gerätenamen in `confirm` |
 | `GET /api/mdm/approvals`, `POST …/{id}/approve\|reject` | Freigaben durch eine zweite Person |
-| `POST /api/mdm/enrollments` | Einladung; Link und QR-Code stehen nur in dieser Antwort |
+| `GET /api/mdm/backups`, `GET …/devices/{id}/backups`, `POST …/devices/{id}/backups/run` | App-Sicherungen (Family, nur Admins): Übersicht, je Gerät, jetzt sichern |
+| `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
+| `POST /api/mdm/enrollments` | Einladung (`child_id` ordnet das Gerät gleich einem Kind zu); Link und QR-Code stehen nur in dieser Antwort |
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
 | `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |
