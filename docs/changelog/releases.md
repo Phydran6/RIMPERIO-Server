@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.66.0 (2026-12-25) – Mobilgeräte: Android
+
+- **Android-Handys und -Tablets verwalten** – mit einer eigenen Verwaltungs-App, ohne Google-Konto und ohne Vertrag mit Google.
+  Geräte lassen sich vollständig verwalten (QR-Code oder USB-Kabel) oder nur mit einem getrennten Arbeitsprofil.
+- **Richtlinien für Android:** Einschränkungen, Code, WLAN und Zertifikate, DNS, VPN, Kiosk mit Apps oder einer Webseite,
+  App-Regeln und Rechte, Chrome. Acht neue Vorlagen, darunter das Wandtablet fürs Dashboard.
+- **Eigene Apps (.apk)** installieren sich still; Apps aus Google Play brauchen einen Tipp der Person.
+- **Updates** in einem Zeitfenster, mit Sperrzeiten im Jahr. Neue Regeln: Sicherheitsstand und Anzeichen für Root.
+- **Fernbefehle** wie beim iPhone, dazu Nachricht aufs Gerät und Protokoll der App.
+- **Gut zu wissen:** Bis Google die App freigibt, können Geräte die Einrichtung per QR-Code ablehnen – dann geht es über das
+  USB-Kabel ([Anleitung](../mdm/README.md#android-registrieren)).
+
 ## v0.65.0 (2026-12-25) – Mobilgeräte: iPhones und iPads verwalten
 
 - **Neuer Bereich „Mobilgeräte“.** Geräte per Link oder QR-Code registrieren, über Apple Business von selbst einrichten lassen

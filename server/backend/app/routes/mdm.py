@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.00.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -690,7 +690,9 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
 def _qr(text: str) -> str:
     import qrcode
     buffer = io.BytesIO()
-    qrcode.make(text, box_size=6, border=2).save(buffer)
+    # Lange Inhalte (Einrichtung von Android) mit wenig Reserve - sonst werden die Punkte zu klein für die Kamera.
+    level = qrcode.constants.ERROR_CORRECT_L if len(text) > 300 else qrcode.constants.ERROR_CORRECT_M
+    qrcode.make(text, box_size=6, border=2, error_correction=level).save(buffer)
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 

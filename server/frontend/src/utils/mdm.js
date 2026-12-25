@@ -1,20 +1,18 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.09.00.00
+// Version:     2026.12.25.15.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - gemeinsame Helfer der Seiten unter "Mobilgeraete"
 // ==============================================================================
 
 import { tenantHeaders } from '../stores/auth'
 
-// Android folgt mit dem eigenen Agent - bis dahin bietet die Oberfläche nichts dafür an.
-export const ANDROID = false
-
 export const COMPLIANCE = {
   ok: ['badge-success', 'in Ordnung'], grace: ['badge-warning', 'Frist läuft'],
   violation: ['badge-danger', 'Verstoß'], unknown: ['badge-neutral', 'unbekannt'],
 }
+export const SYSTEM = { apple: 'iPhone und iPad', android: 'Android', any: 'alle' }
 export const PLATFORM = { ios: 'iPhone', ipados: 'iPad', android: 'Android' }
 export const DEVICE_STATUS = {
   enrolled: 'badge-success', pending: 'badge-primary', wiping: 'badge-warning', wiped: 'badge-neutral', unenrolled: 'badge-neutral',

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.12.00.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - Android: Richtlinien in einen Soll-Zustand für das Gerät übersetzen
 # ==============================================================================
 """
@@ -127,6 +127,9 @@ class Builder:
         keys = restrictions()
         for name, value in values.items():
             key = keys.get(name)
+            if key is not None and key["x"] == "backup_service" and value:      # ab Werk aus: ausdrücklich einschalten
+                self.out["backup"] = True
+                self._need(section, "backup")
             if key is None or bool(value) != bool(key.get("xv")):
                 continue
             if re.match(r"^(no_|disallow_|ensure_|allow_)", key["x"]):
@@ -295,16 +298,16 @@ def probe(section: Dict[str, Any], secrets: Dict[str, str]) -> None:
 
 
 def section_state(keys: List[str], report: Dict[str, Any]) -> Tuple[str, str]:
-    """(ok | pending | failed, Fehlertext) eines Bausteins aus der Rückmeldung des Geräts."""
+    """(ok | partial | pending | failed, Fehlertext) eines Bausteins aus der Rückmeldung des Geräts."""
     errors = [str(report[k]) for k in keys if report.get(k)]
     if errors:
-        return "failed", "; ".join(dict.fromkeys(errors))[:300]
+        return ("failed" if len(errors) == len(keys) else "partial"), "; ".join(dict.fromkeys(errors))[:300]
     return ("ok" if all(k in report for k in keys) else "pending"), ""
 
 
 def profile_state(states: List[str]) -> str:
-    if any(s == "failed" for s in states):
-        return "partial" if any(s == "ok" for s in states) else "failed"
+    if any(s in ("failed", "partial") for s in states):
+        return "partial" if any(s in ("ok", "partial") for s in states) else "failed"
     return "installed" if all(s == "ok" for s in states) else "pending"
 
 

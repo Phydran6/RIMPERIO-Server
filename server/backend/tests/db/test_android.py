@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.30.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -122,6 +122,16 @@ class TestPolicy(AndroidCase):
         self.assertEqual(phone.policy["updates"]["type"], "windowed")
         found = await self.api("GET", f"/devices/{device_id}")
         self.assertEqual({p["status"] for p in found["policies"]}, {"installed"}, found["policies"])
+
+    async def test_backup_is_switched_on(self):
+        await self.ready()
+        phone, device_id = await self.device()
+        await self.policy([{"type": "android.restrictions", "values": {"allowBackup": True, "allowCamera": False}}])
+        await phone.checkin()
+        self.assertTrue(phone.policy["backup"])
+        phone.fail["backup"] = "kein Sicherungsdienst"
+        await phone.checkin()
+        self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["policies"][0]["status"], "partial")
 
     async def test_change_report_and_removal(self):
         await self.ready()
@@ -260,6 +270,26 @@ class TestAppsAndCommands(AndroidCase):
         self.assertEqual(await phone.checkin(), ["wipe"])
         self.assertTrue(phone.released)
         self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["status"], "wiped")
+
+    async def test_result_before_wipe(self):
+        """Die App meldet „erledigt“ und löscht erst dann - auf diese Zwischenmeldung gibt es keine neuen Aufträge."""
+        await self.ready()
+        await self.api("PUT", "/org", {"settings": {"approval": False}})
+        phone, device_id = await self.device()
+        path = f"/devices/{device_id}/commands"
+        await self.api("POST", path, {"kind": "wipe", "confirm": (await self.api("GET", f"/devices/{device_id}"))["display_name"]})
+        out = (await phone.post("checkin", {"results": []})).json()
+        self.assertEqual([c["kind"] for c in out["commands"]], ["wipe"])
+        out = (await phone.post("checkin", {"partial": True, "results": [{"uuid": out["commands"][0]["uuid"], "error": ""}]})).json()
+        self.assertFalse(out.get("commands"))
+        self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["status"], "wiped")
+
+    async def test_partial_brings_no_orders(self):
+        await self.ready()
+        phone, device_id = await self.device()
+        await self.api("POST", f"/devices/{device_id}/commands", {"kind": "message", "values": {"message": "Hallo"}})
+        self.assertEqual((await phone.post("checkin", {"partial": True, "results": []})).json(), {"commands": []})
+        self.assertEqual(await phone.checkin(), ["message"])
 
     async def test_rules(self):
         await self.ready()

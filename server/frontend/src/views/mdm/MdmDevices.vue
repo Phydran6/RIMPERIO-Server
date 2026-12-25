@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Geraete: Liste mit Suche, Filter und Sammelbefehlen.
      ============================================================================== -->
@@ -39,7 +39,7 @@
                 <div class="rmm-muted">{{ d.model }}{{ d.serial ? ` · ${d.serial}` : '' }}</div></td>
               <td>{{ d.user_name || '–' }}<div class="rmm-muted">{{ d.user_email }}</div></td>
               <td>{{ PLATFORM[d.platform] }} {{ d.os_version }}</td>
-              <td>{{ d.ownership === 'personal' ? 'privat' : 'eigenes Gerät' }}<div class="rmm-muted">{{ d.channel_label }}{{ d.supervised ? ' · betreut' : '' }}</div></td>
+              <td>{{ d.ownership === 'personal' ? 'privat' : 'eigenes Gerät' }}<div class="rmm-muted">{{ d.channel_label }}{{ d.supervised && d.platform !== 'android' ? ' · betreut' : '' }}</div></td>
               <td><span v-if="d.status === 'enrolled'" class="badge" :class="badge(COMPLIANCE, d.compliance)[0]">{{ badge(COMPLIANCE, d.compliance)[1] }}</span>
                 <span v-else class="badge" :class="DEVICE_STATUS[d.status]">{{ d.status_label }}</span></td>
               <td><span class="rmm-dot" :class="d.online ? 'is-online' : ''" /> {{ fmtAgo(d.last_seen_at) }}
@@ -71,7 +71,7 @@ const BULK = [
   { key: 'sync', label: 'Jetzt abgleichen', hint: 'Geräte wecken, fehlende Einstellungen und Apps nachschicken.', fields: [] },
   { key: 'refresh', label: 'Bestand abfragen', hint: 'Gerätedaten, Sicherheit und Apps neu einlesen.', fields: [] },
   { key: 'lock', label: 'Sperren', hint: 'Bildschirm sofort sperren.', fields: [{ name: 'message', label: 'Text auf dem Sperrbildschirm', type: 'string', max: 250 }] },
-  { key: 'restart', label: 'Neu starten', hint: 'Nur betreute Geräte.', danger: true, fields: [] },
+  { key: 'restart', label: 'Neu starten', hint: 'Nur betreute oder vollständig verwaltete Geräte.', danger: true, fields: [] },
 ]
 const auth = useAuthStore()
 const route = useRoute()

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Verlauf.
      ============================================================================== -->
@@ -147,7 +147,7 @@ const form = reactive({ user_name: '', user_email: '', ownership: 'company', not
 let timer = null
 
 const base = computed(() => `/api/mdm/devices/${route.params.id}`)
-const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(['lost_off', 'locate'].includes(c.key) && !d.value.lost_mode)))
+const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
 const statics = computed(() => groups.value.filter(g => g.kind === 'static'))
 const broken = computed(() => d.value.policies.filter(p => ['failed', 'partial'].includes(p.status)).length)
@@ -160,17 +160,18 @@ const facts = computed(() => {
   const x = d.value
   return clean([['Modell', x.model], ['Modellnummer', x.product], ['Seriennummer', x.serial], ['IMEI', x.imei], ['Telefonnummer', x.phone],
     ['Version', `${PLATFORM[x.platform]} ${x.os_version}${x.build ? ` (${x.build})` : ''}`], ['Update', updateText(x.update)],
-    ['Akku', x.battery !== null && x.battery !== undefined ? `${Math.round(x.battery)} %` : null],
+    ['Netz', [x.info.network, x.info.carrier, x.info.ip].filter(Boolean).join(' · ')], ['Akku', x.battery !== null && x.battery !== undefined ? `${Math.round(x.battery)} %` : null],
     ['Speicher', x.storage_total ? `${Math.round(x.storage_free || 0)} von ${Math.round(x.storage_total)} GB frei` : null],
-    ['Registriert', `${fmtTime(x.enrolled_at)} · ${x.channel_label}`], ['Betreut', yes(x.supervised)],
-    ['Verwaltung', x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
+    ['Registriert', `${fmtTime(x.enrolled_at)} · ${x.channel_label}`], [x.platform === 'android' ? 'Vollständig verwaltet' : 'Betreut', yes(x.supervised)], ['Sicherheitsstand', x.security_patch ? day(x.security_patch) : null],
+    ['Verwaltung', x.platform === 'android' ? `RIMPERIO Verwaltung ${x.agent_version}` : x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
 })
 const security = computed(() => {
   const s = d.value.security
   return clean([['Code gesetzt', yes(s.PasscodePresent)], ['Code entspricht den Richtlinien', yes(s.PasscodeCompliantWithProfiles ?? s.PasscodeCompliant)],
-    ['Verschlüsselt', yes(s.encrypted)],
+    ['Verschlüsselt', yes(s.encrypted)], ['Anzeichen für Root', s.rooted === true ? s.root_signs || 'ja' : yes(s.rooted)], ['Google Play Protect', yes(s.play_protect)],
+    ['USB-Debugging', yes(s.adb)], ['Entwickleroptionen', yes(s.developer)],
     ['Aktivierungssperre', yes(d.value.info.IsActivationLockEnabled)], ['„Wo ist?“ aktiv', yes(d.value.info.IsDeviceLocatorServiceEnabled)],
-    ['Umgehungscode hinterlegt', yes(d.value.bypass)], ['iCloud-Sicherung', yes(d.value.info.IsCloudBackupEnabled)]])
+    ['Umgehungscode hinterlegt', d.value.platform === 'android' ? null : yes(d.value.bypass)], ['iCloud-Sicherung', yes(d.value.info.IsCloudBackupEnabled)]])
 })
 function updateText(u) {
   if (u.failure) return `fehlgeschlagen: ${u.failure}`

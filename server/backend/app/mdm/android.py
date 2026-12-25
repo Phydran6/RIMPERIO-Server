@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.12.30.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -381,6 +381,11 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     if device.status not in ("enrolled", "wiping"):
         await db.commit()
         return {"released": True}
+    if data.get("partial"):                     # Zwischenstand: nur Ergebnisse, dafür keine neuen Aufträge
+        if isinstance(data.get("app_states"), dict):
+            await _apply_app_states(db, device, data["app_states"])
+        await db.commit()
+        return {"commands": []}
     if isinstance(data.get("info"), dict):
         await _apply_info(db, device, org, data["info"])
     if isinstance(data.get("apps"), list):

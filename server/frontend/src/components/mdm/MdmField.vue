@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: EIN Eingabefeld aus dem Katalog.
 
@@ -15,9 +15,11 @@
   <div class="mf" :class="{ 'is-set': isSet, 'is-block': block }">
     <div class="mf-head">
       <label :for="uid" class="mf-label">{{ field.l || field.k }}<span v-if="field.r && !field.auto" class="mf-req" title="Pflichtfeld"> *</span></label>
-      <span v-if="field.s" class="badge badge-neutral" title="Wirkt nur auf betreuten Geräten (Apple Business oder Apple Configurator)">nur betreut</span>
+      <span v-if="field.s && android" class="badge badge-neutral" title="Wirkt nicht im Arbeitsprofil">nur vollständig verwaltet</span>
+      <span v-else-if="field.s" class="badge badge-neutral" title="Wirkt nur auf betreuten Geräten (Apple Business oder Apple Configurator)">nur betreut</span>
+      <span v-if="field.w" class="badge badge-neutral">nur im Arbeitsprofil</span>
       <span v-if="field.nb" class="badge badge-neutral" title="Auf privaten Geräten der Mitarbeiter nicht möglich">nicht auf privaten</span>
-      <span v-if="field.os && newer(field.os)" class="badge badge-neutral">ab iOS {{ field.os }}</span>
+      <span v-if="field.os && newer(field.os)" class="badge badge-neutral">ab {{ android ? 'Android' : 'iOS' }} {{ android ? parseInt(field.os) : field.os }}</span>
       <span v-if="field.rem" class="badge badge-danger">entfällt mit iOS {{ field.rem }}</span>
       <span v-else-if="field.dep" class="badge badge-warning">veraltet</span>
     </div>
@@ -110,6 +112,7 @@ const props = defineProps({
 const TRI = [{ label: 'nicht festgelegt', value: undefined }, { label: 'Ja', value: true }, { label: 'Nein', value: false }]
 const uid = `mf-${Math.random().toString(36).slice(2, 9)}`
 const own = inject('mdmSection', ref(''))
+const android = inject('mdmPlatform', ref('apple')).value === 'android'
 const more = ref(false)
 const open = ref(!!props.field.r)
 const fileName = ref('')
@@ -166,7 +169,7 @@ function removeAt(i) {
   value.value = next.length ? next : undefined
 }
 const enumLabel = e => props.field.ev?.[e] || String(e)
-const newer = v => parseFloat(v) >= 15
+const newer = v => parseFloat(v) >= (android ? 10 : 15)
 
 async function pickFile(event) {
   const file = event.target.files?.[0]

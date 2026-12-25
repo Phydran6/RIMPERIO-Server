@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.30.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - Nachgebautes Android-Gerät und kleine Test-Pakete (.apk)
 # ==============================================================================
 """Spricht dieselbe Schnittstelle wie android-agent/ in RIMPERIO-App. Wer dort etwas ändert, zieht es hier nach."""
@@ -113,7 +113,7 @@ class SimAndroid:
         out += [f"cert:{c['id']}" for c in policy.get("certs") or []]
         out += [f"setting:{s['where']}/{s['name']}" for s in policy.get("settings") or []]
         out += [f"device:{n}" for n in policy.get("device") or {}]
-        return out + [k for k in ("passcode", "frp", "dns", "vpn", "proxy", "app_rules", "chrome", "kiosk", "updates") if k in policy]
+        return out + [k for k in ("passcode", "frp", "dns", "vpn", "proxy", "app_rules", "chrome", "kiosk", "updates", "backup") if k in policy]
 
     async def checkin(self, *, apps=False):
         body = {"info": self.info, "results": self.results, "app_states": self.states}

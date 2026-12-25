@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.66.0 — Mobilgeräte: Android
+
+### Added
+- **`app/mdm/android.py`, `androidpolicy.py`**: Schnittstelle der Verwaltungs-App. Alle Richtlinien eines Geräts werden zu einem Soll-Zustand vereint (strengste Einstellung gewinnt), die App meldet je Teil Erfolg oder Grund. Offene Verbindung für sofortige Befehle.
+- **`apk.py`**: liest eigene `.apk` (Paket, Version, Symbol, Signatur v2/v3) ohne fremde Werkzeuge. **`agentapk.py`**: holt die Verwaltungs-App aus dem Release von RIMPERIO-App, prüft Paket, Version und gleichbleibende Signatur.
+- Katalog `schema/android.json` und acht Vorlagen; Katalog-Routen mit `platform`.
+- Routen `/api/mdm/android/*` (Gerät), `/api/mdm/android-agent*` (Verwaltung), `/api/mdm/enroll/{code}/ca`.
+- Regeln `no_root`, `security_patch_days`, `min_os_android`; Update-Pläne für Android.
+- Tests `tests/db/test_android.py` mit nachgebautem Gerät.
+
 ## 0.65.0 — Mobilgeräte (MDM) für iPhone und iPad
 
 ### Added

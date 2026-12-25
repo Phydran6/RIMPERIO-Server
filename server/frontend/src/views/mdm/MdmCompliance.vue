@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Regeln (Compliance): Anforderungen und was bei einem Verstoss passiert.
      ============================================================================== -->
@@ -60,7 +60,6 @@ import { useAuthStore } from '../../stores/auth'
 import AppIcon from '../../components/AppIcon.vue'
 import MdmAssign from '../../components/mdm/MdmAssign.vue'
 import MdmTemplates from '../../components/mdm/MdmTemplates.vue'
-import { ANDROID } from '../../utils/mdm'
 
 const auth = useAuthStore()
 const rows = ref([])
@@ -74,8 +73,8 @@ const error = ref('')
 const notice = ref('')
 const problem = ref('')
 const HOURS = [0, 1, 4, 24, 72, 168, 336, 720]
-const rules = computed(() => Object.fromEntries(Object.entries(meta.value.rules).filter(([, r]) => ANDROID || r.platform !== 'android')))
-const actions = computed(() => Object.fromEntries(Object.entries(meta.value.actions).filter(([k]) => ANDROID || k !== 'message')))
+const rules = computed(() => meta.value.rules)
+const actions = computed(() => meta.value.actions)
 const when = h => (!h ? 'sofort' : h < 24 ? `nach ${h} Stunde${h > 1 ? 'n' : ''}` : `nach ${Math.round(h / 24)} Tag${h >= 48 ? 'en' : ''}`)
 const hoursFor = h => (HOURS.includes(h) ? HOURS : [...HOURS, h].sort((a, b) => a - b))
 

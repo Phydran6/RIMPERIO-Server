@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Richtlinie bearbeiten: Bausteine aus dem Katalog, Zuweisung, Stand je Geraet.
      ============================================================================== -->
@@ -10,7 +10,7 @@
     <div class="page-header">
       <div><p class="rmm-muted"><router-link to="/mdm/policies">Richtlinien</router-link> /</p>
         <h1 class="page-title">{{ form.name || 'Neue Richtlinie' }}</h1>
-        <p v-if="id" class="page-subtitle">Stand {{ form.version }}{{ dirty ? ' · nicht gespeichert' : '' }}</p></div>
+        <p class="page-subtitle">Für {{ SYSTEM[form.platform] }}{{ id ? ` · Stand ${form.version}` : '' }}{{ id && dirty ? ' · nicht gespeichert' : '' }}</p></div>
       <div v-if="auth.isAdmin" class="rmm-actions">
         <button class="btn btn-primary btn-sm" :disabled="busy || (!dirty && !!id)" @click="save">{{ busy ? 'Speichere …' : 'Speichern' }}</button>
         <template v-if="id"><button class="btn btn-secondary btn-sm" :disabled="busy || dirty" @click="copy">Kopieren</button>
@@ -64,13 +64,13 @@
       <div class="modal max-w-3xl" role="dialog" aria-modal="true" aria-label="Baustein hinzufügen" @keydown.esc="picker = false">
         <div class="card-header"><h2 class="card-title">Baustein hinzufügen</h2><button class="btn-icon" aria-label="Schließen" @click="picker = false"><AppIcon name="close" :size="18" /></button></div>
         <div class="card-body space-y-3 text-sm overflow-y-auto">
-          <input ref="searchBox" v-model="q" class="input" type="search" placeholder="Was soll eingestellt werden? z. B. WLAN, Kamera, AirDrop, VPN" aria-label="Suchen" />
+          <input ref="searchBox" v-model="q" class="input" type="search" :placeholder="`Was soll eingestellt werden? z. B. WLAN, Kamera, ${form.platform === 'android' ? 'Kiosk' : 'AirDrop'}, VPN`" aria-label="Suchen" />
           <ul v-if="q.trim().length > 1" class="pe-pick"><li v-for="h in hits" :key="h.type + h.path.join('.')"><button type="button" @click="add(h.type, h.path)"><strong>{{ h.label }}</strong> <span v-if="h.path.length" class="rmm-muted">in {{ h.title }}</span><span class="rmm-muted pe-text">{{ h.text }}</span></button></li>
             <li v-if="!hits.length" class="rmm-muted">Nichts gefunden.</li></ul>
           <template v-else>
             <section v-for="[key, title] in catalogGroups" :key="key"><h3 class="label">{{ title }}</h3>
               <ul class="pe-pick"><li v-for="i in summary.filter(x => x.group === key)" :key="i.type"><button type="button" :disabled="!i.multi && form.content.some(c => c.type === i.type)" @click="add(i.type)"><strong>{{ i.title }}</strong>
-                <span v-if="i.dep" class="badge badge-warning">veraltet</span><span v-if="i.s" class="badge badge-neutral">nur betreut</span><span class="rmm-muted pe-text">{{ i.text }}</span></button></li></ul></section>
+                <span v-if="i.dep" class="badge badge-warning">veraltet</span><span v-if="i.s" class="badge badge-neutral">{{ form.platform === 'android' ? 'nur vollständig verwaltet' : 'nur betreut' }}</span><span class="rmm-muted pe-text">{{ i.text }}</span></button></li></ul></section>
           </template>
         </div>
       </div>
@@ -85,7 +85,7 @@ import { useAuthStore } from '../../stores/auth'
 import AppIcon from '../../components/AppIcon.vue'
 import MdmAssign from '../../components/mdm/MdmAssign.vue'
 import MdmFields from '../../components/mdm/MdmFields.vue'
-import { badge, newId, prune, STATE } from '../../utils/mdm'
+import { badge, newId, prune, STATE, SYSTEM } from '../../utils/mdm'
 
 // Sagt den Feldern, in welchem Baustein sie stehen - ein Baustein verweist nie auf sich selbst.
 const PartScope = defineComponent({
@@ -97,6 +97,7 @@ const route = useRoute()
 const router = useRouter()
 const id = ref(null)
 const form = reactive({ name: '', description: '', platform: 'apple', priority: 100, enabled: true, options: {}, content: [], version: null })
+provide('mdmPlatform', computed(() => form.platform))
 const items = reactive({})
 const summary = ref([])
 const catalogGroups = ref([])
@@ -140,22 +141,27 @@ async function apply(p) {
 async function load() {
   ready.value = false; error.value = ''; id.value = null
   try {
-    if (!summary.value.length) {
-      const c = await auth.api('/api/mdm/catalog')
+    const fresh = route.params.id === 'new'
+    const found = fresh ? null : await auth.api(`/api/mdm/profiles/${route.params.id}`)
+    const t = fresh && route.query.template && (await auth.api('/api/mdm/templates')).find(x => x.key === route.query.template)
+    const platform = found?.platform || t?.platform || (route.query.platform === 'android' ? 'android' : 'apple')
+    if (!summary.value.length || form.platform !== platform) {
+      const c = await auth.api(`/api/mdm/catalog?platform=${platform}`)
       summary.value = c.items; catalogGroups.value = c.groups.filter(([k]) => c.items.some(i => i.group === k)); variables.value = c.variables; skip.value = c.skip
     }
-    if (route.params.id !== 'new') await apply(await auth.api(`/api/mdm/profiles/${route.params.id}`))
+    if (found) await apply(found)
     else {
-      Object.assign(form, { name: '', description: '', enabled: true, options: {}, content: [], version: null, priority: 100 })
+      Object.assign(form, { name: '', description: '', platform, enabled: true, options: {}, content: [], version: null, priority: 100 })
       assignments.value = []; devices.value = []
       saved.value = snapshot()
-      const t = route.query.template && (await auth.api('/api/mdm/templates')).find(x => x.key === route.query.template)
       if (t) {
         const content = t.content.map(c => ({ id: newId(), type: c.type, name: c.name || '', values: JSON.parse(JSON.stringify(c.values)) }))
+        // Verweise zwischen Bausteinen der Vorlage auf die neuen Kennungen umstellen.
+        t.content.forEach((c, i) => { if (c.id) content.forEach(x => Object.keys(x.values).forEach(k => { if (x.values[k] === c.id) x.values[k] = content[i].id })) })
         await Promise.all(content.map(c => item(c.type)))
         // Vorlage "WLAN mit Zertifikat": das WLAN zeigt gleich auf den Zertifikats-Baustein daneben.
         const cert = content.find(c => c.type === 'rimperio.device-cert')
-        const wifi = content.find(c => c.type === 'com.apple.wifi.managed')
+        const wifi = content.find(c => ['com.apple.wifi.managed', 'android.wifi'].includes(c.type))
         if (cert && wifi) wifi.values.PayloadCertificateUUID = cert.id
         Object.assign(form, { name: t.name, description: t.text, content })
         open.value = (wifi || content[content.length - 1])?.id || ''
@@ -210,7 +216,7 @@ async function remove() {
 watch(q, v => {
   clearTimeout(delay)
   if (v.trim().length < 2) { hits.value = []; return }
-  delay = setTimeout(async () => { try { hits.value = await auth.api(`/api/mdm/catalog/search?q=${encodeURIComponent(v.trim())}`) } catch (e) { error.value = e.message } }, 200)
+  delay = setTimeout(async () => { try { hits.value = await auth.api(`/api/mdm/catalog/search?platform=${form.platform}&q=${encodeURIComponent(v.trim())}`) } catch (e) { error.value = e.message } }, 200)
 })
 watch(picker, async v => { if (v) { await nextTick(); searchBox.value?.focus() } })
 watch(() => route.params.id, v => { if (route.name === 'MdmPolicy' && String(id.value) !== String(v)) { sure.value = false; notice.value = ''; load() } })

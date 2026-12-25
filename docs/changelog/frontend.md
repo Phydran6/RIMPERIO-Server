@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.66.0 — Mobilgeräte: Android
+
+### Added
+- Android in allen Seiten unter *Mobilgeräte*: Registrieren (QR-Code für den Startbildschirm, Befehle fürs USB-Kabel, Arbeitsprofil), Richtlinien-Editor mit eigenem Katalog, Apps aus Google Play und `.apk`, Update-Pläne mit Zeitfenster und Sperrzeiten, Gerätedetail mit Sicherheitsstand und Netz.
+- `components/mdm/MdmAndroid.vue`: Stand der Verwaltungs-App in der Einrichtung.
+
+### Changed
+- Das Push-Zertifikat von Apple ist kein Pflichtschritt mehr, wenn nur Android verwaltet wird. „iOS-Updates“ heißt jetzt „Updates“.
+
 ## 0.65.0 — Mobilgeräte (MDM)
 
 ### Added

@@ -260,8 +260,10 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `POST /api/mdm/enrollments` | Einladung; Link und QR-Code stehen nur in dieser Antwort |
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
+| `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |
+| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android (nur Betreiber) |
 
-Die Wege `/api/mdm/enroll`, `/api/mdm/apple` und `/api/mdm/scep` benutzen nur die Geräte selbst.
+Die Wege `/api/mdm/enroll`, `/api/mdm/apple`, `/api/mdm/android` und `/api/mdm/scep` benutzen nur die Geräte selbst.
 
 ## Proxmox verwalten
 

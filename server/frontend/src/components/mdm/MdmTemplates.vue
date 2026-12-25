@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: fertige Vorlagen fuer Firma und Zuhause.
                    Vorlagen, denen noch etwas fehlt (WLAN-Name ...), oeffnen den Editor.
@@ -12,7 +12,7 @@
     <div class="card-body">
       <ul class="mt-list">
         <li v-for="t in shown" :key="t.key">
-          <div><strong>{{ t.name }}</strong> <span v-if="t.recommended" class="badge badge-primary">empfohlen</span><p class="rmm-muted">{{ t.text }}</p><p v-if="t.needs" class="rmm-muted">Noch einzutragen: {{ t.needs }}.</p></div>
+          <div><strong>{{ t.name }}</strong> <span v-if="t.recommended" class="badge badge-primary">empfohlen</span> <span v-if="t.platform !== 'any'" class="badge badge-neutral">{{ SYSTEM[t.platform] }}</span><p class="rmm-muted">{{ t.text }}</p><p v-if="t.needs" class="rmm-muted">Noch einzutragen: {{ t.needs }}.</p></div>
           <router-link v-if="t.needs" class="btn btn-secondary btn-sm" :to="{ path: '/mdm/policies/new', query: { template: t.key } }">Ausfüllen</router-link>
           <template v-else>
             <button class="btn btn-secondary btn-sm" :disabled="busy" @click="use(t, false)">Anlegen</button>
@@ -29,6 +29,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../../stores/auth'
+import { SYSTEM } from '../../utils/mdm'
 
 const props = defineProps({ kind: { type: String, required: true }, mode: { type: String, default: 'company' }, open: Boolean })
 const emit = defineEmits(['used'])

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Uebersicht: Einrichtung, Zustand, Probleme, Verlauf.
      ============================================================================== -->
@@ -10,7 +10,7 @@
     <div class="page-header">
       <div>
         <h1 class="page-title">Mobilgeräte</h1>
-        <p class="page-subtitle">{{ home ? 'iPhones und iPads der Familie: WLAN, Apps, Updates und Hilfe, wenn eines verloren geht.' : 'iPhones und iPads verwalten: Richtlinien, Apps, Updates, Regeln und Fernbefehle.' }}</p>
+        <p class="page-subtitle">{{ home ? 'Handys und Tablets der Familie: WLAN, Apps, Updates und Hilfe, wenn eines verloren geht.' : 'iPhones, iPads und Android-Geräte verwalten: Richtlinien, Apps, Updates, Regeln und Fernbefehle.' }}</p>
       </div>
       <router-link v-if="auth.isAdmin && ready" class="btn btn-primary btn-sm" to="/mdm/enroll"><AppIcon name="plus" :size="16" /> Gerät hinzufügen</router-link>
     </div>
@@ -44,7 +44,7 @@
         </div>
 
         <div v-if="data.problems.profiles || data.problems.apps || data.problems.push" class="rmm-note is-warning">
-          <strong>Hier hakt es:</strong>
+          <strong>Hier hakt es:</strong>&nbsp;
           <span v-if="data.problems.profiles"> {{ data.problems.profiles }}-mal ließ sich eine Richtlinie nicht umsetzen (<router-link to="/mdm/policies">ansehen</router-link>).</span>
           <span v-if="data.problems.apps"> {{ data.problems.apps }}-mal ließ sich eine App nicht installieren (<router-link to="/mdm/apps">ansehen</router-link>).</span>
           <span v-if="data.problems.push"> {{ data.problems.push }} Geräte lassen sich nicht wecken (<router-link to="/mdm/devices">ansehen</router-link>).</span>
@@ -86,7 +86,7 @@ const home = computed(() => data.value?.org.settings.mode === 'home')
 const openSteps = computed(() => (data.value?.steps || []).filter(s => !s.done && !s.optional))
 const doneSteps = computed(() => data.value.steps.filter(s => s.done).length)
 const next = computed(() => data.value.steps.find(s => !s.done && !s.optional))
-const ready = computed(() => data.value && !data.value.steps.some(s => ['address', 'push'].includes(s.key) && !s.done))
+const ready = computed(() => data.value && !data.value.steps.some(s => s.key === 'address' && !s.done))
 const violations = computed(() => (data.value.devices.compliance.violation || 0) + (data.value.devices.compliance.grace || 0))
 const platforms = computed(() => Object.entries(data.value.devices.platform).map(([k, n]) => `${n} ${PLATFORM[k] || k}`).join(', '))
 
@@ -111,7 +111,7 @@ onBeforeUnmount(() => clearInterval(timer))
 .mo-stats a { text-decoration: none; color: inherit; }
 .mo-cols { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); }
 .mo-bars, .mo-events { list-style: none; margin: 0; font-size: .875rem; }
-.mo-bars li { display: grid; grid-template-columns: 5rem 1fr 2.5rem; gap: .75rem; align-items: center; padding: .25rem 0; }
+.mo-bars li { display: grid; grid-template-columns: 7rem 1fr 2.5rem; gap: .75rem; align-items: center; padding: .25rem 0; }
 .mo-bars li > :last-child { text-align: right; }
 .mo-events li { display: grid; grid-template-columns: 7rem 1fr; gap: .5rem; padding: .3rem 0; }
 </style>

@@ -90,7 +90,7 @@ export default {
     mdmApps: 'Apps',
     mdmGroups: 'Groups',
     mdmCompliance: 'Rules (compliance)',
-    mdmUpdates: 'iOS updates',
+    mdmUpdates: 'Updates',
     mdmApprovals: 'Approvals',
     mdmSetup: 'Setup',
     logSources: 'Log sources',

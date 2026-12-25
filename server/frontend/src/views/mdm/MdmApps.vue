@@ -1,24 +1,24 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Apps: App Store, eigene Apps, Lizenzen, Konfiguration, Zuweisung.
      ============================================================================== -->
 <template>
   <div class="page">
     <div class="page-header">
-      <div><h1 class="page-title">Apps</h1><p class="page-subtitle">Apps aus dem App Store und eigene Apps verteilen, vorkonfigurieren und wieder entfernen.</p></div>
-      <div v-if="auth.isAdmin" class="rmm-actions"><button class="btn btn-primary btn-sm" @click="search = true"><AppIcon name="plus" :size="16" /> Aus dem App Store</button>
-        <label class="btn btn-secondary btn-sm">{{ percent === null ? 'Eigene App (.ipa)' : `Lade hoch … ${percent} %` }}<input type="file" class="sr-only" accept=".ipa" :disabled="percent !== null" @change="upload($event)" /></label></div>
+      <div><h1 class="page-title">Apps</h1><p class="page-subtitle">Apps aus App Store und Google Play und eigene Apps verteilen, vorkonfigurieren und wieder entfernen.</p></div>
+      <div v-if="auth.isAdmin" class="rmm-actions"><button class="btn btn-primary btn-sm" @click="search = true"><AppIcon name="plus" :size="16" /> Aus dem App Store</button><button class="btn btn-primary btn-sm" @click="play = { link: '', name: '' }; problem = ''"><AppIcon name="plus" :size="16" /> Aus Google Play</button>
+        <label class="btn btn-secondary btn-sm">{{ percent === null ? 'Eigene App (.ipa, .apk)' : `Lade hoch … ${percent} %` }}<input type="file" class="sr-only" accept=".ipa,.apk" :disabled="percent !== null" @change="upload($event)" /></label></div>
     </div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
     <div class="card"><div class="rmm-table-wrap"><table class="table">
-      <thead><tr><th>App</th><th>Version</th><th>Gilt für</th><th>Auf den Geräten</th><th>Lizenzen</th></tr></thead>
+      <thead><tr><th>App</th><th>System</th><th>Version</th><th>Gilt für</th><th>Auf den Geräten</th><th>Lizenzen</th></tr></thead>
       <tbody><tr v-for="a in rows" :key="a.id"><td><div class="ap-app"><span class="ap-tile" aria-hidden="true">{{ a.name.slice(0, 1) }}</span>
-          <div><button class="ap-link" @click="show(a.id)">{{ a.name }}</button><div class="rmm-muted">{{ a.kind === 'store' ? a.publisher : 'eigene App' }}</div></div></div></td>
-        <td>{{ a.version }}</td><td>{{ assignText(a.assignments) }}</td>
+          <div><button class="ap-link" @click="show(a.id)">{{ a.name }}</button><div class="rmm-muted">{{ a.kind === 'store' ? a.publisher || a.identifier : 'eigene App' }}</div></div></div></td>
+        <td>{{ SYSTEM[a.platform] }}</td><td>{{ a.version || '–' }}</td><td>{{ assignText(a.assignments) }}</td>
         <td><span v-for="(n, s) in a.state" :key="s" class="badge" :class="badge(STATE, s)[0]">{{ n }} {{ badge(STATE, s)[1] }}</span></td>
         <td>{{ a.licenses.total !== undefined ? `${a.licenses.available} von ${a.licenses.total} frei` : '–' }}</td></tr></tbody></table></div>
       <div v-if="loaded && !rows.length" class="empty-state"><p class="empty-state-title">Noch keine Apps im Katalog.</p><p class="rmm-muted">Ohne Lizenzen aus Apple Business fragt das Gerät bei Store-Apps nach dem Apple-Account der Person.</p></div></div>
@@ -38,17 +38,30 @@
       </div>
     </div>
 
+    <div v-if="play" class="modal-backdrop" @click.self="play = null">
+      <form class="modal max-w-lg" role="dialog" aria-modal="true" aria-label="App aus Google Play" @submit.prevent="takePlay">
+        <div class="card-header"><h2 class="card-title">App aus Google Play</h2><button type="button" class="btn-icon" aria-label="Schließen" @click="play = null"><AppIcon name="close" :size="18" /></button></div>
+        <div class="card-body space-y-3 text-sm">
+          <label class="label" for="ap-link">Link oder Paketname *</label><input id="ap-link" v-model="play.link" class="input" required placeholder="https://play.google.com/store/apps/details?id=…" />
+          <label class="label" for="ap-name">Name *</label><input id="ap-name" v-model="play.name" class="input" required maxlength="128" placeholder="Firefox" />
+          <p class="rmm-muted">Das Gerät bittet die Person, die App einmal im Play Store zu installieren – still geht das nur bei eigenen Apps (.apk). Vorgaben und Sperren gelten auch für Play-Apps.</p>
+          <p v-if="problem" class="rmm-note is-error">{{ problem }}</p>
+          <button class="btn btn-primary btn-sm" :disabled="busy">Aufnehmen</button>
+        </div>
+      </form>
+    </div>
+
     <div v-if="app" class="modal-backdrop" @click.self="app = null">
       <div class="modal max-w-3xl" role="dialog" aria-modal="true" :aria-label="app.name">
         <div class="card-header"><h2 class="card-title">{{ app.name }}</h2><button class="btn-icon" aria-label="Schließen" @click="app = null"><AppIcon name="close" :size="18" /></button></div>
         <div class="card-body space-y-3 text-sm overflow-y-auto">
-          <p class="rmm-muted">{{ app.identifier }} · Version {{ app.version }}<template v-if="app.file.min_os"> · ab iOS {{ app.file.min_os }}</template><template v-if="app.file.size"> · {{ kb(app.file.size) }}</template><template v-if="app.file.expires"> · Signatur bis {{ day(app.file.expires) }}</template></p>
+          <p class="rmm-muted">{{ app.identifier }}<template v-if="app.version"> · Version {{ app.version }}</template><template v-if="app.file.min_os"> · ab {{ app.platform === 'android' ? 'Android' : 'iOS' }} {{ app.file.min_os }}</template><template v-if="app.file.size"> · {{ kb(app.file.size) }}</template><template v-if="app.file.expires"> · Signatur bis {{ day(app.file.expires) }}</template></p>
           <p v-for="w in app.file.warnings || []" :key="w" class="rmm-note is-warning">{{ w }}</p>
-          <label v-if="app.kind === 'enterprise' && auth.isAdmin" class="btn btn-secondary btn-sm">{{ percent === null ? 'Neue Fassung hochladen' : `Lade hoch … ${percent} %` }}<input type="file" class="sr-only" accept=".ipa" :disabled="percent !== null" @change="upload($event, app.id)" /></label>
+          <label v-if="app.kind === 'enterprise' && auth.isAdmin" class="btn btn-secondary btn-sm">{{ percent === null ? 'Neue Fassung hochladen' : `Lade hoch … ${percent} %` }}<input type="file" class="sr-only" :accept="app.platform === 'android' ? '.apk' : '.ipa'" :disabled="percent !== null" @change="upload($event, app.id)" /></label>
           <h3 class="label">Gilt für</h3>
           <MdmAssign v-model="app.assignments" kind="app" :object-id="app.id" @saved="load" />
           <h3 class="label">Verhalten</h3>
-          <div class="ap-opts"><label v-for="o in OPTIONS" :key="o.key"><input v-model="app.options[o.key]" type="checkbox" :disabled="!auth.isAdmin" /> {{ o.label }}</label></div>
+          <div class="ap-opts"><label v-for="o in OPTIONS.filter(x => !x.only || x.only === app.platform)" :key="o.key"><input v-model="app.options[o.key]" type="checkbox" :disabled="!auth.isAdmin" /> {{ o.label }}</label></div>
           <h3 class="label">Konfiguration</h3>
           <p class="rmm-muted">Viele Firmen-Apps lesen ihre Einstellungen von hier (Serveradresse, Anmeldename). Welche Schlüssel es gibt, sagt der Hersteller. Platzhalter wie <code v-pre>{{user.email}}</code> sind erlaubt.</p>
           <div v-for="(c, i) in config" :key="i" class="rmm-actions"><input v-model="c.key" class="input ap-key" placeholder="Schlüssel" aria-label="Schlüssel" :disabled="!auth.isAdmin" />
@@ -75,17 +88,18 @@ import { useRoute } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import AppIcon from '../../components/AppIcon.vue'
 import MdmAssign from '../../components/mdm/MdmAssign.vue'
-import { assignText, badge, day, kb, sendFile, STATE } from '../../utils/mdm'
+import { assignText, badge, day, kb, sendFile, STATE, SYSTEM } from '../../utils/mdm'
 
 const OPTIONS = [
-  { key: 'remove_on_unenroll', label: 'Beim Ende der Verwaltung entfernen' }, { key: 'no_backup', label: 'Daten der App nicht in iCloud sichern' },
-  { key: 'take_over', label: 'Schon vorhandene App übernehmen' }, { key: 'auto_update', label: 'Von selbst aktualisieren' },
+  { key: 'remove_on_unenroll', label: 'Beim Ende der Verwaltung entfernen' }, { key: 'no_backup', label: 'Daten der App nicht in iCloud sichern', only: 'apple' },
+  { key: 'take_over', label: 'Schon vorhandene App übernehmen', only: 'apple' }, { key: 'auto_update', label: 'Von selbst aktualisieren', only: 'apple' },
 ]
 const auth = useAuthStore()
 const route = useRoute()
 const rows = ref([])
 const loaded = ref(false)
 const search = ref(false)
+const play = ref(null)
 const q = ref('')
 const country = ref('de')
 const hits = ref([])
@@ -121,6 +135,13 @@ async function find() {
 async function take(h) {
   busy.value = true; problem.value = ''
   try { const a = await auth.api('/api/mdm/apps', { method: 'POST', body: { store_id: h.store_id, country: country.value, options: { remove_on_unenroll: true } } }); search.value = false; await load(); set(a) } catch (e) { problem.value = e.message } finally { busy.value = false }
+}
+async function takePlay() {
+  busy.value = true; problem.value = ''
+  try {
+    const a = await auth.api('/api/mdm/apps', { method: 'POST', body: { platform: 'android', store_id: play.value.link.trim(), name: play.value.name.trim(), options: { remove_on_unenroll: true } } })
+    play.value = null; await load(); set(a)
+  } catch (e) { problem.value = e.message } finally { busy.value = false }
 }
 async function upload(event, id) {
   const file = event.target.files?.[0]

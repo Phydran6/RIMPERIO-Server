@@ -51,7 +51,7 @@ sortiert, nicht nach Bauteilen.
 | RIMPERIO als Systemhaus je Gerät abrechnen | [Lizenz & Abrechnung](license/README.md) |
 | wissen, wann eine Lizenz nötig ist (je Gerät, Instanz, Mandant) | [Lizenz & Abrechnung](license/README.md) |
 | Lizenzen über GitHub ausstellen und widerrufen | [Lizenzen ausstellen](../licensing/README.md) |
-| iPhones und iPads verwalten – in der Firma oder zu Hause (Richtlinien, Apps, Updates, Verloren-Modus) | [Mobilgeräte (MDM)](mdm/README.md) |
+| iPhones, iPads und Android-Geräte verwalten – in der Firma oder zu Hause (Richtlinien, Apps, Updates, Verloren-Modus) | [Mobilgeräte (MDM)](mdm/README.md) |
 | Rechner fernwarten (Befehle, Skripte, Patches, Checks) | [Fernwartung](rmm/README.md) |
 | Windows, Linux und Docker patchen (Freigaben, KI, Proxmox-Snapshot) | [Patchmanagement](rmm/patching.md) |
 | Netzwerkgeräte per SNMP überwachen | [SNMP](rmm/snmp.md) |

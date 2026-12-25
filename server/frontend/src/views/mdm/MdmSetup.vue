@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.09.00.00
+     Version:     2026.12.25.15.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Einrichtung: Firma oder Zuhause, Adresse, Push, Apple Business, Vorgaben.
      ============================================================================== -->
@@ -22,10 +22,11 @@
           <label class="is-wide">Adresse dieses Servers für die Geräte<input v-model="org.server_url" class="input" :placeholder="org.effective_url || 'https://rimperio.example.de'" />
             <span class="rmm-muted">Muss von überall erreichbar sein, auch aus dem Mobilfunknetz, und ein gültiges Zertifikat haben. Registrierte Geräte behalten diese Adresse für immer – also bitte eine, die bleibt.</span></label>
           <label class="is-wide">Text auf der Registrierungsseite<textarea v-model="org.note" class="input" rows="2" /></label></fieldset>
-          <details><summary class="label">Eigene Zertifizierungsstelle (ohne Let’s Encrypt)</summary><p class="rmm-muted">Hat der Server ein Zertifikat aus dem eigenen Homelab, hier dessen Stammzertifikat (PEM) eintragen – es kommt mit ins Profil. Bei neuen iPhones über Apple Business geht das ebenfalls.</p><textarea v-model="s.tls_ca" class="input rmm-code" rows="4" :disabled="!auth.isAdmin" placeholder="-----BEGIN CERTIFICATE-----" /></details>
+          <details><summary class="label">Eigene Zertifizierungsstelle (ohne Let’s Encrypt)</summary><p class="rmm-muted">Hat der Server ein Zertifikat aus dem eigenen Homelab, hier dessen Stammzertifikat (PEM) eintragen – es kommt mit ins Profil. Android-Geräte bekommen es über den QR-Code.</p><textarea v-model="s.tls_ca" class="input rmm-code" rows="4" :disabled="!auth.isAdmin" placeholder="-----BEGIN CERTIFICATE-----" /></details>
           <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="busy">Speichern</button></div></form>
 
       <MdmPush @changed="load" />
+      <MdmAndroid />
       <MdmAppleBusiness v-if="s.mode !== 'home' || showBusiness" />
       <p v-else class="ms-gap"><button class="btn btn-ghost btn-sm" @click="showBusiness = true">Apple Business anzeigen (nur für Firmen und Selbstständige)</button></p>
 
@@ -33,6 +34,7 @@
         <fieldset :disabled="!auth.isAdmin" class="card-body space-y-3 text-sm">
           <p><label><input v-model="s.approval" type="checkbox" /> Zurücksetzen und Abmelden erst nach Freigabe durch einen zweiten Administrator</label></p>
           <p><label>Standort abfragen <select v-model="s.location" class="select ms-auto"><option value="never">nie</option><option value="lost">nur im Verloren-Modus</option><option value="always">wenn das Gerät es zulässt</option></select></label><br /><span class="rmm-muted">iPhones geben ihren Standort nur im Verloren-Modus heraus – das legt Apple fest.</span></p>
+          <p><label><input v-model="s.android_instant" type="checkbox" /> Android-Geräte halten eine Verbindung offen, damit Befehle sofort ankommen</label><br /><span class="rmm-muted">Kostet etwas Akku. Aus: Die Geräte melden sich etwa alle 15 Minuten.</span></p>
           <p><label><input v-model="s.company_apps" type="checkbox" /> auf eigenen Geräten alle installierten Apps auflisten</label></p>
           <p><label><input v-model="s.personal_apps" type="checkbox" /> auch auf Geräten der Personen alle Apps auflisten</label><br /><span class="rmm-muted">Sagt etwas über das Privatleben. In Firmen vorher mit Betriebsrat oder Datenschutz klären.</span></p>
           <p><label><input v-model="s.notify_unenroll" type="checkbox" /> melden, wenn sich ein Gerät abmeldet</label></p>
@@ -45,6 +47,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
+import MdmAndroid from '../../components/mdm/MdmAndroid.vue'
 import MdmAppleBusiness from '../../components/mdm/MdmAppleBusiness.vue'
 import MdmPush from '../../components/mdm/MdmPush.vue'
 

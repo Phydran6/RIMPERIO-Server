@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.08.00.00
+# Version:     2026.12.25.15.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -45,7 +45,7 @@ def device_row(device: MdmDevice) -> Dict[str, Any]:
             "user_name": device.user_name or "", "user_email": device.user_email or "",
             "compliance": device.compliance or "unknown", "battery": device.battery, "online": online(device),
             "last_seen_at": iso(device.last_seen_at), "enrolled_at": iso(device.enrolled_at),
-            "push_error": device.push_error or ""}
+            "push_error": device.push_error or "", "security_patch": device.security_patch or ""}
 
 
 def update_state(device: MdmDevice) -> Dict[str, Any]:
@@ -261,16 +261,16 @@ async def overview(db: AsyncSession, org: MdmOrg) -> Dict[str, Any]:
                     "lost": sum(bool(d.lost_mode) for d in active),
                     "pending": sum(d.status == "pending" for d in devices),
                     "platform": tally(lambda d: d.platform), "compliance": tally(lambda d: d.compliance or "unknown"),
-                    "os": dict(list(tally(lambda d: d.os_version or "?").items())[:8]),
+                    "os": dict(list(tally(lambda d: f"{'Android' if d.platform == 'android' else 'iPadOS' if d.platform == 'ipados' else 'iOS'} {d.os_version or '?'}").items())[:8]),
                     "ownership": tally(lambda d: d.ownership or "company"),
                     "outdated": sum(bool((d.state or {}).get("os_target")) for d in active)},
         "problems": {"profiles": failed, "apps": failed_apps, "push": sum(bool(d.push_error) for d in active)},
-        "approvals": approvals, "steps": await steps(db, org, push, bool(devices)),
+        "approvals": approvals, "steps": await steps(db, org, push, devices),
         "events": [{**event_row(e), "device_id": e.device_id, "device": n or f"Gerät {e.device_id}"} for e, n in recent],
         "os_catalog": {"at": (await osupdates.load(db)).get("at") or ""}}
 
 
-async def steps(db: AsyncSession, org: MdmOrg, push: Optional[MdmPushCert], has_devices: bool) -> List[Dict[str, Any]]:
+async def steps(db: AsyncSession, org: MdmOrg, push: Optional[MdmPushCert], devices: List[MdmDevice]) -> List[Dict[str, Any]]:
     """Was bis zum ersten verwalteten Gerät noch fehlt."""
     async def some(model, *criteria) -> bool:
         return (await db.execute(select(model.id).where(*criteria).limit(1))).first() is not None
@@ -283,10 +283,11 @@ async def steps(db: AsyncSession, org: MdmOrg, push: Optional[MdmPushCert], has_
          "text": "Die Geräte melden sich von überall unter dieser Adresse - später lässt sie sich nicht mehr ändern.",
          "link": "/mdm/setup"},
         {"key": "push", "done": push is not None, "title": "Push-Zertifikat von Apple",
-         "text": "Kostenlos, gilt ein Jahr. Ohne es lässt sich kein iPhone verwalten.", "link": "/mdm/setup"},
+         "text": "Nur für iPhone und iPad. Kostenlos, gilt ein Jahr.", "link": "/mdm/setup",
+         "optional": any(d.platform == "android" for d in devices)},
         {"key": "policy", "done": await some(MdmProfile), "title": "Erste Richtlinie",
          "text": "Am schnellsten mit einer Vorlage.", "link": "/mdm/policies"},
-        {"key": "device", "done": has_devices, "title": "Erstes Gerät registrieren",
+        {"key": "device", "done": bool(devices), "title": "Erstes Gerät registrieren",
          "text": "Link oder QR-Code erzeugen und auf dem Gerät öffnen.", "link": "/mdm/enroll"},
         {"key": "compliance", "done": await some(MdmCompliance), "title": "Regeln prüfen lassen", "optional": True,
          "text": "Melden, wenn ein Code fehlt oder das System veraltet ist.", "link": "/mdm/compliance"},
