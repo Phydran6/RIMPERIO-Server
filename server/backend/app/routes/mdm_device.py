@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.00.00
+# Version:     2026.12.25.13.00.00
 # Beschreibung: RIMPERIO - Adressen, die Mobilgeräte selbst aufrufen (ohne Anmeldung am Portal)
 # ==============================================================================
 """
@@ -13,14 +13,18 @@ Hier klopfen Geräte an, keine Benutzer. Ausgewiesen wird sich je Adresse anders
 * ``asset/manifest``    unterschriebener Link, nur für dieses eine Gerät
 * ``ade``               Werkszertifikat des iPhones und die Adresse, die nur Apple kennt
 * ``byod``              Einladungscode des Benutzers
+* ``android``           Geräteschlüssel aus der Registrierung (Bearer), gespeichert ist nur sein Abdruck
 
 Alle Antworten sind knapp: Wer hier Fehler probiert, soll nichts lernen.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
+import json
 import logging
 import plistlib
+import time
 from datetime import datetime
 from typing import Any, Dict
 from urllib.parse import quote, unquote
@@ -30,10 +34,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import tenancy
-from ..database import get_db
+from .. import agentwake, tenancy
+from ..database import async_session, get_db
 from ..limiter import limiter
-from ..mdm import ade, apple, apps, ddm, enroll, links, pages, pki, profiles, scep, store
+from ..mdm import ade, agentapk, android, apple, apps, ddm, enroll, links, pages, pki, profiles, scep, store
 from ..mdm import org as orgs
 from ..models import MdmAdeProfile, MdmApp, MdmCertificate, MdmChallenge, MdmDevice, MdmOrg, MdmProfile
 
@@ -374,3 +378,153 @@ async def byod_sign_in(request: Request, org_uuid: str, db: AsyncSession = Depen
         return _page(pages.sign_in(org, account, str(exc)), 403)
     return Response(status_code=308, headers={
         "Location": f"apple-remotemanagement-user-login://authentication-results?access-token={quote(token)}"})
+
+
+# =============================================================================
+# Android: die eigene Verwaltungs-App
+# =============================================================================
+ANDROID_LIMIT = 8 * 1024 * 1024
+WAIT_SECONDS = 50
+
+
+async def _json(request: Request, limit: int = ANDROID_LIMIT) -> Dict[str, Any]:
+    try:
+        data = json.loads(await _body(request, limit) or b"{}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Anfrage nicht lesbar") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Anfrage nicht lesbar")
+    return data
+
+
+def _refused(exc: android.Refused) -> JSONResponse:
+    return JSONResponse({"error": exc.text}, status_code=exc.status)
+
+
+@router.get("/enroll/{token}/ca", include_in_schema=False)
+@limiter.limit("30/minute")
+async def enroll_ca(request: Request, token: str, db: AsyncSession = Depends(get_db)):
+    """Eigene Zertifizierungsstelle des Webservers. Die App prüft sie gegen die Prüfsumme aus dem QR-Code."""
+    row = await enroll.find(db, token)
+    pem = "" if enroll.usable(row) else orgs.settings(await orgs.ensure(db, row.tenant_id))["tls_ca"]
+    if not pem:
+        raise HTTPException(status_code=404, detail="Unbekannt")
+    return Response(pem, media_type="application/x-pem-file")
+
+
+@router.get("/android/agent.apk", include_in_schema=False)
+@limiter.limit("120/minute")
+async def agent_apk(request: Request, db: AsyncSession = Depends(get_db)):
+    path = agentapk.path(await agentapk.info(db))
+    if path is None:
+        raise HTTPException(status_code=404, detail="Die Verwaltungs-App liegt noch nicht auf dem Server.")
+    return FileResponse(path, media_type="application/vnd.android.package-archive", filename="rimperio-mdm.apk")
+
+
+@router.post("/android/enroll", include_in_schema=False)
+@limiter.limit("20/minute")
+async def android_enroll(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        return await android.enroll_device(db, await _json(request, SCEP_LIMIT))
+    except android.Refused as exc:
+        await db.rollback()
+        return _refused(exc)
+
+
+@router.post("/android/checkin", include_in_schema=False)
+async def android_checkin(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        # Erst ausweisen, dann lesen: Wer keinen Schlüssel hat, soll keine 8 MB schicken können.
+        await android.identify(db, request.headers.get("authorization") or "")
+        data = await _json(request)
+        device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
+        return await android.checkin(db, device, org, data)
+    except android.Refused as exc:
+        await db.rollback()
+        return _refused(exc)
+
+
+@router.post("/android/wait", include_in_schema=False)
+async def android_wait(request: Request):
+    """Offene Verbindung: antwortet, sobald es für das Gerät etwas zu tun gibt - sonst nach 50 Sekunden."""
+    header = request.headers.get("authorization") or ""
+
+    async def look():
+        async with async_session() as db:
+            device, _ = await android.identify(db, header)
+            return device.id, await android.has_work(db, device)
+
+    try:
+        device_id, work = await look()
+        key = android.wait_id(device_id)
+        number, event, end = agentwake.begin_wait(key), agentwake.event(key), time.monotonic() + WAIT_SECONDS
+        while not work and time.monotonic() < end and agentwake.is_current(key, number):
+            agentwake.mark_waiting(key)
+            try:
+                await asyncio.wait_for(event.wait(), min(20.0, max(0.1, end - time.monotonic())))
+                event.clear()
+            except asyncio.TimeoutError:
+                pass
+            if await request.is_disconnected():
+                break
+            _, work = await look()
+        agentwake.mark_waiting(key)
+        return {"work": work}
+    except android.Refused as exc:
+        return _refused(exc)
+
+
+@router.post("/android/gone", include_in_schema=False)
+@limiter.limit("20/minute")
+async def android_gone(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
+        await android.gone(db, device, org, "Auf dem Gerät entfernt.")
+        return {"ok": True}
+    except android.Refused as exc:
+        return _refused(exc)
+
+
+@router.get("/android/apps/{app_id}/apk", include_in_schema=False)
+@limiter.limit("600/minute")
+async def android_app(request: Request, app_id: int, db: AsyncSession = Depends(get_db)):
+    try:
+        device, _ = await android.identify(db, request.headers.get("authorization") or "")
+        path = await android.app_file(db, device, app_id)
+    except android.Refused as exc:
+        return _refused(exc)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Unbekannt")
+    return FileResponse(path, media_type="application/vnd.android.package-archive")
+
+
+@router.get("/android/shop", include_in_schema=False)
+async def android_shop(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        device, _ = await android.identify(db, request.headers.get("authorization") or "")
+        return await android.shop(db, device)
+    except android.Refused as exc:
+        return _refused(exc)
+
+
+@router.post("/android/shop/{app_id}", include_in_schema=False)
+async def android_shop_request(request: Request, app_id: int, db: AsyncSession = Depends(get_db)):
+    try:
+        device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
+        if not await android.request_app(db, device, org, app_id):
+            raise HTTPException(status_code=404, detail="Unbekannt")
+        return {"ok": True}
+    except android.Refused as exc:
+        return _refused(exc)
+
+
+@router.post("/android/certificate", include_in_schema=False)
+@limiter.limit("60/minute")
+async def android_certificate(request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
+        data = await _json(request, SCEP_LIMIT)
+        return {"chain": await android.certificate(db, device, org, str(data.get("section") or ""), str(data.get("csr") or ""))}
+    except android.Refused as exc:
+        await db.rollback()
+        return _refused(exc)

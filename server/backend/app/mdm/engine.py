@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.25.13.00.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -478,6 +478,11 @@ async def _work() -> None:
             logger.exception("Abgleich von Gerät %s fehlgeschlagen", device_id)
 
 
+def _android_pending(device: MdmDevice) -> bool:
+    from . import android
+    return android.pending(device)
+
+
 async def process(device_id: int, *, retry: bool = False) -> None:
     async with async_session() as db:
         device = (await db.execute(select(MdmDevice).where(MdmDevice.id == device_id).with_for_update()
@@ -487,7 +492,7 @@ async def process(device_id: int, *, retry: bool = False) -> None:
         await reconcile(db, device, retry=retry)
         await evaluate(db, device)
         await db.commit()
-        if await commands.open_commands(db, device.id):
+        if await commands.open_commands(db, device.id) or (not commands.is_apple(device) and _android_pending(device)):
             await wake(db, device)
             await db.commit()
 
@@ -700,6 +705,21 @@ async def _evaluate_all(db: AsyncSession) -> None:
         await db.commit()
 
 
+async def _android_agent(db: AsyncSession) -> None:
+    """Neue Fassung der Verwaltungs-App? Die Geräte aktualisieren sich dann selbst."""
+    from . import agentapk
+    if (await db.execute(select(MdmDevice.id).where(MdmDevice.platform == "android", MdmDevice.status == "enrolled").limit(1)
+                         .execution_options(**ALL))).first() is None:
+        return
+    before = (await agentapk.info(db)).get("sha256")
+    try:
+        after = (await agentapk.refresh(db)).get("sha256")
+    except agentapk.AgentError:
+        return
+    if after != before:
+        touch(d.id for d in await _enrolled(db, MdmDevice.platform == "android"))
+
+
 async def _versions(db: AsyncSession) -> None:
     if (await db.execute(select(MdmDevice.id).where(MdmDevice.platform != "android").limit(1)
                          .execution_options(**ALL))).first():
@@ -710,6 +730,7 @@ MINUTE = 60
 TASKS = [(MINUTE, _push_again), (2 * MINUTE, _watch_apps), (10 * MINUTE, _inventory), (10 * MINUTE, _evaluate_all),
          (60 * MINUTE, _offline), (60 * MINUTE, _versions), (120 * MINUTE, _reconcile_all),
          (180 * MINUTE, _connections), (360 * MINUTE, _certificates), (360 * MINUTE, _expiries),
+         (720 * MINUTE, _android_agent),
          (1440 * MINUTE, cleanup)]
 
 

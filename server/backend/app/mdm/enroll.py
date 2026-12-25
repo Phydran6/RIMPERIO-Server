@@ -71,7 +71,9 @@ async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: st
         tenant_id=org.tenant_id, label=str(values.get("label") or "")[:128], token_hash=pki.digest(token),
         platform=platform, channel=channel, ownership=ownership,
         user_name=str(values.get("user_name") or "").strip()[:200], user_email=email,
-        group_ids=[int(g) for g in values.get("group_ids") or []][:50], options=dict(values.get("options") or {}),
+        group_ids=[int(g) for g in values.get("group_ids") or []][:50],
+        # Das WLAN-Kennwort steht nur im QR-Code, nie in der Datenbank.
+        options={k: v for k, v in (values.get("options") or {}).items() if k != "wifi_password"},
         max_uses=max(0, int(values.get("max_uses") if values.get("max_uses") is not None else 1)),
         expires_at=datetime.utcnow() + timedelta(days=int(days)) if days else None, created_by=user[:64])
     db.add(row)

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.08.00.00
+# Version:     2026.12.25.13.00.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -17,11 +17,13 @@ eingeschaltet, die Freigabe durch eine zweite Person.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote
 
@@ -34,8 +36,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
-from ..mdm import (ade, alerting, apns, apps, catalog, commands, compliance, engine, enroll, groups, osupdates, pki,
-                   profiles, store, templates, views, vpp)
+from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, apps, catalog, commands, compliance, engine,
+                   enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
 from ..models import (MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
@@ -449,7 +451,10 @@ async def delete_device(device_id: int, confirm: str = "", db: AsyncSession = De
         if orgs.settings(org)["approval"] and await views.second_admin(db, device.tenant_id, admin.username):
             raise HTTPException(status_code=409, detail="Bitte zuerst „Verwaltung beenden“ - das gibt eine zweite "
                                                         "Person frei. Danach lässt sich der Eintrag löschen.")
-    await vpp.release(db, device)
+    if commands.is_apple(device):
+        await vpp.release(db, device)
+    else:
+        await android.release(db, device)
     await alerting.clear_device(db, device, quiet=True)
     await db.execute(update(MdmCertificate).where(MdmCertificate.device_id == device.id, MdmCertificate.purpose == "identity")
                      .values(released=True))
@@ -457,7 +462,7 @@ async def delete_device(device_id: int, confirm: str = "", db: AsyncSession = De
                      .values(revoked_at=datetime.utcnow()))
     await db.execute(delete(MdmAssignment).where(MdmAssignment.target == "device", MdmAssignment.target_id == device.id))
     await store.delete(db, f"device/{device.id}")
-    await apns.send(db, device)                                     # wecken, damit es gleich geschieht
+    await engine.wake(db, device)                                   # damit es gleich geschieht
     await db.delete(device)
     await db.commit()
     _log(admin, "device.deleted", f"{name} gelöscht", level="warning")
@@ -490,6 +495,12 @@ async def _send(db: AsyncSession, device: MdmDevice, kind: commands.Kind, values
         ok, text = await engine.wake(db, device)
         await db.commit()
         return {"status": "done" if ok else "error", "label": kind.label, "error": text if not ok else ""}
+    if kind.key == "refresh" and not commands.is_apple(device):
+        device.inventory_at = None                                  # die nächste Meldung bringt alles mit
+        await commands.enqueue(db, device, "sync", origin="user", user=user.username)
+        await db.commit()
+        await engine.wake(db, device)
+        return {"status": "queued", "label": kind.label}
     if kind.key == "refresh":
         for name in ("info", "security"):
             await commands.enqueue(db, device, name)
@@ -645,6 +656,13 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
     org = await _org(db)
     if not orgs.server_url(org):
         raise HTTPException(status_code=409, detail="Zuerst unter Einrichtung eine Adresse mit https:// festlegen.")
+    agent = None
+    if data.platform == "android":
+        try:
+            agent = await agentapk.ensure(db)
+        except agentapk.AgentError as exc:
+            raise HTTPException(status_code=409, detail=f"Die Verwaltungs-App für Android fehlt noch: {exc} Sie lässt "
+                                                        "sich unter Einrichtung auch von Hand hochladen.") from exc
     if data.platform != "android" and await apns.active(db, org.tenant_id) is None:
         raise HTTPException(status_code=409, detail="Zuerst unter Einrichtung das Push-Zertifikat von Apple hinterlegen.")
     if data.group_ids:
@@ -660,6 +678,9 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
     from ..mdm import links
     url = links.url(org, f"/api/mdm/enroll/{token}")
     out = {**views.enrollment_row(row), "token": token, "url": url, "qr": _qr(url), "mailed": False}
+    if agent and row.channel == "owner":
+        out["provisioning_qr"] = _qr(android.provisioning(org, agent, token, data.options))
+        out["adb"] = android.adb(org, token)
     if data.send_mail:
         out["mailed"], out["mail_error"] = await _invite(org, row, url)
     _log(admin, "enrollment.created", f"Einladung „{row.label or row.user_name or row.id}“ angelegt")
@@ -897,6 +918,8 @@ def _build_profile(row: MdmProfile, data: ProfileIn, known: Dict[str, str]) -> t
             entry = {"id": section_id, "type": section.type, "name": section.name.strip(),
                      "values": catalog.check(section.type, values)}
             profiles.normalize(entry, own)
+            if row.platform == "android":
+                androidpolicy.probe(entry, own)
         except catalog.CatalogError as exc:
             problems += exc.problems
             continue
@@ -999,7 +1022,7 @@ async def delete_profile(profile_id: int, db: AsyncSession = Depends(get_db), ad
 # =============================================================================
 class AppIn(BaseModel):
     platform: str = Field(default="apple", pattern="^(apple|android)$")
-    store_id: str = Field(default="", max_length=64)
+    store_id: str = Field(default="", max_length=300)
     country: str = Field(default="de", pattern="^[a-z]{2}$")
     config: Optional[Dict[str, Any]] = None
     options: Optional[Dict[str, Any]] = None
@@ -1049,6 +1072,8 @@ async def get_app(app_id: int, db: AsyncSession = Depends(get_db), user: User = 
 async def create_app(data: AppIn, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     """App aus dem App Store in den Katalog aufnehmen."""
     tenant_id = orgs.current_tenant()
+    if data.platform == "android":
+        return await _create_play(db, data, tenant_id, admin)
     try:
         found = await apps.store_lookup([data.store_id], data.country) if data.store_id.isdigit() else []
     except apps.AppError as exc:
@@ -1069,32 +1094,86 @@ async def create_app(data: AppIn, db: AsyncSession = Depends(get_db), admin: Use
     return await get_app(app.id, db, admin)
 
 
+async def _create_play(db: AsyncSession, data: AppIn, tenant_id: Optional[int], admin: User) -> Dict[str, Any]:
+    """App aus Google Play: Paketname und Name genügen - installiert wird sie auf dem Gerät von der Person."""
+    found = re.search(r"[?&]id=([A-Za-z0-9_.]+)", data.store_id)
+    package = found.group(1) if found else data.store_id.strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+", package):
+        raise HTTPException(status_code=400, detail="Bitte den Paketnamen (z. B. org.mozilla.firefox) oder den Link aus "
+                                                    "Google Play angeben.")
+    if (await db.execute(select(MdmApp.id).where(groups.of_tenant(MdmApp, tenant_id), MdmApp.platform == "android",
+                                                 MdmApp.identifier == package))).first():
+        raise HTTPException(status_code=409, detail="Die App ist schon im Katalog.")
+    app = MdmApp(tenant_id=tenant_id, platform="android", kind="store", name=(data.name or package).strip()[:200],
+                 store_id=package, identifier=package, file={}, options=_app_options(data.options or {}),
+                 created_by=admin.username)
+    db.add(app)
+    await db.commit()
+    _log(admin, "app.created", f"App „{app.name}“ aufgenommen")
+    return await get_app(app.id, db, admin)
+
+
+# --- Verwaltungs-App für Android ----------------------------------------------
+@router.get("/android-agent")
+async def android_agent(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    return await agentapk.info(db)
+
+
+@router.post("/android-agent/refresh")
+async def android_agent_refresh(db: AsyncSession = Depends(get_db), admin: User = Depends(get_operator_admin)):
+    """Neueste Fassung von GitHub holen."""
+    try:
+        return await agentapk.refresh(db)
+    except agentapk.AgentError as exc:
+        raise _bad(exc, 502) from exc
+
+
+@router.post("/android-agent/upload")
+async def android_agent_upload(request: Request, db: AsyncSession = Depends(get_db),
+                               admin: User = Depends(get_operator_admin)):
+    """Verwaltungs-App von Hand hinterlegen - für Server ohne Internetzugang."""
+    try:
+        value = await agentapk.upload(db, request.stream())
+    except agentapk.AgentError as exc:
+        raise _bad(exc) from exc
+    _log(admin, "agent.uploaded", f"Verwaltungs-App für Android {value['version']} hinterlegt")
+    return value
+
+
 @router.post("/apps/upload")
 async def upload_app(request: Request, filename: str = Query(max_length=300), app_id: Optional[int] = None,
                      db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
-    """Eigene App hochladen (.ipa) - der Rumpf ist die Datei selbst. ``app_id``: neue Fassung einer App."""
+    """Eigene App hochladen (.ipa oder .apk) - der Rumpf ist die Datei selbst. ``app_id``: neue Fassung einer App."""
     filename = unquote(filename).rsplit("/", 1)[-1]
-    if not filename.lower().endswith(".ipa"):
-        raise HTTPException(status_code=400, detail="Bitte eine .ipa-Datei hochladen.")
+    suffix = Path(filename.lower()).suffix
+    if suffix not in (".ipa", ".apk"):
+        raise HTTPException(status_code=400, detail="Bitte eine .ipa (iPhone) oder .apk (Android) hochladen.")
+    platform = "apple" if suffix == ".ipa" else "android"
     app = await _get(db, MdmApp, app_id, "App") if app_id else None
     try:
-        file = await apps.save(request.stream(), ".ipa")
-        info = apps.read_ipa(apps.path_of(file))
+        file = await apps.save(request.stream(), suffix)
+        info = await asyncio.to_thread(apps.read_ipa if platform == "apple" else apps.read_apk, apps.path_of(file))
         if app is not None and app.identifier != info["identifier"]:
             raise apps.AppError(f"Das ist eine andere App ({info['identifier']} statt {app.identifier}).")
+        if info["identifier"] == agentapk.PACKAGE:
+            raise apps.AppError("Die Verwaltungs-App verteilt RIMPERIO selbst. Hochladen geht unter Einrichtung.")
     except apps.AppError as exc:
         raise _bad(exc) from exc
     if app is None:
         tenant_id = orgs.current_tenant()
         app = (await db.execute(select(MdmApp).where(
-            groups.of_tenant(MdmApp, tenant_id), MdmApp.platform == "apple", MdmApp.kind == "enterprise",
+            groups.of_tenant(MdmApp, tenant_id), MdmApp.platform == platform, MdmApp.kind == "enterprise",
             MdmApp.identifier == info["identifier"]))).scalar_one_or_none()
         if app is None:
-            app = MdmApp(tenant_id=tenant_id, platform="apple", kind="enterprise", identifier=info["identifier"],
+            app = MdmApp(tenant_id=tenant_id, platform=platform, kind="enterprise", identifier=info["identifier"],
                          revision=0, options={}, created_by=admin.username)
             db.add(app)
+    known_signer = str((app.file or {}).get("signer") or "")
+    if platform == "android" and known_signer and known_signer != info["signer"]:
+        raise HTTPException(status_code=409, detail="Diese Fassung ist anders unterschrieben als die vorige. Android nimmt sie "
+                                                    "nicht als Update an. Bitte die alte App entfernen und neu aufnehmen.")
     app.name, app.version, app.version_code = (info["name"] or info["identifier"])[:200], info["version"][:64], info["version_code"]
-    app.publisher, app.revision = str(info.get("signer") or "")[:200], (app.revision or 0) + 1
+    app.publisher, app.revision = str(info.get("signer") or "")[:200] if platform == "apple" else app.publisher or "", (app.revision or 0) + 1
     app.file = {**file, "name": filename, **{k: info[k] for k in ("min_os", "signer", "expires", "warnings") if info.get(k)}}
     await db.flush()
     # Neue Fassung, neuer Versuch: die Wartezeit nach dem letzten gilt nicht mehr.

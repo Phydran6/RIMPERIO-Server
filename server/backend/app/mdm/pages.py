@@ -87,6 +87,8 @@ def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str) -> str:
         return message("Falsches Gerät", "Diese Einladung ist für ein iPhone oder iPad.")
     if apple and row.platform == "android":
         return message("Falsches Gerät", "Diese Einladung ist für ein Android-Gerät.")
+    if row.platform == "android" or (android and row.platform == "any"):
+        return _android(org, row, token, title, head, android)
     if not apple:
         return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link "
                       "auf dem iPhone oder iPad, das angemeldet werden soll - in Safari.</p></div>" + _contact(org))
@@ -96,6 +98,26 @@ def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str) -> str:
           f"„Installieren“. Das Gerät fragt nach dem Code und ob Sie der Verwaltung vertrauen.</p>"
           f"<h2>3. Fertig</h2><p>Einstellungen und Apps von {name} kommen in den nächsten Minuten von selbst.</p></div>")
     return _shell(title, head + _privacy(org, "device", row.ownership or "company", "apple") + go + _contact(org))
+
+
+def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str, here: bool) -> str:
+    from . import android
+    name, contact = escape(orgs.display_name(org)), _contact(org)
+    if row.channel == "owner":
+        return _shell(title, head + "<div class=\"card\"><h2>Dieses Gerät wird vollständig verwaltet</h2><p>Das geht nur beim "
+                      "ersten Einschalten: Auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen und den QR-Code "
+                      "scannen, den die Verwaltung angelegt hat. Ein Gerät in Benutzung muss dafür zurückgesetzt werden.</p>"
+                      "</div>" + _privacy(org, "owner", row.ownership or "company", "android") + contact)
+    if not here:
+        return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link auf dem "
+                      "Android-Gerät, das angemeldet werden soll.</p></div>" + contact)
+    go = (f"<div class=\"card\"><h2>1. App laden und installieren</h2><p>Android fragt, ob der Browser Apps installieren darf. "
+          f"Bitte zustimmen - die Erlaubnis lässt sich danach wieder entziehen.</p>"
+          f"<a class=\"go\" href=\"/api/mdm/android/agent.apk\">App laden</a>"
+          f"<h2>2. Anmelden</h2><p>Die App richtet ein Arbeitsprofil ein: einen getrennten Bereich für {name}.</p>"
+          f"<a class=\"go\" href=\"{escape(android.link(org, token), quote=True)}\">Jetzt anmelden</a>"
+          f"<h2>3. Fertig</h2><p>Firmen-Apps tragen danach einen kleinen Koffer im Symbol.</p></div>")
+    return _shell(title, head + _privacy(org, "work", "personal", "android") + go + contact)
 
 
 def sign_in(org: MdmOrg, account: str, error: str = "") -> str:

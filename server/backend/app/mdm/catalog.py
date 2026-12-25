@@ -413,7 +413,11 @@ def new_section_id() -> str:
 # Passt ein Baustein auf ein Gerät?
 # -----------------------------------------------------------------------------
 def version_tuple(value: Any) -> Tuple[int, ...]:
-    return tuple(int(p) for p in re.findall(r"\d+", str(value or ""))[:3]) or (0,)
+    """Ohne Nullen am Ende - sonst wäre Android „15“ älter als „15.0“."""
+    out = [int(p) for p in re.findall(r"\d+", str(value or ""))[:3]] or [0]
+    while len(out) > 1 and not out[-1]:
+        out.pop()
+    return tuple(out)
 
 
 def fits(item: Dict[str, Any], *, os_version: str, supervised: bool, byod: bool) -> str:

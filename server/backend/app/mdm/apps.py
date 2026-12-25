@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.17.00.00
+# Version:     2026.12.25.13.00.00
 # Beschreibung: RIMPERIO - App-Katalog: App Store durchsuchen, eigene Apps prüfen und ausliefern
 # ==============================================================================
 """
@@ -193,6 +193,14 @@ def manifest(app: MdmApp, file_url: str) -> bytes:
                     "sha256s": file.get("chunks") or [file.get("sha256") or ""]}],
         "metadata": {"bundle-identifier": app.identifier, "bundle-version": app.version_code or app.version or "1",
                      "kind": "software", "title": app.name}}]})
+
+
+def read_apk(path: Path) -> Dict[str, Any]:
+    from . import apk
+    try:
+        return apk.read(path)
+    except apk.ApkError as exc:
+        raise AppError(str(exc)) from exc
 
 
 # -----------------------------------------------------------------------------
