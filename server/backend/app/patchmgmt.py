@@ -96,6 +96,7 @@ INSTALLABLE = ("auto", "approved")
 FINAL_STATES = ("installed", "superseded")
 
 DONE_RUN = ("succeeded", "failed", "rolled_back")
+CLEANUP_RUN = DONE_RUN + ("cancelled",)     # auch ein abgebrochener Lauf kann schon eine Sicherung haben
 ACTIVE_RUN = ("pending", "snapshotting", "baseline", "installing", "rebooting",
               "settling", "verifying", "rolling_back")
 
@@ -1866,7 +1867,7 @@ async def _confirm_delete(db: AsyncSession, run: PatchRun, now: datetime) -> Non
 async def mark_deleted_by_name(db: AsyncSession, host_id: int, vmid: int, name: str, user: str) -> None:
     """Ein Snapshot eines Patch-Laufs wurde direkt am Gast geloescht
     (Proxmox verwalten): den Lauf nachziehen."""
-    rows = (await db.execute(select(PatchRun).where(PatchRun.status.in_(DONE_RUN)))).scalars().all()
+    rows = (await db.execute(select(PatchRun).where(PatchRun.status.in_(CLEANUP_RUN)))).scalars().all()
     for run in rows:
         snap = dict(run.snapshot or {})
         if snap.get("mode") == "snapshot" and snap.get("name") == name and int(snap.get("host_id") or 0) == host_id \
@@ -2353,7 +2354,7 @@ async def cleanup_snapshots(db: AsyncSession, now: datetime) -> None:
        abgewartet, ob Proxmox wirklich geloescht hat - liegt so ein Snapshot
        noch da, wird er erneut geloescht.
     """
-    done = (await db.execute(select(PatchRun).where(PatchRun.status.in_(DONE_RUN))
+    done = (await db.execute(select(PatchRun).where(PatchRun.status.in_(CLEANUP_RUN))
                              .order_by(PatchRun.id))).scalars().all()
     runs = [r for r in done if (r.snapshot or {}).get("name") or (r.snapshot or {}).get("volid")]
 
@@ -2460,6 +2461,10 @@ async def loop() -> None:
                         except pve.PveError as exc:
                             logger.info("Proxmox %s: %s", host.name, exc)
                     await pve.automatch(db)
+                # Eigene Sitzung: ein Fehler hier darf Gaeste und Zuordnung nicht verwerfen.
+                from . import snapsync
+                async with async_session() as db:
+                    await snapsync.reconcile(db)
         except Exception as exc:                                    # defensiv
             logger.warning("Patch-Takt: %s", exc)
         await asyncio.sleep(LOOP_SECONDS)

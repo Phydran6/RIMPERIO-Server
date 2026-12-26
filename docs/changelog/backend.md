@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.72.0 — Snapshots mit Proxmox abgleichen
+
+### Added
+- `snapsync.py`: liest die Snapshots aller Gäste; `reconcile` (stündlich im Patch-Takt) ordnet sie ihrem Lauf wieder zu.
+- `GET /api/patching/pve/snapshots/foreign`, `POST /api/patching/pve/snapshots/foreign/delete` (`{"items": [{"host_id", "vmid", "name"}]}`).
+
+### Fixed
+- `cleanup_snapshots` berücksichtigt auch abgebrochene Läufe (`CLEANUP_RUN`).
+
 ## 0.71.0 — Einzelne Apps steuern
 
 ### Added

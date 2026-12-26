@@ -183,6 +183,37 @@
       </div>
     </section>
 
+    <!-- In Proxmox gefunden, aber nicht in der Liste oben --------------------- -->
+    <section v-if="tab === 'snapshots'" class="card" style="margin-top:1rem">
+      <div class="card-header"><h2 class="card-title">Weitere RIMPERIO-Snapshots in Proxmox</h2>
+        <button class="btn btn-ghost btn-sm" :disabled="foreignLoading" @click="loadForeign">{{ foreignLoading ? 'Wird gelesen …' : 'Neu einlesen' }}</button>
+      </div>
+      <p class="card-body rmm-muted">Direkt aus Proxmox gelesen: Snapshots aus Patch-Läufen, die oben fehlen.
+        Ohne Lauf löscht RIMPERIO sie nicht von selbst – sie könnten von einer anderen RIMPERIO-Instanz stammen.</p>
+      <p v-if="foreignError" class="rmm-note is-error">{{ foreignError }}</p>
+      <p v-for="e in foreign.errors" :key="e.host" class="rmm-note is-error">{{ e.host }}: {{ e.error }}</p>
+      <div v-if="auth.isAdmin && foreignDeletable.length" class="rmm-actions" style="padding:0 1rem .75rem">
+        <button class="btn btn-danger btn-sm" :disabled="busy" @click="deleteForeign(foreignDeletable)">Alle ohne Lauf löschen ({{ foreignDeletable.length }})</button>
+      </div>
+      <div class="rmm-table-wrap">
+        <table class="table">
+          <thead><tr><th>VM</th><th>Snapshot</th><th>angelegt</th><th>Stand</th><th></th></tr></thead>
+          <tbody>
+            <tr v-if="!foreign.items.length"><td colspan="5" class="rmm-muted">{{ foreignEmpty }}</td></tr>
+            <tr v-for="f in foreign.items" :key="`${f.host_id}|${f.vmid}|${f.name}`">
+              <td>{{ f.guest_name || f.vmid }}<div class="rmm-muted">VM {{ f.vmid }} auf {{ f.node }}</div></td>
+              <td class="rmm-code">{{ f.name }}<div class="rmm-muted">Lauf #{{ f.run_id }}</div></td>
+              <td>{{ fmtTime(f.created_at) }}</td>
+              <td>{{ foreignState(f) }}<div v-if="f.delete_error" class="rmm-muted" style="color:var(--color-danger)">{{ f.delete_error }}</div></td>
+              <td class="rmm-actions" style="justify-content:flex-end">
+                <button v-if="auth.isAdmin && f.reason === 'unknown'" class="btn btn-ghost btn-sm" :disabled="busy || f.deleting" @click="deleteForeign([f])">Löschen</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- Gast als Rechner einbinden (Fenster) ---------------------------------- -->
     <div v-if="importGuest" class="modal-backdrop" @click.self="importGuest = null">
       <div class="modal max-w-3xl">
@@ -464,7 +495,7 @@ async function copy(id, text) {
 const TABS = [
   { key: 'hosts', label: 'Hosts', count: () => hosts.value.length },
   { key: 'guests', label: 'VMs & Zuordnung', count: () => hosts.value.reduce((n, h) => n + h.guests.length, 0) },
-  { key: 'snapshots', label: 'Snapshots', count: () => snapshots.value.length },
+  { key: 'snapshots', label: 'Snapshots', count: () => snapshots.value.length + foreign.value.items.length },
 ]
 
 const blank = () => ({ name: '', url: '', mode: 'login', token_id: '', username: 'root@pam', password: '', secret: '', verify_tls: false, enabled: true, default_storage: '', install_agent: true })
@@ -627,6 +658,47 @@ async function deleteSelected(force) {
     await load()
   })
 }
+// ---------------------------------------------------------------- in Proxmox, aber ohne Eintrag
+// Liest live aus Proxmox und kann dauern - darum getrennt vom Rest der Seite.
+const foreign = ref({ items: [], errors: [] })
+const foreignLoading = ref(false)
+const foreignLoaded = ref(false)
+const foreignError = ref('')
+let foreignTimer = null
+let unmounted = false
+const foreignDeletable = computed(() => foreign.value.items.filter(f => f.reason === 'unknown' && !f.deleting))
+const foreignEmpty = computed(() => {
+  if (foreignLoading.value) return 'Proxmox wird gelesen …'
+  if (!foreignLoaded.value || foreign.value.errors.length) return 'Nicht vollständig lesbar.'
+  return 'Keine weiteren Snapshots.'
+})
+function foreignState(f) {
+  if (f.reason === 'tenant') return `gehört zu ${f.tenant ? `Mandant „${f.tenant}“` : 'einem anderen Mandanten'} – dort verwalten (Auswahl oben links)`
+  if (f.reason === 'pending') return 'wird beim nächsten Abgleich (stündlich) übernommen'
+  return f.deleting ? 'wird gerade gelöscht …' : 'kein Lauf in RIMPERIO bekannt'
+}
+async function loadForeign() {
+  if (foreignLoading.value) return
+  clearTimeout(foreignTimer)
+  foreignLoading.value = true
+  try {
+    foreign.value = await auth.api('/api/patching/pve/snapshots/foreign')
+    foreignLoaded.value = true
+    foreignError.value = ''
+  } catch (e) { foreignError.value = e.message } finally { foreignLoading.value = false }
+  if (!unmounted && foreign.value.items.some(f => f.deleting)) foreignTimer = setTimeout(loadForeign, 10000)
+}
+async function deleteForeign(list) {
+  if (!confirm(`${list.length} Snapshot(s) ohne Prüfung löschen? Danach gibt es keinen Rückweg mehr.`)) return
+  await guard(async () => {
+    const res = await auth.api('/api/patching/pve/snapshots/foreign/delete', { method: 'POST',
+      body: { items: list.map(({ host_id, vmid, name }) => ({ host_id, vmid, name })) } })
+    notice.value = `${res.queued} Snapshot(s) werden gelöscht – je VM einer nach dem anderen.`
+      + (res.errors.length ? ` Nicht möglich: ${res.errors.map(e => `VM ${e.vmid} ${e.name} (${e.error})`).join(', ')}` : '')
+  })
+  await loadForeign()
+}
+
 // Solange etwas gelöscht wird, die Liste von selbst nachladen.
 let snapTimer = null
 watch(snapshots, list => {
@@ -642,8 +714,8 @@ function onKey(e) {
   if (importGuest.value) importGuest.value = null
   else if (form.value) form.value = null
 }
-onMounted(() => { window.addEventListener('keydown', onKey); load() })
-onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(snapTimer) })
+onMounted(() => { window.addEventListener('keydown', onKey); load(); loadForeign() })
+onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(snapTimer); unmounted = true; clearTimeout(foreignTimer) })
 </script>
 
 <style scoped>
