@@ -12,11 +12,12 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from app import guestagent as ga
+from app import pve
 
 NOW = datetime(2026, 12, 26, 12, 0, 0)
 
 
-def agent(vendor="QEMU", platform="linux", version="0.72.0", job=None, **inv):
+def agent(vendor="QEMU", platform="linux", version="0.73.0", job=None, **inv):
     return SimpleNamespace(platform=platform, hostname="vm1", agent_version=version,
                            extra_data={"guest_agent": job} if job else {},
                            inventory={"specs": {"manufacturer": vendor}, **inv})
@@ -47,7 +48,7 @@ class Target(unittest.TestCase):
     def test_agent_version(self):
         self.assertTrue(ga.agent_ready(agent()))
         self.assertTrue(ga.agent_ready(agent(version="v1.0.0")))
-        self.assertFalse(ga.agent_ready(agent(version="0.71.0")))
+        self.assertFalse(ga.agent_ready(agent(version="0.72.0")))
         self.assertFalse(ga.agent_ready(agent(version="2026.11.08.17.00.00")))
         self.assertFalse(ga.agent_ready(agent(version=None)))
 
@@ -91,10 +92,37 @@ class View(unittest.TestCase):
     def test_view(self):
         self.assertIsNone(ga.view(agent(vendor="Dell Inc.")))
         self.assertEqual(ga.view(agent())["status"], "open")
-        self.assertEqual(ga.view(agent(version="0.71.0"))["status"], "agent_old")
+        self.assertEqual(ga.view(agent(version="0.72.0"))["status"], "agent_old")
         done = {"status": "done", "active": False, "channel": False}
-        self.assertEqual(ga.view(agent(job=done), link(), False)["hint"], ga.OPTION_HINT)
-        self.assertIsNone(ga.view(agent(job={"status": "done", "active": True}), link(), True)["hint"])
+        self.assertEqual(ga.view(agent(job=done), ga.Guest(link(), None, False))["hint"], ga.OPTION_HINT)
+        self.assertEqual(ga.view(agent(job=done), ga.Guest(link(), None, True))["hint"], ga.RESTART_HINT)
+        self.assertIsNone(ga.view(agent(job=done), ga.Guest(link(), None, True, True))["hint"])
+        self.assertIsNone(ga.view(agent(job={"status": "done", "active": True}), ga.Guest(link()))["hint"])
+
+
+class Option(unittest.TestCase):
+    def test_value(self):
+        for raw, want in (("", "1"), ("0", "1"), ("1", None), ("enabled=1,type=virtio", None),
+                          ("enabled=0,fstrim_cloned_disks=1", "enabled=1,fstrim_cloned_disks=1"),
+                          ("0,type=virtio", "1,type=virtio"), ("type=isa", "1,type=isa")):
+            self.assertEqual(pve._agent_enabled(raw), want, raw)
+
+    def test_due(self):
+        host, done = SimpleNamespace(enabled=True), {"status": "done"}
+
+        def due(job=done, by="mac", kind="qemu", option=False, host=host):
+            return ga.option_due(job, ga.Guest(SimpleNamespace(guest_type=kind, matched_by=by), host, option), NOW)
+        self.assertTrue(due())
+        self.assertTrue(due(by="manual"))
+        self.assertFalse(due(by="name"))
+        self.assertFalse(due(kind="lxc"))
+        self.assertFalse(due(option=True))
+        self.assertFalse(due(option=None))
+        self.assertFalse(due(host=SimpleNamespace(enabled=False)))
+        self.assertFalse(due({"status": "queued"}))
+        self.assertFalse(due({**done, "option_set_at": ga._iso(NOW)}))
+        self.assertFalse(due({**done, "option_attempts": 1, "option_tried_at": ga._iso(NOW)}))
+        self.assertFalse(due({**done, "option_attempts": 3}))
 
 
 if __name__ == "__main__":

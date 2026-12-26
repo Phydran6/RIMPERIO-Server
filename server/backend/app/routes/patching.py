@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import advisories, journal, notify, patchmgmt as pm, pve, systemlist, vault
+from .. import advisories, journal, notify, patchmgmt as pm, pve, snapsync, systemlist, vault
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..models import (AGENT_NO_INVENTORY, AGENT_SLIM, Advisory, Agent, Notification, PatchItem, PatchPolicy, PatchRun,
@@ -51,6 +51,16 @@ class IdsIn(BaseModel):
 class SnapshotDeleteIn(BaseModel):
     run_ids: List[int] = Field(min_length=1, max_length=500)
     force: bool = False
+
+
+class ForeignSnapshotIn(BaseModel):
+    host_id: int
+    vmid: int
+    name: str = Field(min_length=1, max_length=40)
+
+
+class ForeignSnapshotsDeleteIn(BaseModel):
+    items: List[ForeignSnapshotIn] = Field(min_length=1, max_length=500)
 
 
 class InstallIn(BaseModel):
@@ -789,6 +799,25 @@ async def pve_snapshots(db: AsyncSession = Depends(get_db), _: User = Depends(ge
         if (s.get("name") or s.get("volid")) and not s.get("deleted_at"):
             out.append({"run_id": r.id, "status": r.status, "hostname": a.hostname,
                         "agent_uid": a.agent_uid, **s})
+    return out
+
+
+@router.get("/pve/snapshots/foreign")
+async def pve_snapshots_foreign(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
+    """Snapshots aus Patch-Läufen, die in Proxmox liegen, aber oben fehlen
+    (live gelesen, darum eine eigene Abfrage)."""
+    return await snapsync.foreign(db)
+
+
+@router.post("/pve/snapshots/foreign/delete")
+async def pve_snapshots_foreign_delete(data: ForeignSnapshotsDeleteIn, db: AsyncSession = Depends(get_db),
+                                       user: User = Depends(get_current_admin)) -> dict:
+    """Snapshots ohne Lauf löschen – im Hintergrund, je Gast einer nach dem anderen."""
+    out = await snapsync.delete_foreign(db, [(i.host_id, i.vmid, i.name) for i in data.items], user.username)
+    if out["queued"]:
+        journal.fire(category="rmm", event="patch.snapshots.delete", actor=user.username,
+                     detail={"items": [i.model_dump() for i in data.items]},
+                     message=f"{out['queued']} Snapshot(s) ohne Lauf zum Löschen vorgemerkt.")
     return out
 
 

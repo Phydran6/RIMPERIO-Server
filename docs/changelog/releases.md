@@ -11,15 +11,28 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.72.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
+## v0.73.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
 
 - **Linux-VMs unter Proxmox bekommen den QEMU-Gastagenten automatisch**, sobald sie den RIMPERIO-Agent haben – neue wie schon
   aufgenommene. Proxmox zeigt damit ihre IP-Adressen, fährt sie sauber herunter und hält bei Snapshots und Sicherungen kurz die
   Dateisysteme an.
 - **Nur, wo es Sinn ergibt:** nicht in Containern (LXC), nicht auf echter Hardware oder unter anderen Hypervisoren. Ein
   vorhandener Gastagent bleibt, wie er ist; wer ihn entfernt, bekommt ihn nicht wieder.
-- **Ist die VM-Option „QEMU Guest Agent“ in Proxmox aus**, steht das als Hinweis am Rechner. RIMPERIO schaltet sie nicht selbst ein.
-- Abschalten unter *Rechner → Agent-Update*. Braucht den Agent 0.72.0 (kommt mit dem Agent-Update) und apt, dnf oder yum.
+- **Die VM-Option „QEMU Guest Agent“ schaltet RIMPERIO in Proxmox mit ein**, sobald der Gastagent installiert ist – bei VMs, die
+  über die MAC-Adresse oder von Hand zugeordnet sind. Sie wirkt, wenn die VM einmal ganz aus- und wieder eingeschaltet wurde; das
+  macht RIMPERIO nicht selbst, sondern weist am Rechner darauf hin.
+- Beides lässt sich unter *Rechner → Agent-Update* abschalten. Braucht den Agent 0.73.0 (kommt mit dem Agent-Update) und apt, dnf oder yum.
+
+## v0.72.0 (2026-12-26) – Snapshots: Abgleich mit Proxmox
+
+- **Fix: Snapshots lagen in Proxmox, fehlten aber in der Liste – und wurden nie gelöscht.** Die Liste kannte nur die eigenen
+  Patch-Läufe. Wurde ein Rechner gelöscht, ein Proxmox-Host neu verbunden oder eine Sicherung vorschnell als gelöscht vermerkt,
+  blieb der Snapshot liegen. Jetzt gleicht RIMPERIO stündlich mit Proxmox ab und gibt gefundene Snapshots ihrem Lauf zurück;
+  danach gelten Löschfrist und Prüfung wieder.
+- **Neu: *Proxmox VE → Snapshots → Weitere RIMPERIO-Snapshots in Proxmox*** zeigt, was in der Liste fehlt und warum. Snapshots
+  ohne Lauf lassen sich dort löschen, einzeln oder alle; von selbst löscht RIMPERIO sie nicht.
+- Gehört der Rechner einem anderen Mandanten als dem gewählten, steht das jetzt dabei.
+- **Fix:** Auch die Sicherung eines abgebrochenen Laufs bekommt eine Löschfrist.
 
 ## v0.71.0 (2026-12-26) – Mobilgeräte: Apps direkt am Gerät verwalten
 

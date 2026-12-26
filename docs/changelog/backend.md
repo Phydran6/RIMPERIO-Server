@@ -2,11 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.72.0 — QEMU-Gastagent auf Proxmox-VMs
+## 0.73.0 — QEMU-Gastagent auf Proxmox-VMs
 
 ### Added
-- `guestagent.py`, `routes/guestagent.py`: installiert `qemu-guest-agent` über das Hilfsskript auf Linux-VMs, die einer Proxmox-VM zugeordnet sind oder sich als QEMU ausweisen. Höchstens 5 gleichzeitig, nach Fehlern täglich, höchstens 3 Versuche.
-- `GET/PUT /api/guest-agent/config` (`auto`, Standard an), `POST /api/guest-agent/agents/{uid}`; `GET /api/rmm/agents/{uid}` liefert `guest_agent` (null, wo er nicht hingehört).
+- `guestagent.py`, `routes/guestagent.py`: installiert `qemu-guest-agent` über das Hilfsskript auf Linux-VMs, die einer Proxmox-VM zugeordnet sind oder sich als QEMU ausweisen. Höchstens 5 gleichzeitig, nach Fehlern täglich, höchstens 3 Versuche. Danach `agent: 1` in der VM-Konfiguration (`pve.enable_guest_agent`), nur bei Zuordnung über MAC oder von Hand.
+- `GET/PUT /api/guest-agent/config` (`auto`, `vm_option`, beide Standard an), `POST /api/guest-agent/agents/{uid}`; `GET /api/rmm/agents/{uid}` liefert `guest_agent` (null, wo er nicht hingehört).
+
+## 0.72.0 — Snapshots mit Proxmox abgleichen
+
+### Added
+- `snapsync.py`: liest die Snapshots aller Gäste; `reconcile` (stündlich im Patch-Takt) ordnet sie ihrem Lauf wieder zu.
+- `GET /api/patching/pve/snapshots/foreign`, `POST /api/patching/pve/snapshots/foreign/delete` (`{"items": [{"host_id", "vmid", "name"}]}`).
+
+### Fixed
+- `cleanup_snapshots` berücksichtigt auch abgebrochene Läufe (`CLEANUP_RUN`).
 
 ## 0.71.0 — Einzelne Apps steuern
 

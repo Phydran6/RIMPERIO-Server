@@ -29,8 +29,12 @@ selbst und installiert genau dieses eine Paket aus den Paketquellen des Systems.
 Rechner nicht mehr an - wer ihn danach entfernt, bekommt ihn nicht wieder. Nach
 einem Fehlschlag ein neuer Versuch am nächsten Tag, höchstens ``MAX_ATTEMPTS``.
 
-Die VM-Option „QEMU Guest Agent“ in Proxmox ändert RIMPERIO nicht von selbst.
-Ist sie aus, steht das als Hinweis am Rechner.
+**VM-Option** „QEMU Guest Agent“ in Proxmox (``vm_option``, Standard: an): Ist der
+Gastagent da, schaltet RIMPERIO sie ein - erst dann, sonst wartet Proxmox beim
+Herunterfahren vergeblich auf ihn. Nur bei Zuordnung über die MAC-Adresse oder
+von Hand (ein gleicher Name könnte die falsche VM treffen) und nur einmal: Wer
+sie danach ausschaltet, behält recht. Sie wirkt erst nach einmal ganz aus und
+wieder ein; das bleibt dem Menschen überlassen, ein Hinweis steht am Rechner.
 
 Zustand je Rechner in ``Agent.extra_data["guest_agent"]``.
 """
@@ -40,13 +44,13 @@ import asyncio
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, NamedTuple, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import agentwake
+from . import agentwake, pve
 from .models import Agent, Command, PveHost, PveLink, Setting
 from .versioning import is_newer, version_key
 
@@ -56,7 +60,7 @@ KEY = "guest_agent"
 CONFIG_KEY = "guest_agent"
 CREATED_BY = "guest-agent"
 HELPER = "/opt/RMM/rimperio/lib/rimperio-helper"
-MIN_AGENT = "0.72.0"                        # ab hier kennt das Hilfsskript die Aufgabe
+MIN_AGENT = "0.73.0"                        # ab hier kennt das Hilfsskript die Aufgabe
 LOOP_SECONDS = 120
 COMMAND_TIMEOUT = 1200
 GIVE_UP = timedelta(minutes=50)             # keine Rückmeldung
@@ -74,6 +78,8 @@ LABEL = {
     "open": "fehlt noch",
     "agent_old": "wartet auf das Agent-Update",
 }
+RESTART_HINT = ("Die VM-Option „QEMU Guest Agent“ ist an, wirkt aber erst, wenn die VM einmal ganz aus- und wieder "
+                "eingeschaltet wurde (ein Neustart im System reicht nicht).")
 OPTION_HINT = ("In Proxmox ist die VM-Option „QEMU Guest Agent“ aus. Einschalten und die VM einmal "
                "ganz aus- und wieder einschalten (ein Neustart im System reicht nicht).")
 
@@ -99,18 +105,19 @@ def _parse(value: Optional[str]) -> Optional[datetime]:
 async def load_config(db: AsyncSession) -> Dict[str, Any]:
     row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
     raw = row.value if row and isinstance(row.value, dict) else {}
-    return {"auto": raw["auto"] if isinstance(raw.get("auto"), bool) else True}
+    return {k: raw[k] if isinstance(raw.get(k), bool) else True for k in ("auto", "vm_option")}
 
 
-async def save_config(db: AsyncSession, auto: bool) -> Dict[str, Any]:
+async def save_config(db: AsyncSession, incoming: Dict[str, bool]) -> Dict[str, Any]:
+    cfg = {**(await load_config(db)), **incoming}
     row = (await db.execute(select(Setting).where(Setting.key == CONFIG_KEY))).scalar_one_or_none()
     if row is None:
-        db.add(Setting(key=CONFIG_KEY, value={"auto": auto},
+        db.add(Setting(key=CONFIG_KEY, value=cfg,
                        description="QEMU-Gastagent auf Proxmox-VMs automatisch installieren"))
     else:
-        row.value = {"auto": auto}
+        row.value = cfg
     await db.commit()
-    return {"auto": auto}
+    return cfg
 
 
 # -----------------------------------------------------------------------------
@@ -217,36 +224,91 @@ def advance(job: Dict[str, Any], cmd: Optional[Command], now: datetime) -> Dict[
     return job
 
 
-def view(agent: Agent, link: Optional[PveLink] = None, option: Optional[bool] = None) -> Optional[dict]:
+class Guest(NamedTuple):
+    """Die VM in Proxmox, soweit bekannt (Stand der letzten Abfrage)."""
+    link: Optional[PveLink] = None
+    host: Optional[PveHost] = None
+    option: Optional[bool] = None                       # VM-Option an?
+    answers: bool = False                               # der Gastagent antwortet Proxmox
+
+
+def view(agent: Agent, guest: Guest = Guest()) -> Optional[dict]:
     """Für die Oberfläche; None, wenn der Gastagent hier nichts zu suchen hat."""
-    if not target(agent, link.guest_type if link else None):
+    if not target(agent, guest.link.guest_type if guest.link else None):
         return None
     job = job_of(agent)
     if job.get("status") == "skipped":
         return None                                     # der Rechner sagt selbst: keine QEMU/KVM-VM
     status = job.get("status") or ("open" if agent_ready(agent) else "agent_old")
+    active = bool(job.get("active") or guest.answers)
+    option = True if job.get("option_set_at") and guest.option is None else guest.option
     hint = None
-    if status == "waiting" or (status == "done" and not job.get("active") and option is False):
+    if status == "waiting":
         hint = OPTION_HINT
-    elif status == "done" and not job.get("active"):
-        hint = ("Der Dienst läuft nicht." if job.get("channel") else
-                "Der Kanal zu Proxmox fehlte bei der Installation: VM-Option „QEMU Guest Agent“ prüfen und die VM "
-                "einmal ganz aus- und wieder einschalten.")
+    elif status == "done" and not active:
+        if job.get("option_error"):
+            hint = f"Die VM-Option in Proxmox ließ sich nicht einschalten: {job['option_error']}"
+        elif job.get("channel"):
+            hint = "Der Dienst läuft nicht."
+        elif option or _recent(job.get("option_set_at"), guest.host):
+            hint = RESTART_HINT
+        else:
+            hint = OPTION_HINT
     return {"status": status, "label": LABEL.get(status, status), "error": job.get("error"), "hint": hint,
-            "option": option, "active": job.get("active"), "finished_at": job.get("finished_at"),
+            "option": option, "active": active, "finished_at": job.get("finished_at"),
             "by": job.get("by"), "can_install": agent_ready(agent) and status not in RUNNING + ("done",)}
 
 
-async def link_of(db: AsyncSession, agent: Agent) -> Tuple[Optional[PveLink], Optional[bool]]:
-    """Proxmox-Zuordnung und ob die VM-Option an ist (None = unbekannt)."""
+def _recent(set_at: Optional[str], host: Optional[PveHost]) -> bool:
+    """Eben erst eingeschaltet - die Gästeliste (stündlich) weiß es noch nicht."""
+    at = _parse(set_at)
+    return bool(at and (host is None or host.guests_at is None or host.guests_at < at))
+
+
+def _guest(link: Optional[PveLink], host: Optional[PveHost]) -> Guest:
+    for g in (host.guests if link and host else None) or []:
+        if str(g.get("vmid")) == str(link.vmid):
+            return Guest(link, host, g["qga"] if isinstance(g.get("qga"), bool) else None, bool(g.get("qga_ok")))
+    return Guest(link, host)
+
+
+async def guest_of(db: AsyncSession, agent: Agent) -> Guest:
+    """Proxmox-Zuordnung des Rechners."""
     link = (await db.execute(select(PveLink).where(PveLink.agent_id == agent.id))).scalars().first()
-    if link is None:
-        return None, None
-    host = await db.get(PveHost, link.host_id)
-    for g in (host.guests if host else None) or []:
-        if str(g.get("vmid")) == str(link.vmid) and isinstance(g.get("qga"), bool):
-            return link, g["qga"]
-    return link, None
+    return _guest(link, await db.get(PveHost, link.host_id) if link else None)
+
+
+def option_due(job: Dict[str, Any], guest: Guest, now: datetime) -> bool:
+    """VM-Option jetzt einschalten? Rein, für Tests."""
+    link, host = guest.link, guest.host
+    if job.get("status") != "done" or job.get("option_set_at") or guest.option is not False:
+        return False                                    # nicht so weit, schon getan, schon an oder unbekannt
+    if not (link and host and host.enabled and link.guest_type == "qemu" and link.matched_by in ("mac", "manual")):
+        return False
+    if int(job.get("option_attempts") or 0) >= MAX_ATTEMPTS:
+        return False
+    last = _parse(job.get("option_tried_at"))
+    return last is None or now - last >= RETRY
+
+
+async def set_option(agent: Agent, guest: Guest) -> None:
+    """VM-Option in Proxmox einschalten. Der Aufrufer committet."""
+    from . import journal
+    job, now = job_of(agent), datetime.utcnow()
+    where = f"VM {guest.link.vmid} auf {guest.host.name}"
+    try:
+        changed = await pve.enable_guest_agent(guest.host, guest.link)
+    except pve.PveError as exc:
+        attempts = int(job.get("option_attempts") or 0) + 1
+        _set_job(agent, {**job, "option_tried_at": _iso(now), "option_attempts": attempts,
+                         "option_error": str(exc)[:400]})
+        journal.fire(category="rmm", event="guest_agent.option_failed", actor=CREATED_BY, target=agent.hostname,
+                     message=f"{agent.hostname}: VM-Option „QEMU Guest Agent“ nicht eingeschaltet ({where}): {exc}")
+        return
+    _set_job(agent, {**job, "option_set_at": _iso(now), "option_error": None})
+    if changed:
+        journal.fire(category="rmm", event="guest_agent.option", actor=CREATED_BY, target=agent.hostname,
+                     message=f"{agent.hostname}: VM-Option „QEMU Guest Agent“ in Proxmox eingeschaltet ({where}).")
 
 
 async def track(db: AsyncSession, agent: Agent) -> None:
@@ -300,9 +362,17 @@ async def tick() -> int:
         for a in agents:
             await track(db, a)
         await db.commit()
-        if not (await load_config(db))["auto"]:
-            return 0
+        cfg = await load_config(db)
         links = {x.agent_id: x for x in (await db.execute(select(PveLink))).scalars()}
+        if cfg["vm_option"]:
+            hosts = {h.id: h for h in (await db.execute(select(PveHost))).scalars()}
+            todo = [(a, g) for a in agents if (link := links.get(a.id))
+                    and option_due(job_of(a), g := _guest(link, hosts.get(link.host_id)), datetime.utcnow())]
+            for a, g in todo[:BATCH]:
+                await set_option(a, g)
+                await db.commit()
+        if not cfg["auto"]:
+            return 0
         offline_after = int((await rmm.get_thresholds(db))["offline_after"])
         room = BATCH - sum(job_of(a).get("status") in RUNNING for a in agents)
         now = datetime.utcnow()

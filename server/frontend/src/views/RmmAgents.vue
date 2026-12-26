@@ -192,6 +192,8 @@
         <div v-if="auth.isAdmin && qga" class="rmm-form mt-3">
           <label class="pol-check"><input v-model="qga.auto" type="checkbox" @change="saveQga" />
             QEMU-Gastagent auf Linux-VMs unter Proxmox automatisch installieren</label>
+          <label class="pol-check"><input v-model="qga.vm_option" type="checkbox" @change="saveQga" />
+            danach die VM-Option „QEMU Guest Agent“ in Proxmox einschalten</label>
         </div>
         <p v-if="updNote" class="rmm-muted mt-2">{{ updNote }}</p>
       </div>

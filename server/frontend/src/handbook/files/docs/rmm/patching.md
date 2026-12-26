@@ -207,6 +207,14 @@ Je VM wird eine Sicherung nach der anderen gelöscht, nach einer Migration auf d
 Ältere Läufe, die schon als gelöscht vermerkt waren, prüft RIMPERIO nach – liegt der Snapshot
 noch in Proxmox, wird er erneut gelöscht.
 
+**Abgleich mit Proxmox (ab 0.72.0).** Stündlich liest RIMPERIO die Snapshots aller Gäste und
+gibt sie ihrem Lauf zurück, falls er sie nicht mehr kennt (Host neu verbunden, vorschnell als
+gelöscht vermerkt). *Geräte → Proxmox VE → Snapshots → Weitere RIMPERIO-Snapshots in Proxmox*
+zeigt, was in der Liste fehlt: Snapshots ohne Lauf (z. B. weil der Rechner gelöscht wurde) und
+solche von Rechnern eines anderen Mandanten. Erkannt werden sie an Name **und** Beschreibung
+(„RIMPERIO vor Patch-Lauf #…“). Ohne Lauf löscht RIMPERIO sie nur auf Knopfdruck und ohne
+Prüfung der Systeme – sie könnten von einer zweiten RIMPERIO-Instanz stammen.
+
 **Mehrere auf einmal löschen:** *Geräte → Proxmox VE → Snapshots* – Kästchen anhaken,
 *Ausgewählte löschen* (mit Prüfung der Systeme) oder *ohne Prüfung löschen*. In der App unter
 *Patches → Läufe → Sicherungen*. Snapshots direkt an einem Gast (*Proxmox → Gast → Snapshots*
