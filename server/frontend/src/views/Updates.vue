@@ -171,7 +171,8 @@
         </div>
         <p class="rmm-muted">Hauptversionen und Releases mit „[Freigabe]“ warten immer auf dich – als Meldung hier und als Push
           in der App (Meldungen → Freigeben). Vor jedem Update wird die Datenbank gesichert; antwortet RIMPERIO danach
-          nicht, läuft der Rückfall automatisch, und dieselbe Version wird nicht noch einmal versucht.</p>
+          nicht, kommt der alte Stand mit dieser Datenbank automatisch zurück, und dieselbe Version wird nicht noch
+          einmal versucht. Fehlt der Datenbank-Abzug, bleibt der neue Stand stehen und es wird gemeldet.</p>
         <p v-if="auto.state?.host_security" class="rmm-muted">Host: {{ auto.state.host_security.message }}</p>
         <details v-if="(auto.state?.history || []).length">
           <summary class="rmm-muted">Verlauf</summary>
@@ -458,6 +459,8 @@
             </template>
             <template v-else>
               Diese Sicherung enthält keinen Datenbankabzug – die Datenbank bleibt, wie sie ist.
+              <strong>Hat eine neuere Version sie schon umgebaut, läuft der alte Stand darauf
+              womöglich nicht oder beschädigt Daten.</strong>
             </template>
           </p>
 
@@ -861,7 +864,7 @@ async function answerAsk(forced) {
   termMode.value = 'ready'
   echo(withBackup
     ? 'Sicherung wird vorher angelegt, dann startet das Update…'
-    : 'Ohne Sicherung – das Update startet…', 'term-muted')
+    : 'Ohne Sicherung – das Update startet. Antwortet der neue Stand nicht, gibt es keinen automatischen Rückfall…', 'term-muted')
   // Die Sicherungsfrage ist serverseitig Pflicht (app/guard.py): die Antwort
   // hier ist genau diese Entscheidung, nur eben im Terminal gestellt.
   await launch('update', { create: withBackup }, { databaseBackup: withBackup })

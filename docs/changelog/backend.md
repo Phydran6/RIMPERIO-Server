@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.75.1 — Rückfall nur mit passender Datenbank
+
+### Fixed
+- `rimperio-update.sh`: Datenbank-Abzug wird vor dem Start des alten Standes eingespielt, in einer Transaktion und in eine geleerte Datenbank. Scheitert das, läuft der neue Stand weiter.
+- `rimperio-update.sh`: Lief der neue Stand schon und fehlt der Abzug, gibt es keinen automatischen Rückfall. Lief er nie, bleibt die Datenbank unberührt.
+
+### Added
+- `scripts/tests/test-rimperio-update.sh` (`scripts/check.sh update`): Rückfall an einem kleinen echten Stack.
+
 ## 0.75.0 — Container-Rückweg mit Daten
 
 ### Added

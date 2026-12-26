@@ -3,13 +3,13 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.26.12.00.00
+# Version:      2026.12.26.17.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
 #   scripts/check.sh            alles: Version, Backend, Agent, Sicherheit, Cluster, ISO, Frontend
 #   scripts/check.sh version    nur einzelne Teile (mehrere möglich: version backend
-#   scripts/check.sh backend agent        agent security proxy openbao tpm cluster dbserver iso frontend)
+#   scripts/check.sh backend agent        agent security proxy openbao tpm cluster dbserver update iso frontend)
 #
 # agent: dazu ssh-harden des Hilfsskripts gegen einen echten sshd im
 # Container (agent/installer/linux/test-ssh-harden.sh, braucht docker) und
@@ -25,6 +25,9 @@
 # Failover-Entscheidung und - wenn docker da ist - das Compose-Overlay.
 # dbserver: Syntax, shellcheck und rimperio-db.sh gegen echte PostgreSQL-
 # Container (server/dbserver/tests/test-dbserver.sh, braucht docker und root).
+# update: Syntax, shellcheck und der Rückfall von rimperio-update.sh an einem
+# kleinen echten Stack (server/backend/scripts/tests/test-rimperio-update.sh,
+# braucht docker und root).
 # iso: Syntax und shellcheck der ISO-/Appliance-Skripte, Python-Syntax, Tests
 # (Plattenauswahl, Web-Assistent), user-data als YAML. Das ISO selbst baut
 # und bootet nur iso-release.yml (braucht ~4 GB Download und KVM).
@@ -45,7 +48,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 parts=("$@")
-[ ${#parts[@]} -eq 0 ] && parts=(version backend agent security cluster dbserver iso frontend)
+[ ${#parts[@]} -eq 0 ] && parts=(version backend agent security cluster dbserver update iso frontend)
 
 fail=()
 step() { echo; echo "=== $1"; }
@@ -154,6 +157,23 @@ check_dbserver() {
     docker info >/dev/null 2>&1 \
         || { echo "(docker nicht da - Prüfung mit echten Containern übersprungen, die CI prüft es)"; return 0; }
     $sudo bash server/dbserver/tests/test-dbserver.sh
+}
+
+check_update() {
+    local f sudo=""
+    for f in server/backend/scripts/rimperio-update.sh server/backend/scripts/tests/test-rimperio-update.sh; do
+        bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
+        if command -v shellcheck >/dev/null; then
+            LC_ALL=C.UTF-8 shellcheck -S error "$f" || return 1
+        fi
+    done
+    if [ "$(id -u)" != 0 ]; then
+        sudo -n true 2>/dev/null || { echo "(kein sudo - Rückfall am echten Stack übersprungen)"; return 0; }
+        sudo="sudo -n"
+    fi
+    docker info >/dev/null 2>&1 \
+        || { echo "(docker nicht da - Rückfall am echten Stack übersprungen, die CI prüft es)"; return 0; }
+    $sudo bash server/backend/scripts/tests/test-rimperio-update.sh
 }
 
 check_iso() {
@@ -336,8 +356,8 @@ check_frontend() {
 
 for p in "${parts[@]}"; do
     case "$p" in
-        version|backend|agent|security|proxy|openbao|tpm|cluster|dbserver|iso|frontend) ;;
-        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, openbao, tpm, cluster, dbserver, iso, frontend)"; exit 2 ;;
+        version|backend|agent|security|proxy|openbao|tpm|cluster|dbserver|update|iso|frontend) ;;
+        *) echo "Unbekannter Teil: $p (version, backend, agent, security, proxy, openbao, tpm, cluster, dbserver, update, iso, frontend)"; exit 2 ;;
     esac
     step "$p"
     "check_$p" || fail+=("$p")
