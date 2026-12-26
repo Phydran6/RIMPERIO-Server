@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.72.0 — Snapshots mit Proxmox abgleichen
+
+### Added
+- `RmmProxmox.vue`, Reiter *Snapshots*: „Weitere RIMPERIO-Snapshots in Proxmox“ mit Löschen.
+
 ## 0.71.0 — Einzelne Apps steuern
 
 ### Added

@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.72.0 (2026-12-26) – Snapshots: Abgleich mit Proxmox
+
+- **Fix: Snapshots lagen in Proxmox, fehlten aber in der Liste – und wurden nie gelöscht.** Die Liste kannte nur die eigenen
+  Patch-Läufe. Wurde ein Rechner gelöscht, ein Proxmox-Host neu verbunden oder eine Sicherung vorschnell als gelöscht vermerkt,
+  blieb der Snapshot liegen. Jetzt gleicht RIMPERIO stündlich mit Proxmox ab und gibt gefundene Snapshots ihrem Lauf zurück;
+  danach gelten Löschfrist und Prüfung wieder.
+- **Neu: *Proxmox VE → Snapshots → Weitere RIMPERIO-Snapshots in Proxmox*** zeigt, was in der Liste fehlt und warum. Snapshots
+  ohne Lauf lassen sich dort löschen, einzeln oder alle; von selbst löscht RIMPERIO sie nicht.
+- Gehört der Rechner einem anderen Mandanten als dem gewählten, steht das jetzt dabei.
+- **Fix:** Auch die Sicherung eines abgebrochenen Laufs bekommt eine Löschfrist.
+
 ## v0.71.0 (2026-12-26) – Mobilgeräte: Apps direkt am Gerät verwalten
 
 - **Knopf „Verwalten“ an jeder App** (Android, Gerät → *Apps*): sperren, freigeben, zum Laden anbieten, installiert halten, löschen
