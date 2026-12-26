@@ -36,6 +36,7 @@ SHA-256. „Agent entfernen“ trennt den Agent vom Gerät, die Logs bleiben.
 |---|---|
 | **Rechner** | Liste mit Status, Standort, System, Agent-Version, CPU/RAM/Platte; Detail mit Befehlen, Skripten, Patches, Checks, Platten/Prozessen und Inventur |
 | **Agent-Update** (auf *Rechner*) | Agents auf die Version des Servers bringen – von Hand (je Rechner, alle veralteten) oder **automatisch** (Standard an; Vorreiter, dann Gruppen; optional Zeitfenster und nur bei Änderungen am Agent). Linux über das Hilfsskript, Windows per MSI/Programmdatei, jeweils mit Prüfsumme; fertig, wenn sich der Agent mit der neuen Version meldet. Auch in der App (*Mehr → Agent-Update*). Linux-Agents vor 0.18.0 einmal mit dem Installer aktualisieren |
+| **QEMU-Gastagent** (auf *Rechner*) | Linux-VMs unter Proxmox VE bekommen `qemu-guest-agent` **automatisch** (Standard an): wenn sie einer VM eines angebundenen Proxmox-Hosts zugeordnet sind oder sich als QEMU-VM ausweisen und der Kanal zu Proxmox da ist. Nicht in Containern (LXC), auf echter Hardware oder unter anderen Hypervisoren. Damit er arbeitet, muss in Proxmox die VM-Option „QEMU Guest Agent“ an sein (danach die VM einmal ganz aus- und einschalten) – RIMPERIO weist darauf hin, ändert sie aber nicht. Sicherungen und Snapshots halten dann kurz die Dateisysteme an. Braucht den Agent ab 0.72.0 und apt, dnf oder yum |
 | **Skripte** | Bibliothek (PowerShell, cmd, bash, sh), Ausführung je Rechner |
 | **Checks** | Prüfungen, die der Agent selbst im Takt ausführt: CPU, RAM, Platte, Dienst, Port, Ping, Skript (Exit-Code) – global, je Standort oder je Rechner |
 | **NAS** | Synology DSM und TrueNAS über HTTPS – Zustand, Updates, SNMP, Hyper Backup; an anderen Standorten über einen Agent dort (auch als Paket „RIMPERIO Agent“ auf dem NAS) – siehe [NAS und Spezialsysteme](nas.md) |
@@ -84,5 +85,6 @@ Die Oberfläche spricht `/api/rmm/…` (Anmeldung wie überall), der Agent `/api
 | `GET /api/rmm/agents` · `/agents/{uid}` | Rechner (mit `uninstall_pending`) |
 | `DELETE /api/rmm/agents/{uid}` | Eintrag sofort entfernen; mit `?uninstall=true` stattdessen den Agent sich selbst deinstallieren lassen |
 | `POST /api/rmm/agents/{uid}/commands` · `/run-script/{id}` · `/patches/{scan,apply}` | Eingriffe |
+| `GET/PUT /api/guest-agent/config` · `POST /api/guest-agent/agents/{uid}` | QEMU-Gastagent: Automatik an/aus, auf einem Rechner jetzt installieren |
 | `GET/POST/PUT/DELETE /api/rmm/scripts` · `/checks` | Bibliothek und Prüfungen |
 | `GET /api/rmm/alerts` · `/summary` · `/settings` | Alarme, Übersicht, Schwellen |

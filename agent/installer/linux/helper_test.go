@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        linuxinstaller
 // Autor:        Phydran6
-// Version:      2026.12.22.02.00.00
+// Version:      2026.12.26.12.00.00
 //
 // Beschreibung: Das eingebaute Hilfsskript ist das von install-agent.sh, lässt
 //               sich von bash lesen und nimmt keine gefährlichen Kopfwerte an.
@@ -25,7 +25,7 @@ func TestHelperScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"#!/bin/bash\n", "AGENT_USER='rimperio'\n", "HELPER_VERSION='0.55.0'\n",
-		"cmd_ssh_harden()", "refresh_helper()", "set -euo pipefail"} {
+		"cmd_ssh_harden()", "cmd_guest_agent()", "refresh_helper()", "set -euo pipefail"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("fehlt: %q", want)
 		}

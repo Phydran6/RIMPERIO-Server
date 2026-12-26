@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.72.0 — QEMU-Gastagent
+
+### Added
+- *Rechner*: Schalter für die automatische Installation; am Rechner Stand, Grund und *Jetzt installieren*, solange etwas offen ist.
+
 ## 0.71.0 — Einzelne Apps steuern
 
 ### Added

@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.72.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
+
+- **Linux-VMs unter Proxmox bekommen den QEMU-Gastagenten automatisch**, sobald sie den RIMPERIO-Agent haben – neue wie schon
+  aufgenommene. Proxmox zeigt damit ihre IP-Adressen, fährt sie sauber herunter und hält bei Snapshots und Sicherungen kurz die
+  Dateisysteme an.
+- **Nur, wo es Sinn ergibt:** nicht in Containern (LXC), nicht auf echter Hardware oder unter anderen Hypervisoren. Ein
+  vorhandener Gastagent bleibt, wie er ist; wer ihn entfernt, bekommt ihn nicht wieder.
+- **Ist die VM-Option „QEMU Guest Agent“ in Proxmox aus**, steht das als Hinweis am Rechner. RIMPERIO schaltet sie nicht selbst ein.
+- Abschalten unter *Rechner → Agent-Update*. Braucht den Agent 0.72.0 (kommt mit dem Agent-Update) und apt, dnf oder yum.
+
 ## v0.71.0 (2026-12-26) – Mobilgeräte: Apps direkt am Gerät verwalten
 
 - **Knopf „Verwalten“ an jeder App** (Android, Gerät → *Apps*): sperren, freigeben, zum Laden anbieten, installiert halten, löschen

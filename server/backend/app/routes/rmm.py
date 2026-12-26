@@ -797,14 +797,19 @@ async def get_agent(uid: str, db: AsyncSession = Depends(get_db),
                     _: User = Depends(get_current_user)) -> dict:
     th = await rmm.get_thresholds(db)
     agent = await _agent(db, uid)
-    from .. import agentupdate
+    from .. import agentupdate, guestagent
     target = agentupdate.target_version()
     changed = await agentupdate.changed_between(db, agent.agent_version or "", target)
+    await guestagent.track(db, agent)
+    await db.commit()
+    pve_link, pve_option = await guestagent.link_of(db, agent)
     return {**rmm.agent_public(agent, th, detail=True),
             "uninstall_pending": agent.id in await _uninstall_pending(db),
             "live": agentwake.is_live(agent.id),
             # Agent-Update (app/agentupdate.py): Zielversion, Zustand, ob es angestossen werden kann
-            "agent_update": agentupdate.status_of(agent, target, changed)}
+            "agent_update": agentupdate.status_of(agent, target, changed),
+            # QEMU-Gastagent (app/guestagent.py); null, wo er nicht hingehört
+            "guest_agent": guestagent.view(agent, pve_link, pve_option)}
 
 
 @router.patch("/agents/{uid}")

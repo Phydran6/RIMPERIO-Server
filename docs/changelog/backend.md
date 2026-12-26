@@ -2,6 +2,12 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.72.0 — QEMU-Gastagent auf Proxmox-VMs
+
+### Added
+- `guestagent.py`, `routes/guestagent.py`: installiert `qemu-guest-agent` über das Hilfsskript auf Linux-VMs, die einer Proxmox-VM zugeordnet sind oder sich als QEMU ausweisen. Höchstens 5 gleichzeitig, nach Fehlern täglich, höchstens 3 Versuche.
+- `GET/PUT /api/guest-agent/config` (`auto`, Standard an), `POST /api/guest-agent/agents/{uid}`; `GET /api/rmm/agents/{uid}` liefert `guest_agent` (null, wo er nicht hingehört).
+
 ## 0.71.0 — Einzelne Apps steuern
 
 ### Added

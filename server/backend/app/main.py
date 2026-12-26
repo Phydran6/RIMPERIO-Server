@@ -64,6 +64,7 @@ from .routes.hypervisors import router as hypervisors_router
 from .routes.dbmigrate import router as dbmigrate_router
 from .routes.nas import router as nas_router
 from .routes.agentupdate import router as agentupdate_router
+from .routes.guestagent import router as guestagent_router
 from .routes.sshharden import router as sshharden_router
 from .routes.fritzbox import router as fritzbox_router
 from .routes.linecheck import router as linecheck_router
@@ -244,6 +245,7 @@ app.include_router(hypervisors_router)
 app.include_router(dbmigrate_router)
 app.include_router(nas_router)
 app.include_router(agentupdate_router)
+app.include_router(guestagent_router)
 app.include_router(sshharden_router)
 app.include_router(fritzbox_router)
 app.include_router(linecheck_router)
@@ -1335,6 +1337,9 @@ async def _start_background_tasks_now():
     # (app/agentupdate.py, in Web und App einstellbar).
     from . import agentupdate
     background.spawn(agentupdate.loop())
+    # QEMU-Gastagent auf Linux-VMs unter Proxmox (app/guestagent.py, abschaltbar).
+    from . import guestagent
+    background.spawn(guestagent.loop())
     # Sucht das Netz nach Systemen ab: kurz nach dem ersten Start, danach im
     # eingestellten Takt (app/discovery.py, abschaltbar in der Oberflaeche).
     background.spawn(discovery.watch_task())
