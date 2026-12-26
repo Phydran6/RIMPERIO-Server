@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.71.0 (2026-12-26) – Mobilgeräte: Apps direkt am Gerät verwalten
+
+- **Knopf „Verwalten“ an jeder App** (Android, Gerät → *Apps*): sperren, freigeben, zum Laden anbieten, installiert halten, löschen
+  oder vor dem Löschen schützen – mit einem Klick, ohne Paketnamen und ohne eigene Richtlinie. Gilt nur für dieses Gerät und geht
+  den Richtlinien vor.
+- **Eine Sperre bleibt**, auch wenn jemand die App löscht und neu lädt.
+- Übernommene Apps bleiben samt ihren Daten auf dem Gerät, wenn die Verwaltung endet.
+
 ## v0.70.0 (2026-12-25) – Mobilgeräte: Enterprise und Family, App-Sicherungen
 
 - **Mobilgeräte sind jetzt Enterprise oder Family** – je RIMPERIO-Instanz bzw. Mandant. Aus „Firma“ wird Enterprise, aus „Zuhause“

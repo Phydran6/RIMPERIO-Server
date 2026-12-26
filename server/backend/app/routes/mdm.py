@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.26.00.20.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
-from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, apps, catalog, commands, compliance,
+from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
                    devicelogs, engine, enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
 from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
@@ -403,8 +403,31 @@ async def get_device(device_id: int, db: AsyncSession = Depends(get_db), user: U
 @router.get("/devices/{device_id}/apps")
 async def device_apps(device_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     device = await _device(db, device_id)
-    return [views.app_row(r) for r in (await db.execute(select(MdmDeviceApp).where(
-        MdmDeviceApp.device_id == device.id).order_by(desc(MdmDeviceApp.managed), MdmDeviceApp.name))).scalars()]
+    return await appcontrol.rows(db, device)
+
+
+class AppControlIn(BaseModel):
+    intent: str = Field(default="", pattern="^(required|available|remove)?$")
+    lock: str = Field(default="", pattern="^(on|allow)?$")
+    keep: bool = False
+
+
+@router.put("/devices/{device_id}/apps/{package}")
+async def control_app(device_id: int, package: str, data: AppControlIn, db: AsyncSession = Depends(get_db),
+                      admin: User = Depends(get_current_admin)):
+    """Eine App auf einem Gerät verteilen, sperren oder schützen - ohne Umweg über Katalog und Richtlinie."""
+    device = await _device(db, device_id)
+    try:
+        name = await appcontrol.change(db, device, package, intent=data.intent, lock=data.lock, keep=data.keep,
+                                       actor=admin.username)
+    except appcontrol.Refused as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    engine.touch([device.id], retry=True)
+    what = [{"required": "installieren", "available": "anbieten", "remove": "entfernen"}.get(data.intent),
+            {"on": "gesperrt", "allow": "erlaubt"}.get(data.lock), "nicht löschbar" if data.keep else None]
+    _log(admin, "app.controlled", f"{alerting.device_name(device)}, App „{name}“: {', '.join(w for w in what if w) or 'keine Vorgabe'}")
+    return await appcontrol.rows(db, device)
 
 
 @router.get("/devices/{device_id}/history")

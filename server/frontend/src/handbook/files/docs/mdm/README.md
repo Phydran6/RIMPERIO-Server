@@ -170,6 +170,15 @@ per Regel („System ist iPad“).
 
 Ohne Lizenzen fragt das Gerät nach dem Apple-Account der Person. Eigene App-Dateien sind **nicht** Teil der Sicherung.
 
+### Einzelne App auf einem Gerät (Android)
+
+*Geräte → Gerät → Apps → Verwalten*: sperren, freigeben, anbieten, installiert halten, löschen oder vor dem Löschen schützen. Das
+gilt nur für dieses Gerät und geht den Richtlinien vor. Eine Sperre bleibt, auch wenn die App gelöscht und neu geladen wird.
+Eine App, die dabei neu in den Katalog kommt, bleibt beim Ende der Verwaltung samt ihren Daten auf dem Gerät.
+
+- Einstellungen, Play Store, Telefon, Startbildschirm und Tastatur lassen sich nicht sperren.
+- Im Arbeitsprofil geht das nur mit den Apps im Profil.
+
 ## Regeln und Updates
 
 **Regeln** prüfen Code, Verschlüsselung, Mindestversion, Kontakt, Pflicht- und verbotene Apps. Bei einem Verstoß folgen

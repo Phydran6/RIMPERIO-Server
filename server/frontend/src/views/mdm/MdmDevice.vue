@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.22.30.00
+     Version:     2026.12.26.00.20.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -95,12 +95,13 @@
       <section v-if="tab === 'apps'" class="card">
         <div class="card-body rmm-actions"><input v-model="appq" class="input dv-confirm" type="search" placeholder="App suchen" aria-label="App suchen" /><label><input v-model="managed" type="checkbox" /> nur verwaltete</label></div>
         <div class="rmm-table-wrap"><table class="table">
-          <thead><tr><th>App</th><th>Version</th><th>Stand</th><th>Größe</th></tr></thead>
+          <thead><tr><th>App</th><th>Version</th><th>Stand</th><th>Größe</th><th></th></tr></thead>
           <tbody><tr v-for="a in shownApps" :key="a.identifier"><td><router-link v-if="a.app_id" :to="`/mdm/apps?open=${a.app_id}`">{{ a.name }}</router-link><template v-else>{{ a.name }}</template><div class="rmm-muted rmm-code">{{ a.identifier }}</div>
               <details v-if="appFacts(a).length" class="rmm-muted"><summary>Mehr</summary><div v-for="[k, v] in appFacts(a)" :key="k">{{ k }}: {{ v }}</div></details></td>
             <td>{{ a.version || '–' }}<div v-if="a.update_available" class="is-warn">Update vorhanden</div></td>
-            <td><span class="badge" :class="appState(a)[0]">{{ appState(a)[1] }}</span><div v-if="a.error" class="is-bad">{{ a.error }}</div></td><td>{{ a.size_mb ? `${Math.round(a.size_mb)} MB` : '–' }}</td></tr>
-            <tr v-if="!shownApps.length"><td colspan="4" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
+            <td><span class="badge" :class="appState(a)[0]">{{ appState(a)[1] }}</span><span v-if="a.control?.lock === 'on'" class="badge badge-danger">gesperrt</span><span v-if="a.control?.lock === 'allow'" class="badge badge-success">freigegeben</span><span v-if="a.control?.keep" class="badge badge-neutral">nicht löschbar</span><div v-if="a.error" class="is-bad">{{ a.error }}</div></td><td>{{ a.size_mb ? `${Math.round(a.size_mb)} MB` : '–' }}</td>
+            <td><button v-if="auth.isAdmin && d.status === 'enrolled' && a.control && !a.control.fixed" class="btn btn-secondary btn-sm" @click="appControl = a">Verwalten</button></td></tr>
+            <tr v-if="!shownApps.length"><td colspan="5" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
       </section>
 
       <MdmAppBackups v-if="tab === 'backups'" :id="d.id" />
@@ -118,6 +119,7 @@
           <ul class="card-body dv-list"><li v-for="e in history.events" :key="e.id"><span class="rmm-muted">{{ fmtTime(e.at) }}</span> <span :class="{ 'is-bad': e.level === 'error', 'is-warn': e.level === 'warning' }">{{ e.message }}</span><span v-if="e.actor" class="rmm-muted"> · {{ e.actor }}</span></li></ul></section>
       </template>
     </template>
+    <MdmAppControl v-if="appControl" :key="appControl.identifier" :app="appControl" :base="base" @close="appControl = null" @saved="controlled" />
     <MdmCommandDialog v-if="command" :command="command" :devices="[d]" @close="command = null" @done="done" />
   </div>
 </template>
@@ -127,6 +129,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../../stores/auth'
 import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
+import MdmAppControl from '../../components/mdm/MdmAppControl.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import MdmDetails from '../../components/mdm/MdmDetails.vue'
 import MdmLogs from '../../components/mdm/MdmLogs.vue'
@@ -145,6 +148,7 @@ const groups = ref([])
 const tab = ref(route.query.tab === 'backups' && auth.isAdmin ? 'backups' : 'info')
 const menu = ref(false)
 const command = ref(null)
+const appControl = ref(null)
 const error = ref('')
 const notice = ref('')
 const busy = ref(false)
@@ -225,6 +229,7 @@ async function cancel(c) {
 async function showBypass() {
   try { bypass.value = (await auth.api(`${base.value}/bypass-code`, { method: 'POST' })).code } catch (e) { error.value = e.message }
 }
+function controlled(rows) { apps.value = rows; appControl.value = null; notice.value = 'Gespeichert. Das Gerät übernimmt es, sobald es sich meldet.' }
 function done(text) { command.value = null; menu.value = false; notice.value = text; load() }
 watch(tab, () => load())
 onMounted(async () => {
@@ -237,6 +242,7 @@ onBeforeUnmount(() => timer?.())
 
 <style scoped>
 .dv-gap { margin-bottom: 1rem; }
+td .badge + .badge { margin-left: .25rem; }
 .dv-list, .dv-cmds { list-style: none; margin: 0; font-size: .875rem; }
 .dv-list li { padding: .25rem 0; }
 .dv-cmds li { display: grid; grid-template-columns: minmax(13rem, auto) 1fr; gap: .75rem; align-items: center; padding: .35rem 0; }
