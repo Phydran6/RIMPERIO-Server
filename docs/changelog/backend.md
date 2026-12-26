@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.73.0 — Dienste nach Wichtigkeit
+
+### Added
+- `svcrating.py`: feste Regeln und KI-Vorschlag je Dienst; Spalte `system_lists.rating`. `GET …/systems` liefert je Eintrag `important`, `suggested`, `source`, `reason`; `POST …/systems/confirm` nimmt `include`. Fähigkeit `system-rating`.
+
+### Changed
+- Systemprüfung und Vorher-Nachher-Vergleich übergehen nicht wichtige Dienste.
+- Von der Prüfung festgehaltene Sicherungen (`keep_auto`) werden alle 12 Stunden neu geprüft.
+
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 
 ### Added

@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.73.0 (2026-12-26) – Systemliste: nur noch wichtige Dienste
+
+- **Fix: Snapshots blieben liegen, weil ein nebensächlicher Dienst nicht lief** (z. B. `user@1000.service`, den es nur bei
+  angemeldetem Benutzer gibt). Sitzungen, Zeitplan- und Standarddienste gelten jetzt als nicht wichtig – auch in schon
+  bestätigten Listen.
+- **Neu: RIMPERIO schlägt vor, was wichtig ist** – nach festen Regeln, bei unbekannten Diensten per KI mit Begründung. Jeder
+  Eintrag lässt sich unter *Patch-Center → Systeme* umstellen; deine Einstellung geht vor.
+- **Festgehaltene Snapshots werden alle 12 Stunden neu geprüft** und gelöscht, sobald alles Wichtige läuft. Von Hand
+  „Behaltene“ bleiben.
+- **Agent:** Ein Dienst, den sein Socket erst bei Bedarf startet (`ssh.socket` unter Ubuntu), gilt nicht mehr als ausgefallen.
+
 ## v0.72.0 (2026-12-26) – Snapshots: Abgleich mit Proxmox
 
 - **Fix: Snapshots lagen in Proxmox, fehlten aber in der Liste – und wurden nie gelöscht.** Die Liste kannte nur die eigenen

@@ -2,6 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.73.0 — Sockets im Gesundheitsbild
+
+### Added
+- Linux: `sockets` im Gesundheitsbild (aktive systemd-Sockets).
+
 ## 0.67.0 — Kindersicherung am PC
 
 ### Added
