@@ -38,6 +38,14 @@
         <p v-if="agent.agent_update?.status === 'failed' && agent.agent_update.error" class="rmm-note is-error">
           Agent-Update: {{ agent.agent_update.error }}
         </p>
+        <p v-if="agent.guest_agent && (agent.guest_agent.status !== 'done' || agent.guest_agent.hint)" class="rmm-note"
+           :class="agent.guest_agent.status === 'failed' ? 'is-error' : 'is-info'">
+          <b>QEMU-Gastagent: {{ agent.guest_agent.label }}</b>
+          <template v-if="agent.guest_agent.error || agent.guest_agent.hint"> – {{ agent.guest_agent.error || agent.guest_agent.hint }}</template>
+          <template v-if="auth.isAdmin && agent.guest_agent.can_install">
+            <button class="btn btn-secondary btn-sm" :disabled="qgaBusy" @click="installQga">Jetzt installieren</button>
+          </template>
+        </p>
       </div>
       <div class="rmm-actions">
         <router-link v-if="agent.hostname" :to="`/devices/${encodeURIComponent(agent.hostname)}`" class="btn btn-secondary btn-sm">
@@ -607,6 +615,16 @@ async function updateAgent() {
     notice.value = `Agent-Update auf ${r.target} angestoßen – fertig, sobald sich der Agent mit der neuen Version meldet.`
     await load()
   } catch (e) { error.value = e.message } finally { updBusy.value = false }
+}
+
+const qgaBusy = ref(false)
+async function installQga() {
+  qgaBusy.value = true
+  try {
+    await auth.api(`/api/guest-agent/agents/${uid}`, { method: 'POST' })
+    notice.value = 'Installation des QEMU-Gastagenten angestoßen.'
+    await load()
+  } catch (e) { error.value = e.message } finally { qgaBusy.value = false }
 }
 
 async function loadCommands() {

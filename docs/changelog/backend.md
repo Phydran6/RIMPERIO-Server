@@ -2,10 +2,10 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.74.0 — Container-Rückweg mit Daten
+## 0.75.0 — Container-Rückweg mit Daten
 
 ### Added
-- `containerbackup.py`: `rollback: true` nur an Agents ab 0.74.0; `docker_release` nach bestandenem Lauf.
+- `containerbackup.py`: `rollback: true` nur an Agents ab 0.75.0; `docker_release` nach bestandenem Lauf.
 - Richtlinie `docker.backup_max_mb` (2048). `PatchItem.data.no_backup`: Update wartet auf Freigabe, weil es keine vollständige Sicherung gibt.
 
 ### Changed
@@ -14,6 +14,12 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - Ist die Prüfung nach dem Update abgeschaltet, nennt die Meldung über einen fehlgeschlagenen Lauf jetzt den Grund.
+
+## 0.74.0 — QEMU-Gastagent auf Proxmox-VMs
+
+### Added
+- `guestagent.py`, `routes/guestagent.py`: installiert `qemu-guest-agent` über das Hilfsskript auf Linux-VMs, die einer Proxmox-VM zugeordnet sind oder sich als QEMU ausweisen. Höchstens 5 gleichzeitig, nach Fehlern täglich, höchstens 3 Versuche. Danach `agent: 1` in der VM-Konfiguration (`pve.enable_guest_agent`), nur bei Zuordnung über MAC oder von Hand.
+- `GET/PUT /api/guest-agent/config` (`auto`, `vm_option`, beide Standard an), `POST /api/guest-agent/agents/{uid}`; `GET /api/rmm/agents/{uid}` liefert `guest_agent` (null, wo er nicht hingehört).
 
 ## 0.73.0 — Dienste nach Wichtigkeit
 

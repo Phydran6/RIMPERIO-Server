@@ -31,7 +31,7 @@ from . import agentwake
 from .containers import version_tuple
 from .models import Agent, Command
 
-MIN_AGENT = "0.74.0"
+MIN_AGENT = "0.75.0"
 DEFAULT_MAX_MB = 2048
 
 

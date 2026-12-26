@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.74.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
+## v0.75.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
 
 - **Fix: Nach einem gescheiterten Update lief die alte Version auf einer schon umgebauten Datenbank.** Zurück kam bisher nur das
   Image. Jetzt hält der Agent den Container vor dem Update an, sichert seine Daten und spielt bei einem Fehlschlag beides
@@ -22,8 +22,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   genutzten Ordnern wartet das Update auf eine Freigabe. Geht es schief, bleibt die neue Version stehen.
 - Altes Image und Sicherung bleiben bis nach der Prüfung und der Aufbewahrungszeit der Snapshots liegen.
 - **DB-Updates** (gleiche Hauptversion) und **Stacks** halten sich an dieselbe Regel.
-- **Wichtig:** Braucht Agent 0.74.0. Ältere Agents rollen Container nicht mehr zurück. Datenbanken in einem eigenen Container gehen
-  nicht mit zurück. [Einzelheiten](../rmm/patching.md#rückweg-altes-image-nur-mit-den-daten-von-vorher-ab-0740)
+- **Wichtig:** Braucht Agent 0.75.0. Ältere Agents rollen Container nicht mehr zurück. Datenbanken in einem eigenen Container gehen
+  nicht mit zurück. [Einzelheiten](../rmm/patching.md#rückweg-altes-image-nur-mit-den-daten-von-vorher-ab-0750)
+
+## v0.74.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
+
+- **Linux-VMs unter Proxmox bekommen den QEMU-Gastagenten automatisch**, sobald sie den RIMPERIO-Agent haben – neue wie schon
+  aufgenommene. Proxmox zeigt damit ihre IP-Adressen, fährt sie sauber herunter und hält bei Snapshots und Sicherungen kurz die
+  Dateisysteme an.
+- **Nur, wo es Sinn ergibt:** nicht in Containern (LXC), nicht auf echter Hardware oder unter anderen Hypervisoren. Ein
+  vorhandener Gastagent bleibt, wie er ist; wer ihn entfernt, bekommt ihn nicht wieder.
+- **Die VM-Option „QEMU Guest Agent“ schaltet RIMPERIO in Proxmox mit ein**, sobald der Gastagent installiert ist – bei VMs, die
+  über die MAC-Adresse oder von Hand zugeordnet sind. Sie wirkt, wenn die VM einmal ganz aus- und wieder eingeschaltet wurde; das
+  macht RIMPERIO nicht selbst, sondern weist am Rechner darauf hin.
+- Beides lässt sich unter *Rechner → Agent-Update* abschalten. Braucht den Agent 0.74.0 (kommt mit dem Agent-Update) und apt, dnf oder yum.
 
 ## v0.73.0 (2026-12-26) – Systemliste: nur noch wichtige Dienste
 

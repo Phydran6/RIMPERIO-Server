@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from base import MdmCase
 
-NEW, OLD = "0.74.0", "0.73.0"
+NEW, OLD = "0.75.0", "0.74.0"
 
 
 class TestContainerBackup(MdmCase):

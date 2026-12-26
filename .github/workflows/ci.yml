@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.26.17.00.00
+# Version:      2026.12.26.17.30.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -12,7 +12,8 @@
 #               Datenbankserver: rimperio-db.sh gegen echte PostgreSQL-
 #               Container (server/dbserver/tests/test-dbserver.sh).
 #               Agent: dazu das Hilfsskript mit ssh-harden gegen einen
-#               echten sshd im Container (test-ssh-harden.sh).
+#               echten sshd im Container (test-ssh-harden.sh) und mit
+#               guest-agent unter apt und dnf (test-guest-agent.sh).
 #               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
 #               aktuell ist (scripts/handbook.sh check).
 #               security: Compose-Regeln (keine Sonderrechte, kein
@@ -126,6 +127,11 @@ jobs:
           shellcheck -S error agent/installer/linux/test-ssh-harden.sh
           bash agent/installer/linux/test-ssh-harden.sh \
             || { echo "::error title=SSH-Härtung::Prüfung von ssh-harden fehlgeschlagen (siehe Log)"; exit 1; }
+      - name: Hilfsskript - QEMU-Gastagent unter apt und dnf
+        run: |
+          shellcheck -S error agent/installer/linux/test-guest-agent.sh
+          bash agent/installer/linux/test-guest-agent.sh \
+            || { echo "::error title=QEMU-Gastagent::Prüfung von guest-agent fehlgeschlagen (siehe Log)"; exit 1; }
 
   security:
     # Sicherheitsumbau (docs/security/hostd.md): kein Dienst mit Sonderrechten

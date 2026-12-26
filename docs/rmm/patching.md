@@ -289,7 +289,7 @@ Auf jedem Linux-Rechner mit Agent und Docker:
 - **Aufräumen:** altes Image und Sicherung werden erst nach bestandener Prüfung und nach der
   Aufbewahrungszeit der Snapshots gelöscht (Vorgabe 3 Tage).
 
-### Rückweg: altes Image nur mit den Daten von vorher (ab 0.74.0)
+### Rückweg: altes Image nur mit den Daten von vorher (ab 0.75.0)
 
 Eine neue Version baut beim Start oft ihre Datenbank um. Die alte Version kommt damit nicht mehr klar, auch wenn
 ihr Healthcheck „gesund“ meldet. Deshalb gilt: **War der neue Container einmal gestartet, kommt das alte Image nur
@@ -308,7 +308,7 @@ Daten zurück* (Standard: an).
 | Fehlschlag ohne Sicherung | neue Version bleibt stehen, Lauf fehlgeschlagen, kritische Meldung |
 | neuer Container ließ sich nicht starten | alter Container läuft wieder, Daten unberührt |
 | Container ohne beschreibbare Ordner | altes Image zurück |
-| Agent vor 0.74.0 | kein automatischer Rückweg; Agent aktualisieren |
+| Agent vor 0.75.0 | kein automatischer Rückweg; Agent aktualisieren |
 
 Eine Mediathek, die der Container nur liest, mit `:ro` einbinden – dann zählt sie nicht mit.
 

@@ -516,6 +516,41 @@ async def guest_exec_status(host: PveHost, node: str, vmid: int, pid: int) -> di
             "out": (data.get("out-data") or "")[-2000:], "err": (data.get("err-data") or "")[-2000:]}
 
 
+def _agent_enabled(raw: str) -> Optional[str]:
+    """Wert der VM-Option „agent“ mit eingeschaltetem Gastagenten; weitere
+    Angaben bleiben. None: ist schon an."""
+    parts = [p.strip() for p in (raw or "").split(",") if p.strip()]
+    for i, part in enumerate(parts):
+        key, _, value = part.rpartition("=")
+        if key in ("", "enabled"):
+            if value.lower() in ("1", "yes", "on", "true"):
+                return None
+            parts[i] = f"{key}=1" if key else "1"
+            return ",".join(parts)
+    return ",".join(["1", *parts])
+
+
+async def enable_guest_agent(host: PveHost, link: PveLink) -> bool:
+    """VM-Option „QEMU Guest Agent“ einschalten. False: war schon an.
+
+    Wirkt erst, wenn die VM ganz aus- und wieder eingeschaltet wurde.
+    """
+    node = await current_node(host, {"vmid": link.vmid})
+    if node is None:
+        raise PveError(f"Die VM {link.vmid} gibt es in Proxmox nicht mehr.")
+    path = f"/nodes/{node}/qemu/{int(link.vmid)}/config"
+    async with PveClient(host) as pve:
+        cfg = await pve.get(path) or {}
+        value = _agent_enabled(str(cfg.get("agent") or ""))
+        if value is None:
+            return False
+        data = {"agent": value}
+        if cfg.get("digest"):
+            data["digest"] = str(cfg["digest"])         # nicht über fremde Änderungen hinweg
+        await pve.put(path, data)
+    return True
+
+
 async def refresh_guests(db: AsyncSession, host: PveHost) -> List[dict]:
     try:
         guests = await list_guests(host)

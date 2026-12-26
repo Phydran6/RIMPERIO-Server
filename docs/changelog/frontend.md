@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.74.0 — Container-Rückweg mit Daten
+## 0.75.0 — Container-Rückweg mit Daten
 
 ### Changed
 - `RmmPolicies.vue`: Der Schalter sagt, dass Daten mit zurückgehen; Obergrenze der Sicherung je Container.
+
+## 0.74.0 — QEMU-Gastagent
+
+### Added
+- *Rechner*: Schalter für die automatische Installation und die VM-Option in Proxmox; am Rechner Stand, Grund und *Jetzt installieren*, solange etwas offen ist.
 
 ## 0.73.0 — Dienste nach Wichtigkeit
 

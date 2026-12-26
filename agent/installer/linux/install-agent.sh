@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.22.02.00.00
+# Version:      2026.12.26.12.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -28,7 +28,8 @@
 #                   (storage-report) und Hardware-Angaben (hw-report).
 #                   Ab 0.55 auch die SSH-Härtung (ssh-harden: nur Schlüssel,
 #                   root aus, SSH-CA aus OpenBao; mit Probe und Rückfall, auf
-#                   dem RIMPERIO-Server selbst abgelehnt). Das Agent-Update
+#                   dem RIMPERIO-Server selbst abgelehnt), ab 0.74 der
+#                   QEMU-Gastagent auf Proxmox-VMs (guest-agent). Das Agent-Update
 #                   erneuert das Hilfsskript aus dem geprüften neuen Programm.
 #                   Das Skript prüft jede Angabe selbst. "full" erlaubt
 #                   zusätzlich sudo für Befehle aus der Oberfläche, "none" gar
@@ -461,6 +462,9 @@ write_helper() {
 #                           Kindersicherung: Bildschirm sperren, Sitzung beenden,
 #                           Programm beenden, Hinweis zeigen - nur für Konten von
 #                           Personen (UID ab 1000), nie für das Dienstkonto
+#   guest-agent [--linked]  QEMU-Gastagent (genau das Paket qemu-guest-agent)
+#                           installieren - nur in einer QEMU/KVM-VM; ohne
+#                           --linked nur, wenn der Kanal zu Proxmox da ist
 #   version
 # Paketnamen werden geprüft: nur Buchstaben, Ziffern und . _ : + ~ -, keine
 # Pfade, keine Paketdateien. Aus der Umgebung des Aufrufers zählt nichts.
@@ -528,6 +532,52 @@ cmd_pkg_upgrade() {
         dnf) dnf -y upgrade "$@" ;;
         yum) yum -y upgrade "$@" ;;
     esac
+}
+
+# QEMU-Gastagent für Proxmox VE: IP-Adressen, sauberes Herunterfahren,
+# Dateisysteme anhalten bei Snapshots. Der Rechner prüft selbst, ob das passt;
+# --linked heißt: RIMPERIO kennt die VM in Proxmox, dann auch ohne Kanal
+# (VM-Option noch aus). Ein vorhandener Gastagent bleibt, wie er ist.
+QGA_PORT=/dev/virtio-ports/org.qemu.guest_agent.0
+
+qga_done() {   # <Ergebnis>
+    if [ -e "$QGA_PORT" ]; then echo "@@channel=yes"; else echo "@@channel=no"; fi
+    if systemctl is-active --quiet qemu-guest-agent 2>/dev/null; then echo "@@active=yes"; else echo "@@active=no"; fi
+    echo "@@result=$1"
+}
+
+cmd_guest_agent() {
+    local linked=0 virt pm
+    case "$#:${1:-}" in
+        0:) ;;
+        1:--linked) linked=1 ;;
+        *) die "guest-agent erwartet nichts oder --linked" ;;
+    esac
+    # Container melden sich hier als lxc, docker …, echte Hardware als none.
+    virt="$(systemd-detect-virt 2>/dev/null || true)"
+    case "$virt" in
+        kvm|qemu) ;;
+        *) qga_done not_vm; return 0 ;;
+    esac
+    if command -v qemu-ga >/dev/null 2>&1; then qga_done present; return 0; fi
+    if [ "$linked" = 0 ] && [ ! -e "$QGA_PORT" ]; then qga_done no_channel; return 0; fi
+    pm="$(pkg_manager)"
+    case "$pm" in
+        apt)
+            # needrestart nur auflisten lassen: keine fremden Dienste neu starten.
+            export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+            apt-get -o DPkg::Lock::Timeout=300 update -qq || echo "Paketlisten nicht aufgefrischt - weiter mit den vorhandenen."
+            apt-get -y -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef \
+                -o Dpkg::Options::=--force-confold install --no-install-recommends qemu-guest-agent ;;
+        dnf|yum) "$pm" -y install qemu-guest-agent ;;
+    esac
+    command -v qemu-ga >/dev/null 2>&1 || die "qemu-guest-agent ist nach der Installation nicht da"
+    # Je nach Distribution startet ihn udev, sobald der Kanal da ist ("static").
+    systemctl enable qemu-guest-agent >/dev/null 2>&1 || true
+    if [ -e "$QGA_PORT" ]; then
+        systemctl start qemu-guest-agent || echo "Der Dienst qemu-guest-agent startet nicht."
+    fi
+    qga_done installed
 }
 
 cmd_reboot() {
@@ -1061,8 +1111,9 @@ case "${1:-}" in
     hw-report)   shift; cmd_hw_report "$@" ;;
     ssh-harden)  shift; cmd_ssh_harden "$@" ;;
     family)      shift; cmd_family "$@" ;;
+    guest-agent) shift; cmd_guest_agent "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, guest-agent, version" ;;
 esac
 HELPER
     } > "$tmp"
