@@ -283,8 +283,41 @@ Auf jedem Linux-Rechner mit Agent und Docker:
 - **Erneuern:** Compose-Container über `docker compose up -d --no-deps <dienst>`, alle anderen
   über die Docker-API mit derselben Konfiguration (ohne die Vorgaben des alten Images
   festzuschreiben, anonyme Volumes bleiben erhalten, alle Netze werden wieder verbunden).
-- **Prüfen:** Healthcheck abwarten (bzw. 15 s stabil laufen); sonst alter Stand zurück.
-- **Aufräumen:** altes Image entfernen.
+- **Prüfen:** Healthcheck abwarten (bzw. 15 s stabil laufen). Steht er noch auf `starting`, wartet der
+  Agent bis zu 15 Minuten – ein großer Umbau der Datenbank dauert. Danach kommt eine Meldung, zurückgerollt
+  wird nicht.
+- **Aufräumen:** altes Image und Sicherung werden erst nach bestandener Prüfung und nach der
+  Aufbewahrungszeit der Snapshots gelöscht (Vorgabe 3 Tage).
+
+### Rückweg: altes Image nur mit den Daten von vorher (ab 0.75.0)
+
+Eine neue Version baut beim Start oft ihre Datenbank um. Die alte Version kommt damit nicht mehr klar, auch wenn
+ihr Healthcheck „gesund“ meldet. Deshalb gilt: **War der neue Container einmal gestartet, kommt das alte Image nur
+zusammen mit den Daten von vorher zurück.** Schalter: *Patch-Richtlinien → Docker → bei Fehler alte Version samt
+Daten zurück* (Standard: an).
+
+1. Neues Image holen, Container anhalten, alle beschreibbaren Ordner und Volumes sichern, neuen Container starten.
+   Die Anwendung steht so lange still, wie das Sichern dauert.
+2. Schlägt das Update fehl: neuen Container anhalten, Daten zurückspielen, alte Version starten.
+   **Was die neue Version seit dem Update geschrieben hat, geht dabei verloren.**
+3. Lassen sich die Daten nicht zurückspielen, bleibt der Container aus und es kommt eine kritische Meldung.
+
+| Lage | Was passiert |
+|---|---|
+| mehr Daten als die Obergrenze (Vorgabe 2048 MB je Container), zu wenig Platz, Netzlaufwerk, Systemordner, weiteres Laufwerk im Ordner, ein anderer laufender Container schreibt in dieselben Daten | nichts wird geändert, das Update wartet auf Freigabe. Nach der Freigabe läuft es **ohne** automatischen Rückweg |
+| Fehlschlag ohne Sicherung | neue Version bleibt stehen, Lauf fehlgeschlagen, kritische Meldung |
+| neuer Container ließ sich nicht starten | alter Container läuft wieder, Daten unberührt |
+| Container ohne beschreibbare Ordner | altes Image zurück |
+| Agent vor 0.75.0 | kein automatischer Rückweg; Agent aktualisieren |
+
+Eine Mediathek, die der Container nur liest, mit `:ro` einbinden – dann zählt sie nicht mit.
+
+**Grenze:** Gesichert wird nur, was am Container selbst hängt. Liegt die Datenbank in einem **eigenen Container**
+(z. B. Nextcloud mit PostgreSQL), gehen deren Daten nicht mit zurück. Dafür den Proxmox-Snapshot nutzen.
+
+Die Sicherungen liegen auf dem Rechner unter `/opt/RMM/rimperio/var/container-backups/<Container>/<Zeit>/`, nur für
+den Agent lesbar; `manifest.json` nennt je Archiv den Ordner und das alte Image (`rimperio-rollback:…`). Zum Sichern
+startet der Agent kurz einen Hilfscontainer (`alpine:3`, ohne Netz).
 
 **Rechte unter Linux.** Der Agent läuft als eigenes Dienstkonto, nicht als root
 ([Einzelheiten](../../agent/README.md#linux-dienstkonto-statt-root)). Pakete spielt er über

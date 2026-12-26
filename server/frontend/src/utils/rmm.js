@@ -107,7 +107,7 @@ export function checkApplies(check, agent) {
 // --- Aufträge ------------------------------------------------------------------
 export const COMMAND_KIND_LABEL = {
   shell: 'Befehl', patch_scan: 'Patch-Suche', patch_apply: 'Installation', docker_scan: 'Docker-Suche',
-  docker_update: 'Container-Update', health_snapshot: 'Zustandsaufnahme', reboot: 'Neustart',
+  docker_update: 'Container-Update', docker_release: 'Container-Sicherungen freigeben', health_snapshot: 'Zustandsaufnahme', reboot: 'Neustart',
   software_inventory: 'Software-Inventur', uninstall: 'Deinstallation',
 }
 

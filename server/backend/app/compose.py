@@ -25,7 +25,9 @@ als kurzer Shell-Auftrag (der Agent ist in der Gruppe docker):
                 docker darf das ohnehin).
 * **Ausrollen** auf Wunsch `docker compose pull` und `up -d --remove-orphans`.
                 Schlaegt das fehl, kommt automatisch die alte Datei zurueck und
-                der alte Stand wird wieder gestartet.
+                der alte Stand wird wieder gestartet - ausser, eine andere
+                Version lief schon: Sie kann ihre Daten umgebaut haben, dann
+                bleibt der neue Stand stehen.
 
 Linux-Rechner mit `docker compose` (v2). Docker Desktop unter Windows: nicht
 unterstuetzt (andere Shell, andere Pfade).
@@ -228,6 +230,10 @@ echo "@@VALID=1"
     if deploy:
         script += """
 cd "$DIR" || exit 5
+# Welches Image laeuft jetzt je Dienst?
+ps_images() { docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$P" | while read -r c; do
+  docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Image}} {{.State.StartedAt}}' "$c"; done; }
+BEFORE="$(ps_images)"
 """
         if pull:
             script += f"""docker compose -p "$P" {files_now} pull 2>&1 | tail -n 30 | sed 's/^/@@OUT=/'
@@ -239,6 +245,15 @@ else
 """
         if rollback:
             script += f"""  BK="$F.rimperio-$TS.bak"
+  # Dienste, die es vorher schon gab und deren neue Version schon lief.
+  RAN="$(ps_images | while read -r s img at; do
+    case "$at" in 0001-*) continue ;; esac
+    printf '%s\\n' "$BEFORE" | grep -q "^$s " || continue
+    printf '%s\\n' "$BEFORE" | grep -q "^$s $img " || printf '%s ' "$s"
+  done)"
+  if [ -n "$RAN" ]; then
+    echo "@@FAIL=Ausrollen fehlgeschlagen (Ausgabe unten). Die neue Version lief schon und kann Daten umgebaut haben ($RAN) – darum bleibt der neue Stand stehen. Alte Datei: $BK"; exit 6
+  fi
   if [ -f "$BK" ]; then
     cat "$BK" > "$TMP" && {{ cat "$TMP" > "$F" 2>/dev/null || docker run --rm -i -v "$DIR:/w" alpine:3 sh -c "cat > '/w/$(basename "$F")'" < "$TMP"; }}
     docker compose -p "$P" {files_now} up -d --remove-orphans 2>&1 | tail -n 20 | sed 's/^/@@OUT=/'

@@ -128,7 +128,7 @@ type PendingCommand struct {
 	Shell   string `json:"shell"`
 	Command string `json:"command"`
 	Timeout int    `json:"timeout"`
-	Kind    string `json:"kind"` // shell | patch_scan | patch_apply | docker_scan | docker_update | health_snapshot | reboot | software_inventory | uninstall | tunnel
+	Kind    string `json:"kind"` // shell | patch_scan | patch_apply | docker_scan | docker_update | docker_release | health_snapshot | reboot | software_inventory | uninstall | tunnel
 }
 
 type CheckSpec struct {

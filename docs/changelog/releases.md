@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.75.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
+
+- **Fix: Nach einem gescheiterten Update lief die alte Version auf einer schon umgebauten Datenbank.** Zurück kam bisher nur das
+  Image. Jetzt hält der Agent den Container vor dem Update an, sichert seine Daten und spielt bei einem Fehlschlag beides
+  gemeinsam zurück. Was seit dem Update geschrieben wurde, geht dabei verloren.
+- **Fix: Langsam gilt nicht mehr als kaputt.** Steht der Healthcheck noch auf `starting`, wartet der Agent bis zu 15 Minuten. Danach
+  kommt eine Meldung, zurückgerollt wird nicht.
+- **Ohne Sicherung kein automatischer Rückweg:** Bei mehr als 2 GB Daten (einstellbar), auf Netzlaufwerken oder bei gemeinsam
+  genutzten Ordnern wartet das Update auf eine Freigabe. Geht es schief, bleibt die neue Version stehen.
+- Altes Image und Sicherung bleiben bis nach der Prüfung und der Aufbewahrungszeit der Snapshots liegen.
+- **DB-Updates** (gleiche Hauptversion) und **Stacks** halten sich an dieselbe Regel.
+- **Wichtig:** Braucht Agent 0.75.0. Ältere Agents rollen Container nicht mehr zurück. Datenbanken in einem eigenen Container gehen
+  nicht mit zurück. [Einzelheiten](../rmm/patching.md#rückweg-altes-image-nur-mit-den-daten-von-vorher-ab-0750)
+
 ## v0.74.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
 
 - **Linux-VMs unter Proxmox bekommen den QEMU-Gastagenten automatisch**, sobald sie den RIMPERIO-Agent haben – neue wie schon
