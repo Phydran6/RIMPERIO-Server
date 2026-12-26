@@ -189,6 +189,12 @@
             <label>bis<input v-model="updCfg.window.end" type="time" class="input" style="max-width: 8rem" @change="saveUpd" /></label>
           </template>
         </div>
+        <div v-if="auth.isAdmin && qga" class="rmm-form mt-3">
+          <label class="pol-check"><input v-model="qga.auto" type="checkbox" @change="saveQga" />
+            QEMU-Gastagent auf Linux-VMs unter Proxmox automatisch installieren</label>
+          <label class="pol-check"><input v-model="qga.vm_option" type="checkbox" @change="saveQga" />
+            danach die VM-Option „QEMU Guest Agent“ in Proxmox einschalten</label>
+        </div>
         <p v-if="updNote" class="rmm-muted mt-2">{{ updNote }}</p>
       </div>
     </section>
@@ -280,6 +286,17 @@ async function loadUpd() {
     upd.value = await auth.api('/api/agent-update')
     updCfg.value = JSON.parse(JSON.stringify(upd.value.config))
   } catch { upd.value = null }
+}
+// QEMU-Gastagent auf Proxmox-VMs (app/guestagent.py)
+const qga = ref(null)
+async function loadQga() {
+  try { qga.value = await auth.api('/api/guest-agent/config') } catch { qga.value = null }
+}
+async function saveQga() {
+  try {
+    qga.value = await auth.api('/api/guest-agent/config', { method: 'PUT', body: qga.value })
+    updNote.value = 'Gespeichert.'
+  } catch (e) { updNote.value = 'Nicht gespeichert: ' + e.message; await loadQga() }
 }
 async function saveUpd() {
   try {
@@ -483,7 +500,7 @@ async function load() {
   }
 }
 
-onMounted(() => { load(); loadUpd(); timer = every(() => Promise.all([load(), loadUpd()]), 30000) })
+onMounted(() => { load(); loadUpd(); loadQga(); timer = every(() => Promise.all([load(), loadUpd()]), 30000) })
 onUnmounted(() => timer?.())
 </script>
 

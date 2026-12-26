@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.74.0 (2026-12-26) – QEMU-Gastagent für Proxmox-VMs von selbst
+
+- **Linux-VMs unter Proxmox bekommen den QEMU-Gastagenten automatisch**, sobald sie den RIMPERIO-Agent haben – neue wie schon
+  aufgenommene. Proxmox zeigt damit ihre IP-Adressen, fährt sie sauber herunter und hält bei Snapshots und Sicherungen kurz die
+  Dateisysteme an.
+- **Nur, wo es Sinn ergibt:** nicht in Containern (LXC), nicht auf echter Hardware oder unter anderen Hypervisoren. Ein
+  vorhandener Gastagent bleibt, wie er ist; wer ihn entfernt, bekommt ihn nicht wieder.
+- **Die VM-Option „QEMU Guest Agent“ schaltet RIMPERIO in Proxmox mit ein**, sobald der Gastagent installiert ist – bei VMs, die
+  über die MAC-Adresse oder von Hand zugeordnet sind. Sie wirkt, wenn die VM einmal ganz aus- und wieder eingeschaltet wurde; das
+  macht RIMPERIO nicht selbst, sondern weist am Rechner darauf hin.
+- Beides lässt sich unter *Rechner → Agent-Update* abschalten. Braucht den Agent 0.74.0 (kommt mit dem Agent-Update) und apt, dnf oder yum.
+
 ## v0.73.0 (2026-12-26) – Systemliste: nur noch wichtige Dienste
 
 - **Fix: Snapshots blieben liegen, weil ein nebensächlicher Dienst nicht lief** (z. B. `user@1000.service`, den es nur bei
