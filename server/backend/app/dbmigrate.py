@@ -46,9 +46,13 @@ bevor der vorige nachweislich gelungen ist:
                     Hauptversions-Sprung braucht immer eine Freigabe - in der
                     Oberflaeche oder in der App.
 6. **Ausfuehrung**  Optional Proxmox-Snapshot der ganzen VM. Dann:
-                    * gleiche Hauptversion: frischer Abzug → Container-Update
-                      (mit Gesundheitspruefung und automatischem Zurueck auf
-                      das alte Image) → Zaehlung.
+                    * gleiche Hauptversion: Container-Update → Zaehlung. Der
+                      Agent sichert dabei die angehaltenen Daten und spielt
+                      sie bei einem Fehlschlag mit dem alten Image zurueck.
+                      Geht das nicht (Agent zu alt, Daten nicht sicherbar):
+                      stattdessen vorher ein frischer Abzug, und bei einem
+                      Fehlschlag bleibt die neue Version stehen - das alte
+                      Image nie allein auf womoeglich umgebauten Daten.
                     * Hauptversions-Sprung: andere Container des Compose-
                       Projekts anhalten (keine Schreibzugriffe) → frischer
                       Abzug → Datenbank anhalten → Datenverzeichnis als Archiv
@@ -85,7 +89,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import agentwake, ai, journal, notify, pve
+from . import agentwake, ai, containerbackup, journal, notify, pve
 from .database import Base, async_session, engine
 from .models import DB_MIGRATION_TABLES, Agent, Command, DbMigration, PatchItem, PveHost
 
@@ -743,10 +747,17 @@ async def _queue_shell(db: AsyncSession, m: DbMigration, agent: Agent, stage: st
     return cmd
 
 
+def _agent_backup(m: DbMigration, agent: Agent) -> bool:
+    """Gleiche Hauptversion: Sichert der Agent das Datenverzeichnis (statt eines letzten Abzugs)?"""
+    return (m.plan or {}).get("path") != "major" and containerbackup.capable(agent) \
+        and not (m.report or {}).get("no_agent_backup")
+
+
 async def _queue_docker_update(db: AsyncSession, m: DbMigration, agent: Agent) -> Command:
-    payload = {"containers": [m.container], "cleanup": False, "health_timeout": 300,
-               "rollback": (m.plan or {}).get("path") != "major", "prefer_compose": True}
-    cmd = Command(agent_id=agent.id, shell="sh", command=json.dumps(payload), timeout=3600,
+    # Hauptversion: eigenes Archiv und eigener Rueckweg (script_rollback).
+    payload = {"containers": [m.container], "cleanup": containerbackup.capable(agent), "health_timeout": 300,
+               "rollback": _agent_backup(m, agent), "backup_max_mb": -1, "managed": True, "prefer_compose": True}
+    cmd = Command(agent_id=agent.id, shell="sh", command=json.dumps(payload), timeout=3 * 3600,
                   kind="docker_update", source=f"DB-Update #{m.id}: Container", created_by="dbmigrate")
     db.add(cmd)
     await db.flush()
@@ -1186,7 +1197,7 @@ async def advance(db: AsyncSession, m: DbMigration) -> None:
     if m.status == "updating":
         cmd = await _cmd(db, m, "update")
         if not _done(cmd):
-            if age > 2 * 3600:
+            if age > 4 * 3600:
                 await _fail_or_rollback(db, m, agent, "Container-Update hat nicht geantwortet.")
             return
         try:
@@ -1195,7 +1206,12 @@ async def advance(db: AsyncSession, m: DbMigration) -> None:
             res = {}
         outcome = next((o for o in (res.get("results") or []) if o.get("name") == m.container), {})
         _rep(m, "update", {"status": outcome.get("status") or cmd.status, "message": outcome.get("message"),
-                           "command_status": cmd.status})
+                           "command_status": cmd.status, "backup": outcome.get("backup")})
+        if outcome.get("status") == "needs_approval" and _agent_backup(m, agent):
+            _rep(m, "no_agent_backup", str(outcome.get("message") or "")[:500])
+            _stage(m, "final_backup", f"{outcome.get('message')} Stattdessen letzter Abzug.", "warning")
+            await _queue_shell(db, m, agent, "final_backup", script_backup(m, "final"), 4 * 3600)
+            return
         if outcome.get("status") not in ("updated", "unchanged"):
             msg = f"Container-Update: {outcome.get('status') or cmd.status} — {outcome.get('message') or (cmd.stderr or '')[-300:]}"
             await _fail_or_rollback(db, m, agent, msg)
@@ -1249,6 +1265,9 @@ async def advance(db: AsyncSession, m: DbMigration) -> None:
                       f"{m.engine} {short_version(plan.get('old_version'))} → {short_version(r.get('newver') or plan.get('new_version'))}: "
                       f"{cmp_.get('tables_after')} Tabellen, {cmp_.get('rows_after')} Zeilen geprüft." + hint)
         await _queue_shell(db, m, agent, "cleanup", script_cleanup(m), 600)
+        backup = ((m.report or {}).get("update") or {}).get("backup")
+        await containerbackup.release(db, agent, [backup] if backup else [], 7,
+                                      f"DB-Update #{m.id}: Sicherung freigeben")
         return
 
     if m.status == "rolling_back":
@@ -1275,6 +1294,9 @@ async def _start_execution(db: AsyncSession, m: DbMigration, agent: Agent) -> No
     if (m.plan or {}).get("path") == "major":
         _stage(m, "archiving", "Hauptversion: Projekt anhalten, letzter Abzug, Archiv des Datenverzeichnisses.")
         await _queue_shell(db, m, agent, "prepare", script_major_prepare(m), 4 * 3600)
+    elif _agent_backup(m, agent):
+        _stage(m, "updating", "Container wird aktualisiert (Daten sichern, neues Image, Gesundheitsprüfung).")
+        await _queue_docker_update(db, m, agent)
     else:
         _stage(m, "final_backup", "Letzter Abzug vor dem Update.")
         await _queue_shell(db, m, agent, "final_backup", script_backup(m, "final"), 4 * 3600)
@@ -1286,9 +1308,18 @@ async def _fail_or_rollback(db: AsyncSession, m: DbMigration, agent: Agent, text
         _stage(m, "rolling_back", f"{text} – Rückweg startet automatisch.", "error")
         await _queue_shell(db, m, agent, "rollback", script_rollback(m), 3600)
         return
-    await _finish(db, m, agent, False, text + (" Der Container wurde vom Agent auf das alte Image "
-                                               "zurückgesetzt, die Daten sind unverändert."
-                                               if (m.plan or {}).get("path") != "major" else ""))
+    hint = ""
+    if (m.plan or {}).get("path") != "major":
+        update = (m.report or {}).get("update") or {}
+        dump = ((m.report or {}).get("final_backup") or {}).get("dump")
+        if update.get("status") == "rolled_back":
+            hint = " Die alte Version läuft wieder, mit den Daten von vor dem Update."
+        elif update.get("backup"):
+            hint = (" Es wurde nichts automatisch zurückgesetzt."
+                    + (f" Letzter Abzug: {dump}." if dump else "")
+                    + (f" Sicherung auf dem Rechner: container-backups/{update['backup']}."
+                       if _agent_backup(m, agent) else ""))
+    await _finish(db, m, agent, False, text + hint)
 
 
 async def tick() -> None:

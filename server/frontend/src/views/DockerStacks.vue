@@ -128,7 +128,7 @@
 
             <div class="rmm-actions ds-buttons">
               <label class="pol-check"><input v-model="opts.pull" type="checkbox" /> vorher Images holen (pull)</label>
-              <label class="pol-check"><input v-model="opts.rollback" type="checkbox" /> bei Fehler alten Stand zurückholen</label>
+              <label class="pol-check"><input v-model="opts.rollback" type="checkbox" /> bei Fehler alten Stand zurückholen (außer eine neue Version lief schon)</label>
               <span class="ds-grow" />
               <button class="btn btn-secondary btn-sm" :disabled="busy || !canSave" @click="save(false)">Nur speichern</button>
               <button class="btn btn-primary btn-sm" :disabled="busy || !canSave" @click="save(true)">{{ busy ? 'Läuft …' : 'Speichern und ausrollen' }}</button>

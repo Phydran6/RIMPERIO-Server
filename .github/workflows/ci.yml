@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.25.08.00.00
+# Version:      2026.12.26.17.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -98,6 +98,9 @@ jobs:
           cache-dependency-path: agent/go.sum
       - name: Vet + Build + Test
         working-directory: agent
+        env:
+          # Container-Updates gegen echten Docker prüfen, nicht überspringen.
+          RIMPERIO_DOCKER_TESTS: "1"
         run: |
           go vet ./...
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...

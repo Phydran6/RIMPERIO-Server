@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.21.23.30.00
+// Version:      2026.12.26.17.00.00
 //
 // Beschreibung: Container-Updates auf dem Host — das, was Watchtower und
 //               Tugtainer tun, gesteuert vom Server:
@@ -12,9 +12,14 @@
 //                                für den Tag ein neueres Image führt, und
 //                                welche Version es trägt. Nichts wird geholt.
 //                 docker_update  Für die genannten Container: neues Image
-//                                holen, Container mit derselben Konfiguration
-//                                neu erzeugen, auf „gesund“ warten. Klappt das
-//                                nicht, läuft der alte Container wieder.
+//                                holen, anhalten, Daten sichern
+//                                (docker_backup.go), Container mit derselben
+//                                Konfiguration neu erzeugen, auf „gesund“
+//                                warten.
+//
+//               Grundregel: War der neue Container einmal gestartet, kommt das
+//               alte Image nur zusammen mit den Daten von vorher zurück. Fehlt
+//               die Sicherung, bleibt die neue Version stehen.
 //
 //               Compose-Container (Labels com.docker.compose.*) werden, wenn
 //               „docker compose“ vorhanden ist, über Compose selbst erneuert;
@@ -137,6 +142,7 @@ type dockerListItem struct {
 	Status  string            `json:"Status"`
 	Labels  map[string]string `json:"Labels"`
 	Created int64             `json:"Created"`
+	Mounts  []any             `json:"Mounts"`
 }
 
 func (c dockerListItem) name() string {
@@ -369,6 +375,7 @@ func dockerScan() (DockerScanResult, error) {
 	}
 	res.Available = true
 	res.Compose = composeAvailable()
+	dc.pruneBackups()
 
 	items, err := dc.list(true)
 	if err != nil {
@@ -497,22 +504,33 @@ func dockerScan() (DockerScanResult, error) {
 
 type DockerUpdateRequest struct {
 	Containers    []string `json:"containers"`     // Containernamen
-	Cleanup       bool     `json:"cleanup"`        // altes Image danach entfernen
+	Cleanup       bool     `json:"cleanup"`        // altes Image nach der Aufbewahrung entfernen
 	HealthTimeout int      `json:"health_timeout"` // Sekunden
-	Rollback      bool     `json:"rollback"`       // bei Fehlschlag alten Container zurück
+	Rollback      bool     `json:"rollback"`       // bei Fehlschlag alter Stand zurück: Image und Daten
 	PreferCompose bool     `json:"prefer_compose"`
 	StopTimeout   int      `json:"stop_timeout"`
+	BackupMaxMB   int      `json:"backup_max_mb"` // Obergrenze je Container; 0 = Vorgabe, < 0 = keine
+	NoBackupOK    []string `json:"no_backup_ok"`  // dürfen ohne Sicherung (und dann ohne Rückweg)
+	Managed       bool     `json:"managed"`       // der Server gibt Sicherungen frei (docker_release)
 }
 
 type DockerUpdateOutcome struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"` // updated | unchanged | failed | rolled_back | skipped
-	Method     string `json:"method,omitempty"`
-	Message    string `json:"message"`
-	OldImageID string `json:"old_image_id,omitempty"`
-	NewImageID string `json:"new_image_id,omitempty"`
-	OldVersion string `json:"old_version,omitempty"`
-	NewVersion string `json:"new_version,omitempty"`
+	Name string `json:"name"`
+	// updated | unchanged | skipped
+	// needs_approval  nichts geändert: keine vollständige Sicherung möglich
+	// failed          Message sagt, was jetzt läuft
+	// rolled_back     alter Stand läuft wieder, samt Daten
+	// unclear         neue Version läuft, wird aber nicht grün
+	// restore_failed  Daten nicht zurückgespielt, der Container steht
+	Status      string `json:"status"`
+	Method      string `json:"method,omitempty"`
+	Message     string `json:"message"`
+	OldImageID  string `json:"old_image_id,omitempty"`
+	NewImageID  string `json:"new_image_id,omitempty"`
+	OldVersion  string `json:"old_version,omitempty"`
+	NewVersion  string `json:"new_version,omitempty"`
+	Backup      string `json:"backup,omitempty"` // Kennung für docker_release
+	BackupBytes int64  `json:"backup_bytes,omitempty"`
 }
 
 type DockerUpdateResult struct {
@@ -536,7 +554,9 @@ func dockerUpdate(req DockerUpdateRequest) (*DockerUpdateResult, error) {
 	failed := 0
 	for _, name := range req.Containers {
 		o := dc.updateOne(strings.TrimSpace(name), req, useCompose)
-		if o.Status == "failed" || o.Status == "rolled_back" {
+		switch o.Status {
+		case "updated", "unchanged", "skipped", "needs_approval":
+		default:
 			failed++
 		}
 		logf("Docker-Update %s: %s — %s", o.Name, o.Status, o.Message)
@@ -547,6 +567,21 @@ func dockerUpdate(req DockerUpdateRequest) (*DockerUpdateResult, error) {
 		return res, fmt.Errorf("kein Container erfolgreich aktualisiert")
 	}
 	return res, nil
+}
+
+// swap ist der Austausch eines Containers.
+type swap struct {
+	d      *dockerClient
+	req    DockerUpdateRequest
+	o      DockerUpdateOutcome
+	ref    imageRef
+	image  string
+	old    map[string]any
+	oldImg map[string]any
+	labels map[string]string
+	plan   backupPlan
+	backup *containerBackup
+	stored bool // Daten vollständig gesichert
 }
 
 func (d *dockerClient) updateOne(name string, req DockerUpdateRequest, useCompose bool) DockerUpdateOutcome {
@@ -572,32 +607,233 @@ func (d *dockerClient) updateOne(name string, req DockerUpdateRequest, useCompos
 		o.Status, o.Message = "skipped", "Image ist festgenagelt oder ohne Namen"
 		return o
 	}
-	o.OldImageID = str(old["Image"])
-	oldImg, _ := d.inspect("images", o.OldImageID)
-	o.OldVersion = stringLabels(asMap(oldImg["Config"])["Labels"])["org.opencontainers.image.version"]
-
-	if err := d.pull(ref); err != nil {
-		o.Message = err.Error()
+	name = strings.TrimPrefix(str(old["Name"]), "/")
+	wasRunning, _ := asMap(old["State"])["Running"].(bool)
+	if b := lastContainerBackup(name); b != nil && b.State == "restore_failed" && !wasRunning {
+		o.Message = "Die Daten vom letzten Update sind noch nicht zurückgespielt (Archiv: " + b.dir() + ") — nichts geändert"
 		return o
+	}
+	compose := useCompose && labels["com.docker.compose.project"] != "" && labels["com.docker.compose.service"] != "" &&
+		labels["com.docker.compose.project.working_dir"] != "" &&
+		composeReadable(labels, labels["com.docker.compose.project.working_dir"])
+	s := &swap{d: d, req: req, o: o, ref: ref, image: image, old: old, labels: labels}
+	s.o.OldImageID = str(old["Image"])
+	s.oldImg, _ = d.inspect("images", s.o.OldImageID)
+	s.o.OldVersion = stringLabels(asMap(s.oldImg["Config"])["Labels"])["org.opencontainers.image.version"]
+
+	// Vor dem Holen klären, ob die Daten zu sichern sind. Über die Docker-API
+	// bleibt ein stehender Container stehen — dann kann nichts umgebaut werden.
+	if req.Rollback && (compose || wasRunning) {
+		s.plan = d.planBackup(old, req.BackupMaxMB)
+		if s.plan.Problem != "" && !contains(req.NoBackupOK, s.o.Name) {
+			s.o.Status = "needs_approval"
+			s.o.Message = "Keine vollständige Sicherung möglich: " + s.plan.Problem +
+				". Nach einer Freigabe läuft das Update ohne automatischen Rückweg."
+			return s.o
+		}
+	}
+
+	if s.backup, err = newContainerBackup(name, image); err != nil {
+		s.o.Message = "Sicherungsordner: " + err.Error()
+		return s.o
+	}
+	b := s.backup
+	b.OldImageID, b.OldVersion, b.KeepImage = s.o.OldImageID, s.o.OldVersion, !req.Cleanup
+	// Eigenes Etikett: So räumt niemand das alte Image weg, solange es gebraucht wird.
+	if err := d.tag(s.o.OldImageID, rollbackRepo, b.RollbackTag); err != nil {
+		d.discardBackup(b)
+		s.o.Message = "altes Image nicht gesichert: " + err.Error()
+		return s.o
+	}
+	unchanged := func(status, msg string) DockerUpdateOutcome {
+		b.KeepImage = false
+		d.discardBackup(b)
+		s.o.Status, s.o.Message = status, msg
+		return s.o
+	}
+	if err := d.pull(ref); err != nil {
+		return unchanged("failed", err.Error())
 	}
 	newImg, err := d.inspect("images", image)
 	if err != nil {
-		o.Message = "neues Image nicht lesbar: " + err.Error()
-		return o
+		return unchanged("failed", "neues Image nicht lesbar: "+err.Error())
 	}
-	o.NewImageID = str(newImg["Id"])
-	o.NewVersion = stringLabels(asMap(newImg["Config"])["Labels"])["org.opencontainers.image.version"]
-	if o.NewImageID == o.OldImageID {
-		o.Status, o.Message = "unchanged", "Image war bereits aktuell"
-		return o
+	s.o.NewImageID = str(newImg["Id"])
+	s.o.NewVersion = stringLabels(asMap(newImg["Config"])["Labels"])["org.opencontainers.image.version"]
+	if s.o.NewImageID == s.o.OldImageID {
+		return unchanged("unchanged", "Image war bereits aktuell")
+	}
+	b.NewVersion = s.o.NewVersion
+	if err := b.save(); err != nil {
+		return unchanged("failed", "Sicherungsordner: "+err.Error())
 	}
 
-	project, service := labels["com.docker.compose.project"], labels["com.docker.compose.service"]
-	workdir := labels["com.docker.compose.project.working_dir"]
-	if useCompose && project != "" && service != "" && workdir != "" && composeReadable(labels, workdir) {
-		return d.updateCompose(o, ref, labels, req)
+	if len(s.plan.Mounts) > 0 && s.plan.Problem == "" {
+		// Nur angehalten ist eine SQLite-Datei samt -wal sicher vollständig.
+		err := s.stop(str(old["Id"]))
+		if err == nil {
+			err = d.store(b, s.plan)
+		}
+		if err != nil {
+			msg := "Sicherung fehlgeschlagen, nichts geändert: " + err.Error()
+			if wasRunning {
+				if serr := d.startContainer(str(old["Id"])); serr != nil {
+					msg += " | ACHTUNG: alter Container startet nicht: " + serr.Error()
+				}
+			}
+			s.tagOld()
+			return unchanged("failed", msg)
+		}
+		s.stored = true
+		s.o.BackupBytes = s.plan.Bytes
 	}
-	return d.updateAPI(o, old, oldImg, image, req)
+
+	if compose {
+		s.updateCompose()
+	} else {
+		s.updateAPI(wasRunning)
+	}
+	b.State, s.o.Backup = s.o.Status, b.ID
+	if !req.Managed && s.o.Status == "updated" {
+		until := time.Now().UTC().Add(backupUnmanagedDays * 24 * time.Hour)
+		b.DeleteAfter = &until
+	}
+	if err := b.save(); err != nil {
+		logf("Sicherung %s: %v", b.ID, err)
+	}
+	return s.o
+}
+
+func contains(list []string, x string) bool {
+	for _, y := range list {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *dockerClient) tag(id, repo, tag string) error {
+	q := url.Values{}
+	q.Set("repo", repo)
+	q.Set("tag", tag)
+	_, err := d.post("/images/"+url.PathEscape(id)+"/tag?"+q.Encode(), nil)
+	return err
+}
+
+func (d *dockerClient) startContainer(id string) error {
+	_, err := d.post("/containers/"+url.PathEscape(id)+"/start", nil, http.StatusNotModified)
+	return err
+}
+
+// restartPolicy ändert, ob Docker den Container von selbst startet. Was nicht
+// laufen darf, bekommt „no“ — sonst käme es mit dem nächsten Neustart des
+// Rechners doch wieder hoch.
+func (d *dockerClient) restartPolicy(id string, policy any) error {
+	_, err := d.post("/containers/"+url.PathEscape(id)+"/update", map[string]any{"RestartPolicy": policy})
+	return err
+}
+
+var neverRestart = map[string]any{"Name": "no"}
+
+func (s *swap) stop(id string) error {
+	t := s.req.StopTimeout
+	if own, ok := asMap(s.old["Config"])["StopTimeout"].(float64); ok && int(own) > t {
+		t = min(int(own), 240)
+	}
+	_, err := s.d.post(fmt.Sprintf("/containers/%s/stop?t=%d", url.PathEscape(id), t), nil, http.StatusNotModified)
+	return err
+}
+
+// tagOld legt das alte Image wieder unter seinen Namen — außer ein anderer
+// Container läuft schon mit dem neuen: Den würde das nächste „docker compose
+// up“ sonst auf die alte Version zurückstufen.
+func (s *swap) tagOld() {
+	items, err := s.d.list(true)
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		if it.ImageID == s.o.NewImageID {
+			return
+		}
+	}
+	_ = s.d.tag(s.o.OldImageID, s.ref.PullName, s.ref.Tag)
+}
+
+// everStarted: Lief der Container schon einmal? Im Zweifel ja.
+func (d *dockerClient) everStarted(id string) bool {
+	c, err := d.inspect("containers", id)
+	if err != nil {
+		return true
+	}
+	at := str(asMap(c["State"])["StartedAt"])
+	return at != "" && !strings.HasPrefix(at, "0001-")
+}
+
+// mayGoBack: Darf nach einem Fehlschlag das alte Image zurück, obwohl der neue
+// Container schon lief? Sonst steht in o, warum die neue Version bleibt.
+func (s *swap) mayGoBack() bool {
+	switch {
+	case !s.req.Rollback:
+		s.o.Message += " | neue Version bleibt stehen (Rückweg abgeschaltet oder nicht möglich)"
+	case s.stored || len(s.plan.Mounts) == 0:
+		return true
+	default:
+		s.o.Message += " | neue Version bleibt stehen, denn es gibt keine Sicherung der Daten (" + s.plan.Problem + ")"
+	}
+	return false
+}
+
+// dataBack spielt die Daten zurück, nachdem die neuen Container stehen.
+// Falsch = der alte Container darf nicht starten.
+func (s *swap) dataBack(newIDs []string) bool {
+	for _, id := range newIDs {
+		if err := s.stop(id); err != nil {
+			s.o.Message += " | neuer Container lässt sich nicht anhalten, darum kein Rückweg: " + err.Error()
+			return false
+		}
+	}
+	if !s.stored {
+		return true
+	}
+	if err := s.d.restore(s.backup); err != nil {
+		for _, id := range newIDs {
+			_ = s.d.restartPolicy(id, neverRestart)
+		}
+		s.o.Status = "restore_failed"
+		s.o.Message += " | Daten ließen sich nicht zurückspielen, der Container bleibt aus: " + err.Error() +
+			" | Archiv: " + s.backup.dir()
+		return false
+	}
+	return true
+}
+
+// wentBack: Der alte Container läuft wieder. Kommt er mit seinen Daten klar?
+func (s *swap) wentBack(id string) {
+	s.o.Status = "rolled_back"
+	s.o.Message += " | alter Stand läuft wieder"
+	if s.stored {
+		s.o.Message += ", mit den Daten von vor dem Update"
+	}
+	if h, why := s.d.waitHealthy(id, s.req.HealthTimeout, 0); h != healthOK {
+		s.o.Message += " | ACHTUNG, auch er wird nicht gesund: " + why
+	}
+}
+
+// judge wartet auf den neuen Container. Wahr = kaputt, es geht zurück.
+func (s *swap) judge(id, done string) (broken bool) {
+	h, why := s.d.waitHealthy(id, s.req.HealthTimeout, startingLimit)
+	switch h {
+	case healthOK:
+		s.o.Status, s.o.Message = "updated", done
+	case healthUnclear:
+		s.o.Status = "unclear"
+		s.o.Message = why + " | neue Version läuft weiter, bitte prüfen"
+	default:
+		s.o.Message = why
+	}
+	return h == healthBroken
 }
 
 // composeReadable: Kann der Agent das Compose-Projekt lesen (Compose-Dateien,
@@ -656,65 +892,108 @@ func runDocker(timeout time.Duration, args ...string) (string, error) {
 	return truncate(string(out), 20_000), err
 }
 
-func (d *dockerClient) composeContainer(labels map[string]string) (string, error) {
-	items, err := d.list(true)
+// composeContainers liefert die Container des Dienstes mit derselben laufenden
+// Nummer (bei mehreren Kopien), ohne den alten.
+func (s *swap) composeContainers() (ids []string, oldThere bool, err error) {
+	items, err := s.d.list(true)
 	if err != nil {
-		return "", err
+		return nil, false, err
 	}
 	for _, it := range items {
-		if it.Labels["com.docker.compose.project"] == labels["com.docker.compose.project"] &&
-			it.Labels["com.docker.compose.service"] == labels["com.docker.compose.service"] {
-			return it.ID, nil
+		same := !strings.EqualFold(it.Labels["com.docker.compose.oneoff"], "true")
+		for _, k := range []string{"project", "service", "container-number"} {
+			same = same && it.Labels["com.docker.compose."+k] == s.labels["com.docker.compose."+k]
+		}
+		if it.ID == str(s.old["Id"]) {
+			oldThere = true
+		} else if same {
+			ids = append(ids, it.ID)
 		}
 	}
-	return "", fmt.Errorf("Compose hat keinen Container für den Dienst erzeugt")
+	return ids, oldThere, nil
 }
 
-func (d *dockerClient) updateCompose(o DockerUpdateOutcome, ref imageRef, labels map[string]string, req DockerUpdateRequest) DockerUpdateOutcome {
-	o.Method = "compose"
-	svc := labels["com.docker.compose.service"]
-	if out, err := runDocker(45*time.Minute, composeArgs(labels, "up", "-d", "--no-deps", svc)...); err != nil {
-		o.Message = "docker compose up: " + strings.TrimSpace(out)
-		return d.composeRollback(o, ref, labels, req)
+func (s *swap) updateCompose() {
+	s.o.Method = "compose"
+	out, upErr := runDocker(45*time.Minute, composeArgs(s.labels, "up", "-d", "--no-deps", s.labels["com.docker.compose.service"])...)
+	ids, oldThere, err := s.composeContainers()
+	switch {
+	case upErr != nil:
+		s.o.Message = "docker compose up: " + strings.TrimSpace(out)
+	case err != nil:
+		s.o.Message = err.Error()
+	case len(ids) == 0 && oldThere:
+		s.o.Message = "Compose hat den Container nicht erneuert — steht in der Compose-Datei ein anderes Image?"
+	case len(ids) == 0:
+		s.o.Message = "Compose hat keinen Container für den Dienst erzeugt"
+	default:
+		if !s.judge(ids[0], "über docker compose neu erzeugt") {
+			return
+		}
 	}
-	id, err := d.composeContainer(labels)
 	if err != nil {
-		o.Message = err.Error()
-		return d.composeRollback(o, ref, labels, req)
+		s.o.Message += " | nichts zurückgerollt"
+		return
 	}
-	if ok, why := d.waitHealthy(id, req.HealthTimeout); !ok {
-		o.Message = why
-		return d.composeRollback(o, ref, labels, req)
+	started := len(ids) == 0 && !oldThere
+	for _, id := range ids {
+		started = started || s.d.everStarted(id)
 	}
-	if req.Cleanup {
-		d.removeImage(o.OldImageID)
+	if !started && !s.req.Rollback {
+		return
 	}
-	o.Status, o.Message = "updated", "über docker compose neu erzeugt"
-	return o
+	if started && (!s.mayGoBack() || !s.dataBack(ids)) {
+		return
+	}
+	if oldThere {
+		// Compose kam nicht bis zum Austausch — der alte Container ist noch da.
+		for _, id := range ids {
+			_, _, _ = s.d.do(http.MethodDelete, "/containers/"+url.PathEscape(id)+"?force=1", nil, nil, time.Minute)
+		}
+		s.tagOld()
+		if err := s.d.startContainer(str(s.old["Id"])); err != nil {
+			s.o.Message += " | alter Container startet nicht: " + err.Error()
+			return
+		}
+		s.wentBack(str(s.old["Id"]))
+		return
+	}
+	// Das alte Image unter seinem Namen ablegen und den Dienst damit neu
+	// erzeugen — ohne dass Compose das neue gleich wieder holt.
+	if err := s.d.tag(s.o.OldImageID, s.ref.PullName, s.ref.Tag); err != nil {
+		s.o.Message += " | Zurückrollen nicht möglich: " + err.Error()
+		return
+	}
+	if out, err := runDocker(30*time.Minute, composeArgs(s.labels, "up", "-d", "--no-deps", "--force-recreate", "--pull", "never",
+		s.labels["com.docker.compose.service"])...); err != nil {
+		s.o.Message += " | Zurückrollen fehlgeschlagen: " + strings.TrimSpace(out)
+		return
+	}
+	if ids, _, err = s.composeContainers(); err != nil || len(ids) == 0 {
+		s.o.Message += " | Zurückrollen fehlgeschlagen: kein Container"
+		return
+	}
+	if c, err := s.d.inspect("containers", ids[0]); err != nil || str(c["Image"]) != s.o.OldImageID {
+		s.o.Message += " | Zurückrollen fehlgeschlagen: Die Compose-Datei nennt ein anderes Image"
+		return
+	}
+	s.wentBack(ids[0])
+	s.untagOldIfShared()
 }
 
-// composeRollback: das alte Image wieder unter dem Tag ablegen und den Dienst
-// damit neu erzeugen lassen.
-func (d *dockerClient) composeRollback(o DockerUpdateOutcome, ref imageRef, labels map[string]string, req DockerUpdateRequest) DockerUpdateOutcome {
-	if !req.Rollback {
-		return o
-	}
-	q := url.Values{}
-	q.Set("repo", ref.PullName)
-	q.Set("tag", ref.Tag)
-	if _, err := d.post("/images/"+url.PathEscape(o.OldImageID)+"/tag?"+q.Encode(), nil); err != nil {
-		o.Message += " | Zurückrollen nicht möglich: " + err.Error()
-		return o
-	}
-	out, err := runDocker(30*time.Minute, composeArgs(labels, "up", "-d", "--no-deps", "--force-recreate",
-		labels["com.docker.compose.service"])...)
+// untagOldIfShared: Läuft ein anderer Container schon mit dem neuen Image,
+// gehört der Name wieder dem neuen (siehe tagOld).
+func (s *swap) untagOldIfShared() {
+	items, err := s.d.list(true)
 	if err != nil {
-		o.Message += " | Zurückrollen fehlgeschlagen: " + strings.TrimSpace(out)
-		return o
+		return
 	}
-	o.Status = "rolled_back"
-	o.Message += " | alter Stand wiederhergestellt"
-	return o
+	for _, it := range items {
+		if it.ImageID == s.o.NewImageID {
+			_ = s.d.tag(s.o.NewImageID, s.ref.PullName, s.ref.Tag)
+			return
+		}
+	}
 }
 
 // --- Weg 2: Docker-API -----------------------------------------------------------
@@ -862,53 +1141,65 @@ func createConfig(old, oldImg map[string]any, image string) (body map[string]any
 	return body, extraNets
 }
 
-func (d *dockerClient) updateAPI(o DockerUpdateOutcome, old, oldImg map[string]any, image string, req DockerUpdateRequest) DockerUpdateOutcome {
-	o.Method = "api"
-	id := str(old["Id"])
-	name := strings.TrimPrefix(str(old["Name"]), "/")
-	wasRunning, _ := asMap(old["State"])["Running"].(bool)
-	body, extra := createConfig(old, oldImg, image)
-	backup := name + "-rimperio-old"
+func (s *swap) updateAPI(wasRunning bool) {
+	d := s.d
+	s.o.Method = "api"
+	id := str(s.old["Id"])
+	name := strings.TrimPrefix(str(s.old["Name"]), "/")
+	body, extra := createConfig(s.old, s.oldImg, s.image)
+	aside := name + "-rimperio-old"
+	policy := asMap(s.old["HostConfig"])["RestartPolicy"]
 
-	// Ein Überbleibsel eines abgebrochenen Laufs zuerst wegräumen.
-	if leftover, err := d.inspect("containers", backup); err == nil {
-		running, _ := asMap(leftover["State"])["Running"].(bool)
-		if running {
-			o.Message = "ein laufender Container " + backup + " steht im Weg"
-			return o
-		}
-		_, _, _ = d.do(http.MethodDelete, "/containers/"+url.PathEscape(backup)+"?force=1", nil, nil, time.Minute)
-	}
-
-	restore := func(why string) DockerUpdateOutcome {
+	// Der alte Container kommt zurück — nur, wenn der neue nie lief oder die
+	// Daten schon zurückgespielt sind.
+	goBack := func() {
 		_, _ = d.post("/containers/"+url.PathEscape(id)+"/rename?name="+url.QueryEscape(name), nil)
-		if wasRunning {
-			_, _ = d.post("/containers/"+url.PathEscape(id)+"/start", nil, http.StatusNotModified)
+		if policy != nil {
+			_ = d.restartPolicy(id, policy)
 		}
-		o.Message = why
-		if req.Rollback {
-			o.Status = "rolled_back"
-			o.Message += " | alter Container läuft wieder"
+		if !wasRunning {
+			s.o.Message += " | alter Container unverändert"
+			return
 		}
-		return o
+		if err := d.startContainer(id); err != nil {
+			s.o.Message += " | ACHTUNG: alter Container startet nicht: " + err.Error()
+			return
+		}
+		s.wentBack(id)
 	}
 
+	// Ein Überbleibsel eines früheren Laufs zuerst wegräumen.
+	if leftover, err := d.inspect("containers", aside); err == nil {
+		if running, _ := asMap(leftover["State"])["Running"].(bool); running {
+			s.o.Message = "ein laufender Container " + aside + " steht im Weg"
+			goBack()
+			return
+		}
+		_, _, _ = d.do(http.MethodDelete, "/containers/"+url.PathEscape(aside)+"?force=1", nil, nil, time.Minute)
+	}
 	if wasRunning {
-		if _, err := d.post(fmt.Sprintf("/containers/%s/stop?t=%d", url.PathEscape(id), req.StopTimeout), nil, http.StatusNotModified); err != nil {
-			o.Message = "alter Container lässt sich nicht stoppen: " + err.Error()
-			return o
+		if err := s.stop(id); err != nil {
+			s.o.Message = "alter Container lässt sich nicht stoppen: " + err.Error()
+			goBack()
+			return
 		}
 	}
-	if _, err := d.post("/containers/"+url.PathEscape(id)+"/rename?name="+url.QueryEscape(backup), nil); err != nil {
-		if wasRunning {
-			_, _ = d.post("/containers/"+url.PathEscape(id)+"/start", nil, http.StatusNotModified)
-		}
-		o.Message = "Umbenennen fehlgeschlagen: " + err.Error()
-		return o
+	if _, err := d.post("/containers/"+url.PathEscape(id)+"/rename?name="+url.QueryEscape(aside), nil); err != nil {
+		s.o.Message = "Umbenennen fehlgeschlagen: " + err.Error()
+		goBack()
+		return
+	}
+	// Bleibt er liegen, darf ihn kein Neustart des Rechners auf die neuen Daten loslassen.
+	if err := d.restartPolicy(id, neverRestart); err != nil {
+		s.o.Message = "alter Container lässt sich nicht stilllegen: " + err.Error()
+		goBack()
+		return
 	}
 	data, err := d.post("/containers/create?name="+url.QueryEscape(name), body)
 	if err != nil {
-		return restore("neuer Container nicht angelegt: " + err.Error())
+		s.o.Message = "neuer Container nicht angelegt: " + err.Error()
+		goBack()
+		return
 	}
 	var created struct {
 		ID string `json:"Id"`
@@ -920,29 +1211,36 @@ func (d *dockerClient) updateAPI(o DockerUpdateOutcome, old, oldImg map[string]a
 	for n, ep := range extra {
 		if _, err := d.post("/networks/"+url.PathEscape(n)+"/connect", map[string]any{"Container": created.ID, "EndpointConfig": ep}); err != nil {
 			dropNew()
-			return restore("Netz " + n + " nicht verbunden: " + err.Error())
+			s.o.Message = "Netz " + n + " nicht verbunden: " + err.Error()
+			goBack()
+			return
 		}
 	}
-	if wasRunning {
-		if _, err := d.post("/containers/"+url.PathEscape(created.ID)+"/start", nil); err != nil {
-			dropNew()
-			return restore("neuer Container startet nicht: " + err.Error())
-		}
-		if ok, why := d.waitHealthy(created.ID, req.HealthTimeout); !ok {
-			if req.Rollback {
+	const done = "mit neuem Image neu erzeugt"
+	if !wasRunning {
+		s.o.Status, s.o.Message = "updated", done
+	} else {
+		if err := d.startContainer(created.ID); err != nil {
+			s.o.Message = "neuer Container startet nicht: " + err.Error()
+			if !d.everStarted(created.ID) {
 				dropNew()
-				return restore(why)
+				goBack()
+				return
 			}
-			o.Message = why + " (ohne Zurückrollen, alter Container bleibt als " + backup + " liegen)"
-			return o
+		} else if !s.judge(created.ID, done) {
+			if s.o.Status == "unclear" {
+				return // der alte Container bleibt stillgelegt liegen
+			}
+		}
+		if s.o.Status != "updated" {
+			if s.mayGoBack() && s.dataBack([]string{created.ID}) {
+				dropNew()
+				goBack()
+			}
+			return
 		}
 	}
 	_, _, _ = d.do(http.MethodDelete, "/containers/"+url.PathEscape(id)+"?force=1", nil, nil, time.Minute)
-	if req.Cleanup {
-		d.removeImage(o.OldImageID)
-	}
-	o.Status, o.Message = "updated", "mit neuem Image neu erzeugt"
-	return o
 }
 
 func (d *dockerClient) removeImage(id string) {
@@ -953,17 +1251,35 @@ func (d *dockerClient) removeImage(id string) {
 	_, _, _ = d.do(http.MethodDelete, "/images/"+url.PathEscape(id), nil, nil, 2*time.Minute)
 }
 
+type health int
+
+const (
+	healthOK health = iota
+	healthBroken
+	healthUnclear
+)
+
+// startingLimit: So lange darf ein Healthcheck auf „starting“ stehen. Ein
+// großer Umbau der Datenbank dauert — langsam ist nicht kaputt.
+var startingLimit = 15 * time.Minute
+
 // waitHealthy wartet, bis der Container gesund ist. Ohne eigenen Healthcheck
-// gilt: läuft nach 15 s noch und startet nicht ständig neu.
-func (d *dockerClient) waitHealthy(id string, timeout int) (bool, string) {
-	deadline := time.Now().Add(time.Duration(timeout) * time.Second)
-	started := time.Now()
-	restarts := -1.0
+// gilt: läuft nach 15 s noch und startet nicht ständig neu. Steht er nach der
+// Frist noch auf „starting“, wartet es bis starting und meldet dann „unklar“.
+func (d *dockerClient) waitHealthy(id string, timeout int, starting time.Duration) (health, string) {
+	begin := time.Now()
+	limit := time.Duration(timeout) * time.Second
+	restarts, misses := -1.0, 0
 	for {
 		c, err := d.inspect("containers", id)
 		if err != nil {
-			return false, "Container verschwunden: " + err.Error()
+			if misses++; misses < 5 {
+				time.Sleep(3 * time.Second)
+				continue
+			}
+			return healthUnclear, "Container nicht mehr abfragbar: " + err.Error()
 		}
+		misses = 0
 		st := asMap(c["State"])
 		running, _ := st["Running"].(bool)
 		restarting, _ := st["Restarting"].(bool)
@@ -971,24 +1287,26 @@ func (d *dockerClient) waitHealthy(id string, timeout int) (bool, string) {
 		if restarts < 0 {
 			restarts = rc
 		}
-		health := str(asMap(st["Health"])["Status"])
+		h := str(asMap(st["Health"])["Status"])
+		if h == "none" {
+			h = ""
+		}
+		waited := time.Since(begin)
 		switch {
 		case !running && !restarting:
-			return false, fmt.Sprintf("neuer Container beendet sich (Exit %v)", st["ExitCode"])
-		case health == "healthy":
-			return true, ""
-		case health == "unhealthy":
-			return false, "neuer Container meldet „unhealthy“"
-		case health == "" && rc > restarts:
-			return false, "neuer Container startet ständig neu"
-		case health == "" && time.Since(started) > 15*time.Second && running:
-			return true, ""
-		}
-		if time.Now().After(deadline) {
-			if health == "starting" {
-				return false, "Healthcheck nach " + fmt.Sprint(timeout) + " s noch nicht grün"
-			}
-			return running, "Zeit abgelaufen"
+			return healthBroken, fmt.Sprintf("Container beendet sich (Exit %v)", st["ExitCode"])
+		case h == "healthy":
+			return healthOK, ""
+		case h == "unhealthy":
+			return healthBroken, "Container meldet „unhealthy“"
+		case h == "" && rc > restarts, rc >= restarts+3:
+			return healthBroken, "Container startet ständig neu"
+		case h == "" && waited > 15*time.Second && running && !restarting:
+			return healthOK, ""
+		case h == "starting" && waited > max(limit, starting):
+			return healthUnclear, fmt.Sprintf("Healthcheck nach %d s noch nicht grün", int(waited.Seconds()))
+		case h == "" && waited > max(limit, 30*time.Second):
+			return healthBroken, "Container läuft nicht stabil"
 		}
 		time.Sleep(3 * time.Second)
 	}

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.26.17.00.00
 //
 // Beschreibung: Patchmanagement — plattformunabhängiger Teil. Führt die
 //               eingebauten Befehlsarten aus und ruft dafür die
@@ -17,6 +17,7 @@
 //                                     neu starten
 //                 docker_scan         Container und Image-Updates (docker.go)
 //                 docker_update       Container mit neuem Image neu erzeugen
+//                 docker_release      Sicherungen davon zum Löschen freigeben
 //                 health_snapshot     Dienste/Container/Neustart-Bedarf für
 //                                     den Vorher-Nachher-Vergleich
 //                 reboot              geplanter Neustart
@@ -182,7 +183,7 @@ func HandleCommand(pc PendingCommand, client *Client) CommandResult {
 		return okJSON(pc.ID, res)
 
 	case "docker_update":
-		req := DockerUpdateRequest{Cleanup: true, HealthTimeout: 120, Rollback: true, PreferCompose: true}
+		req := DockerUpdateRequest{Cleanup: true, HealthTimeout: 120, PreferCompose: true}
 		decodePayload(pc.Command, &req)
 		res, err := dockerUpdate(req)
 		if err != nil && res == nil {
@@ -193,6 +194,15 @@ func HandleCommand(pc PendingCommand, client *Client) CommandResult {
 			out.Status, out.ExitCode, out.Stderr = "error", intPtr(1), err.Error()
 		}
 		return out
+
+	case "docker_release":
+		var req DockerReleaseRequest
+		decodePayload(pc.Command, &req)
+		res, err := dockerRelease(req)
+		if err != nil {
+			return errResult(pc.ID, err)
+		}
+		return okJSON(pc.ID, res)
 
 	case "tunnel":
 		// Fernzugriff: Tunnel zum Server im Hintergrund, Auftrag ist sofort erledigt.

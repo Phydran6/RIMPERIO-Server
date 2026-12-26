@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.73.0 — Container-Rückweg mit Daten
+
+### Added
+- `containerbackup.py`: `rollback: true` nur an Agents ab 0.73.0; `docker_release` nach bestandenem Lauf.
+- Richtlinie `docker.backup_max_mb` (2048). `PatchItem.data.no_backup`: Update wartet auf Freigabe, weil es keine vollständige Sicherung gibt.
+
+### Changed
+- `dbmigrate`: Bei gleicher Hauptversion sichert der Agent das Datenverzeichnis, der letzte Abzug entfällt. Sonst Abzug wie bisher und `rollback: false`.
+- `compose.save_stack`: Die alte Compose-Datei kommt nicht zurück, wenn eine neue Version schon lief.
+
+### Fixed
+- Ist die Prüfung nach dem Update abgeschaltet, nennt die Meldung über einen fehlgeschlagenen Lauf jetzt den Grund.
+
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 
 ### Added

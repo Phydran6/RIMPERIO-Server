@@ -80,7 +80,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, journal, notify, pve, schema, systemlist
+from . import advisories, agentwake, ai, containerbackup, journal, notify, pve, schema, systemlist
 from .database import Base, async_session, engine
 from .models import (AGENT_NO_INVENTORY, AGENT_SLIM, PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -143,7 +143,7 @@ RULE_ACTIONS = TIERS + ("ignore",)
 
 # Felder in PatchItem.data, die RIMPERIO selbst fuehrt (ueberleben den naechsten Scan)
 _KEEP_DATA = ("_planned", "tier_rule", "rule_reason", "escalated", "db_migration_id",
-              "db_prepared", "urgent_attempt")
+              "db_prepared", "urgent_attempt", "no_backup")
 
 # -----------------------------------------------------------------------------
 # Voreinstellungen
@@ -291,7 +291,9 @@ DEFAULT_POLICY: Dict[str, Any] = {
     # vor dem Loeschen der Sicherung pruefen
     "systems": {"require_confirmation": True, "baseline_first": True, "check_before_delete": True},
     "docker": {"enabled": True, "cleanup_images": True, "health_timeout": 120,
-               "rollback_on_fail": True, "prefer_compose": True,
+               # rollback_on_fail: altes Image UND Daten von vorher (containerbackup.py).
+               # Mehr Daten als backup_max_mb: Update nur nach Freigabe, ohne Rueckweg.
+               "rollback_on_fail": True, "backup_max_mb": containerbackup.DEFAULT_MAX_MB, "prefer_compose": True,
                "include": [], "exclude": []},
     "notify": {"approval_needed": True, "run_failed": True, "run_succeeded": False,
                "urgent_run": True},
@@ -387,6 +389,8 @@ def validate_settings(s: dict) -> dict:
     if merged["snapshot"]["mode"] not in ("snapshot", "backup", "auto"):
         raise ValueError("Sicherung: snapshot, backup oder auto.")
     merged["snapshot"]["retention_days"] = max(0, min(int(merged["snapshot"]["retention_days"]), 90))
+    merged["docker"]["backup_max_mb"] = max(1, min(int(merged["docker"].get("backup_max_mb")
+                                                       or containerbackup.DEFAULT_MAX_MB), 1024 * 1024))
     merged["systems"] = {k: bool(merged["systems"].get(k, True))
                          for k in ("require_confirmation", "baseline_first", "check_before_delete")}
     merged["defaults_rev"] = int(merged.get("defaults_rev") or DEFAULTS_REV)
@@ -794,6 +798,9 @@ def decide_status(it: PatchItem, settings: dict, now: datetime,
     apply_assessment(it, settings, failed)
 
 
+NO_BACKUP = "nach der Freigabe ohne automatischen Rückweg: "
+
+
 def apply_assessment(it: PatchItem, settings: dict, failed: Optional[Dict[str, Set[int]]] = None) -> None:
     """Endgueltiger Status aus Stufe und Risikosignalen (nach der KI-Einschaetzung)."""
     data = dict(it.data or {})
@@ -849,6 +856,9 @@ def apply_assessment(it: PatchItem, settings: dict, failed: Optional[Dict[str, S
             parts.append("hochgestuft auf Wichtig: " + "; ".join(hits))
         else:
             parts.append("Grundpatch: läuft automatisch, ohne Freigabe")
+    if data.get("no_backup"):
+        status = "needs_approval"
+        parts.append(NO_BACKUP + str(data["no_backup"]))
     it.tier, it.status, it.data = tier, status, data
     it.reason = " · ".join(p for p in parts if p)[:1000]
 
@@ -1527,6 +1537,9 @@ async def _finish(db: AsyncSession, run: PatchRun, agent: Agent, ok: bool, text:
             snap["delete_after"] = (now + timedelta(days=days)).isoformat(timespec="seconds") + "Z"
             run.snapshot = snap
             _log(run, f"Sicherung wird am {(now + timedelta(days=days)):%d.%m.%Y %H:%M} UTC gelöscht.")
+        await containerbackup.release(db, agent, (run.verify or {}).get("container_backups") or [],
+                                      int(settings["snapshot"].get("retention_days", 3)),
+                                      f"Patch-Lauf #{run.id}: Container-Sicherungen freigeben")
         if (settings.get("notify") or {}).get("run_succeeded") or \
                 (run.trigger == "urgent" and (settings.get("notify") or {}).get("urgent_run", True)):
             await notify.push(db, category="patch", level="info",
@@ -1947,12 +1960,21 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
             cmds["apply"] = c.id
         if dk_items:
             d = s.get("docker") or {}
+            back = bool(d.get("rollback_on_fail", True))
+            can = containerbackup.capable(agent)
+            if back and not can:
+                _log(run, f"Agent {agent.agent_version or '?'} kann Daten von Containern nicht zurückspielen – ohne "
+                          f"automatischen Rückweg. Ab Agent {containerbackup.MIN_AGENT} gibt es ihn wieder.", "warning")
             c = await _queue(db, agent, "docker_update",
                              {"containers": [i.key for i in dk_items], "cleanup": bool(d.get("cleanup_images", True)),
                               "health_timeout": int(d.get("health_timeout", 120)),
-                              "rollback": bool(d.get("rollback_on_fail", True)),
+                              "rollback": back and can, "managed": True,
+                              "backup_max_mb": int(d.get("backup_max_mb") or containerbackup.DEFAULT_MAX_MB),
+                              # Ein Mensch hat freigegeben, nachdem klar war: keine Sicherung.
+                              "no_backup_ok": [i.key for i in dk_items
+                                               if (i.data or {}).get("no_backup") and i.decided_by],
                               "prefer_compose": bool(d.get("prefer_compose", True))},
-                             7200, f"Patch-Lauf #{run.id}: {len(dk_items)} Container")
+                             4 * 3600, f"Patch-Lauf #{run.id}: {len(dk_items)} Container")
             cmds["docker"] = c.id
         run.commands = cmds
         for it in items:
@@ -1994,7 +2016,7 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
             _log(run, f"System: {res.get('message') or apply_cmd.status}"
                  + (" — Neustart geplant." if reboot else "")
                  + (" — Neustart nötig, laut Richtlinie aber nicht automatisch." if res.get("reboot_required") and not reboot else ""))
-        updated_containers = []
+        updated_containers, held, backups = [], [], []
         if docker_cmd is not None:
             res = _parse(docker_cmd) or {}
             for o in res.get("results") or []:
@@ -2004,13 +2026,24 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
                 if o.get("status") in ("updated", "unchanged"):
                     it.status, it.installed_at = "installed", now
                     updated_containers.append(it.key)
+                elif o.get("status") == "needs_approval":
+                    # Nichts geaendert: Der Agent kann die Daten nicht vollstaendig sichern.
+                    why = str(o.get("message", ""))[:500]
+                    it.status, it.decided_by, it.decided_at = "needs_approval", "", None
+                    it.data = {**(it.data or {}), "no_backup": why}
+                    it.reason = f"{(it.data or {}).get('rule_reason') or it.rule or 'Regel'} · {NO_BACKUP}{why}"[:1000]
+                    held.append(it)
+                    _log(run, f"Container {it.key} nicht angefasst, wartet auf Freigabe: {why}", "warning")
                 else:
                     it.status, it.error = "failed", str(o.get("message", ""))[:2000]
                     problems.append(f"Container {it.key}: {o.get('status')} — {o.get('message')}")
             if docker_cmd.status != "done" and not res:
                 problems.append(f"Docker: {(docker_cmd.stderr or docker_cmd.status)[:500]}")
             _log(run, f"Docker: {res.get('message') or docker_cmd.status}")
-        run.verify = {"install_problems": problems, "updated_containers": updated_containers}
+            backups = containerbackup.backup_ids(res)
+            await _notify_approvals(db, agent, held, s)
+        run.verify = {"install_problems": problems, "updated_containers": updated_containers,
+                      "container_backups": backups}
         if reboot:
             _stage(run, "rebooting", "Warte auf den Neustart.")
         else:
@@ -2030,8 +2063,8 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
 
     if run.status == "settling":
         if not s["verify"].get("enabled", True):
-            await _finish(db, run, agent, not (run.verify or {}).get("install_problems"),
-                          _summary(run, items, []))
+            found = (run.verify or {}).get("install_problems") or []
+            await _finish(db, run, agent, not found, _summary(run, items, found))
             return
         if age < int(s["verify"].get("settle_minutes", 5)) * 60:
             return
@@ -2113,7 +2146,8 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
 def _summary(run: PatchRun, items: List[PatchItem], problems: List[str]) -> str:
     done = sum(1 for i in items if i.status == "installed")
     failed = sum(1 for i in items if i.status == "failed")
-    text = f"{done} installiert, {failed} fehlgeschlagen."
+    held = sum(1 for i in items if i.status == "needs_approval")
+    text = f"{done} installiert, {failed} fehlgeschlagen." + (f" {held} wartet auf Freigabe." if held else "")
     if problems:
         text += " Probleme: " + " | ".join(problems[:6])
     else:

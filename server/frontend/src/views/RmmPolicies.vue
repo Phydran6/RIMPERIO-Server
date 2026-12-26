@@ -242,10 +242,14 @@
         <div class="card-header"><h2 class="card-title">Docker</h2></div>
         <div class="card-body rmm-form">
           <label class="pol-check"><input v-model="s.docker.enabled" type="checkbox" /> Container aktualisieren</label>
-          <label class="pol-check"><input v-model="s.docker.cleanup_images" type="checkbox" /> altes Image danach entfernen</label>
-          <label class="pol-check"><input v-model="s.docker.rollback_on_fail" type="checkbox" /> bei Fehler alten Container zurück</label>
+          <label class="pol-check"><input v-model="s.docker.cleanup_images" type="checkbox" /> altes Image nach der Aufbewahrungszeit entfernen</label>
+          <label class="pol-check"><input v-model="s.docker.rollback_on_fail" type="checkbox" /> bei Fehler alte Version samt Daten zurück</label>
           <label class="pol-check"><input v-model="s.docker.prefer_compose" type="checkbox" /> Compose-Projekte über docker compose</label>
           <label>Gesundheitsprüfung (Sekunden)<input v-model.number="s.docker.health_timeout" type="number" min="15" class="input" /></label>
+          <label v-if="s.docker.rollback_on_fail">Daten sichern bis (MB je Container)<input v-model.number="s.docker.backup_max_mb" type="number" min="1" class="input" /></label>
+          <div class="is-wide rmm-muted">
+            Der Container wird vor dem Update angehalten und seine Daten werden gesichert. Schlägt das Update fehl, kommen altes Image und Daten gemeinsam zurück – was die neue Version seit dem Update geschrieben hat, geht dabei verloren. Sind es mehr Daten oder liegen sie auf einem Netzlaufwerk, läuft das Update nur nach Freigabe und ohne automatisches Zurück.
+          </div>
           <label class="is-wide">Nur diese Container (Muster, Komma-getrennt, leer = alle)<input v-model="includeText" class="input" placeholder="web-*, nextcloud" /></label>
           <label class="is-wide">Nie diese Container<input v-model="excludeText" class="input" placeholder="*-db, gitlab" /></label>
         </div>
