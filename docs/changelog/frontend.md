@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — Container-Rückweg mit Daten
+## 0.74.0 — Container-Rückweg mit Daten
 
 ### Changed
 - `RmmPolicies.vue`: Der Schalter sagt, dass Daten mit zurückgehen; Obergrenze der Sicherung je Container.
+
+## 0.73.0 — Dienste nach Wichtigkeit
+
+### Changed
+- `RmmPatches.vue`, Reiter *Systeme*: Vorauswahl nur für Wichtiges, Herkunft (Regel, KI, von Hand) und Begründung je Dienst.
 
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 

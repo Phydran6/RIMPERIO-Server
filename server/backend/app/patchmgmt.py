@@ -80,7 +80,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, containerbackup, journal, notify, pve, schema, systemlist
+from . import advisories, agentwake, ai, containerbackup, journal, notify, pve, schema, svcrating, systemlist
 from .database import Base, async_session, engine
 from .models import (AGENT_NO_INVENTORY, AGENT_SLIM, PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -458,6 +458,7 @@ async def ensure_schema() -> None:
                 conn, "patch_items", ("tier VARCHAR(16) DEFAULT ''", "urgency VARCHAR(16) DEFAULT ''"))
             # 0.37.0: Proxmox-Login im Tresor statt in pve_hosts.secret
             await schema.add_columns(conn, "pve_hosts", ("secret_id INTEGER",))
+            await schema.add_columns(conn, "system_lists", ("rating JSON",))
         async with async_session() as db:
             have = (await db.execute(select(PatchPolicy).where(PatchPolicy.builtin.is_(True)))).scalars().first()
             if have is None:
@@ -1498,8 +1499,12 @@ def _parse(cmd: Command) -> Any:
 
 
 def compare_health(before: dict, after: dict, settings: dict, windows: bool,
-                   updated_containers: Optional[List[str]] = None) -> List[str]:
+                   updated_containers: Optional[List[str]] = None,
+                   optional: Optional[Set[str]] = None, short: Optional[Set[str]] = None) -> List[str]:
+    """`optional`: nicht wichtige Dienste - duerfen stehen. `short`: davon die, die
+    auch fehlschlagen duerfen (Sitzungen, von Hand abgewaehlte)."""
     before, after = before or {}, after or {}
+    optional, short = optional or set(), short or set()
     ignore = {s.lower() for s in IGNORED_SERVICES} | \
         {str(s).lower() for s in (settings.get("verify") or {}).get("ignore_services") or []}
     problems = []
@@ -1507,11 +1512,12 @@ def compare_health(before: dict, after: dict, settings: dict, windows: bool,
     if windows:
         stopped_auto = set(after.get("auto_stopped") or [])
         missing = {m for m in missing if m in stopped_auto}
-    missing = sorted(m for m in missing if m.lower() not in ignore)
+    missing = sorted(m for m in missing if m.lower() not in ignore and m not in optional
+                     and not svcrating.on_socket(m, after))
     if missing:
         problems.append("Dienste laufen nicht mehr: " + ", ".join(missing[:15]))
     failed = sorted(set(after.get("failed") or []) - set(before.get("failed") or []))
-    failed = [f for f in failed if f.lower() not in ignore]
+    failed = [f for f in failed if f.lower() not in ignore and f not in short]
     if failed:
         problems.append("Neu fehlgeschlagene Units: " + ", ".join(failed[:15]))
     gone = sorted(set(before.get("containers") or []) - set(after.get("containers") or []))
@@ -1658,7 +1664,8 @@ def _request_delete(run: PatchRun, user: str, force: bool = False) -> bool:
     skip = force or not _systems_check_wanted(run) or _check_is_fresh(snap)
     if not skip:
         snap.pop("final_check", None)
-    snap.pop("delete_error", None)
+    for k in ("delete_error", "keep_auto", "last_problems"):
+        snap.pop(k, None)
     snap.update({"keep": False, "delete_after": _zulu(datetime.utcnow()), "delete_requested_by": user,
                  "skip_check": bool(skip)})
     run.snapshot = snap
@@ -1714,7 +1721,8 @@ async def _final_check(db: AsyncSession, run: PatchRun, now: datetime) -> Option
                            f"Patch-Lauf #{run.id}: Systeme prüfen vor dem Löschen der Sicherung")
         snap["final_check"] = {"command_id": cmd.id, "started_at": now.isoformat(timespec="seconds") + "Z"}
         run.snapshot = snap
-        _log(run, "Prüfe alle Systeme des Rechners, bevor die Sicherung gelöscht wird.")
+        if not snap.get("last_problems"):
+            _log(run, "Prüfe alle Systeme des Rechners, bevor die Sicherung gelöscht wird.")
         return None
     cmd = await db.get(Command, fc["command_id"])
     if cmd is not None and cmd.status in ("pending", "running"):
@@ -1741,15 +1749,19 @@ async def _final_check(db: AsyncSession, run: PatchRun, now: datetime) -> Option
                                   len(systems))
     snap["final_check"] = {**fc, "at": now.isoformat(timespec="seconds") + "Z", "ok": not problems,
                            "problems": problems[:20], "total": len(systems), "source": source}
+    known = snap.pop("last_problems", None)
+    snap.pop("keep_auto", None)
     if problems:
-        snap["keep"] = True
+        snap["keep"] = snap["keep_auto"] = True
         run.snapshot = snap
+        if known == snap["final_check"]["problems"]:
+            return False                    # unveraendert - nicht noch einmal melden
         text = "; ".join(problems[:4])
         _log(run, f"Sicherung bleibt: nicht alle Systeme laufen ({text}).", "error")
         await notify.push(db, category="patch", level="critical",
                           title=f"{agent.hostname}: Sicherung von Lauf #{run.id} bleibt – nicht alle Systeme laufen",
-                          body=text + " Die Sicherung wird nicht gelöscht; ein Klick rollt zurück, "
-                                      "„Löschen“ gibt sie nach einer neuen Prüfung frei.",
+                          body=text + " Die Sicherung bleibt vorerst; ein Klick rollt zurück. RIMPERIO prüft alle "
+                                      f"{RECHECK_HOURS} Stunden neu und löscht sie, sobald alles läuft.",
                           link=f"/rmm/patches?tab=runs&run={run.id}",
                           action="rollback" if snap.get("mode") == "snapshot" and snap.get("name") else "",
                           data={"run_id": run.id, "agent_uid": agent.agent_uid},
@@ -1761,12 +1773,53 @@ async def _final_check(db: AsyncSession, run: PatchRun, now: datetime) -> Option
     return True
 
 
+RECHECK_HOURS = 12                          # so oft prueft RIMPERIO festgehaltene Sicherungen neu
+
+
+def _kept_by_check(run: PatchRun) -> bool:
+    """Haelt nur die Pruefung die Sicherung fest - oder hat ein Mensch „Behalten“
+    gedrueckt? Vor 0.73.0 stand das nur im Protokoll des Laufs."""
+    snap = run.snapshot or {}
+    fc = snap.get("final_check") or {}
+    if not snap.get("keep") or snap.get("deleted_at") or not fc.get("at") or fc.get("ok"):
+        return False
+    if "keep_auto" in snap:
+        return bool(snap["keep_auto"])
+    return not any(str(e.get("text") or "").endswith("Sicherung behalten.") for e in (run.log or []))
+
+
+def _recheck(run: PatchRun, now: datetime, force: bool = False) -> bool:
+    """Festgehaltene Sicherung erneut pruefen lassen, wenn es Zeit ist."""
+    if not _kept_by_check(run):
+        return False
+    snap = dict(run.snapshot)
+    fc = snap["final_check"]
+    try:
+        at = datetime.fromisoformat(str(fc["at"]).rstrip("Z"))
+    except ValueError:
+        at = datetime.min
+    if not force and now - at < timedelta(hours=RECHECK_HOURS):
+        return False
+    snap.pop("final_check")
+    snap.update({"keep": False, "keep_auto": True, "delete_after": _zulu(now),
+                 "last_problems": fc.get("problems") or []})
+    run.snapshot = snap
+    return True
+
+
+async def recheck_agent(db: AsyncSession, agent: Agent) -> int:
+    """Die Systemliste hat sich geaendert: festgehaltene Sicherungen gleich neu pruefen."""
+    rows = (await db.execute(select(PatchRun).where(
+        PatchRun.agent_id == agent.id, PatchRun.status.in_(CLEANUP_RUN)))).scalars().all()
+    return sum(_recheck(r, datetime.utcnow(), force=True) for r in rows)
+
+
 async def keep_snapshot(db: AsyncSession, run_id: int, user: str, keep: bool = True) -> PatchRun:
     run = await db.get(PatchRun, run_id)
     if run is None:
         raise ValueError("Unbekannter Lauf.")
     snap = dict(run.snapshot or {})
-    snap["keep"] = keep
+    snap["keep"], snap["keep_auto"] = keep, False
     if not keep:
         snap.pop("final_check", None)       # vor dem Loeschen neu pruefen
     run.snapshot = snap
@@ -2084,8 +2137,10 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
         problems = list((run.verify or {}).get("install_problems") or [])
         windows = (agent.platform or "").lower().startswith("win")
         if run.baseline and run.after:
+            optional, short = await systemlist.unimportant(db, agent, [
+                *(run.baseline.get("running") or []), *(run.after.get("failed") or [])])
             problems += compare_health(run.baseline, run.after, s, windows,
-                                       (run.verify or {}).get("updated_containers"))
+                                       (run.verify or {}).get("updated_containers"), optional, short)
         elif run.baseline and not run.after:
             problems.append("Kein Gesundheitsbild nach dem Update.")
         # Alle Systeme des Rechners (bestaetigte Systemliste) muessen laufen.
@@ -2405,6 +2460,7 @@ async def cleanup_snapshots(db: AsyncSession, now: datetime) -> None:
                 busy.add(_guest_key(run.snapshot))
 
     for run in runs:
+        _recheck(run, now)
         snap = dict(run.snapshot or {})
         if snap.get("deleted_at") or snap.get("delete_after") or snap.get("keep"):
             continue

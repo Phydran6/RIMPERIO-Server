@@ -2,11 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — Container-Rückweg mit Daten
+## 0.74.0 — Container-Rückweg mit Daten
 
 ### Added
 - **`internal/core/docker_backup.go`:** sichert vor `docker_update` alle beschreibbaren Mounts des angehaltenen Containers über einen Hilfscontainer und spielt sie zurück. Ablage `var/container-backups/<Container>/<Zeit>/`, altes Image unter `rimperio-rollback:…`.
-- Auftrag `docker_release` (`backups`, `days`): Sicherungen freigeben; gelöscht wird beim nächsten `docker_scan` nach Ablauf. Ohne `managed` im Auftrag (Server vor 0.73.0) gibt der Agent sie nach 3 Tagen selbst frei.
+- Auftrag `docker_release` (`backups`, `days`): Sicherungen freigeben; gelöscht wird beim nächsten `docker_scan` nach Ablauf. Ohne `managed` im Auftrag (Server vor 0.74.0) gibt der Agent sie nach 3 Tagen selbst frei.
 - `docker_update`: Felder `backup_max_mb`, `no_backup_ok`, `managed`; Ergebnisse `needs_approval`, `unclear`, `restore_failed`; `backup` je Container.
 - Tests: `docker_update_test.go` gegen einen echten Docker, jeder Fall über Compose und Docker-API.
 
@@ -18,6 +18,11 @@ Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Seman
 - Bleibt der alte Container als `…-rimperio-old` liegen, startet ihn ein Neustart des Rechners nicht mehr.
 - Das Zurückrollen legt das alte Image nicht mehr unter den Tag, wenn ein anderer Container schon mit dem neuen läuft.
 - Compose erneuert den Container nicht (anderes Image in der Datei): Das gilt nicht mehr als Erfolg.
+
+## 0.73.0 — Sockets im Gesundheitsbild
+
+### Added
+- Linux: `sockets` im Gesundheitsbild (aktive systemd-Sockets).
 
 ## 0.67.0 — Kindersicherung am PC
 

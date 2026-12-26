@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.73.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
+## v0.74.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
 
 - **Fix: Nach einem gescheiterten Update lief die alte Version auf einer schon umgebauten Datenbank.** Zurück kam bisher nur das
   Image. Jetzt hält der Agent den Container vor dem Update an, sichert seine Daten und spielt bei einem Fehlschlag beides
@@ -22,8 +22,19 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   genutzten Ordnern wartet das Update auf eine Freigabe. Geht es schief, bleibt die neue Version stehen.
 - Altes Image und Sicherung bleiben bis nach der Prüfung und der Aufbewahrungszeit der Snapshots liegen.
 - **DB-Updates** (gleiche Hauptversion) und **Stacks** halten sich an dieselbe Regel.
-- **Wichtig:** Braucht Agent 0.73.0. Ältere Agents rollen Container nicht mehr zurück. Datenbanken in einem eigenen Container gehen
-  nicht mit zurück. [Einzelheiten](../rmm/patching.md#rückweg-altes-image-nur-mit-den-daten-von-vorher-ab-0730)
+- **Wichtig:** Braucht Agent 0.74.0. Ältere Agents rollen Container nicht mehr zurück. Datenbanken in einem eigenen Container gehen
+  nicht mit zurück. [Einzelheiten](../rmm/patching.md#rückweg-altes-image-nur-mit-den-daten-von-vorher-ab-0740)
+
+## v0.73.0 (2026-12-26) – Systemliste: nur noch wichtige Dienste
+
+- **Fix: Snapshots blieben liegen, weil ein nebensächlicher Dienst nicht lief** (z. B. `user@1000.service`, den es nur bei
+  angemeldetem Benutzer gibt). Sitzungen, Zeitplan- und Standarddienste gelten jetzt als nicht wichtig – auch in schon
+  bestätigten Listen.
+- **Neu: RIMPERIO schlägt vor, was wichtig ist** – nach festen Regeln, bei unbekannten Diensten per KI mit Begründung. Jeder
+  Eintrag lässt sich unter *Patch-Center → Systeme* umstellen; deine Einstellung geht vor.
+- **Festgehaltene Snapshots werden alle 12 Stunden neu geprüft** und gelöscht, sobald alles Wichtige läuft. Von Hand
+  „Behaltene“ bleiben.
+- **Agent:** Ein Dienst, den sein Socket erst bei Bedarf startet (`ssh.socket` unter Ubuntu), gilt nicht mehr als ausgefallen.
 
 ## v0.72.0 (2026-12-26) – Snapshots: Abgleich mit Proxmox
 

@@ -752,6 +752,8 @@ class SystemList(Base):
     confirmed_at = Column(DateTime, nullable=True)
     confirmed_by = Column(String(64), default="")
     last_check = Column(JSON, nullable=True)            # {at, ok, problems, context}
+    # {seen: ['kind|name', …] entschieden, ai: {Dienst: {important, reason}}, ai_at, ai_error, ai_next}
+    rating = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

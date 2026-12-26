@@ -2,10 +2,10 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — Container-Rückweg mit Daten
+## 0.74.0 — Container-Rückweg mit Daten
 
 ### Added
-- `containerbackup.py`: `rollback: true` nur an Agents ab 0.73.0; `docker_release` nach bestandenem Lauf.
+- `containerbackup.py`: `rollback: true` nur an Agents ab 0.74.0; `docker_release` nach bestandenem Lauf.
 - Richtlinie `docker.backup_max_mb` (2048). `PatchItem.data.no_backup`: Update wartet auf Freigabe, weil es keine vollständige Sicherung gibt.
 
 ### Changed
@@ -14,6 +14,15 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - Ist die Prüfung nach dem Update abgeschaltet, nennt die Meldung über einen fehlgeschlagenen Lauf jetzt den Grund.
+
+## 0.73.0 — Dienste nach Wichtigkeit
+
+### Added
+- `svcrating.py`: feste Regeln und KI-Vorschlag je Dienst; Spalte `system_lists.rating`. `GET …/systems` liefert je Eintrag `important`, `suggested`, `source`, `reason`; `POST …/systems/confirm` nimmt `include`. Fähigkeit `system-rating`.
+
+### Changed
+- Systemprüfung und Vorher-Nachher-Vergleich übergehen nicht wichtige Dienste.
+- Von der Prüfung festgehaltene Sicherungen (`keep_auto`) werden alle 12 Stunden neu geprüft.
 
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 
