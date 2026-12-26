@@ -21,7 +21,7 @@ Alle Befehle laufen **auf dem Server**, als root. `RAW` steht dabei für
 | **Über den Installer** — aktualisiert und ergänzt dabei fehlende `.env`-Schlüssel | `curl -sSL RAW/install.sh \| sudo bash -s -- update -y` |
 | Auf ein **bestimmtes Release** | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh apply --ref v0.0.1` |
 | Bestimmtes Release über den Installer | `curl -sSL RAW/install.sh \| sudo bash -s -- update -y --ref v0.0.1` |
-| Ohne Datenbank-Abzug *(schneller, riskanter)* | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh apply --no-db-backup` |
+| Ohne Datenbank-Abzug *(schneller, aber ohne selbsttätigen Rückfall)* | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh apply --no-db-backup` |
 | **Zurückfallen** auf die letzte Sicherung | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh rollback` |
 | Auf eine bestimmte Sicherung | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh rollback --backup 20260910-120000` |
 | Stand des letzten Laufs | `sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh status` |
@@ -77,7 +77,7 @@ Update anderswo fehlschlug oder eine Hauptversion springt.
 |---|---|---|---|---|
 | Aufruf | *RIMPERIO-Server → Updates* | `rimperio-update.sh apply` | `install.sh update` | `git reset --hard` + `compose up` |
 | Sicherung vorher | ja, samt Rückfrage | ja (Dateien + `pg_dump`) | **nein** | **nein** |
-| Rückfall bei Fehlschlag | selbsttätig | selbsttätig | nein | nein |
+| Rückfall bei Fehlschlag | selbsttätig, mit Datenbank-Abzug | selbsttätig, mit Datenbank-Abzug | nein | nein |
 | Gesundheitsprüfung danach | ja | ja | nur „Container laufen“ | nein |
 | Bestimmtes Release | ja (Kanal *Festgelegt*) | `--ref` | `--ref` | selbst auschecken |
 | Ergänzt fehlende `.env`-Schlüssel | nein | nein | **ja** | nein |
@@ -106,7 +106,8 @@ Oberfläche eingestellt ist. Der Kanal gilt für die Oberfläche, nicht für die
 Kommandozeile.
 
 Was der Lauf tut, steht unter [Ablauf eines Updates](#ablauf-eines-updates):
-sichern, holen, bauen, prüfen — und bei jedem Fehlschlag zurückfallen.
+sichern, holen, bauen, prüfen — und bei einem Fehlschlag
+[zurückfallen, wenn das sicher geht](#wann-der-alte-stand-zurückkommt).
 
 ### Über den Installer
 
@@ -344,9 +345,26 @@ denn beides startet dasselbe Skript:
 | 85 % | Kontrolle | wartet bis zu 420 s darauf, dass `http://127.0.0.1/api/health` antwortet |
 | 100 % | Fertig | alte Sicherungen über der Aufbewahrungsgrenze werden entfernt |
 
-**Schlägt Schritt 3, 4 oder 5 fehl, spielt das Skript die Sicherung selbsttätig
-zurück** — Dateien, Neubau, Start und, falls vorhanden, der Datenbank-Abzug.
-Das Ergebnis steht in beiden Fällen in der Zustandsdatei.
+### Wann der alte Stand zurückkommt
+
+Das Backend baut die Datenbank beim Start um. Darum gilt (ab 0.75.1): **War der
+neue Stand einmal gestartet, kommt der alte nur zusammen mit der Datenbank von
+vorher zurück.** Er startet nie auf der schon umgebauten.
+
+| Was schiefging | Was passiert |
+|---|---|
+| Holen oder Bauen, oder der Start scheitert, bevor das neue Backend läuft | alter Stand kommt zurück, die Datenbank bleibt unberührt |
+| Neuer Stand lief, Datenbank-Abzug ist da | alles anhalten, Abzug einspielen, dann erst den alten Stand starten. **Logs seit der Sicherung sind weg** |
+| Neuer Stand lief, kein Abzug (abgewählt, zu wenig Platz, externe Datenbank) | **kein** Rückfall: der neue Stand bleibt stehen, der Lauf meldet es |
+| Der Abzug lässt sich nicht einspielen (beschädigt, zu wenig Platz) | Datenbank bleibt unverändert, der neue Stand läuft weiter, der Lauf meldet es |
+
+Der Abzug wird ganz oder gar nicht eingespielt. Dafür braucht die Platte so viel
+freien Platz, wie die Datenbank groß ist. Im Cluster bleibt die Datenbank eines
+Standby-Knotens immer unberührt.
+
+Das Ergebnis steht in jedem Fall in der Zustandsdatei. Für ein Update gilt immer
+das Wartungsskript der **bisher** installierten Version: diese Regel greift also
+ab dem ersten Update, das von 0.75.1 aus startet.
 
 Über die Oberfläche startet kein zweiter Lauf, solange einer läuft (`status:
 running` in der Zustandsdatei) — auf der Kommandozeile gibt es diese Sperre
@@ -387,7 +405,7 @@ sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh {apply|rollbac
 | `--branch <name>` | Zweig | `main` |
 | `--ref <punkt>` | Release, Tag, Zweig oder Commit statt des Zweigkopfes | leer |
 | `--backup <name>` | beim Rückfall: welche Sicherung | die neueste |
-| `--db-backup` / `--no-db-backup` | Datenbank-Abzug vor dem Update | an |
+| `--db-backup` / `--no-db-backup` | Datenbank-Abzug vor dem Update. Ohne Abzug kein selbsttätiger Rückfall, sobald der neue Stand lief | an |
 
 Dazu drei Umgebungsvariablen, die nur für den Lauf gelten:
 
@@ -484,7 +502,12 @@ ls -1 /opt/rimperio-backups
 
 > **Achtung:** Enthält die gewählte Sicherung einen Datenbankabzug, wird er
 > eingespielt — **alle Logs seit dieser Sicherung sind dann weg.** Die
-> Oberfläche sagt das für jede Sicherung einzeln an.
+> Oberfläche sagt das für jede Sicherung einzeln an. Lässt er sich nicht
+> einspielen, läuft der bisherige Stand weiter.
+>
+> Enthält sie **keinen**, bleibt die Datenbank, wie sie ist. Hat eine neuere
+> Version sie schon umgebaut, läuft der alte Stand darauf womöglich nicht oder
+> beschädigt Daten.
 
 Nicht zu verwechseln mit den [ZIP-Sicherungen](../backup/README.md): Die
 gehören zum Datenbestand und lassen sich granular zurückspielen. Der Rückfall

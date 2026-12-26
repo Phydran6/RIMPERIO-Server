@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.75.1 (2026-12-26) – Selbst-Update: nie alter Stand auf neuer Datenbank
+
+- **Fix: Nach einem gescheiterten Update startete der alte Stand auf der schon umgebauten Datenbank.** Der Abzug kam erst danach
+  dran, und ob er sich einspielen ließ, prüfte niemand. Jetzt: alles anhalten, Abzug einspielen (ganz oder gar nicht), dann erst
+  den alten Stand starten.
+- **Ohne Datenbank-Abzug kein automatischer Rückfall,** sobald der neue Stand gestartet war. Er bleibt stehen, und es wird gemeldet.
+- **Fix: Scheiterte schon das Holen oder Bauen, gingen Logs seit der Sicherung verloren.** Die Datenbank bleibt jetzt unberührt.
+- **Wichtig:** Ein Update läuft mit dem Wartungsskript der bisherigen Version. Die Regel greift ab dem ersten Update, das von
+  0.75.1 aus startet. [Einzelheiten](../updates/README.md#wann-der-alte-stand-zurückkommt)
+
 ## v0.75.0 (2026-12-26) – Container nie ohne ihre Daten zurückrollen
 
 - **Fix: Nach einem gescheiterten Update lief die alte Version auf einer schon umgebauten Datenbank.** Zurück kam bisher nur das

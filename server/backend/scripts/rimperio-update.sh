@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.22.01.00.00
+# Version:      2026.12.26.17.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -40,6 +40,16 @@
 #   Volume und bleibt dabei normalerweise erhalten. Trotzdem wird vor jedem
 #   Update gesichert (Dateien + optional ein Datenbank-Abzug), denn ein
 #   Schema-Wechsel oder ein Rueckfall kann Daten kosten.
+#
+# Rueckfall - nie der alte Stand auf der neuen Datenbank:
+#   Das Backend baut die Datenbank beim Start um. Ist der neue Stand einmal
+#   gestartet, kommt der alte darum nur zusammen mit dem Datenbank-Abzug von
+#   vor dem Update zurueck: erst alles anhalten, dann den Abzug einspielen
+#   (ganz oder gar nicht), dann erst den alten Stand starten. Fehlt der Abzug
+#   oder laesst er sich nicht einspielen, bleibt der neue Stand stehen und der
+#   Lauf meldet es. Ist der neue Stand nie gestartet (Holen oder Bauen
+#   fehlgeschlagen), bleibt die Datenbank unberuehrt.
+#   Getestet mit server/backend/scripts/tests/test-rimperio-update.sh.
 #
 # ==============================================================================
 
@@ -101,6 +111,7 @@ VERSION_BEFORE=""
 VERSION_AFTER=""
 COMMIT_BEFORE=""
 COMMIT_AFTER=""
+UP_SINCE=""     # Unix-Zeit, ab der der neue Stand gestartet wurde (leer = noch nie)
 
 # ==============================================================================
 # Hilfsfunktionen
@@ -431,6 +442,7 @@ rebuild_stack() {
     install_hostd
     fix_container_perms
     log "Starte Container..."
+    UP_SINCE="$(date +%s)"
     if ! compose up -d --remove-orphans >>"$LOG_FILE" 2>&1; then
         return 1
     fi
@@ -467,11 +479,51 @@ install_hostd() {
 # Rueckfall
 # ==============================================================================
 
+# Lief das Backend des neuen Standes schon? Dann kann es die Datenbank umgebaut
+# haben. Im Zweifel: ja.
+new_backend_ran() {
+    local id started
+    [[ -n "$UP_SINCE" ]] || return 1
+    id="$(compose ps -a -q backend 2>/dev/null)" || return 0
+    # Der alte Container ist weg, der neue noch nicht angelegt.
+    [[ -n "$id" ]] || return 1
+    started="$(docker inspect -f '{{.State.StartedAt}}' "${id%%$'\n'*}" 2>/dev/null)" || return 0
+    [[ "$started" == 0001-* ]] && return 1
+    started="$(date -d "$started" +%s 2>/dev/null)" || return 0
+    [[ "$started" -ge "$UP_SINCE" ]]
+}
+
+# Im Cluster: dieser Knoten ist nur Standby. Seine Datenbank ist eine Kopie, die
+# sich nicht zurueckspielen laesst - und auf der gemeinsamen arbeitet der
+# Partner ohnehin noch mit dem bisherigen Stand weiter.
+db_is_standby() {
+    # shellcheck disable=SC2016 # wertet die Shell im Container aus
+    [[ "$(compose exec -T postgres sh -c \
+        'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT pg_is_in_recovery()"' \
+        2>/dev/null </dev/null | tr -d '[:space:]')" == "t" ]]
+}
+
+# restore_backup NAME yes|no - "yes" spielt auch den Datenbank-Abzug ein.
+#   0  der alte Stand ist gestartet
+#   1  fehlgeschlagen, der alte Stand laeuft nicht
+#   2  Datenbank nicht zurueckgespielt: nichts veraendert, der bisherige Stand
+#      ist wieder gestartet
 restore_backup() {
-    local name="$1"
+    local name="$1" with_db="$2"
     local source="$BACKUP_ROOT/$name"
 
     [[ -d "$source/files" ]] || { log "Sicherung $name ist unvollstaendig."; return 1; }
+
+    # Zuerst die Datenbank, solange der neue Stand noch vollstaendig daliegt:
+    # geht dabei etwas schief, laeuft er einfach weiter.
+    if [[ "$with_db" == "yes" ]]; then
+        if ! stop_all_but_db || ! restore_database "$source/database.sql.gz"; then
+            log "Der alte Stand wird nicht gestartet - die Datenbank passt nicht zu ihm."
+            compose up -d --remove-orphans >>"$LOG_FILE" 2>&1 \
+                || log "WARNUNG: Der bisherige Stand liess sich nicht wieder vollstaendig starten."
+            return 2
+        fi
+    fi
 
     log "Stelle Dateien aus Sicherung $name wieder her..."
     compose down --remove-orphans >>"$LOG_FILE" 2>&1
@@ -491,10 +543,6 @@ restore_backup() {
     if ! compose up -d --remove-orphans >>"$LOG_FILE" 2>&1; then
         log "Start des alten Standes fehlgeschlagen."
         return 1
-    fi
-
-    if [[ -f "$source/database.sql.gz" ]]; then
-        restore_database "$source/database.sql.gz"
     fi
     return 0
 }
@@ -554,24 +602,91 @@ bao_db_setup() {
     return 0
 }
 
+# Alles anhalten, was in die Datenbank schreiben koennte. OpenBao bleibt an
+# (sonst waere es versiegelt) - es schreibt nicht hinein.
+stop_all_but_db() {
+    local all
+    local -a others
+    all="$(compose ps -a --services 2>/dev/null)" || return 1
+    mapfile -t others < <(grep -vxE 'postgres|openbao|' <<< "$all")
+    [[ ${#others[@]} -eq 0 ]] && return 0
+    log "Halte alles bis auf die Datenbank an..."
+    if ! compose stop "${others[@]}" >>"$LOG_FILE" 2>&1; then
+        log "Die Container liessen sich nicht anhalten."
+        return 1
+    fi
+    return 0
+}
+
+# SQL von stdin im postgres-Container ausfuehren; beim ersten Fehler Schluss.
+db_psql() {
+    # shellcheck disable=SC2016 # wertet die Shell im Container aus
+    compose exec -T postgres sh -c \
+        'psql -X -q -tA -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+}
+
+# Spielt den Abzug ein - ganz oder gar nicht. Alles laeuft in EINER Transaktion:
+# scheitert eine Anweisung oder ist die Datei beschaedigt, fehlt das COMMIT und
+# die Datenbank bleibt genau, wie sie war.
 restore_database() {
-    local dump="$1"
+    local dump="$1" ready="" _
+
+    if ! gzip -t "$dump" 2>>"$LOG_FILE"; then
+        log "Der Datenbank-Abzug fehlt oder ist beschaedigt: $dump"
+        return 1
+    fi
 
     log "Warte auf die Datenbank..."
-    local deadline=$(( $(date +%s) + 120 ))
-    while [[ "$(date +%s)" -lt "$deadline" ]]; do
-        if compose exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; then
+    compose up -d --no-deps postgres >>"$LOG_FILE" 2>&1
+    for _ in $(seq 1 40); do
+        # shellcheck disable=SC2016 # wertet die Shell im Container aus
+        if compose exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+                >/dev/null 2>&1 </dev/null; then
+            ready=1
             break
         fi
         sleep 3
     done
+    [[ -n "$ready" ]] || { log "Die Datenbank antwortet nicht."; return 1; }
+
+    # Bis zum COMMIT liegen alter und neuer Bestand nebeneinander auf der Platte.
+    # Lieber gar nicht anfangen, als sie vollzuschreiben.
+    local need_kb free_kb
+    need_kb="$(db_psql <<< 'SELECT pg_database_size(current_database()) / 1024;' 2>/dev/null | tr -dc '0-9')"
+    # shellcheck disable=SC2016 # wertet die Shell im Container aus
+    free_kb="$(compose exec -T postgres sh -c 'df -Pk "$PGDATA"' 2>/dev/null </dev/null | awk 'NR==2 {print $4}')"
+    if [[ "$need_kb" =~ ^[0-9]+$ && "$free_kb" =~ ^[0-9]+$ ]] && (( free_kb < need_kb )); then
+        log "Zu wenig Platz, um den Abzug einzuspielen (gebraucht bis zu $(( need_kb / 1024 )) MB, frei $(( free_kb / 1024 )) MB)."
+        return 1
+    fi
 
     log "Spiele Datenbank-Abzug ein..."
-    if gunzip -c "$dump" | ( cd "$DIR" && docker compose exec -T postgres sh -c 'psql -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"' ) >>"$LOG_FILE" 2>&1; then
+    # Vorher leeren: der Abzug raeumt nur weg, was er selbst kennt. Tabellen, die
+    # erst der neue Stand angelegt hat, blieben sonst liegen oder hielten das
+    # Loeschen der alten auf (Fremdschluessel).
+    if {
+        cat <<'SQL'
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+ WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend';
+BEGIN;
+SET LOCAL client_min_messages = warning;
+DO $leeren$
+DECLARE s name;
+BEGIN
+    FOR s IN SELECT nspname FROM pg_namespace
+              WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP
+        EXECUTE format('DROP SCHEMA %I CASCADE', s);
+    END LOOP;
+END $leeren$;
+CREATE SCHEMA public AUTHORIZATION pg_database_owner;
+GRANT USAGE ON SCHEMA public TO PUBLIC;
+SQL
+        gunzip -c "$dump" && printf '\nCOMMIT;\n'
+    } | db_psql >/dev/null 2>>"$LOG_FILE"; then
         log "Datenbank zurueckgespielt."
         return 0
     fi
-    log "WARNUNG: Der Datenbank-Abzug konnte nicht vollstaendig eingespielt werden."
+    log "Der Datenbank-Abzug liess sich nicht einspielen - die Datenbank ist unveraendert."
     return 1
 }
 
@@ -582,6 +697,34 @@ newest_backup() {
 # ==============================================================================
 # Aktionen
 # ==============================================================================
+
+# Das Update ist gescheitert. Regel: war der neue Stand einmal gestartet, kommt
+# der alte nur zusammen mit der Datenbank von vorher zurueck.
+fall_back() {
+    local cause="$1" with_db="no"
+
+    if ! new_backend_ran; then
+        log "Der neue Stand ist nie gestartet - die Datenbank bleibt unberuehrt."
+    elif db_is_standby; then
+        log "Dieser Knoten ist Standby - die Datenbank bleibt unberuehrt."
+    elif [[ "$DB_DUMP_DONE" == "true" ]]; then
+        with_db="yes"
+    else
+        finish_fail "$cause Kein automatischer Rueckfall: der neue Stand lief schon und kann die Datenbank umgebaut haben, und es gibt keinen Datenbank-Abzug von vorher. Der neue Stand bleibt stehen - Ursache im Protokoll ansehen: $LOG_FILE"
+    fi
+
+    step 90 "Rueckfall" "$cause Rueckfall laeuft."
+    restore_backup "$BACKUP_NAME" "$with_db"
+    case $? in
+        0)  ROLLED_BACK="true"
+            if [[ "$with_db" == "yes" ]]; then
+                finish_fail "$cause Der vorherige Stand laeuft wieder, mit der Datenbank von vor dem Update. Einzelheiten stehen im Protokoll."
+            fi
+            finish_fail "$cause Der vorherige Stand laeuft wieder. Einzelheiten stehen im Protokoll." ;;
+        2)  finish_fail "$cause Kein Rueckfall: der Datenbank-Abzug liess sich nicht einspielen, und der alte Stand startet nicht auf der umgebauten Datenbank. Der neue Stand bleibt stehen. Protokoll: $LOG_FILE" ;;
+        *)  finish_fail "$cause Der Rueckfall ist ebenfalls fehlgeschlagen. Bitte das Protokoll ansehen: $LOG_FILE" ;;
+    esac
+}
 
 do_apply() {
     preflight
@@ -595,10 +738,7 @@ do_apply() {
 
     step 40 "Neuer Stand" "Stand '$TARGET' wird von GitHub geholt."
     if ! fetch_sources; then
-        step 60 "Rueckfall" "Der neue Stand konnte nicht geholt werden - Rueckfall laeuft."
-        ROLLED_BACK="true"
-        restore_backup "$BACKUP_NAME"
-        finish_fail "Der Stand '$TARGET' konnte nicht von GitHub geholt werden (Netz, Repository, Branch oder Release pruefen). Der alte Stand wurde wiederhergestellt."
+        fall_back "Der Stand '$TARGET' konnte nicht von GitHub geholt werden (Netz, Repository, Branch oder Release pruefen)."
     fi
 
     VERSION_AFTER="$(read_version)"
@@ -606,22 +746,12 @@ do_apply() {
 
     step 60 "Container" "Container werden neu gebaut und gestartet."
     if ! rebuild_stack; then
-        step 75 "Rueckfall" "Der Neubau ist fehlgeschlagen - Rueckfall laeuft."
-        ROLLED_BACK="true"
-        if restore_backup "$BACKUP_NAME"; then
-            finish_fail "Die neuen Container liessen sich nicht bauen bzw. starten. Der vorherige Stand laeuft wieder. Einzelheiten stehen im Protokoll."
-        fi
-        finish_fail "Die neuen Container liessen sich nicht bauen und der Rueckfall ist ebenfalls fehlgeschlagen. Bitte das Protokoll ansehen: $LOG_FILE"
+        fall_back "Die neuen Container liessen sich nicht bauen bzw. starten."
     fi
 
     step 85 "Kontrolle" "Es wird geprueft, ob die Oberflaeche wieder antwortet."
     if ! wait_healthy; then
-        step 90 "Rueckfall" "Die Oberflaeche antwortet nicht - Rueckfall laeuft."
-        ROLLED_BACK="true"
-        if restore_backup "$BACKUP_NAME"; then
-            finish_fail "Nach dem Update hat die Oberflaeche nicht geantwortet. Der vorherige Stand laeuft wieder."
-        fi
-        finish_fail "Nach dem Update hat die Oberflaeche nicht geantwortet und der Rueckfall ist fehlgeschlagen. Bitte das Protokoll ansehen: $LOG_FILE"
+        fall_back "Nach dem Update hat die Oberflaeche nicht geantwortet."
     fi
 
     prune_backups
@@ -642,9 +772,20 @@ do_rollback() {
     BACKUP_NAME="$name"
     step 10 "Rueckfall" "Sicherung $name wird wiederhergestellt."
 
-    if ! restore_backup "$name"; then
-        finish_fail "Der Rueckfall auf '$name' ist fehlgeschlagen. Bitte das Protokoll ansehen: $LOG_FILE"
+    # Von Hand gewaehlt: ohne Abzug bleibt die Datenbank, wie sie ist - das sagt
+    # die Oberflaeche vorher dazu.
+    local with_db="no"
+    if [[ -f "$BACKUP_ROOT/$name/database.sql.gz" ]]; then
+        with_db="yes"
+    else
+        log "WARNUNG: Sicherung ohne Datenbank-Abzug - der alte Stand laeuft auf der heutigen Datenbank."
     fi
+    restore_backup "$name" "$with_db"
+    case $? in
+        0) ;;
+        2) finish_fail "Kein Rueckfall auf '$name': der Datenbank-Abzug liess sich nicht einspielen. Es laeuft weiter der bisherige Stand. Protokoll: $LOG_FILE" ;;
+        *) finish_fail "Der Rueckfall auf '$name' ist fehlgeschlagen. Bitte das Protokoll ansehen: $LOG_FILE" ;;
+    esac
 
     ROLLED_BACK="true"
     VERSION_AFTER="$(read_version)"
