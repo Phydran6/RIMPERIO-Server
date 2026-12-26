@@ -187,7 +187,8 @@ Bevor ein Rechner Updates bekommt, muss klar sein, **was auf ihm alles läuft**:
    VMs und LXC-Container dieses Knotens dazu. Das passiert mit der ersten Patch-Suche von selbst,
    jederzeit auch per *Patch-Center → Systeme → Neu erkennen*.
 2. **Einmal bestätigen:** Unter *Patch-Center → Systeme* steht die Liste je Rechner (dazu eine
-   Meldung an Glocke und App). Was nicht immer laufen muss, abhaken, dann **Bestätigen**. Bis
+   Meldung an Glocke und App). Angehakt ist, was als **wichtig** gilt (siehe unten); bei Bedarf
+   umstellen, dann **Bestätigen**. Bis
    dahin startet auf dem Rechner kein Lauf – weder im Wartungsfenster noch „sofort“ noch von Hand
    (Weboberfläche und App bekommen einen Hinweis).
 3. **Nach dem Update:** Zur Prüfung nach dem Update gehört, dass jedes bestätigte System läuft.
@@ -197,6 +198,27 @@ Bevor ein Rechner Updates bekommt, muss klar sein, **was auf ihm alles läuft**:
    eine kritische Meldung mit „Zurückrollen“. Antwortet der Rechner nicht, wird nichts gelöscht
    und in 6 Stunden neu geprüft. „Ohne Prüfung löschen“ gibt es nur nach einer fehlgeschlagenen
    Prüfung, ausdrücklich.
+
+**Was gilt als wichtig? (ab 0.73.0)** Nicht jeder Dienst, der gerade läuft, muss das später auch tun –
+`user@1000.service` gibt es nur, solange jemand angemeldet ist. Je Dienst gilt der erste Treffer:
+
+| Einstufung | Beispiele | Wichtig? |
+|---|---|---|
+| von Hand | was beim Bestätigen anders angehakt wurde als vorgeschlagen; bleibt auch nach *Neu erkennen* | wie eingestellt |
+| zeitweise | `user@…`, `sshd@…`, `packagekit`, `apt-daily`, `logrotate`, `certbot` | nein |
+| zentral | SSH, Netz, Webserver, Datenbanken, Docker, Proxmox, Samba, DNS, Mail, VPN, Cron | ja |
+| Grundausstattung | `getty@…`, `dbus`, `polkit`, übrige `systemd-…`, Zeitdienst, `snapd` | nein |
+| unbekannt | alles andere | die KI entscheidet; ohne KI: ja |
+
+Container und Proxmox-Gäste sind immer vorausgewählt. Die KI bekommt nur Dienstnamen und das Betriebssystem
+(Bereich *Patch-Einschätzung*; aus, wenn die KI in der Patch-Richtlinie aus ist). Schon bestätigte Listen
+bekommen die Einstufung nachträglich, bis sie erneut bestätigt werden. Startet ein Socket den Dienst erst bei
+Bedarf (`ssh.socket` unter Ubuntu), gilt er als laufend (Agent ab 0.73.0). Schlägt ein nicht wichtiger Dienst
+nach dem Update **fehl**, wird das weiter gemeldet – außer bei zeitweisen und von Hand abgewählten.
+
+**Festgehaltene Sicherungen (ab 0.73.0).** Hält die Prüfung eine Sicherung fest, prüft RIMPERIO alle 12 Stunden
+neu (nach einer Bestätigung sofort) und löscht sie, sobald alles Wichtige läuft. Was du mit „Behalten“
+festhältst, bleibt.
 
 **Löschfrist und Aufräumen (ab 0.32.0).** Jede Sicherung eines fertigen Laufs bekommt eine
 Löschfrist (*Aufbewahrung* der Richtlinie, Vorgabe 3 Tage) – auch bei fehlgeschlagenen und
@@ -230,7 +252,7 @@ Je Richtlinie abschaltbar (*Patch-Richtlinien → Systemliste*): „Updates erst
 Systemliste“ und „Sicherung erst löschen, wenn alle Systeme laufen“ (beide Standard: an).
 
 API: `GET /api/patching/systems`, `GET /api/patching/agents/{uid}/systems`,
-`POST …/systems/detect`, `POST …/systems/confirm` (`{"exclude": [{"kind", "name"}]}`),
+`POST …/systems/detect`, `POST …/systems/confirm` (`{"exclude": [{"kind", "name"}], "include": […]}`),
 `POST …/systems/revoke`; `POST /api/patching/runs/{id}/snapshot/delete?force=true` löscht ohne Prüfung.
 
 ## Prüfung nach dem Update

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.26.15.50.58
 //
 // Beschreibung: Gesundheitsbild für den Vorher-Nachher-Vergleich beim
 //               Patchen: welche Dienste laufen, welche automatisch startenden
@@ -27,6 +27,7 @@ type HealthSnapshot struct {
 	Running         []string  `json:"running"`        // laufende Dienste
 	AutoStopped     []string  `json:"auto_stopped"`   // Windows: Starttyp Automatisch, läuft aber nicht
 	Failed          []string  `json:"failed"`         // Linux: fehlgeschlagene systemd-Units
+	Sockets         []string  `json:"sockets"`        // Linux: aktive Sockets - starten ihren Dienst erst bei Bedarf
 	Containers      []string  `json:"containers"`     // laufende Container (Name)
 	ContainersBad   []string  `json:"containers_bad"` // unhealthy oder in Neustartschleife
 	RebootPending   bool      `json:"reboot_pending"`
@@ -42,6 +43,7 @@ func collectHealth() HealthSnapshot {
 		h.BootTime = time.Unix(int64(bt), 0).UTC()
 	}
 	h.Running, h.AutoStopped, h.Failed = serviceState()
+	h.Sockets = activeSockets()
 	if dc, err := newDockerClient(); err == nil {
 		if list, err := dc.list(false); err == nil {
 			h.DockerAvailable = true

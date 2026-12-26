@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.26.15.50.58
 //
 // Beschreibung: Dienstzustand unter Windows über CIM: laufende Dienste und
 //               solche mit Starttyp „Automatisch“, die nicht laufen.
@@ -38,3 +38,5 @@ func serviceState() (running, autoStopped, failed []string) {
 	}
 	return running, autoStopped, []string{}
 }
+
+func activeSockets() []string { return nil }
