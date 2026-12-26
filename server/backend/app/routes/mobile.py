@@ -91,6 +91,8 @@ CAPABILITIES = [
     "db-updates",        # /api/db-updates - Datenbank-Updates mit Probelauf
     "patch-tiers",       # Updates mit Stufe (normal/important/critical) und Dringlichkeit (immediate/soon/low)
     "system-list",       # /api/patching/systems - Systemliste je Rechner erkennen und bestaetigen
+    "system-rating",     # ab 0.73.0: je Eintrag "important", "suggested", "source" (rule|ai|manual|default), "reason";
+                         # beim Bestaetigen "include" fuer ausdruecklich angehakte
     "rmm-alerts",        # /api/rmm/alerts?state=open, .../{id}/ack, /unack, /resolve, /alerts/ack;
                          # RAID je Rechner: /api/rmm/agents/{uid}/raid, Uebersicht /api/rmm/raid
     "rmm-hardware",      # Specs und Hardware-Zustand je Rechner: /api/rmm/agents/{uid}/hardware,

@@ -76,6 +76,9 @@ class SystemRef(BaseModel):
 class SystemsConfirmIn(BaseModel):
     # Eintraege der erkannten Liste, die NICHT geprueft werden sollen
     exclude: List[SystemRef] = Field(default_factory=list, max_length=5000)
+    # Ausdruecklich als wichtig angehakt (ab 0.73.0). Fehlt es (aeltere App),
+    # gilt fuer alles Uebrige der Vorschlag.
+    include: Optional[List[SystemRef]] = Field(default=None, max_length=5000)
 
 
 class PolicyIn(BaseModel):
@@ -367,9 +370,11 @@ async def agent_systems_confirm(uid: str, data: SystemsConfirmIn, db: AsyncSessi
                                 user: User = Depends(get_current_admin)) -> dict:
     agent = await _agent(db, uid)
     try:
-        sl = await systemlist.confirm(db, agent, user.username, [e.model_dump() for e in data.exclude])
+        sl = await systemlist.confirm(db, agent, user.username, [e.model_dump() for e in data.exclude],
+                                      None if data.include is None else [e.model_dump() for e in data.include])
     except ValueError as exc:
         raise _bad(exc) from exc
+    await pm.recheck_agent(db, agent)
     await db.commit()
     return systemlist.public(sl, agent)
 

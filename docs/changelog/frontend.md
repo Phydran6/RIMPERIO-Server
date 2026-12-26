@@ -2,10 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — QEMU-Gastagent
+## 0.74.0 — QEMU-Gastagent
 
 ### Added
 - *Rechner*: Schalter für die automatische Installation und die VM-Option in Proxmox; am Rechner Stand, Grund und *Jetzt installieren*, solange etwas offen ist.
+
+## 0.73.0 — Dienste nach Wichtigkeit
+
+### Changed
+- `RmmPatches.vue`, Reiter *Systeme*: Vorauswahl nur für Wichtiges, Herkunft (Regel, KI, von Hand) und Begründung je Dienst.
 
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 

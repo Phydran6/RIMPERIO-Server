@@ -12,9 +12,11 @@ wieder laufen muss.
    laufende Dienste, laufende Container. Ist das Geraet ein Proxmox-Knoten,
    kommen die laufenden VMs und LXC-Container auf diesem Knoten dazu (aus der
    Proxmox-Anbindung). Daraus wird die Liste.
+   Jeder Eintrag bekommt einen Vorschlag, ob er wichtig ist (svcrating.py:
+   feste Regeln, fuer Unbekanntes die KI).
 2. *Bestaetigen*: Ein Administrator sieht die Liste, nimmt auf Wunsch einzelne
    Eintraege heraus und bestaetigt sie **einmal**. Erst danach darf das Geraet
-   Updates bekommen - geplante, sofortige und von Hand angestossene
+   Updates bekommen (Vorauswahl: die wichtigen) - geplante, sofortige und von Hand angestossene
    (patchmgmt.install_now, _window_run, _urgent_run).
 3. *Pruefen*: Nach dem Update (Stufe ``verifying``) und noch einmal **bevor
    die Sicherung des Laufs geloescht wird**, muss jedes bestaetigte System
@@ -34,7 +36,7 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import agentwake, journal, notify, pve
+from . import agentwake, ai, journal, notify, pve, svcrating
 from .models import Agent, Command, Notification, PveHost, SystemList
 
 logger = logging.getLogger("rimperio.systemlist")
@@ -61,6 +63,102 @@ def _short(name: str) -> str:
 
 def _key(entry: dict) -> Tuple[str, str]:
     return str(entry.get("kind") or ""), str(entry.get("name") or "")
+
+
+def _id(entry: dict) -> str:
+    return "|".join(_key(entry))
+
+
+def _windows(agent: Agent) -> bool:
+    return (agent.platform or "").lower().startswith("win")
+
+
+# -----------------------------------------------------------------------------
+# Einstufen
+# -----------------------------------------------------------------------------
+def rate(sl: Optional[SystemList], entry: dict, windows: bool) -> dict:
+    """Ist der Eintrag wichtig? {important, source, reason, suggested}.
+
+    Was bei einer Bestaetigung entschieden wurde (``seen``), gilt. Listen von vor
+    0.73.0 haben kein ``seen``: dort war alles vorausgewaehlt, darum nehmen die
+    Regeln nachtraeglich heraus, was nicht wichtig ist."""
+    rating = (sl.rating if sl is not None else None) or {}
+    tip = svcrating.suggest(entry, windows, rating.get("ai"))
+    out = {**tip, "suggested": tip["important"]}
+    if sl is None or not sl.confirmed_at and "seen" not in rating:
+        return out
+    chosen = any(_key(e) == _key(entry) for e in (sl.confirmed or []))
+    if "seen" not in rating:
+        out["important"] = chosen and tip["important"]
+    elif _id(entry) in rating["seen"] and chosen != tip["important"]:
+        out.update(important=chosen, source="manual", reason="von Hand eingestellt")
+    return out
+
+
+def confirmed_systems(sl: SystemList, windows: bool) -> List[dict]:
+    """Die bestaetigten Eintraege, die geprueft werden."""
+    return [e for e in (sl.confirmed or []) if rate(sl, e, windows)["important"]]
+
+
+async def unimportant(db: AsyncSession, agent: Agent, names: List[str]) -> Tuple[set, set]:
+    """Dienste, die nach dem Update stehen duerfen, und davon die, die auch
+    fehlschlagen duerfen (Sitzungen und von Hand abgewaehlte)."""
+    sl, windows = await get(db, agent), _windows(agent)
+    rated = {n: rate(sl, {"kind": "service", "name": n}, windows) for n in names}
+    optional = {n for n, r in rated.items() if not r["important"]}
+    return optional, {n for n in optional
+                      if rated[n]["source"] == "manual" or svcrating.group(n, windows) == "short"}
+
+
+AI_BATCH = 80
+AI_RETRY = timedelta(hours=6)
+
+
+def _ask_ai_about(sl: SystemList, windows: bool) -> List[str]:
+    rating = sl.rating or {}
+    done, seen = rating.get("ai") or {}, set(rating.get("seen") or [])
+    names = {e["name"] for e in [*(sl.detected or []), *(sl.confirmed or [])]
+             if e.get("kind") == "service" and _id(e) not in seen}
+    return sorted(n for n in names if n not in done and svcrating.group(n, windows) == "unknown")[:AI_BATCH]
+
+
+async def rate_unknown(db: AsyncSession) -> bool:
+    """Unbekannte Dienste von der KI einstufen lassen - je Takt ein Rechner. Es
+    gehen nur Dienstnamen und das Betriebssystem hinaus. Ohne KI bleiben sie wichtig."""
+    from .patchmgmt import policy_for
+    config = None
+    now = datetime.utcnow()
+    for sl in (await db.execute(select(SystemList).where(SystemList.detected_at.is_not(None)))).scalars().all():
+        rating = dict(sl.rating or {})
+        if rating.get("ai_next", "") > _iso(now):
+            continue
+        agent = await db.get(Agent, sl.agent_id)
+        names = _ask_ai_about(sl, _windows(agent)) if agent is not None else []
+        if not names:
+            continue
+        _, settings = await policy_for(db, agent)
+        if (settings.get("ai") or {}).get("mode") == "off":
+            continue
+        config = config or await ai.load_config(db)
+        if not ai.available(config, "patch_assess"):
+            return False
+        try:
+            answer = await ai.ask_text(config, svcrating.SYSTEM, f"Betriebssystem: {agent.os or agent.platform}\n"
+                                       "Dienste:\n" + "\n".join(names), area="patch_assess")
+            found = svcrating.read_answer(ai.parse_json_answer(answer.get("answer", "")), names)
+        except Exception as exc:
+            logger.warning("KI-Einstufung der Dienste auf %s: %s", agent.hostname, exc)
+            sl.rating = {**rating, "ai_error": str(exc)[:300], "ai_next": _iso(now + AI_RETRY)}
+            return False
+        rating.pop("ai_error", None)
+        rating.pop("ai_next", None)
+        sl.rating = {**rating, "ai": {**(rating.get("ai") or {}), **found}, "ai_at": _iso(datetime.utcnow())}
+        off = [n for n in names if not found[n]["important"]]
+        journal.fire(category="rmm", event="systems.rate", actor="KI", target=agent.hostname,
+                     message=f"KI: {len(names)} Dienst(e) auf {agent.hostname} eingestuft, {len(off)} nicht wichtig.",
+                     detail={"unimportant": off})
+        return True
+    return False
 
 
 # -----------------------------------------------------------------------------
@@ -199,13 +297,23 @@ async def collect(db: AsyncSession, sl: SystemList) -> bool:
 # Bestaetigen
 # -----------------------------------------------------------------------------
 async def confirm(db: AsyncSession, agent: Agent, user: str,
-                  exclude: Optional[List[dict]] = None) -> SystemList:
-    """Die zuletzt erkannte Liste bestaetigen (ohne die herausgenommenen)."""
+                  exclude: Optional[List[dict]] = None, include: Optional[List[dict]] = None) -> SystemList:
+    """Die zuletzt erkannte Liste bestaetigen (ohne die herausgenommenen).
+
+    `include`: ausdruecklich angehakte Eintraege. Aeltere Apps schicken sie nicht
+    und haken alles an - dann entscheidet beim Rest der Vorschlag."""
     sl = await get(db, agent)
     if sl is None or not sl.detected_at:
         raise ValueError(f"Für {agent.hostname} sind noch keine Systeme erkannt.")
     skip = {_key(e) for e in (exclude or [])}
-    sl.confirmed = [dict(e) for e in (sl.detected or []) if _key(e) not in skip]
+    want, windows = {_key(e) for e in (include or [])}, _windows(agent)
+    now_there = {_id(e) for e in (sl.detected or [])}
+    # Verschwundene wichtige vergessen, abgewaehlte merken (die kommen wieder).
+    gone = {_id(e) for e in (sl.confirmed or [])} - now_there
+    rated = [(e, rate(sl, e, windows)) for e in (sl.detected or []) if _key(e) not in skip]
+    keep = [dict(e) for e, r in rated if _key(e) in want or r["important"] or r["suggested"]]
+    seen = (set((sl.rating or {}).get("seen") or []) | now_there) - gone
+    sl.confirmed, sl.rating = keep, {**(sl.rating or {}), "seen": sorted(seen)}
     sl.status, sl.confirmed_at, sl.confirmed_by = "confirmed", datetime.utcnow(), user
     await notify.resolve(db, action=NOTIFY_ACTION, match={"agent_uid": agent.agent_uid}, commit=False)
     journal.fire(category="rmm", event="systems.confirm", actor=user, target=agent.hostname,
@@ -258,11 +366,13 @@ async def gate(db: AsyncSession, agent: Agent, settings: dict) -> Optional[str]:
 async def reference(db: AsyncSession, agent: Agent, baseline: Optional[dict]) -> Tuple[List[dict], str]:
     """Was muss laufen? Die bestaetigte Liste - ohne sie das Bild vor dem Update."""
     sl = await get(db, agent)
+    windows = _windows(agent)
     if sl is not None and sl.status == "confirmed" and sl.confirmed:
-        return list(sl.confirmed), "bestätigte Systemliste"
+        return confirmed_systems(sl, windows), "bestätigte Systemliste"
     if baseline:
         from .patchmgmt import IGNORED_SERVICES
-        return systems_from(baseline, None, False, IGNORED_SERVICES), "Zustand vor dem Update"
+        return [e for e in systems_from(baseline, None, False, IGNORED_SERVICES)
+                if rate(sl, e, windows)["important"]], "Zustand vor dem Update"
     return [], ""
 
 
@@ -288,7 +398,7 @@ async def check(db: AsyncSession, agent: Agent, health: Optional[dict], systems:
         kind, name = _key(e)
         label = str(e.get("label") or name)
         if kind == "service":
-            if name.lower() in ignore or name in running:
+            if name.lower() in ignore or name in running or svcrating.on_socket(name, health):
                 continue
             # Windows: Dienste mit manuellem Start kommen und gehen - fehlen
             # zaehlt nur, wenn er automatisch starten soll und steht.
@@ -328,6 +438,8 @@ async def tick(db: AsyncSession) -> None:
         except Exception as exc:                                    # defensiv
             logger.warning("Systemliste für Gerät %s: %s", sl.agent_id, exc)
         await db.commit()
+    await rate_unknown(db)
+    await db.commit()
 
 
 # -----------------------------------------------------------------------------
@@ -338,17 +450,22 @@ def public(sl: Optional[SystemList], agent: Agent) -> dict:
     if sl is None:
         return {**base, "status": "none", "detected": [], "confirmed": [], "new": [], "gone": [],
                 "detecting": False, "detected_at": None, "confirmed_at": None, "confirmed_by": "",
-                "last_check": None, "error": None}
-    confirmed = {_key(e) for e in (sl.confirmed or [])}
+                "last_check": None, "error": None, "rated_at": None}
+    windows, rating = _windows(agent), sl.rating or {}
+    active = confirmed_systems(sl, windows)
+    confirmed, seen = {_key(e) for e in active}, set(rating.get("seen") or [])
     detected = {_key(e) for e in (sl.detected or [])}
     return {**base, "status": sl.status,
             "detected": [{**e, "kind_label": KIND_LABEL.get(e.get("kind"), e.get("kind")),
-                          "confirmed": _key(e) in confirmed} for e in (sl.detected or [])],
+                          "confirmed": _key(e) in confirmed, **rate(sl, e, windows)} for e in (sl.detected or [])],
             "confirmed": [{**e, "kind_label": KIND_LABEL.get(e.get("kind"), e.get("kind"))}
-                          for e in (sl.confirmed or [])],
+                          for e in active],
             # Seit der Bestaetigung neu erkannt bzw. nicht mehr gesehen
-            "new": [e for e in (sl.detected or []) if sl.status == "confirmed" and _key(e) not in confirmed],
-            "gone": [e for e in (sl.confirmed or []) if sl.detected_at and _key(e) not in detected],
+            "new": [e for e in (sl.detected or []) if sl.status == "confirmed" and _key(e) not in confirmed
+                    and _id(e) not in seen and rate(sl, e, windows)["suggested"]],
+            "gone": [e for e in active if sl.detected_at and _key(e) not in detected],
             "detecting": bool(sl.detect_command_id),
             "detected_at": _iso(sl.detected_at), "confirmed_at": _iso(sl.confirmed_at),
-            "confirmed_by": sl.confirmed_by or "", "last_check": sl.last_check, "error": sl.detect_error}
+            "confirmed_by": sl.confirmed_by or "", "last_check": sl.last_check, "error": sl.detect_error,
+            # aendert sich, wenn die KI neue Vorschlaege hat
+            "rated_at": rating.get("ai_at")}

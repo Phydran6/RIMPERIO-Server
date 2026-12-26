@@ -28,7 +28,7 @@
 #                   (storage-report) und Hardware-Angaben (hw-report).
 #                   Ab 0.55 auch die SSH-Härtung (ssh-harden: nur Schlüssel,
 #                   root aus, SSH-CA aus OpenBao; mit Probe und Rückfall, auf
-#                   dem RIMPERIO-Server selbst abgelehnt), ab 0.73 der
+#                   dem RIMPERIO-Server selbst abgelehnt), ab 0.74 der
 #                   QEMU-Gastagent auf Proxmox-VMs (guest-agent). Das Agent-Update
 #                   erneuert das Hilfsskript aus dem geprüften neuen Programm.
 #                   Das Skript prüft jede Angabe selbst. "full" erlaubt

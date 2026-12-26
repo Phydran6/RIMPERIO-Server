@@ -17,7 +17,7 @@ from app import pve
 NOW = datetime(2026, 12, 26, 12, 0, 0)
 
 
-def agent(vendor="QEMU", platform="linux", version="0.73.0", job=None, **inv):
+def agent(vendor="QEMU", platform="linux", version="0.74.0", job=None, **inv):
     return SimpleNamespace(platform=platform, hostname="vm1", agent_version=version,
                            extra_data={"guest_agent": job} if job else {},
                            inventory={"specs": {"manufacturer": vendor}, **inv})
@@ -48,7 +48,7 @@ class Target(unittest.TestCase):
     def test_agent_version(self):
         self.assertTrue(ga.agent_ready(agent()))
         self.assertTrue(ga.agent_ready(agent(version="v1.0.0")))
-        self.assertFalse(ga.agent_ready(agent(version="0.72.0")))
+        self.assertFalse(ga.agent_ready(agent(version="0.73.0")))
         self.assertFalse(ga.agent_ready(agent(version="2026.11.08.17.00.00")))
         self.assertFalse(ga.agent_ready(agent(version=None)))
 
@@ -92,7 +92,7 @@ class View(unittest.TestCase):
     def test_view(self):
         self.assertIsNone(ga.view(agent(vendor="Dell Inc.")))
         self.assertEqual(ga.view(agent())["status"], "open")
-        self.assertEqual(ga.view(agent(version="0.72.0"))["status"], "agent_old")
+        self.assertEqual(ga.view(agent(version="0.73.0"))["status"], "agent_old")
         done = {"status": "done", "active": False, "channel": False}
         self.assertEqual(ga.view(agent(job=done), ga.Guest(link(), None, False))["hint"], ga.OPTION_HINT)
         self.assertEqual(ga.view(agent(job=done), ga.Guest(link(), None, True))["hint"], ga.RESTART_HINT)

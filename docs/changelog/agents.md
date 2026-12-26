@@ -2,11 +2,16 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — QEMU-Gastagent für Proxmox
+## 0.74.0 — QEMU-Gastagent für Proxmox
 
 ### Added
 - Hilfsskript: Aufgabe `guest-agent [--linked]` installiert genau das Paket `qemu-guest-agent` (apt, dnf, yum), nur in einer QEMU/KVM-VM; ohne `--linked` nur, wenn der Kanal `org.qemu.guest_agent.0` da ist.
 - Test: `installer/linux/test-guest-agent.sh` (Debian, Ubuntu, Rocky Linux).
+
+## 0.73.0 — Sockets im Gesundheitsbild
+
+### Added
+- Linux: `sockets` im Gesundheitsbild (aktive systemd-Sockets).
 
 ## 0.67.0 — Kindersicherung am PC
 

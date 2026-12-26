@@ -169,7 +169,7 @@ Paketnamen, keine Dateien oder Pfade, Minuten als Zahl):
 
 | Stufe | Darf | Befehle aus der Oberfläche |
 |---|---|---|
-| `limited` *(Standard)* | Paketlisten auffrischen, die freigegebenen Updates einspielen, Neustart, sich selbst deinstallieren, Ordner für Backup-Aufträge **lesen** (`backup-tar`: nur absolute, vorhandene Pfade, kein `..`, Ausgabe als tar.gz an den Agent), SSH härten (`ssh-harden`, ab 0.55, siehe unten), in Proxmox-VMs den QEMU-Gastagenten installieren (`guest-agent`, ab 0.73: genau dieses Paket) | laufen als Dienstkonto, ohne root |
+| `limited` *(Standard)* | Paketlisten auffrischen, die freigegebenen Updates einspielen, Neustart, sich selbst deinstallieren, Ordner für Backup-Aufträge **lesen** (`backup-tar`: nur absolute, vorhandene Pfade, kein `..`, Ausgabe als tar.gz an den Agent), SSH härten (`ssh-harden`, ab 0.55, siehe unten), in Proxmox-VMs den QEMU-Gastagenten installieren (`guest-agent`, ab 0.74: genau dieses Paket) | laufen als Dienstkonto, ohne root |
 | `full` | zusätzlich `sudo` für alles | dürfen `sudo …` benutzen |
 | `none` | nichts davon — keine Updates, kein Neustart aus der Ferne | laufen als Dienstkonto, ohne root |
 

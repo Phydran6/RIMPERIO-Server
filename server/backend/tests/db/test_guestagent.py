@@ -29,9 +29,9 @@ class GuestAgentFlow(MdmCase):
             db.add(host)
             rows = {}
             for name, vendor, version, seen in (
-                    ("vm-qemu", "QEMU", "0.73.0", True), ("vm-linked", "Eigen", "0.73.0", True),
-                    ("ct-linked", "QEMU", "0.73.0", True), ("blech", "Dell Inc.", "0.73.0", True),
-                    ("vm-alt", "QEMU", "0.72.0", True), ("vm-aus", "QEMU", "0.73.0", False)):
+                    ("vm-qemu", "QEMU", "0.74.0", True), ("vm-linked", "Eigen", "0.74.0", True),
+                    ("ct-linked", "QEMU", "0.74.0", True), ("blech", "Dell Inc.", "0.74.0", True),
+                    ("vm-alt", "QEMU", "0.73.0", True), ("vm-aus", "QEMU", "0.74.0", False)):
                 rows[name] = Agent(hostname=name, agent_uid=name, platform="linux", agent_version=version,
                                    rmm_last_seen=datetime.utcnow() if seen else datetime(2026, 1, 1),
                                    inventory={"specs": {"manufacturer": vendor}}, extra_data={"bleibt": 1})

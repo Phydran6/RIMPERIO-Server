@@ -273,7 +273,9 @@
         Der Agent erkennt, was auf einem Rechner läuft: Dienste, Container und – auf einem Proxmox-Knoten – die
         laufenden VMs und LXC-Container. Die Liste wird <strong>einmal bestätigt</strong>; erst danach bekommt der
         Rechner Updates. Nach jedem Update und noch einmal <strong>bevor die Sicherung gelöscht wird</strong>, muss
-        jedes bestätigte System laufen – sonst bleibt die Sicherung und es kommt eine Meldung.
+        jedes wichtige System laufen – sonst bleibt die Sicherung und es kommt eine Meldung. Was wichtig ist,
+        schlägt RIMPERIO vor: Sitzungen, Zeitplan- und Standarddienste des Systems zählen nicht. Du kannst jeden
+        Eintrag selbst umstellen; deine Einstellung geht vor.
       </p>
       <div class="card mb-4">
         <div class="rmm-table-wrap">
@@ -325,7 +327,8 @@
           <p class="rmm-muted mb-2">
             Erkannt {{ sysDetail.detected_at ? fmtTime(sysDetail.detected_at) : '– noch nicht' }}<template v-if="sysDetail.confirmed_at">
             · bestätigt {{ fmtTime(sysDetail.confirmed_at) }} von {{ sysDetail.confirmed_by }}</template>.
-            Häkchen = wird nach jedem Update und vor dem Löschen der Sicherung geprüft. Was nicht immer laufen muss, herausnehmen.
+            Häkchen = wichtig: wird nach jedem Update und vor dem Löschen der Sicherung geprüft.
+            Änderungen gelten nach dem Bestätigen.
           </p>
           <p v-if="sysDetail.last_check && !sysDetail.last_check.ok" class="rmm-note is-error">
             Letzte Prüfung ({{ sysDetail.last_check.context }}): {{ sysDetail.last_check.problems.join(' · ') }}
@@ -342,7 +345,10 @@
                 <label v-for="e in sysGroup(kind)" :key="e.kind + e.name" class="sys-item">
                   <input type="checkbox" :value="e.kind + '|' + e.name" v-model="sysChecked" :disabled="!auth.isAdmin" />
                   <span>{{ e.label || e.name }}</span>
-                  <span v-if="sysDetail.status === 'confirmed' && !e.confirmed" class="badge badge-warning">neu</span>
+                  <span v-if="sysIsNew(e)" class="badge badge-warning">neu</span>
+                  <span v-if="kind === 'service' && e.source" class="badge" :class="e.source === 'manual' ? 'badge-warning' : 'badge-neutral'"
+                        :title="e.reason">{{ { rule: 'Regel', ai: 'KI', manual: 'von Hand', default: 'unbekannt' }[e.source] }}</span>
+                  <span v-if="kind === 'service' && e.source !== 'rule' && e.reason" class="rmm-muted">{{ e.reason }}</span>
                 </label>
               </div>
             </template>
@@ -477,14 +483,14 @@ async function loadItems() {
 async function loadRuns() { runs.value = await auth.api('/api/patching/runs?limit=100') }
 async function loadSystems() { systems.value = await auth.api('/api/patching/systems') }
 function sysSelection(d) {
-  // Vorauswahl: bestätigte Systeme; ohne Bestätigung alles Erkannte.
-  const src = d.status === 'confirmed' ? d.confirmed : d.detected
-  return src.map(e => e.kind + '|' + e.name)
+  // Vorauswahl: was als wichtig gilt (von Hand eingestellt, sonst Regel oder KI).
+  return d.detected.filter(e => e.important).map(e => e.kind + '|' + e.name)
 }
+function sysIsNew(e) { return sysDetail.value.new.some(n => n.kind === e.kind && n.name === e.name) }
 async function openSystems(uid, keepSelection = false) {
   try {
     const d = await auth.api(`/api/patching/agents/${uid}/systems`)
-    const same = sysDetail.value?.agent_uid === uid && sysDetail.value?.detected_at === d.detected_at
+    const same = sysDetail.value?.agent_uid === uid && sysDetail.value?.detected_at === d.detected_at && sysDetail.value?.rated_at === d.rated_at
     sysDetail.value = d
     if (!(keepSelection && same)) sysChecked.value = sysSelection(d)
   } catch (e) { error.value = e.message }
@@ -499,12 +505,13 @@ async function detectSystems() {
 }
 async function confirmSystems() {
   const d = sysDetail.value
-  const exclude = d.detected.filter(e => !sysChecked.value.includes(e.kind + '|' + e.name)).map(e => ({ kind: e.kind, name: e.name }))
+  const pick = on => d.detected.filter(e => sysChecked.value.includes(e.kind + '|' + e.name) === on).map(e => ({ kind: e.kind, name: e.name }))
+  const include = pick(true), exclude = pick(false)
   if (!confirm(`${sysChecked.value.length} System(e) auf ${d.hostname} bestätigen?` +
     (exclude.length ? ` ${exclude.length} werden nicht geprüft.` : '') +
-    ' Danach sind Updates erlaubt; die Sicherung wird nur gelöscht, wenn alle bestätigten Systeme laufen.')) return
+    ' Danach sind Updates erlaubt; die Sicherung wird nur gelöscht, wenn alle wichtigen Systeme laufen.')) return
   await guard(async () => {
-    await auth.api(`/api/patching/agents/${d.agent_uid}/systems/confirm`, { method: 'POST', body: { exclude } })
+    await auth.api(`/api/patching/agents/${d.agent_uid}/systems/confirm`, { method: 'POST', body: { exclude, include } })
     flash(`${d.hostname}: Systemliste bestätigt – Updates sind jetzt erlaubt.`)
     await loadSystems(); await openSystems(d.agent_uid)
   })

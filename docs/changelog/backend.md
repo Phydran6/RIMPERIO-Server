@@ -2,11 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.73.0 — QEMU-Gastagent auf Proxmox-VMs
+## 0.74.0 — QEMU-Gastagent auf Proxmox-VMs
 
 ### Added
 - `guestagent.py`, `routes/guestagent.py`: installiert `qemu-guest-agent` über das Hilfsskript auf Linux-VMs, die einer Proxmox-VM zugeordnet sind oder sich als QEMU ausweisen. Höchstens 5 gleichzeitig, nach Fehlern täglich, höchstens 3 Versuche. Danach `agent: 1` in der VM-Konfiguration (`pve.enable_guest_agent`), nur bei Zuordnung über MAC oder von Hand.
 - `GET/PUT /api/guest-agent/config` (`auto`, `vm_option`, beide Standard an), `POST /api/guest-agent/agents/{uid}`; `GET /api/rmm/agents/{uid}` liefert `guest_agent` (null, wo er nicht hingehört).
+
+## 0.73.0 — Dienste nach Wichtigkeit
+
+### Added
+- `svcrating.py`: feste Regeln und KI-Vorschlag je Dienst; Spalte `system_lists.rating`. `GET …/systems` liefert je Eintrag `important`, `suggested`, `source`, `reason`; `POST …/systems/confirm` nimmt `include`. Fähigkeit `system-rating`.
+
+### Changed
+- Systemprüfung und Vorher-Nachher-Vergleich übergehen nicht wichtige Dienste.
+- Von der Prüfung festgehaltene Sicherungen (`keep_auto`) werden alle 12 Stunden neu geprüft.
 
 ## 0.72.0 — Snapshots mit Proxmox abgleichen
 

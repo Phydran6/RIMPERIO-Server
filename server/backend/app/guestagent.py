@@ -60,7 +60,7 @@ KEY = "guest_agent"
 CONFIG_KEY = "guest_agent"
 CREATED_BY = "guest-agent"
 HELPER = "/opt/RMM/rimperio/lib/rimperio-helper"
-MIN_AGENT = "0.73.0"                        # ab hier kennt das Hilfsskript die Aufgabe
+MIN_AGENT = "0.74.0"                        # ab hier kennt das Hilfsskript die Aufgabe
 LOOP_SECONDS = 120
 COMMAND_TIMEOUT = 1200
 GIVE_UP = timedelta(minutes=50)             # keine Rückmeldung
