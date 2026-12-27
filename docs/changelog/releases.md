@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.76.0 (2026-12-27) – RAID: schnell, mit Seriennummer
+## v0.77.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
 
 - **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu
   5 Minuten. Ging der Bericht verloren, kommt er mit dem nächsten Check-in.
@@ -22,16 +22,23 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix: Ein fehlendes RAID blieb nach einem Neustart unbemerkt,** wenn der Kernel gar kein md-Modul geladen hatte.
 - **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
   aus und nennt sie als Hinweis.
-- **Wichtig:** Braucht Agent 0.76.0. [Einzelheiten](../rmm/raid.md)
-
-## v0.75.4 (2026-12-27) – Proxmox: keine SMART-Abfrage mehr alle 5 Minuten
-
+- **Wichtig:** Braucht Agent 0.77.0. [Einzelheiten](../rmm/raid.md)
 - **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der
   Plattenliste für jede Platte `smartctl` auf. Manche USB-Adapter hängen sich daran auf, der Kernel setzt sie dann zurück. RIMPERIO
   fragt die Liste jetzt ohne SMART ab.
 - **Wichtig:** SMART-Fehler und SSD-Restlebensdauer von Proxmox-Hosts meldet die Hypervisor-Überwachung damit nicht mehr. Wieder
   einschalten: *Hypervisoren → Schwellen → „Proxmox: SMART der Platten mit abfragen“*. Offene SMART-Alarme bleiben stehen, bis
   jemand sie schließt.
+
+## v0.76.0 (2026-12-27) – Raspberry Pis richtig verwalten
+
+- **Fix: „Per SSH einbinden“ führte bei Pis mit Log-Agent ins Leere.** Weil schon Logs ankamen, galt das Gerät als fertig
+  eingebunden. Jetzt steht dort „Nur Logs“, und der RIMPERIO-Agent lässt sich per SSH nachrüsten. Gerät und Logs bleiben
+  erhalten. Das gilt für alle Linux- und Windows-Rechner in der Netzwerksuche. Danach laufen Updates, Checks und Konsole.
+- **Fix: Der Einzeiler für Linux in der Netzwerksuche installierte nur den früheren Log-Agent.** Er richtet jetzt den
+  RIMPERIO-Agent ein.
+- **Raspberry Pi & Spezialsysteme ausgebaut:** je Board eine Karte mit Auslastung, Temperatur, Drosselung und dem Stand der
+  Updates, dazu *Updates suchen*. Pis ohne Fernwartung stehen gesammelt oben. [Einzelheiten](../rmm/nas.md#pi-schickt-nur-logs)
 
 ## v0.75.3 (2026-12-27) – Update-Sicherungen nur für root
 

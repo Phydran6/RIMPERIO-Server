@@ -2,15 +2,20 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.76.0 — RAID
+## 0.77.0 — RAID
 
 ### Added
 - `RaidPanel.vue`: Seriennummer je Platte, *Nicht überwachen* / *Wieder überwachen* (Administratoren).
-
-## 0.75.4 — Proxmox ohne SMART-Abfrage
-
-### Added
 - `Hypervisors.vue`: Schalter „SMART der Platten mit abfragen“. `HypervisorDetail.vue`: Hinweis, wenn SMART nicht abgefragt wird.
+
+## 0.76.0 — Raspberry Pis richtig verwalten
+
+### Changed
+- `SpecialSystems.vue`: Kennzahlen, Karten je Board mit Patch-Stand und *Updates suchen*, eine Liste für Pis ohne Fernwartung.
+- `Discovery.vue`: Status „Nur Logs“ und *Per SSH nachrüsten*; `?ip=…&onboard=1` öffnet die Einrichtung direkt.
+
+### Fixed
+- `Discovery.vue`: Der Linux-Einzeiler richtet den RIMPERIO-Agent ein. Der Fortschritt bleibt nach dem Einbinden stehen.
 
 ## 0.75.0 — Container-Rückweg mit Daten
 

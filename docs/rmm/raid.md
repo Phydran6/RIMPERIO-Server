@@ -5,7 +5,7 @@ weiterläuft, merkt sonst niemand etwas, bis die zweite Platte geht. Der RIMPERI
 prüft darum **alle 5 Minuten** jeden RAID-Verbund des Rechners und meldet ihn dem Server.
 Der macht daraus Alarme über Mail, Telegram, Webhook/n8n und die App.
 
-**Linux-Software-RAID (mdadm) meldet schneller** (Agent ab 0.76.0): Der Agent liest alle 10 Sekunden `/proc/mdstat`
+**Linux-Software-RAID (mdadm) meldet schneller** (Agent ab 0.77.0): Der Agent liest alle 10 Sekunden `/proc/mdstat`
 und meldet sich sofort, wenn sich der Zustand ändert – ein Ausfall ist nach etwa 20 Sekunden beim Server. Kommt der
 Bericht nicht an, geht er mit dem nächsten Check-in noch einmal raus.
 
@@ -65,7 +65,7 @@ Werkzeugs und die betroffenen Platten, z. B.:
 > srv-dc01: RAID c0/v0/0 OS (RAID1) – PERC H730P Mini eingeschränkt – ohne volle Redundanz.
 > Status: Dgrd. Platten: 32:1 defekt
 
-Bei mdadm (Agent ab 0.76.0) steht außerdem dabei:
+Bei mdadm (Agent ab 0.77.0) steht außerdem dabei:
 
 - **welche Platte** ausgefallen ist, mit Modell und **Seriennummer** – auch wenn sie ganz verschwunden ist. RIMPERIO
   merkt sich dafür die Platten, solange der Verbund gesund ist.
