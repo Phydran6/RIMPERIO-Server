@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.22.30.00
+     Version:     2026.12.27.18.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> App-Sicherungen: je Geraet, was gesichert ist und was fehlt (nur Family).
      ============================================================================== -->
@@ -26,8 +26,10 @@
           <li><strong>Die App selbst</strong> in genau der installierten Fassung. Sie lässt sich auch dann zurückspielen, wenn es sie im Play Store nicht mehr gibt.</li>
           <li><strong>Ihre Rechte</strong>, also was die Person erlaubt und verboten hat.</li>
           <li><strong>Dateien, die die App ablegt</strong> – etwa die eigene Sicherung von WhatsApp. Dafür einmal am Gerät den Dateizugriff einschalten. Weitere Ordner stehen unter <router-link to="/mdm/setup">Einrichtung → App-Sicherungen</router-link>.</li>
+          <li><strong>Bilder und Videos</strong>, wenn unter <router-link to="/mdm/setup">Einrichtung → App-Sicherungen</router-link> eingeschaltet. Gelöschtes holt man beim Gerät unter <em>Sicherungen</em> zurück.</li>
+          <li><strong>An weitere Orte</strong> (NAS, HiDrive, S3 …) geht das ganze Gerät mit einem <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag</router-link>.</li>
           <li><strong>Nicht dabei: das Innenleben einer App</strong>, zum Beispiel Anmeldungen und Spielstände. Android gibt es an keine Verwaltung heraus. Dafür schaltet RIMPERIO die Google-Sicherung des Geräts frei; einschalten muss die Person sie selbst.</li>
-          <li><strong>iPhone und iPad:</strong> Apple erlaubt einer Verwaltung keine App-Sicherung. Dort hilft nur die iCloud-Sicherung.</li></ul></section>
+          <li><strong>iPhone und iPad:</strong> Apple erlaubt einer Verwaltung keine App- und keine Bildersicherung. Dort hilft nur die iCloud-Sicherung.</li></ul></section>
     </template>
   </div>
 </template>

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -34,13 +34,13 @@ import shutil
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Set
+from typing import Any, AsyncIterator, Dict, List, Optional, Set
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import tenancy
-from ..models import FamilyDevice, MdmAppBackup, MdmCommand, MdmDevice, MdmOrg
+from ..models import FamilyDevice, MdmAppBackup, MdmCommand, MdmDevice, MdmMedia, MdmOrg
 from . import catalog, commands
 from . import org as orgs
 
@@ -89,7 +89,8 @@ async def for_android(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> Optio
         return None
     options = orgs.settings(org)
     return {"files": bool(options["backup_files"]), "folders": options["backup_folders"],
-            "self": bool(options["backup_self"]) and not await of_child(db, device.id)}
+            "self": bool(options["backup_self"]) and not await of_child(db, device.id),
+            **({"media": options["backup_media_folders"]} if options["backup_media"] else {})}
 
 
 # =============================================================================
@@ -234,23 +235,29 @@ async def finish(db: AsyncSession, device: MdmDevice, org: MdmOrg, backup_id: in
 # =============================================================================
 # Aufräumen
 # =============================================================================
-async def _referenced(db: AsyncSession, tenant_id: Optional[int], without: Iterable[int] = ()) -> Set[str]:
+async def _referenced(db: AsyncSession, tenant_id: Optional[int]) -> Set[str]:
     crit = MdmDevice.tenant_id.is_(None) if tenant_id is None else MdmDevice.tenant_id == tenant_id
     rows = (await db.execute(select(MdmAppBackup).join(MdmDevice, MdmDevice.id == MdmAppBackup.device_id).where(crit)
                              .execution_options(**ALL))).scalars()
-    skip = set(without)
-    return {p["sha256"] for row in rows if row.id not in skip for p in parts(row)}
+    media = (await db.execute(select(MdmMedia.sha256).join(MdmDevice, MdmDevice.id == MdmMedia.device_id).where(crit)
+                              .distinct().execution_options(**ALL))).scalars()
+    return {p["sha256"] for row in rows for p in parts(row)} | set(media)
 
 
 async def remove(db: AsyncSession, tenant_id: Optional[int], rows: List[MdmAppBackup]) -> None:
     """Sicherungen löschen, dazu Dateien, die sonst niemand mehr braucht (ohne commit)."""
     if not rows:
         return
-    gone = {p["sha256"] for row in rows for p in parts(row)} - await _referenced(db, tenant_id, [r.id for r in rows])
+    hashes = {p["sha256"] for row in rows for p in parts(row)}
     for row in rows:
         await db.delete(row)
+    await release(db, tenant_id, hashes)
+
+
+async def release(db: AsyncSession, tenant_id: Optional[int], hashes: Set[str]) -> None:
+    """Dateien löschen, auf die nach dem Löschen ihrer Zeilen nichts mehr zeigt - weder App noch Bild."""
     await db.flush()
-    for sha256 in gone:
+    for sha256 in hashes - await _referenced(db, tenant_id):
         path = blob(tenant_id, sha256)
         if path is not None:
             path.unlink(missing_ok=True)
@@ -258,6 +265,8 @@ async def remove(db: AsyncSession, tenant_id: Optional[int], rows: List[MdmAppBa
 
 async def forget(db: AsyncSession, device: MdmDevice) -> None:
     """Vor dem Löschen eines Geräts."""
+    from . import mediabackup
+    await mediabackup.remove(db, device.tenant_id, await mediabackup.rows(db, device.id))
     await remove(db, device.tenant_id, await _rows(db, device.id))
 
 
@@ -368,6 +377,7 @@ def note(device: MdmDevice, data: Dict[str, Any]) -> None:
     count = data.get("saved")
     device.state = {**(device.state or {}), "app_backup": {
         "at": datetime.utcnow().isoformat() + "Z", "saved": count if isinstance(count, int) else 0, "failed": failed,
+        "media": media if isinstance(media := data.get("media"), int) and not isinstance(media, bool) else None,
         "access": data.get("access") if isinstance(data.get("access"), bool) else None, "error": _text(data.get("error"), 300)}}
 
 

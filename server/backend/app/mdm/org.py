@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -50,10 +50,14 @@ DEFAULTS: Dict[str, Any] = {
     "backup_keep": 3,                # Sicherungen je App
     "backup_quota_gb": 20,           # Platz je Gerät
     "backup_folders": {},            # {Paket: [Ordner]}
+    "backup_media": False,           # Family: Bilder und Videos sichern (app/mdm/mediabackup.py)
+    "backup_media_folders": ["DCIM", "Pictures", "Movies"],
+    "backup_media_days": 90,         # so lange bleibt am Gerät Gelöschtes auf dem Server
+    "backup_media_gb": 100,          # Platz je Gerät, eigene Grenze neben backup_quota_gb
     "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
     "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
 }
-RANGES = {"backup_keep": (1, 20), "backup_quota_gb": (1, 2000), "inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
+RANGES = {"backup_keep": (1, 20), "backup_quota_gb": (1, 2000), "backup_media_gb": (1, 10000), "backup_media_days": (1, 3650), "inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
 CHOICES = {"location": ("never", "lost", "always"), "mode": ("company", "home")}
 # Was die Wahl „Firma“ oder „Zuhause“ beim Einrichten vorbelegt
 MODES: Dict[str, Dict[str, Any]] = {
@@ -130,6 +134,9 @@ def clean_settings(values: Dict[str, Any], current: Dict[str, Any]) -> Dict[str,
         elif key == "backup_folders":
             from . import appbackup
             out[key] = appbackup.clean_folders(value or {})
+        elif key == "backup_media_folders":
+            from . import mediabackup
+            out[key] = mediabackup.clean_folders(value)
     return out
 
 

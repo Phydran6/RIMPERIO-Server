@@ -259,6 +259,9 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `GET /api/mdm/approvals`, `POST …/{id}/approve\|reject` | Freigaben durch eine zweite Person |
 | `GET /api/mdm/backups`, `GET …/devices/{id}/backups`, `POST …/devices/{id}/backups/run` | App-Sicherungen (Family, nur Admins): Übersicht, je Gerät, jetzt sichern |
 | `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
+| `GET /api/mdm/devices/{id}/media[?deleted=&q=&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder und Videos (nur Admins) |
+| `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Bilder zurückholen (`ids`, `device_id`), vom Server löschen |
+| `GET /api/mdm/devices/{id}/jobs` | Backup-Aufträge des Geräts, letzte Läufe, was dabei ist |
 | `POST /api/mdm/enrollments` | Einladung (`child_id` ordnet das Gerät gleich einem Kind zu); Link und QR-Code stehen nur in dieser Antwort |
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
