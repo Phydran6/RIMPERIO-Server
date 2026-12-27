@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.78.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
+## v0.79.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
 
 - **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu
   5 Minuten. Ging der Bericht verloren, kommt er mit dem nächsten Check-in.
@@ -22,7 +22,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix: Ein fehlendes RAID blieb nach einem Neustart unbemerkt,** wenn der Kernel gar kein md-Modul geladen hatte.
 - **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
   aus und nennt sie als Hinweis.
-- **Wichtig:** Braucht Agent 0.78.0. [Einzelheiten](../rmm/raid.md)
+- **Wichtig:** Braucht Agent 0.79.0. [Einzelheiten](../rmm/raid.md)
 - **Fix: Scheiterte eine Meldung per Mail, Telegram oder Webhook einmal, war sie verloren.** Jetzt versucht RIMPERIO es noch
   viermal (nach 30 s, 2 min, 10 min, 30 min). Klemmt ein Weg länger, steht das mit Grund in der App.
 - **Fix: Die Auswahl, was die App meldet, wurde nicht gespeichert** (*Meldungen*, Spalte 📱).
@@ -35,6 +35,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Wichtig:** SMART-Fehler und SSD-Restlebensdauer von Proxmox-Hosts meldet die Hypervisor-Überwachung damit nicht mehr. Wieder
   einschalten: *Hypervisoren → Schwellen → „Proxmox: SMART der Platten mit abfragen“*. Offene SMART-Alarme bleiben stehen, bis
   jemand sie schließt.
+
+## v0.78.0 (2026-12-27) – Provider-Checks löschen und zuordnen
+
+- **Fix: Von selbst angelegte Provider-Checks ließen sich nicht löschen.** *Einstellungen → Check entfernen* geht jetzt bei jedem
+  Check, und er kommt nicht von selbst wieder. Auf der Seite des Modems lässt er sich wieder anlegen.
+- **Provider-Checks und FRITZ!Boxen lassen sich einem Mandanten zuordnen,** in den Einstellungen des Checks oder unter
+  *Mandanten → Zuordnen*. Check und Modem wandern immer gemeinsam.
 
 ## v0.77.0 (2026-12-27) – Pi-hole als Update
 

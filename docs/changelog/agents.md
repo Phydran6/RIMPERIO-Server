@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — RAID: schnelle Meldung, Seriennummern
+## 0.79.0 — RAID: schnelle Meldung, Seriennummern
 
 ### Added
 - **`internal/core/raid_watch.go`:** liest alle 10 s `/proc/mdstat` und checkt bei geändertem Zustand sofort ein (nach zwei gleichen Lesungen).

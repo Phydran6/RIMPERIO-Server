@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — RAID: welche Platte, wie viel Reserve
+## 0.79.0 — RAID: welche Platte, wie viel Reserve
 
 ### Added
 - `raid.py`: merkt sich die Platten eines gesunden Verbunds (`known[…].members`) und nennt im Alarm die fehlenden samt Seriennummer; Reserve bei RAID 1/4/5/6; `ignored` je Rechner.
@@ -19,6 +19,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - Host-Helfer (`bao_seal.go`, `bao_recovery.go`): Sperre `unseal.lock` um Entsperren, Vermerk und Neubinden; `bao.login` überschrieb sonst `last_unseal` von `bao.unseal`. Wer OpenBao schon offen vorfindet, vermerkt nichts.
 - Host-Helfer (`bao_snapshot.go`): „nothing new to snapshot“ (Raft hat seit dem Start noch keinen Eintrag) führt zu einem neuen Versuch statt zum Abbruch.
 - `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
+
+## 0.78.0 — Provider-Checks löschen und zuordnen
+
+### Added
+- `/api/tenants/assign`, `/assignable`: `fritz_devices`, `line_checks`. Check, Modem und Protokoll-Gerät der FRITZ!Box wandern gemeinsam.
+- `POST /api/linechecks/{id}/restore`, `GET /api/linechecks?removed=true`; Spalte `line_checks.removed`.
+
+### Fixed
+- `DELETE /api/linechecks/{id}` auch für Standard-Checks; offene Meldungen dazu werden erledigt.
+- `linecheck.run`: hält die Zeile während der Messung nicht mehr gesperrt.
 
 ## 0.77.0 — Pi-hole als Update
 

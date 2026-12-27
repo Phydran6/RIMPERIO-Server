@@ -2,11 +2,16 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — RAID
+## 0.79.0 — RAID
 
 ### Added
 - `RaidPanel.vue`: Seriennummer je Platte, *Nicht überwachen* / *Wieder überwachen* (Administratoren).
 - `Hypervisors.vue`: Schalter „SMART der Platten mit abfragen“. `HypervisorDetail.vue`: Hinweis, wenn SMART nicht abgefragt wird.
+
+## 0.78.0 — Provider-Checks löschen und zuordnen
+
+### Changed
+- `LineCheckCard.vue`: *Check entfernen* bei jedem Check, *Wieder anlegen*, Auswahl des Mandanten. `Tenants.vue`: FRITZ!Boxen und Provider-Checks.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
 
