@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO - Auth API Endpoints + App-Login (QR-Code) + MFA-Login
 # ==============================================================================
 
@@ -116,6 +116,10 @@ async def login(
 ) -> Union[Token, LoginMFARequired]:
     result = await db.execute(select(User).where(User.username == form_data.username))
     user = result.scalar_one_or_none()
+    if user is None and "@" in form_data.username:
+        # Gaeste melden sich mit ihrer Adresse an - Gross/klein und Leerzeichen egal.
+        user = (await db.execute(select(User).where(User.username == form_data.username.strip().lower(),
+                                                    User.is_guest.is_(True)))).scalar_one_or_none()
 
     if user is None:
         # Gleiche Laufzeit wie bei falschem Passwort - sonst verraet die

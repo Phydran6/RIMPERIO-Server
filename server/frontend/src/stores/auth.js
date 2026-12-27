@@ -1,7 +1,7 @@
 ﻿// ==============================================================================
 // Name:        Auth Store
 // Kontakt:     Phydran6
-// Version:     2026.05.30.17.22.26
+// Version:     2026.12.27.14.30.00
 // Beschreibung: Pinia Store für Auth (Login, MFA-Login, Token, API Wrapper)
 // ==============================================================================
 import { defineStore } from 'pinia'
@@ -32,6 +32,7 @@ export const useAuthStore = defineStore('auth', () => {
   // Updates, Sicherungen, Konsole und die Mandantenverwaltung.
   const isProvider = computed(() => !!user.value && (user.value.tenant_id ?? null) === null)
   const isSystemAdmin = computed(() => isAdmin.value && isProvider.value)
+  const needsMfaSetup = computed(() => !!user.value?.is_guest && !user.value.mfa_enabled)
 
   /**
    * `detail` kann Text sein (eigene Meldungen des Servers) oder - bei
@@ -165,6 +166,8 @@ export const useAuthStore = defineStore('auth', () => {
       if (window.location.pathname !== '/change-password') window.location.href = '/change-password'
       throw new Error('Bitte zuerst das Startpasswort ändern.')
     }
+    if (res.status === 403 && res.headers.get('X-MFA-Setup-Required') === '1'
+        && window.location.pathname !== '/mfa-setup') window.location.href = '/mfa-setup'
     if (!res.ok) throw new Error(await parseError(res) || `HTTP ${res.status}`)
     if (res.status === 204) return null
     return res.json()
@@ -222,6 +225,6 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
-  return { adoptToken, token, user, isAuthenticated, isAdmin, isProvider, isSystemAdmin, login, loginMfa, loginPasskey, logout, fetchUser, api,
+  return { adoptToken, token, user, isAuthenticated, isAdmin, isProvider, isSystemAdmin, needsMfaSetup, login, loginMfa, loginPasskey, logout, fetchUser, api,
            ticket, eventStream }
 })

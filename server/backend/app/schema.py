@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.29.05
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO - Schema beim Start nachziehen, ohne unnoetige Sperren
 # ==============================================================================
 """Spalten und Indexe nachziehen, die mit einer neueren Fassung dazukamen.
@@ -31,6 +31,7 @@ logger = logging.getLogger("rimperio.schema")
 USER_COLUMNS = (
     "auth_source VARCHAR(20) NOT NULL DEFAULT 'local'",
     "must_change_password BOOLEAN NOT NULL DEFAULT FALSE",
+    "is_guest BOOLEAN NOT NULL DEFAULT FALSE",
     "mfa_enabled BOOLEAN NOT NULL DEFAULT FALSE",
     "mfa_secret VARCHAR(64)",
     "mfa_failed_count INTEGER NOT NULL DEFAULT 0",

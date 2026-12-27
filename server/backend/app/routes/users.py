@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO - Users API Endpoints (inkl. Admin-MFA-Reset)
 # ==============================================================================
 
@@ -55,13 +55,28 @@ async def _keep_one_admin(db: AsyncSession, user: User, role: Optional[str],
                             detail="Das ist der letzte aktive Administrator – bitte zuerst einen anderen einrichten.")
 
 
+GUEST_TARGET = "Das ist ein Gast – Rechte und Zugang stehen unter Benutzer → Gäste."
+
+
+def _no_guest(user: User) -> None:
+    """Gaeste verwalten keine Konten, auch nicht als Admin: ein Konto, das sie
+    anlegten, bliebe bestehen, wenn ihr eigener Zugang laengst weg ist."""
+    if user.is_guest:
+        raise HTTPException(status_code=403, detail="Gäste können keine Benutzer verwalten.")
+
+
 @router.get("", response_model=List[UserResponse])
-async def list_users(db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def list_users(db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_user)):
+    if current_user.is_guest:
+        return [current_user]
     result = await db.execute(select(User).order_by(User.username))
     return result.scalars().all()
 
 @router.get("/{user_id}", response_model=UserResponse)
-async def get_user(user_id: int, db: AsyncSession = Depends(get_db), _=Depends(get_current_user)):
+async def get_user(user_id: int, db: AsyncSession = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    if user_id != current_user.id:
+        _no_guest(current_user)
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user:
@@ -69,7 +84,9 @@ async def get_user(user_id: int, db: AsyncSession = Depends(get_db), _=Depends(g
     return user
 
 @router.post("", response_model=UserResponse, status_code=201)
-async def create_user(data: UserCreate, db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
+async def create_user(data: UserCreate, db: AsyncSession = Depends(get_db),
+                      current_user: User = Depends(get_current_admin)):
+    _no_guest(current_user)
     # Benutzernamen gelten ueber alle Mandanten hinweg (die Anmeldung fragt
     # nicht nach dem Mandanten) - deshalb ohne Mandanten-Filter pruefen.
     exists = (await db.execute(select(User).where(User.username == data.username)
@@ -105,10 +122,14 @@ async def update_user(user_id: int, data: UserUpdate, request: Request,
     Administratoren, die ein fremdes Passwort zurücksetzen, brauchen es
     weiterhin nicht: sie kennen es ja nicht.
     """
+    if user_id != current_user.id or data.model_fields_set - {"password", "current_password"}:
+        _no_guest(current_user)          # Gaeste: nur das eigene Passwort
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(status_code=404, detail="User nicht gefunden")
+    if user.is_guest and user_id != current_user.id:
+        raise HTTPException(status_code=400, detail=GUEST_TARGET)
 
     is_admin = current_user.role == "admin"
     is_self = current_user.id == user_id
@@ -178,6 +199,7 @@ async def update_user(user_id: int, data: UserUpdate, request: Request,
 
 @router.delete("/{user_id}", status_code=204)
 async def delete_user(user_id: int, db: AsyncSession = Depends(get_db), current_user: User = Depends(get_current_admin)):
+    _no_guest(current_user)
     if current_user.id == user_id:
         raise HTTPException(status_code=400, detail="Selbst löschen nicht möglich")
     result = await db.execute(select(User).where(User.id == user_id))
@@ -196,6 +218,7 @@ async def admin_reset_mfa(
 ):
     """Notfall-Reset: Admin kann MFA für andere User deaktivieren (z. B. bei verlorenem Handy).
     Eigenen Account aus Sicherheitsgründen NICHT über diesen Endpoint resetbar."""
+    _no_guest(current_user)
     if current_user.id == user_id:
         raise HTTPException(status_code=400, detail="Eigenes MFA bitte über /api/auth/mfa/disable deaktivieren")
     result = await db.execute(select(User).where(User.id == user_id))

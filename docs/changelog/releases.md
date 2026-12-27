@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.76.0 (2026-12-27) – Gäste einladen
+
+- **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder
+  *Admin*, auch gemischt. Der Gast legt über den Link (7 Tage, einmal gültig) sein Passwort fest und richtet einen Zweitfaktor ein.
+- **Keine Anmeldung über Microsoft 365 für Gäste**, auch wenn ihre Adresse zu einem eigenen 365 gehört. RIMPERIO spricht weiter
+  nur das Microsoft 365 des Betreibers an.
+- **Gäste sind nie Betreiber:** Server-Einstellungen, Benutzerverwaltung und der Bestand des Betreibers bleiben ihnen verschlossen, auch
+  als Admin über alle Mandanten. Mit mehreren Mandanten schalten sie oben um.
+- Rechte ändern, sperren und löschen wirkt sofort. Ein neuer Link hilft auch bei vergessenem Passwort.
+- Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
+
 ## v0.75.3 (2026-12-27) – Update-Sicherungen nur für root
 
 - **Fix: Update-Sicherungen auf dem Host waren für jedes lokale Konto lesbar.** Der Ordner `/opt/rimperio-backups` mit dem

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.23.10.00.00
+     Version:     2026.12.27.14.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Anmeldung (Passwort + optional MFA-Code); ist
                    OpenBao versiegelt, zuerst die Entsperr-Seite (SealedUnseal)
@@ -73,7 +73,7 @@
         <!-- Schritt 1: Benutzername + Passwort -->
         <form v-if="!mfaToken && !sealed" class="space-y-4" @submit.prevent="handleLogin">
           <div>
-            <label for="login-username" class="label">Benutzername</label>
+            <label for="login-username" class="label">Benutzername (Gäste: E-Mail-Adresse)</label>
             <input
               id="login-username"
               v-model="username"

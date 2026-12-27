@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.76.0 — Gäste
+
+### Added
+- `guests.py`, `routes/guests.py`: `GET/POST /api/guests`, `PUT/DELETE /api/guests/{id}`, `POST /api/guests/{id}/invite` (nur Betreiber-Admins), `POST /api/auth/invite/check` und `/accept` (öffentlich, begrenzt).
+- `auth.apply_tenant_scope`: Mandant und Rolle eines Gasts kommen je Anfrage aus `guest_access`; schreibende Anfragen mit fremdem Mandanten bekommen `403`.
+- Gäste ohne Zweitfaktor: `403` mit `X-MFA-Setup-Required: 1`, bis er eingerichtet ist.
+- `/api/auth/me`: `is_guest`, `mfa_enabled`. `/api/tenants/context`: `is_guest`; bei Gästen nennt `tenants` ihre Mandanten.
+
+### Security
+- `sso.upsert_user` weist Gastkonten ab.
+
 ## 0.75.3 — Update-Sicherungen nur für root
 
 ### Security

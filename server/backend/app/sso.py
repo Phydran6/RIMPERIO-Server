@@ -603,6 +603,11 @@ async def upsert_user(db: AsyncSession, config: dict, claims: dict) -> User:
     user = (await db.execute(select(User).where(User.username == username))).scalar_one_or_none()
 
     if user:
+        if user.is_guest:
+            # Gaeste haben ihr eigenes Microsoft 365 - RIMPERIO spricht nur das
+            # des Betreibers an (app/guests.py).
+            raise PermissionError(
+                "Gastkonten melden sich mit E-Mail-Adresse und Passwort an, nicht über Single Sign-on.")
         source = (user.auth_source or "local")
         if source not in ("sso", "oidc"):
             # Gleicher Name, anderes Zuhause. Ein Verzeichniskonto darf ein

@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.12.25.22.30.00
+ * Version:        2026.12.27.14.30.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -45,6 +45,20 @@ const routes = [
     path: '/change-password',
     name: 'ChangePassword',
     component: () => import('../views/ChangePassword.vue'),
+  },
+
+  // Einladung eines Gasts annehmen (Link aus der Mail) und danach der
+  // Zweitfaktor, ohne den der Server Gäste nirgends hineinlässt.
+  {
+    path: '/invite',
+    name: 'Invite',
+    component: () => import('../views/Invite.vue'),
+    meta: { public: true }
+  },
+  {
+    path: '/mfa-setup',
+    name: 'MfaSetup',
+    component: () => import('../views/MfaSetup.vue'),
   },
 
   // ---------------------------------------------------------------------------
@@ -359,6 +373,13 @@ router.beforeEach(async (to, from, next) => {
   // Startpasswort: erst ein eigenes setzen, dann geht es weiter.
   if (auth.user?.must_change_password && to.name !== 'ChangePassword') return next('/change-password')
   if (!auth.user?.must_change_password && to.name === 'ChangePassword') return next('/')
+
+  // Gäste: ohne Zweitfaktor geht nichts. Von der Seite selbst führt erst
+  // „Weiter" weg, damit die Backup-Codes stehen bleiben, bis sie gesichert sind.
+  if (auth.needsMfaSetup && !['MfaSetup', 'ChangePassword'].includes(to.name)) return next('/mfa-setup')
+  if (to.name === 'MfaSetup') return auth.needsMfaSetup ? next() : next('/')
+  // Gäste verwalten nie Benutzer, auch nicht als Admin.
+  if (to.name === 'Users' && auth.user?.is_guest) return next('/')
 
   // Admin-Bereiche: Nicht-Admins landen auf dem Dashboard statt in einer
   // Ansicht, die ihnen ohnehin nur Fehler zeigen würde.

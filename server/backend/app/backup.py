@@ -111,8 +111,8 @@ SCOPES: Dict[str, dict] = {
     "users": {
         "label": "Benutzer & Anmeldung",
         "label_en": "Users & sign-in",
-        "hint": "Konten, Rollen, MFA-Geheimnisse, Passkeys, Backup-Codes.",
-        "tables": ["users", "mfa_backup_codes", "webauthn_credentials"],
+        "hint": "Konten, Gäste, Rollen, MFA-Geheimnisse, Passkeys, Backup-Codes.",
+        "tables": ["users", "guest_access", "guest_invites", "mfa_backup_codes", "webauthn_credentials"],
         "order": 30,
         "sensitive": True,
     },

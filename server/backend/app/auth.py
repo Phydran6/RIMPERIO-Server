@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO - Auth Hilfsfunktionen (JWT, MFA-Pending-Token, Lockout)
 # ==============================================================================
 
@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from .config import settings
 from .database import get_db
-from . import tenancy
+from . import guests, tenancy
 from .models import Tenant, User
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
@@ -130,7 +130,9 @@ def create_ticket(user: User, purpose: str) -> str:
         raise ValueError(f"Unbekannter Zweck '{purpose}'.")
     return create_access_token(
         {"sub": user.username, "scope": SCOPE_TICKET, "purpose": purpose,
-         "pv": password_fingerprint(user), "jti": secrets.token_urlsafe(16)},
+         "pv": password_fingerprint(user), "jti": secrets.token_urlsafe(16),
+         # Gast: das Ticket gilt fuer den Mandanten, in dem er gerade arbeitet.
+         **({"tid": user.tenant_id} if getattr(user, "is_guest", False) else {})},
         expires_delta=timedelta(seconds=TICKET_SECONDS),
     )
 
@@ -262,6 +264,10 @@ async def get_current_user(request: Request, token: str = Depends(oauth2_scheme)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Bitte zuerst das Startpasswort ändern.",
                             headers={"X-Password-Change-Required": "1"})
+    if getattr(user, "is_guest", False) and not user.mfa_enabled and not guests.MFA_SETUP_ALLOWED.fullmatch(request.url.path):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Bitte zuerst den Zweitfaktor einrichten.",
+                            headers={"X-MFA-Setup-Required": "1"})
     await apply_tenant_scope(db, user, request.url.path, request.method,
                              request.headers.get(tenancy.HEADER))
     return user
@@ -274,18 +280,29 @@ async def apply_tenant_scope(db: AsyncSession, user: User, path: str, method: st
     Mandanten-Benutzer: immer ihr Mandant, und nur die freigegebenen Wege.
     Betreiber: auf Wunsch ein Mandant (Kopf X-Rimperio-Tenant), sonst alles.
     """
+    guest = bool(getattr(user, "is_guest", False))
+    if guest:
+        # Gast: Mandant und Rolle kommen aus seinen Rechten, nie aus dem Konto.
+        choice = guests.choose(await guests.choices(db, user), header_value,
+                               strict=method.upper() not in ("GET", "HEAD"))
+        if choice is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Dieser Gastzugang hat darauf keinen Zugriff.")
+        guests.apply(user, choice)
     tid = getattr(user, "tenant_id", None)
     if tid is None:
         tenancy.set_scope(tenancy.scope_for_user(user, header_value))
         return
-    tenant = (await db.execute(select(Tenant).where(Tenant.id == tid))).scalar_one_or_none()
-    if tenant is None or not tenant.is_active:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Der Mandant dieses Kontos ist gesperrt.")
+    if not guest:                        # beim Gast fehlen gesperrte Mandanten schon in der Auswahl
+        tenant = (await db.execute(select(Tenant).where(Tenant.id == tid))).scalar_one_or_none()
+        if tenant is None or not tenant.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Der Mandant dieses Kontos ist gesperrt.")
     if not tenancy.tenant_path_allowed(path, method):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
                             detail="Diese Funktion steht nur dem Betreiber zur Verfügung.")
-    tenancy.set_scope(int(tid), force=True)
+    tenancy.set_scope(int(tid), force=True, guest_id=user.id if guest else None)
+
 
 async def get_current_admin(current_user: User = Depends(get_current_user)) -> User:
     if current_user.role != "admin":
@@ -343,6 +360,13 @@ async def admin_from_token(token: str, purpose: Optional[str] = None) -> Optiona
         user = (await session.execute(
             select(User).where(User.username == username)
         )).scalar_one_or_none()
+        if user is not None and user.is_guest:
+            tid = payload.get("tid")
+            choice = (guests.choose(await guests.choices(session, user), str(tid), strict=True)
+                      if tid is not None and user.mfa_enabled else None)
+            if choice is None:
+                return None
+            guests.apply(user, choice)
 
     if not user or not user.is_active or user.role != "admin":
         return None
@@ -362,9 +386,10 @@ async def admin_from_token(token: str, purpose: Optional[str] = None) -> Optiona
         # Sicherungen oder das Systemtagebuch.
         if purpose not in tenancy.TENANT_TICKETS:
             return None
-        async with async_session() as session:
-            tenant = await session.get(Tenant, user.tenant_id)
-        if tenant is None or not tenant.is_active:
-            return None
-        tenancy.set_scope(int(user.tenant_id), force=True)
+        if not user.is_guest:
+            async with async_session() as session:
+                tenant = await session.get(Tenant, user.tenant_id)
+            if tenant is None or not tenant.is_active:
+                return None
+        tenancy.set_scope(int(user.tenant_id), force=True, guest_id=user.id if user.is_guest else None)
     return user

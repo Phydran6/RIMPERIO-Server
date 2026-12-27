@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.27.14.30.00
      Beschreibung: RIMPERIO - Benutzer-Verwaltung (inkl. MFA-Status & Admin-Reset)
      ============================================================================== -->
 
@@ -33,7 +33,7 @@
           </tr>
         </thead>
         <tbody class="divide-y" :style="{ borderColor: 'var(--color-border)' }">
-          <tr v-for="user in users" :key="user.id" class="hover-row">
+          <tr v-for="user in accounts" :key="user.id" class="hover-row">
             <td class="px-6 py-4 font-medium" :style="{ color: 'var(--color-text-primary)' }">{{ user.username }}</td>
             <td class="px-6 py-4" :style="{ color: 'var(--color-text-muted)' }">{{ user.email || '-' }}</td>
             <td class="px-6 py-4">
@@ -87,6 +87,8 @@
       </table>
     </div>
     
+    <GuestPanel v-if="authStore.isSystemAdmin" />
+
     <!-- Create/Edit Modal -->
     <div 
       v-if="showCreateModal || editingUser" 
@@ -246,12 +248,15 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
+import GuestPanel from '../components/GuestPanel.vue'
 import MfaSettings from '../components/MfaSettings.vue'
 import { serverDate } from '../utils/time'
 
 const authStore = useAuthStore()
 
 const users = ref([])
+// Gäste stehen darunter in ihrer eigenen Liste (GuestPanel).
+const accounts = computed(() => users.value.filter(u => !u.is_guest))
 const showCreateModal = ref(false)
 const editingUser = ref(null)
 // App-Login QR
