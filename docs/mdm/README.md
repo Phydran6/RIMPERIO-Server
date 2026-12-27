@@ -64,6 +64,66 @@ Apple stellt es nur aus, wenn ein zugelassener MDM-Anbieter die Anfrage gegengez
   Schlüssel je MDM-Software; den gibt es beim Betreiber des Dienstes, RIMPERIO bringt keinen mit.
 - **Vorhandenes Zertifikat** mit Schlüssel (`.p12`) aus einem anderen MDM hochladen.
 
+**Ohne Gegenzeichnung geht es nicht.** Zwei Dateien sehen ähnlich aus, Apple nimmt nur die zweite:
+
+| Datei aus RIMPERIO | Inhalt | Wofür |
+|---|---|---|
+| `rimperio-push.csr` | rohe Anfrage, beginnt mit `-----BEGIN CERTIFICATE REQUEST-----` | nur für einen Anbieter, der sie gegenzeichnet |
+| `rimperio-push-anfrage.plist` | gegengezeichnete Anfrage, beginnt mit `PD94` | bei [identity.apple.com/pushcert](https://identity.apple.com/pushcert/) hochladen |
+
+#### Eigene Zulassung beantragen
+
+Die Mitgliedschaft im Apple Developer Program allein reicht nicht, Apple muss das „MDM CSR“-Zertifikat freigeben. Anfragen kann
+nur der **Account Holder**, also der Inhaber des Developer-Accounts.
+
+1. **Bei Apple anfragen.** Auf [developer.apple.com/contact](https://developer.apple.com/contact/) anmelden, dann
+   *Themen anzeigen → Entwicklung und Technik → Zertifikate, Kennungen und Bereitstellungsprofile*. Text zum Beispiel:
+
+   ```text
+   Subject: Request: MDM Vendor CSR Signing Certificate
+
+   Hello,
+
+   I am the Account Holder of our Apple Developer Program membership. We develop our own MDM solution (RIMPERIO)
+   and would like to request an MDM Vendor CSR Signing Certificate. Please enable the MDM CSR option for our account.
+
+   Thank you.
+   ```
+
+   Fallnummer notieren und auf die Freigabe warten. Der Stand steht auf der Kontaktseite unter
+   *Zuletzt eingereichte Anfragen anzeigen*.
+2. **Schlüssel und Anfrage erzeugen**, zum Beispiel unter Linux oder in Git Bash:
+
+   ```bash
+   openssl req -new -newkey rsa:2048 -nodes -keyout mdm-vendor.key -out mdm-vendor.csr
+   ```
+
+3. **Zertifikat erstellen.** Nach der Freigabe im Developer-Account unter *Certificates* ein neues Zertifikat vom Typ
+   „MDM CSR“ anlegen, `mdm-vendor.csr` hochladen und die `.cer` herunterladen. Apple kann die Menüpunkte anders nennen.
+4. **In `.p12` umwandeln** (hier heißt die Datei von Apple `mdm.cer`):
+
+   ```bash
+   openssl x509 -inform DER -in mdm.cer -out mdm.pem
+   openssl pkcs12 -export -inkey mdm-vendor.key -in mdm.pem -out mdm-vendor.p12
+   ```
+
+5. **In RIMPERIO hinterlegen:** *Gegenzeichnung* aufklappen, Kennwort der `.p12` eintragen, *Zulassung (.p12) hochladen*.
+
+`mdm-vendor.key` und `mdm-vendor.p12` sicher aufbewahren und nicht weitergeben: Damit lassen sich Anfragen im Namen der
+eigenen Zulassung gegenzeichnen.
+
+#### Zertifikat bei Apple holen
+
+1. In RIMPERIO die gegengezeichnete Anfrage holen: mit eigener Zulassung über *Anfrage herunterladen*, mit Signaturdienst
+   durch Hochladen des Mail-Anhangs (`.p7`).
+2. Auf [identity.apple.com/pushcert](https://identity.apple.com/pushcert/) *Create a Certificate* wählen (beim Verlängern
+   *Renew*) und `rimperio-push-anfrage.plist` hochladen. Das Feld *Notes* ist nur für eine eigene Notiz, die Anfrage gehört
+   nicht hinein.
+3. Das Zertifikat (`.pem`) herunterladen und in RIMPERIO bei Schritt 3 mit dem benutzten Apple-Account hochladen.
+
+Solange eine Anfrage offen ist, keine neue erzeugen: Sie ersetzt die alte samt Schlüssel, und ein Zertifikat zur alten
+Anfrage passt dann nicht mehr. Android-Geräte brauchen das alles nicht und lassen sich schon vorher einrichten.
+
 > **Jedes Jahr verlängern, immer mit demselben Apple-Account.** Mit einem anderen Account entsteht ein neues Thema – dann
 > müssen alle Geräte neu registriert werden. RIMPERIO notiert den Account und warnt 30 Tage vorher.
 
