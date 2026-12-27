@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.26.17.00.00
+# Version:      2026.12.27.16.30.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -13,7 +13,8 @@
 #
 # agent: dazu ssh-harden des Hilfsskripts gegen einen echten sshd im
 # Container (agent/installer/linux/test-ssh-harden.sh, braucht docker) und
-# guest-agent unter apt und dnf (test-guest-agent.sh).
+# guest-agent unter apt und dnf (test-guest-agent.sh) und das Pi-hole-Update
+# über Agent und sudo (test-pihole.sh).
 #
 # security: Compose-Regeln (scripts/security-check.py), die Aktionsliste des
 # Host-Helfers, der Socket Proxy (proxy) gegen den echten Docker und die
@@ -92,15 +93,17 @@ check_agent() {
     done
     if command -v shellcheck >/dev/null; then
         shellcheck -S error agent/installer/linux/install-agent.sh agent/logship/install-linux.sh \
-            agent/installer/linux/test-ssh-harden.sh agent/installer/linux/test-guest-agent.sh || return 1
+            agent/installer/linux/test-ssh-harden.sh agent/installer/linux/test-guest-agent.sh \
+            agent/installer/linux/test-pihole.sh || return 1
     else
         echo "(shellcheck nicht installiert - übersprungen, die CI prüft es)"
     fi
     if docker info >/dev/null 2>&1; then
         bash agent/installer/linux/test-ssh-harden.sh || return 1
         bash agent/installer/linux/test-guest-agent.sh || return 1
+        bash agent/installer/linux/test-pihole.sh || return 1
     else
-        echo "(docker nicht da - SSH-Härtung und QEMU-Gastagent im Container übersprungen, die CI prüft es)"
+        echo "(docker nicht da - SSH-Härtung, QEMU-Gastagent und Pi-hole im Container übersprungen, die CI prüft es)"
     fi
 }
 
