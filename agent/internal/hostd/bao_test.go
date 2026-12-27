@@ -54,13 +54,21 @@ type fakeBao struct {
 	rot      map[string]any // laufender Wechsel
 	rotInits int
 	verified int
-	rotLose  int  // so viele Wechsel vor der Bestätigung vergessen
-	rotCut   bool // Verbindung beim Bestätigen abbrechen
+	rotLose  int    // so viele Wechsel vor der Bestätigung vergessen
+	rotCut   bool   // Verbindung beim Bestätigen abbrechen
+	key      string // Entsperr-Teil, das "sys/init" ausgibt (leer: "S0VZ")
 }
 
 func newFakeBao() *fakeBao {
 	return &fakeBao{sealed: true, tokens: map[string]string{}, mounts: map[string]bool{"sys/": true},
 		auths: map[string]bool{"token/": true}, policies: map[string]string{}}
+}
+
+func (f *fakeBao) unsealKey() string {
+	if f.key != "" {
+		return f.key
+	}
+	return "S0VZ"
 }
 
 func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -80,7 +88,7 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	fail := func(code int, msg string) { reply(code, map[string]any{"errors": []string{msg}}) }
 	switch path {
 	case "sys/seal-status":
-		reply(200, map[string]any{"initialized": f.initialized, "sealed": f.sealed, "version": "2.7.4"})
+		reply(200, map[string]any{"initialized": f.initialized, "sealed": f.sealed, "version": "2.7.4", "t": 1})
 		return
 	case "sys/health":
 		if !f.initialized || f.sealed {
@@ -102,10 +110,10 @@ func (f *fakeBao) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.initialized, f.inits = true, f.inits+1
 		f.tokens["s.root"] = "root"
-		reply(200, map[string]any{"keys_base64": []string{"S0VZ"}, "root_token": "s.root"})
+		reply(200, map[string]any{"keys_base64": []string{f.unsealKey()}, "root_token": "s.root"})
 		return
 	case "sys/unseal":
-		if body["key"] != "S0VZ" {
+		if body["key"] != f.unsealKey() {
 			fail(400, "wrong key")
 			return
 		}

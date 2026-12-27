@@ -14,6 +14,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Fixed
 - `hwhealth.py`: keine Entwarnung für Platten, deren SMART nicht gelesen wurde.
+- Host-Helfer (`bao_seal.go`, `bao_recovery.go`): Sperre `unseal.lock` um Entsperren, Vermerk und Neubinden; `bao.login` überschrieb sonst `last_unseal` von `bao.unseal`. Wer OpenBao schon offen vorfindet, vermerkt nichts.
 - `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
