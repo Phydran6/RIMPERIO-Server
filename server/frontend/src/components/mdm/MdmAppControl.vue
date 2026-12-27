@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.26.00.20.00
+     Version:     2026.12.27.20.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: eine App auf einem Android-Geraet sperren, freigeben, anbieten oder entfernen.
      ============================================================================== -->
@@ -17,7 +17,8 @@
         <fieldset><legend class="label">Was soll mit der App sein?</legend>
           <label v-for="c in choices" :key="c.key" class="mac-choice"><input v-model="choice" type="radio" name="choice" :value="c.key" /><span>{{ c.label }}<br /><span class="rmm-muted">{{ c.text }}</span></span></label>
         </fieldset>
-        <label v-if="choice !== 'remove'" class="mac-choice"><input v-model="keep" type="checkbox" /><span>Darf nicht gelöscht werden<br /><span class="rmm-muted">Die App lässt sich am Gerät nicht deinstallieren.</span></span></label>
+        <p v-if="now.limited" class="rmm-muted">Ohne Arbeitsprofil fragt Android die Person am Gerät, bevor eine App installiert oder gelöscht wird. Sperren geht nicht.</p>
+        <label v-if="choice !== 'remove' && !now.limited" class="mac-choice"><input v-model="keep" type="checkbox" /><span>Darf nicht gelöscht werden<br /><span class="rmm-muted">Die App lässt sich am Gerät nicht deinstallieren.</span></span></label>
         <p v-if="choice === 'remove'" class="rmm-note is-warning">Die App wird samt ihren Daten vom Gerät gelöscht. Das lässt sich nicht rückgängig machen.</p>
         <p v-if="error" class="rmm-note is-error">{{ error }}</p>
         <div class="rmm-actions">
@@ -44,8 +45,8 @@ const busy = ref(false)
 const error = ref('')
 const choices = computed(() => [
   { key: '', label: 'Keine eigene Vorgabe', text: !now.intent && now.effective ? `Es gilt die Zuweisung aus dem App-Katalog: ${GIVEN[now.effective]}.` : 'Es gelten nur die Richtlinien.' },
-  { key: 'allow', label: 'Freigeben', text: 'Erlaubt, auch wenn eine Richtlinie sie sperrt. Zeiten der Kindersicherung gelten weiter.' },
-  { key: 'lock', label: 'Sperren', text: 'Bleibt grau sichtbar, startet nicht und meldet nichts. Die Daten bleiben. Telefon, Startbildschirm und Tastatur nimmt das Gerät davon aus.' },
+  ...(now.limited ? [] : [{ key: 'allow', label: 'Freigeben', text: 'Erlaubt, auch wenn eine Richtlinie sie sperrt. Zeiten der Kindersicherung gelten weiter.' },
+  { key: 'lock', label: 'Sperren', text: 'Bleibt grau sichtbar, startet nicht und meldet nichts. Die Daten bleiben. Telefon, Startbildschirm und Tastatur nimmt das Gerät davon aus.' }]),
   { key: 'available', label: 'Zum Laden anbieten', text: 'Steht in „RIMPERIO Verwaltung“ unter Apps. Wer will, lädt sie.' },
   { key: 'required', label: 'Verwalten und installiert halten', text: 'Fehlt sie, fordert RIMPERIO zum Installieren auf. Im App-Katalog lassen sich Einstellungen mitgeben.' },
   ...(props.app.system ? [] : [{ key: 'remove', label: 'Vom Gerät löschen', text: 'Entfernt die App und alles, was sie gespeichert hat.' }]),
@@ -55,7 +56,7 @@ async function save() {
   busy.value = true
   const body = { intent: ['available', 'required', 'remove'].includes(choice.value) ? choice.value : '', lock: { lock: 'on', allow: 'allow' }[choice.value] || '', keep: choice.value !== 'remove' && keep.value }
   // Anbieten und Installieren heißt auch: benutzen dürfen.
-  if (['available', 'required'].includes(body.intent)) body.lock = 'allow'
+  if (!now.limited && ['available', 'required'].includes(body.intent)) body.lock = 'allow'
   try { emit('saved', await auth.api(`${props.base}/apps/${encodeURIComponent(props.app.identifier)}`, { method: 'PUT', body })) } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 </script>

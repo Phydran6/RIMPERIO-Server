@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.26.00.20.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: eine App auf einem Gerät sperren, freigeben, anbieten, entfernen
 # ==============================================================================
 import unittest
@@ -32,7 +32,7 @@ class TestControl(AndroidCase):
         await self.start()
         await self.put(GAME, lock="on", keep=True)
         self.assertEqual((self.phone.policy["app_rules"]["blocked"], self.phone.policy["app_rules"]["keep"]), ([GAME], [GAME]))
-        self.assertEqual((await self.row(GAME))["control"], {"intent": "", "effective": "", "lock": "on", "keep": True, "fixed": False})
+        self.assertEqual((await self.row(GAME))["control"], {"intent": "", "effective": "", "lock": "on", "keep": True, "fixed": False, "limited": False})
         self.phone.apps.pop(GAME)
         await self.phone.checkin(apps=True)
         self.assertFalse((await self.row(GAME))["installed"])

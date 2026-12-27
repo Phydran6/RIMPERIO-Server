@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Familie: Schnittstelle für Eltern, Administration und die Seite des Kindes
 # ==============================================================================
 """
@@ -116,7 +116,7 @@ async def _device_rows(db: AsyncSession, child: FamilyChild, minutes: Dict[int, 
                     row["problem"] = "Nicht betreut: Zeiten, Pause und App-Sperren wirken hier nicht. Dafür muss das Gerät über den " \
                                      "Apple Configurator oder Apple Business neu eingerichtet werden."
             elif device.channel != "owner":
-                row["problem"] = "Nur ein Arbeitsprofil: Die Regeln wirken nicht auf das ganze Gerät."
+                row["problem"] = "Nicht vollständig verwaltet: Die Regeln wirken auf diesem Gerät nicht."
             elif link.seen_at is None:
                 row["problem"] = "Noch nicht bestätigt. Zeiten und Pause brauchen „RIMPERIO Verwaltung“ ab Version 1.1.0 auf dem Gerät."
             elif engine.rules_of(child)["app_limits"] and state.get("usage_access") is False:

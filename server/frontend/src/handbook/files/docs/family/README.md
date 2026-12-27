@@ -36,7 +36,7 @@ Telefon, Nachrichten und Uhr gehen auf Handys immer.
    Sie sehen nur ihre Kinder.
 3. **Geräte verbinden** (nur Admins):
    - **Handy oder Tablet** unter [Mobilgeräte](../mdm/README.md) registrieren und dabei unter „Für wen?“ das Kind wählen –
-     vollständig verwaltet, nicht als Arbeitsprofil. Schon registrierte Geräte lassen sich beim Kind verbinden. Android braucht „RIMPERIO Verwaltung“ ab 1.1.0.
+     vollständig verwaltet, nicht als Arbeitsprofil und nicht als „Android, in Benutzung“. Schon registrierte Geräte lassen sich beim Kind verbinden. Android braucht „RIMPERIO Verwaltung“ ab 1.1.0.
    - **PC**: Agent ab 0.67.0. Das Kind bekommt ein **eigenes Konto ohne Administratorrechte**; dieses Konto wählt ihr aus.
      Wer sich mit einem anderen Konto anmeldet, ist nicht betroffen.
    - **FRITZ!Box**: [anbinden](../rmm/fritzbox.md), dann das Gerät aus der Liste wählen.

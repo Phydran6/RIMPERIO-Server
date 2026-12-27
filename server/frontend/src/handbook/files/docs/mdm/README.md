@@ -158,14 +158,17 @@ Worten, was die Verwaltung sieht und was nicht.
 
 ## Android registrieren
 
-| | Vollständig verwaltet | Arbeitsprofil |
-|---|---|---|
-| Gedacht für | Geräte, die uns gehören: Diensthandy, Kindergerät, Wandtablet | private Geräte mit Firmen-Apps |
-| Weg | QR-Code beim ersten Einschalten oder USB-Kabel | Link öffnen, jederzeit |
-| WLAN, Zertifikate, Code | ja | ja |
-| Eigene Apps ohne Rückfrage | ja | ja, im Arbeitsprofil |
-| Kiosk, Verloren-Modus, Standort, Systemupdates | ja | nein |
-| Alles löschen | ja | nein, nur das Arbeitsprofil |
+| | Vollständig verwaltet | Arbeitsprofil (Enterprise) | Ohne Arbeitsprofil |
+|---|---|---|---|
+| Gedacht für | Geräte, die uns gehören: Diensthandy, Kindergerät, Wandtablet | private Geräte mit Firmen-Apps | das eigene Handy, das schon in Benutzung ist |
+| Weg | QR-Code beim ersten Einschalten oder USB-Kabel | Link öffnen, jederzeit | Link öffnen, jederzeit |
+| Sieht und verwaltet | das ganze Gerät | nur die Apps im Arbeitsprofil | die Apps im privaten Bereich |
+| Richtlinien: WLAN, Zertifikate, Code … | ja | ja | nein |
+| Apps installieren, aktualisieren, entfernen | ohne Rückfrage | ohne Rückfrage, im Arbeitsprofil | die Person bestätigt |
+| Apps sperren, Kindersicherung | ja | nur im Arbeitsprofil, keine Kindersicherung | nein |
+| Bildschirm sperren, Standort | ja | nur sperren | nach Freigabe am Gerät |
+| Kiosk, Verloren-Modus, Systemupdates | ja | nein | nein |
+| Alles löschen | ja | nein, nur das Arbeitsprofil | nein |
 
 RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO Verwaltung*, Quelltext im Repository der App). Der Server holt sie
 aus dem jüngsten Release, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
@@ -177,6 +180,19 @@ Geräte der anderen und kommt ohne Anmeldung am Server aus.
 **Stand der Anmeldung:** Unter *Registrieren* und *Geräte* steht, wie weit ein eingeladenes Gerät ist und woran es hängt. Dafür
 meldet die App Modell und Android-Version, sobald jemand die Einladung darin öffnet.
 
+**Ohne Arbeitsprofil** (ab Server 0.82.0, „RIMPERIO Verwaltung“ ab 1.6.0): In der Einladung *Android, in Benutzung* wählen, in
+Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, App installieren, *Jetzt anmelden* tippen. Am Handy ändert sich
+nichts, es entsteht kein zweiter Bereich.
+
+- Die App ist hier eine gewöhnliche App. Android gibt ihr nur, was die Person unter *Freigaben* einschaltet: Benachrichtigungen,
+  Apps installieren, Bildschirm sperren, Standort, Dateizugriff.
+- **Jede Installation und jedes Entfernen bestätigt die Person.** Updates für Apps, die RIMPERIO installiert hat, laufen ab
+  Android 12 meist ohne Rückfrage.
+- Den Standort gibt es nur, wenn das Gerät laut *Übersicht → Zuordnung* nicht der Person gehört.
+- Das Gerät meldet sich etwa alle 15 Minuten und beim Öffnen der App.
+- Die Person kann die App jederzeit löschen. Wer mehr braucht, muss das Gerät **vollständig verwalten**: per QR-Code nach dem
+  Zurücksetzen oder per USB-Kabel ohne Zurücksetzen.
+
 **QR-Code:** Neues oder zurückgesetztes Gerät einschalten, auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen,
 Code scannen. Ein WLAN lässt sich in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 
@@ -184,7 +200,8 @@ Code scannen. Ein WLAN lässt sich in den Code legen; sein Kennwort speichert RI
 > ([Erklärung von Google](https://support.google.com/work/android/answer/16694822)). Bis RIMPERIO freigegeben ist, können Geräte
 > mit Google-Diensten den QR-Code ablehnen. Dann hilft das USB-Kabel.
 
-**USB-Kabel (adb):** Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** eingerichtet ist. Die Einladung zeigt die drei
+**USB-Kabel (adb):** Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** und kein Arbeitsprofil eingerichtet ist. Konten
+lassen sich dafür in den Einstellungen entfernen und danach wieder anlegen. Die Einladung zeigt die drei
 fertigen Befehle:
 
 ```bash
@@ -238,6 +255,7 @@ Eine App, die dabei neu in den Katalog kommt, bleibt beim Ende der Verwaltung sa
 
 - Einstellungen, Play Store, Telefon, Startbildschirm und Tastatur lassen sich nicht sperren.
 - Im Arbeitsprofil geht das nur mit den Apps im Profil.
+- Ohne Arbeitsprofil gehen nur Anbieten und Löschen, und die Person bestätigt am Gerät.
 
 ## Regeln und Updates
 
@@ -281,7 +299,7 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
 
 ## App-Sicherungen (Family)
 
-Vollständig verwaltete Android-Geräte sichern einmal am Tag ihre Apps auf den Server – im WLAN und am Ladekabel, nur was sich
+Android-Geräte – vollständig verwaltet oder ohne Arbeitsprofil – sichern einmal am Tag ihre Apps auf den Server – im WLAN und am Ladekabel, nur was sich
 geändert hat. Ist eine App kaputt, gelöscht oder nach einem Update unbrauchbar, kommt sie von dort zurück.
 
 | Gesichert | Wie |
@@ -331,7 +349,7 @@ Ein Auftrag, beliebig viele [Orte](../backup/jobs.md#orte--wohin) (NAS, HiDrive,
 | Im Paket | Voraussetzung |
 |---|---|
 | Gerätedaten, zugewiesene Richtlinien, Liste der Apps | jedes Gerät, auch iPhone und Enterprise |
-| Apps, Rechte, abgelegte Dateien | Android, Family, vollständig verwaltet |
+| Apps, Rechte, abgelegte Dateien | Android, Family, vollständig verwaltet oder ohne Arbeitsprofil |
 | Bilder und Videos | dazu die Bildersicherung eingeschaltet |
 
 - Vor jedem Lauf bittet RIMPERIO das Gerät um den neuesten Stand und wartet höchstens 30 Minuten. Meldet es sich nicht, geht der
@@ -347,12 +365,13 @@ Ein Auftrag, beliebig viele [Orte](../backup/jobs.md#orte--wohin) (NAS, HiDrive,
   RIMPERIO-Sicherung. Wer den Server verliert, verliert auch sie – außer ein
   [Backup-Auftrag](#ganzes-gerät-an-mehrere-orte) bringt sie an weitere Orte.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
+- **Ohne Arbeitsprofil** bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
 - Wird ein Gerät gelöscht, verschwinden seine Sicherungen mit. Nach einem Wechsel des Handys also erst zurückspielen, dann löschen.
 - Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.4.0.
 
 ## Datenschutz
 
-Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten
+Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. **Ohne Arbeitsprofil** gibt es diese Trennung nicht. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten
 iPhones bekommt der Server weder Seriennummer noch Standort. In Firmen gehört die Einführung vorher zu Betriebsrat und
 Datenschutz.
 
@@ -376,6 +395,8 @@ Datenschutz.
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
+| „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
+| „Die Verwaltungs-App auf dem Gerät ist zu alt“ | Einladungen ohne Arbeitsprofil brauchen 1.6.0 – App über den Link neu laden |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
 | Gelöschtes Bild steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
 | App-Sicherung: „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |

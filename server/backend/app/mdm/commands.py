@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.30.00
+# Version:     2026.12.27.21.00.00
 # Beschreibung: RIMPERIO - Befehle an Mobilgeräte: was gibt es, wer darf was, Warteschlange
 # ==============================================================================
 """
@@ -30,6 +30,8 @@ from . import catalog
 OPEN = ("queued", "sent", "notnow")
 APPROVAL = "approval"                   # wartet auf die Freigabe durch eine zweite Person
 APPROVAL_HOURS = 72
+# Android ohne Arbeitsprofil: Das kann eine gewöhnliche App, teils erst nach einer Freigabe am Gerät.
+WITHOUT_PROFILE = ("sync", "refresh", "lock", "lost_sound", "locate", "message", "unenroll", "logs", "app_backup", "app_restore", "file_restore")
 SECRET_FIELDS = ("passcode", "password")
 
 
@@ -191,6 +193,11 @@ def obstacle(kind: Kind, device: MdmDevice) -> str:
         return "gibt es auf Android nicht"
     if (kind.owner or not kind.byod) and device.channel == "work":
         return "im Arbeitsprofil nicht möglich"
+    if device.channel == "app":
+        if kind.key == "locate" and device.ownership == "personal":
+            return "auf privaten Geräten nicht möglich"
+        if kind.key not in WITHOUT_PROFILE:
+            return "ohne Arbeitsprofil nicht möglich"
     return ""
 
 
