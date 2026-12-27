@@ -23,6 +23,9 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
   aus und nennt sie als Hinweis.
 - **Wichtig:** Braucht Agent 0.77.0. [Einzelheiten](../rmm/raid.md)
+- **Fix: Scheiterte eine Meldung per Mail, Telegram oder Webhook einmal, war sie verloren.** Jetzt versucht RIMPERIO es noch
+  viermal (nach 30 s, 2 min, 10 min, 30 min). Klemmt ein Weg länger, steht das mit Grund in der App.
+- **Fix: Die Auswahl, was die App meldet, wurde nicht gespeichert** (*Meldungen*, Spalte 📱).
 - **Fix: Nach dem Entsperren von OpenBao mit dem Wiederherstellungsschlüssel** stand manchmal, der Host habe selbst entsperrt.
   Anmeldung und Entsperren konnten sich überholen. Jetzt läuft immer nur ein Vorgang.
 - **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der

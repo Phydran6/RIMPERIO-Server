@@ -29,6 +29,11 @@ Mail-Zugangsdaten. Wer gar keine Datenbank hat, kann Telegram/Webhook auch per
 Umgebungsvariable setzen (ALERT_TELEGRAM_BOT_TOKEN, ALERT_TELEGRAM_CHAT_ID,
 ALERT_WEBHOOK_URL).
 
+**Ein Fehlschlag ist nicht das Ende.** Nimmt ein Weg die Meldung nicht an (Mailserver
+kurz weg, Microsoft drosselt), wird sie dort noch viermal versucht. Klappt es auch
+nach gut zwei Minuten nicht, steht das samt Grund in der App. Lieber eine Meldung
+doppelt (Antwort ging verloren) als gar keine.
+
 **Kein Dauerfeuer.** Jede Meldungsart hat eine Sperrfrist (Standard 60 min).
 Sobald das Problem weg ist, kommt eine Entwarnung.
 """
@@ -291,6 +296,9 @@ SECRET_FIELDS = (("telegram", "bot_token"), ("webhook", "secret"))
 # Datei, ist auch die weg, die Voreinstellung (+ Umgebungsvariablen).
 _cache: Optional[Dict[str, Any]] = None
 _last_sent: Dict[str, datetime] = {}
+# Wartezeiten (Sekunden) vor den Wiederholungen eines gescheiterten Wegs.
+RETRY_DELAYS = (30, 120, 600, 1800)
+_retries: Dict[str, asyncio.Task] = {}
 
 
 # =============================================================================
@@ -544,6 +552,56 @@ async def _send_mail(cfg: dict, subject: str, text: str) -> None:
     await mail.send(mail_config, recipients, subject, text)
 
 
+def _retry(key: str, payload: dict, failed: Dict[str, str]) -> None:
+    """Gescheiterte Wege im Hintergrund nachholen. Eine neuere Meldung zum
+    selben Schluessel ersetzt die alte."""
+    _cancel_retry(key)
+    task = asyncio.create_task(_retry_loop(payload, dict(failed)))
+    _retries[key] = task
+
+    def done(t: asyncio.Task) -> None:
+        if _retries.get(key) is t:
+            _retries.pop(key, None)
+        if not t.cancelled() and t.exception():
+            logger.error("Meldung '%s' nicht nachgeholt: %s", payload["title"], t.exception())
+    task.add_done_callback(done)
+
+
+def _cancel_retry(key: str) -> None:
+    task = _retries.pop(key, None)
+    if task is not None:
+        task.cancel()
+
+
+async def _retry_loop(payload: dict, failed: Dict[str, str]) -> None:
+    for number, delay in enumerate(RETRY_DELAYS, start=1):
+        await asyncio.sleep(delay)
+        config = current()
+        # Inzwischen ausgeschaltet? Dann nicht mehr ueber diesen Weg.
+        for name in [n for n in failed if config["channels"][n].get("enabled")]:
+            failed.update(await _deliver(config, payload, only=name))
+        failed = {n: err for n, err in failed.items()
+                  if err != "ok" and config["channels"][n].get("enabled")}
+        if not failed:
+            logger.warning("Meldung '%s' im %d. Nachversuch erledigt", payload["title"], number)
+            return
+        if number == 2:
+            await _tell_app(config, payload, failed)
+    logger.error("Meldung '%s' endgültig nicht zugestellt: %s", payload["title"], failed)
+
+
+async def _tell_app(config: dict, payload: dict, failed: Dict[str, str]) -> None:
+    """Der Betreiber soll merken, dass ein Weg klemmt - hoechstens einmal je
+    Sperrfrist und Weg, auch wenn viele Meldungen scheitern."""
+    labels = {"mail": "Mail", "telegram": "Telegram", "webhook": "Webhook"}
+    app = config.get("app") or {}
+    forced = {**config, "app": {**app, "events": {**(app.get("events") or {}), "delivery_failed": True}}}
+    for name, error in failed.items():
+        await _to_app(forced, "delivery_failed", f"Meldungen per {labels[name]} kommen nicht an",
+                      f"Nicht zugestellt: {payload['title']} – {payload['text']}\n\nGrund: {error}",
+                      "warning", f"delivery:{name}", {"link": "/alerts"})
+
+
 async def _deliver(config: dict, payload: dict, only: Optional[str] = None) -> Dict[str, str]:
     """Schickt an alle eingeschalteten Wege. Gibt je Weg 'ok' oder den Fehler."""
     subject = f"[RIMPERIO] {payload['title']}"
@@ -614,7 +672,11 @@ async def dispatch(event: str, title: str, text: str, level: str = "warning",
         if last and (now - last).total_seconds() < config["cooldown_minutes"] * 60:
             return {}
         _last_sent[cooldown_key] = now
-        results = await _deliver(config, _payload(event, title, text, level, detail))
+        payload = _payload(event, title, text, level, detail)
+        results = await _deliver(config, payload)
+        failed = {name: error for name, error in results.items() if error != "ok"}
+        if failed:
+            _retry(cooldown_key, payload, failed)
         if results:
             logger.warning("Meldung '%s' (%s): %s", title, event, results)
         return results
@@ -676,6 +738,7 @@ def forget(key: str) -> None:
     """Sperrfrist aufheben - nach einer Entwarnung darf das Problem neu melden."""
     _last_sent.pop(key, None)
     _last_sent.pop("app:" + key, None)
+    _cancel_retry(key)
 
 
 async def send_test(channel: str) -> Dict[str, str]:
