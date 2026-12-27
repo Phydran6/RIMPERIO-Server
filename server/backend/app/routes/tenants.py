@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import installers, journal, tenancy, tokens
+from .. import guests, installers, journal, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
@@ -124,6 +124,8 @@ async def _counts(db: AsyncSession) -> Dict[Optional[int], dict]:
         q = select(model.tenant_id, func.count()).group_by(model.tenant_id)
         if model is AgentToken:
             q = q.where(AgentToken.revoked_at.is_(None))
+        if model is User:
+            q = q.where(User.is_guest.is_(False))
         for tid, n in (await db.execute(q)).all():
             out.setdefault(tid, {})[key] = int(n)
     return out
@@ -225,16 +227,20 @@ async def context(db: AsyncSession = Depends(get_db), user: User = Depends(get_c
     """Fuer Oberflaeche und App: ist die Mandantenfaehigkeit an, wer bin ich,
     wohin kann ich umschalten?"""
     own = None
-    if user.tenant_id is not None:
+    if user.tenant_id:
         t = await db.get(Tenant, user.tenant_id)
         own = tenancy.public(t) if t else None
     tenants = []
     if user.tenant_id is None and tenancy.enabled():
         rows = (await db.execute(select(Tenant).order_by(Tenant.name))).scalars().all()
         tenants = [{"id": t.id, "name": t.name, "slug": t.slug, "is_active": bool(t.is_active)} for t in rows]
+    if user.is_guest:
+        tenants = [{"id": c.tenant_id, "name": c.name, "slug": c.slug, "is_active": True}
+                   for c in await guests.choices(db, user) if c.tenant_id]
     return {
         "enabled": tenancy.enabled(),
         "is_provider": user.tenant_id is None,
+        "is_guest": bool(user.is_guest),
         "tenant": own,
         "scope": tenancy.current(),
         "tenants": tenants,

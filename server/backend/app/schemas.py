@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.29.05
+# Version:     2026.12.27.14.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Pydantic Schemas
 # ==============================================================================
@@ -114,6 +114,8 @@ class UserResponse(UserBase):
     id: int
     is_active: bool
     must_change_password: bool = False
+    is_guest: bool = False
+    mfa_enabled: bool = False
     tenant_id: Optional[int] = None
     created_at: datetime
     class Config:

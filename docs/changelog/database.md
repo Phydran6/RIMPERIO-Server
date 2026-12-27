@@ -3,10 +3,15 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.80.0 — Bildersicherung
+## 0.81.0 — Bildersicherung
 
 ### Added
 - Tabelle `mdm_media` mit Zeilenschutz je Mandant. Die Dateien liegen im Datenverzeichnis des Backends (`mdm/backups`), nicht in der Datenbank und nicht in der Sicherung.
+
+## 0.80.0 — Gäste
+
+### Added
+- Spalte `users.is_guest`, Tabellen `guest_access` (Rolle je Mandant, ohne Mandant = alle) und `guest_invites` (nur der Abdruck des Links). Teil der Sicherung *Benutzer & Anmeldung*.
 
 ## 0.70.0 — App-Sicherungen
 

@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.80.0 — Mobilgeräte: Bilder und ganzes Gerät
+## 0.81.0 — Mobilgeräte: Bilder und ganzes Gerät
 
 ### Added
 - `mdm/mediabackup.py`: Bilder und Videos je Gerät, gemeinsame Ablage mit den App-Sicherungen; Gelöschtes bleibt `backup_media_days` Tage. Geräteweg `/api/mdm/android/media…`, Befehl `file_restore`.
@@ -11,6 +11,17 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Changed
 - Zurück zu Enterprise geht es erst, wenn auch keine Bilder mehr gesichert sind (409).
+
+## 0.80.0 — Gäste
+
+### Added
+- `guests.py`, `routes/guests.py`: `GET/POST /api/guests`, `PUT/DELETE /api/guests/{id}`, `POST /api/guests/{id}/invite` (nur Betreiber-Admins), `POST /api/auth/invite/check` und `/accept` (öffentlich, begrenzt).
+- `auth.apply_tenant_scope`: Mandant und Rolle eines Gasts kommen je Anfrage aus `guest_access`; schreibende Anfragen mit fremdem Mandanten bekommen `403`.
+- Gäste ohne Zweitfaktor: `403` mit `X-MFA-Setup-Required: 1`, bis er eingerichtet ist.
+- `/api/auth/me`: `is_guest`, `mfa_enabled`. `/api/tenants/context`: `is_guest`; bei Gästen nennt `tenants` ihre Mandanten.
+
+### Security
+- `sso.upsert_user` weist Gastkonten ab.
 
 ## 0.79.0 — RAID: welche Platte, wie viel Reserve
 

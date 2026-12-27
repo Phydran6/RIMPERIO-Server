@@ -56,6 +56,9 @@ class User(Base):
     # Startpasswort: einmal damit anmelden, dann muss ein eigenes her. Bis dahin
     # laesst die API nur Passwort aendern, /me und Abmelden durch.
     must_change_password = Column(Boolean, default=False, nullable=False, server_default="false")
+    # Gast (app/guests.py): Rechte stehen in guest_access, nie hier. tenant_id
+    # und role gelten fuer ihn nur je Anfrage (auth.apply_tenant_scope).
+    is_guest = Column(Boolean, default=False, nullable=False, server_default="false")
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     # MFA / TOTP
@@ -66,6 +69,32 @@ class User(Base):
     app_login_tokens = relationship("AppLoginToken", back_populates="user", passive_deletes=True)
     mfa_backup_codes = relationship("MFABackupCode", back_populates="user", passive_deletes=True)
     webauthn_credentials = relationship("WebAuthnCredential", back_populates="user", passive_deletes=True)
+
+
+class GuestAccess(Base):
+    """Recht eines Gasts: Rolle in einem Mandanten; ohne Mandant = in allen."""
+    __tablename__ = "guest_access"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # CASCADE, nie SET NULL: aus dem Recht fuer einen geloeschten Mandanten
+    # wuerde sonst ein Recht fuer alle.
+    tenant_id = Column(Integer, ForeignKey("tenants.id", ondelete="CASCADE"), nullable=True, index=True)
+    role = Column(String(20), default="user", nullable=False)
+
+
+class GuestInvite(Base):
+    """Link zum Passwort-Setzen (nur der Abdruck). Je Gast gilt hoechstens einer."""
+    __tablename__ = "guest_invites"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    created_by = Column(String(50), default="")
+    created_at = Column(DateTime, default=datetime.utcnow)
+    expires_at = Column(DateTime, nullable=False)
+    accepted_at = Column(DateTime, nullable=True)
+
+
+GUEST_TABLES = [GuestAccess.__table__, GuestInvite.__table__]
 
 
 class WebAuthnCredential(Base):

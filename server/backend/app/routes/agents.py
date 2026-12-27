@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.17.10.00.00
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO v2026.04.11.13.38.42 - Agents API Endpoints
 # ==============================================================================
 
@@ -431,7 +431,7 @@ async def token_target(db: AsyncSession, wanted: Optional[int]) -> Optional[int]
     """
     scope = tenancy.current()
     if tenancy.forced():
-        return scope
+        return scope or None
     if wanted == 0:
         return None
     if wanted:

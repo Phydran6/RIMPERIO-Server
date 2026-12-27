@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.80.0 — Mobilgeräte: Bilder und ganzes Gerät
+## 0.81.0 — Mobilgeräte: Bilder und ganzes Gerät
 
 ### Added
 - `components/mdm/MdmMedia.vue`: gesicherte Bilder ansehen, Gelöschtes zurückholen. `components/mdm/MdmDeviceJobs.vue`: Backup-Aufträge des Geräts.
@@ -10,6 +10,12 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Changed
 - `MdmDevice.vue`: *Sicherungen* gibt es für Administratoren bei jedem Gerät.
+
+## 0.80.0 — Gäste
+
+### Added
+- `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.
+- Gäste mit mehreren Mandanten bekommen den Umschalter in der Kopfzeile (`tenantStore.canSwitch`).
 
 ## 0.79.0 — RAID
 

@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.80.0 (2026-12-27) – Handy komplett sichern, gelöschte Bilder zurückholen
+## v0.81.0 (2026-12-27) – Handy komplett sichern, gelöschte Bilder zurückholen
 
 - **Ein Handy lässt sich als Ganzes sichern, an mehrere Orte zugleich** – wie eine FRITZ!Box: *Backup → Aufträge*, Art *Mobilgerät*.
   Immer verschlüsselt. Aus dem Verlauf kommt es zurück, auch für ein neues Handy.
@@ -21,7 +21,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   90 Tage, höchstens 100 GB je Gerät (einstellbar). Administratoren können die Bilder ansehen; das steht auch auf dem Gerät.
 - **Grenzen:** Apps und Bilder nur bei Family auf vollständig verwalteten Android-Geräten. Bei iPhones und Enterprise enthält der
   Auftrag nur die Gerätedaten. Anmeldungen und Nachrichten in den Apps gibt Android nicht heraus.
-- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.43.0). [Anleitung](../mdm/README.md#bilder-und-videos)
+- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.44.0). [Anleitung](../mdm/README.md#bilder-und-videos)
+
+## v0.80.0 (2026-12-27) – Gäste einladen
+
+- **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder
+  *Admin*, auch gemischt. Der Gast legt über den Link (7 Tage, einmal gültig) sein Passwort fest und richtet einen Zweitfaktor ein.
+- **Keine Anmeldung über Microsoft 365 für Gäste**, auch wenn ihre Adresse zu einem eigenen 365 gehört. RIMPERIO spricht weiter
+  nur das Microsoft 365 des Betreibers an.
+- **Gäste sind nie Betreiber:** Server-Einstellungen, Benutzerverwaltung und der Bestand des Betreibers bleiben ihnen verschlossen, auch
+  als Admin über alle Mandanten. Mit mehreren Mandanten schalten sie oben um.
+- Rechte ändern, sperren und löschen wirkt sofort. Ein neuer Link hilft auch bei vergessenem Passwort.
+- Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
 
 ## v0.79.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
 
