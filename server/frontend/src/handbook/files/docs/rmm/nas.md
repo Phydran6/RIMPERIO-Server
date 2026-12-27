@@ -268,8 +268,21 @@ Architektur selbst:
 Zusätzlich meldet der Agent auf Boards das **Modell** (Device Tree), die **SoC-Temperatur** und – mit
 `vcgencmd` – ob die Firmware **drosselt** (Unterspannung, Temperaturgrenze; jetzt oder seit dem Start).
 Der Installer nimmt das Dienstkonto dafür in die Gruppe `video`. Übersicht unter
-*Geräte → NAS & Spezialsysteme → Raspberry Pi & Spezialsysteme*, inklusive Pis, die die Netzwerksuche an der
-MAC-Adresse erkannt hat, die aber noch keinen Agent haben (Einbinden per SSH aus der Netzwerksuche).
+*Geräte → NAS & Spezialsysteme → Raspberry Pi & Spezialsysteme*: je Board eine Karte mit Auslastung, Temperatur,
+Drosselung und dem Stand des Patchmanagements (offen, Freigabe nötig, fehlgeschlagen, Neustart, letzte Suche).
+Dieselben Rechner stehen auch unter *Rechner* und im *Patch-Center*.
+
+### Pi schickt nur Logs
+
+Ein Pi mit dem früheren Log-Agent (oder Syslog) steht unter **Ohne Fernwartung** mit dem Vermerk „Nur Logs“, in der
+Netzwerksuche ebenso. Ohne RIMPERIO-Agent gibt es für ihn keine Updates, Checks und Konsole. Nachrüsten:
+
+1. **Per SSH nachrüsten** öffnet die Einrichtung. Hostschlüssel vergleichen, Konto mit `sudo` angeben, starten.
+2. Der RIMPERIO-Agent löst den Log-Agent ab und liest das Journal selbst weiter. Gerät und Logs bleiben erhalten.
+3. Einmal die [Systemliste](patching.md) bestätigen – vorher installiert das Patchmanagement nichts.
+
+Aktualisiert werden die Pakete des Systems (`apt`: Raspberry Pi OS, Kernel, Firmware). Programme, die sich an `apt`
+vorbei installieren, gehören nicht dazu: **Pi-hole** selbst aktualisiert man weiter auf dem Pi mit `sudo pihole -up`.
 
 ## API
 

@@ -1291,16 +1291,8 @@ def _short(name: Optional[str]) -> str:
     return (name or "").lower().split(".")[0]
 
 
-async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = None) -> List[dict]:
-    """Alle gefundenen Systeme mit Status - der Abgleich mit `agents` passiert hier.
-
-    Bewusst beim Lesen und nicht beim Suchen: ob ein Geraet liefert, aendert
-    sich mit jeder Logzeile, nicht mit jedem Suchlauf.
-    """
-    devices = (await session.execute(
-        select(DiscoveredDevice).order_by(DiscoveredDevice.ip_address))).scalars().all()
-    agents = (await session.execute(select(Agent).options(*AGENT_SLIM))).scalars().all()
-
+def match_agents(devices: Iterable[DiscoveredDevice], agents: Iterable[Agent]) -> Dict[int, Tuple[Agent, str]]:
+    """Welches gefundene System ist welches Geraet? ``{device.id: (agent, "mac"|"ip"|"hostname")}``."""
     # Gibt es mehrere Eintraege fuer dieselbe MAC oder IP (Geraet neu
     # angelegt, alte Karte nie geloescht), zaehlt der zuletzt aktive.
     agents = sorted(agents, key=lambda a: a.last_seen or datetime.min)
@@ -1311,9 +1303,7 @@ async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = Non
         if agent.hostname:
             by_name.setdefault(_short(agent.hostname), []).append(agent)
 
-    last_scan = max((d.last_seen for d in devices if d.last_seen), default=None)
-    now = datetime.utcnow()
-    result = []
+    result: Dict[int, Tuple[Agent, str]] = {}
     for device in devices:
         agent = by_mac.get(_norm_mac(device.mac_address)) if device.mac_address else None
         matched_by = "mac" if agent else ""
@@ -1328,7 +1318,28 @@ async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = Non
                 if len(candidates) == 1:
                     agent, matched_by = candidates[0], "hostname"
                     break
+        if agent is not None:
+            result[device.id] = (agent, matched_by)
+    return result
 
+
+async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = None) -> List[dict]:
+    """Alle gefundenen Systeme mit Status - der Abgleich mit `agents` passiert hier.
+
+    Bewusst beim Lesen und nicht beim Suchen: ob ein Geraet liefert, aendert
+    sich mit jeder Logzeile, nicht mit jedem Suchlauf.
+    """
+    devices = (await session.execute(
+        select(DiscoveredDevice).order_by(DiscoveredDevice.ip_address))).scalars().all()
+    agents = (await session.execute(select(Agent).options(*AGENT_SLIM))).scalars().all()
+
+    matches = match_agents(devices, agents)
+
+    last_scan = max((d.last_seen for d in devices if d.last_seen), default=None)
+    now = datetime.utcnow()
+    result = []
+    for device in devices:
+        agent, matched_by = matches.get(device.id, (None, ""))
         delivering = bool(agent and agent.last_seen and now - agent.last_seen <= DELIVERING_WINDOW)
         kind = device.kind or "unknown"
         if kind == "rimperio":
@@ -1374,20 +1385,27 @@ async def list_devices(session: AsyncSession, nets: Optional[HostNetworks] = Non
             "note": device.note,
             "details": device.details or {},
             "status": status,
-            "method": _method(status, kind, device.os_guess),
+            "method": _method(status, kind, device.os_guess, logs_only=bool(agent and not agent.agent_uid)),
             "syslog_target": syslog_target,
             "agent": ({
                 "id": agent.id, "hostname": agent.hostname, "device_type": agent.device_type,
                 "last_seen": agent.last_seen.isoformat() if agent.last_seen else None,
                 "matched_by": matched_by,
+                # Fernwartung (RIMPERIO-Agent) da - oder schickt das Geraet nur Logs?
+                "rmm": bool(agent.agent_uid), "agent_uid": agent.agent_uid,
             } if agent else None),
         })
     return result
 
 
-def _method(status: str, kind: str, os_guess: Optional[str]) -> str:
-    if status in ("self", "delivering"):
+def _method(status: str, kind: str, os_guess: Optional[str], logs_only: bool = False) -> str:
+    if status == "self":
         return "none"
+    if status == "delivering":
+        # Logs kommen an, aber ohne RIMPERIO-Agent gibt es weder Updates noch
+        # Checks oder Konsole: Linux und Windows lassen sich nachruesten.
+        method = METHOD_BY_KIND.get(kind, "")
+        return method if logs_only and method.startswith("agent_") else "none"
     # Die FRITZ!Box spricht kein Syslog - RIMPERIO fragt sie ueber einen Agent
     # im selben Netz als Sonde ab (app/fritzprobe.py); ohne Agent bleibt der
     # n8n-Sammler (server/n8n/rimperio.json).

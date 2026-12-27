@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.76.0 — Raspberry Pis richtig verwalten
+
+### Added
+- `GET /api/nas/special`: Auslastung und Stand des Patchmanagements (`patches`) je Board; `log_only` mit `device_id`, `ssh`, `os_guess`.
+- `GET /api/discovery/devices`: `agent.rmm`, `agent.agent_uid`.
+
+### Changed
+- `onboard.py`: Die Einladung ist an das vorhandene Gerät gebunden, wenn es nur Logs schickt und über MAC oder IP erkannt ist.
+
+### Fixed
+- `discovery.py`: `method` war bei Geräten, die Logs liefern, immer `none`. Ohne RIMPERIO-Agent bleibt es `agent_linux`/`agent_windows`.
+- `nas.py`: Pis mit Log-Agent standen als „ohne Agent“, weil der Log-Agent keine MAC meldet. Abgleich jetzt wie in der Netzwerksuche (`match_agents`).
+
 ## 0.75.3 — Update-Sicherungen nur für root
 
 ### Security
