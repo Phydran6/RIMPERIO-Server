@@ -3,7 +3,7 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — Gäste
+## 0.79.0 — Gäste
 
 ### Added
 - Spalte `users.is_guest`, Tabellen `guest_access` (Rolle je Mandant, ohne Mandant = alle) und `guest_invites` (nur der Abdruck des Links). Teil der Sicherung *Benutzer & Anmeldung*.

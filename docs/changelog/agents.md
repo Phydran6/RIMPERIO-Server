@@ -2,7 +2,7 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — Tresor-Sicherung nach Neustart
+## 0.79.0 — Tresor-Sicherung nach Neustart
 
 ### Fixed
 - `rimperio-hostd`, `bao_snapshot.go`: Lehnt Raft den Snapshot nach dem Entsperren mit „nothing new to snapshot“ ab, wird er bis zu 20 Sekunden lang wiederholt.

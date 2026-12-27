@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.13.32.11
+# Version:     2026.12.27.18.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - API Provider-Check: Leistung der Internetleitung je
 #               Modem (FRITZ!Box, Digitalisierungsbox), Verlauf, Einstellungen
@@ -52,9 +52,9 @@ class NewCheckIn(CheckIn):
     snmp_device_id: Optional[int] = None
 
 
-async def _get(db: AsyncSession, check_id: int) -> LineCheck:
+async def _get(db: AsyncSession, check_id: int, removed: bool = False) -> LineCheck:
     c = await db.get(LineCheck, check_id)
-    if c is None:
+    if c is None or bool(c.removed) != removed:
         raise HTTPException(status_code=404, detail="Unbekannter Provider-Check.")
     return c
 
@@ -100,8 +100,8 @@ def _apply(c: LineCheck, body: CheckIn) -> None:
 
 @router.get("")
 async def list_checks(fritz_id: Optional[int] = None, snmp_device_id: Optional[int] = None,
-                      db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
-    q = select(LineCheck).order_by(LineCheck.name)
+                      removed: bool = False, db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> List[dict]:
+    q = select(LineCheck).where(LineCheck.removed.is_(removed)).order_by(LineCheck.name)
     if fritz_id:
         q = q.where(LineCheck.fritz_id == fritz_id)
     if snmp_device_id:
@@ -111,7 +111,7 @@ async def list_checks(fritz_id: Optional[int] = None, snmp_device_id: Optional[i
 
 @router.get("/summary")
 async def summary(db: AsyncSession = Depends(get_db), _: User = Depends(get_current_user)) -> dict:
-    rows = (await db.execute(select(LineCheck))).scalars().all()
+    rows = (await db.execute(select(LineCheck).where(LineCheck.removed.is_(False)))).scalars().all()
     by: dict = {}
     for c in rows:
         by[c.status] = by.get(c.status, 0) + 1
@@ -210,14 +210,22 @@ async def run_now(check_id: int, db: AsyncSession = Depends(get_db), _: User = D
     return {**res, "check": await _public(db, c)}
 
 
+@router.post("/{check_id}/restore")
+async def restore(check_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
+    """Entfernten Check eines Modems mit seinen Einstellungen wieder anlegen."""
+    c = await _get(db, check_id, removed=True)
+    c.removed, c.enabled = False, True
+    await db.commit()
+    journal.fire(category="agent", event="linecheck.restore", level="info", actor=user.username, target=c.name,
+                 message=f"Provider-Check „{c.name}“ wieder angelegt")
+    return await _public(db, c)
+
+
 @router.delete("/{check_id}")
 async def remove(check_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_admin)) -> dict:
     c = await _get(db, check_id)
-    if c.auto:
-        raise HTTPException(status_code=422, detail="Den Standard-Check eines Modems abschalten statt entfernen – "
-                                                    "er käme sonst von selbst wieder.")
     name = c.name
-    await db.delete(c)
+    await linecheck.remove(db, c)
     await db.commit()
     journal.fire(category="agent", event="linecheck.delete", level="info", actor=user.username, target=name,
                  message=f"Provider-Check „{name}“ entfernt")

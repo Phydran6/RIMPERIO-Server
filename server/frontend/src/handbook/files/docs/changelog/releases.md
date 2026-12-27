@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.78.0 (2026-12-27) – Gäste einladen
+## v0.79.0 (2026-12-27) – Gäste einladen
 
 - **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder
   *Admin*, auch gemischt. Der Gast legt über den Link (7 Tage, einmal gültig) sein Passwort fest und richtet einen Zweitfaktor ein.
@@ -23,6 +23,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
 - **Fix: Die Sicherung des Tresors konnte direkt nach einem Neustart scheitern** („nothing new to snapshot“). Der Host-Helfer wartet jetzt
   bis zu 20 Sekunden, bis OpenBao so weit ist.
+
+## v0.78.0 (2026-12-27) – Provider-Checks löschen und zuordnen
+
+- **Fix: Von selbst angelegte Provider-Checks ließen sich nicht löschen.** *Einstellungen → Check entfernen* geht jetzt bei jedem
+  Check, und er kommt nicht von selbst wieder. Auf der Seite des Modems lässt er sich wieder anlegen.
+- **Provider-Checks und FRITZ!Boxen lassen sich einem Mandanten zuordnen,** in den Einstellungen des Checks oder unter
+  *Mandanten → Zuordnen*. Check und Modem wandern immer gemeinsam.
 
 ## v0.77.0 (2026-12-27) – Pi-hole als Update
 

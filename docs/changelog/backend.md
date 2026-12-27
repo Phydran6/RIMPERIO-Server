@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — Gäste
+## 0.79.0 — Gäste
 
 ### Added
 - `guests.py`, `routes/guests.py`: `GET/POST /api/guests`, `PUT/DELETE /api/guests/{id}`, `POST /api/guests/{id}/invite` (nur Betreiber-Admins), `POST /api/auth/invite/check` und `/accept` (öffentlich, begrenzt).
@@ -12,6 +12,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Security
 - `sso.upsert_user` weist Gastkonten ab.
+
+## 0.78.0 — Provider-Checks löschen und zuordnen
+
+### Added
+- `/api/tenants/assign`, `/assignable`: `fritz_devices`, `line_checks`. Check, Modem und Protokoll-Gerät der FRITZ!Box wandern gemeinsam.
+- `POST /api/linechecks/{id}/restore`, `GET /api/linechecks?removed=true`; Spalte `line_checks.removed`.
+
+### Fixed
+- `DELETE /api/linechecks/{id}` auch für Standard-Checks; offene Meldungen dazu werden erledigt.
+- `linecheck.run`: hält die Zeile während der Messung nicht mehr gesperrt.
 
 ## 0.77.0 — Pi-hole als Update
 

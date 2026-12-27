@@ -2,11 +2,16 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.78.0 — Gäste
+## 0.79.0 — Gäste
 
 ### Added
 - `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.
 - Gäste mit mehreren Mandanten bekommen den Umschalter in der Kopfzeile (`tenantStore.canSwitch`).
+
+## 0.78.0 — Provider-Checks löschen und zuordnen
+
+### Changed
+- `LineCheckCard.vue`: *Check entfernen* bei jedem Check, *Wieder anlegen*, Auswahl des Mandanten. `Tenants.vue`: FRITZ!Boxen und Provider-Checks.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
 

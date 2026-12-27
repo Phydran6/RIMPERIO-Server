@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.14.30.00
+# Version:     2026.12.27.15.00.22
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1291,6 +1291,8 @@ class LineCheck(Base):
     # Wer misst: ein Agent im Netz des Modems. NULL = der Agent der Sonde/des SNMP-Pollers.
     agent_id = Column(Integer, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     auto = Column(Boolean, default=True)                     # von RIMPERIO angelegt (Standard-Check)
+    # Vom Benutzer entfernt. Die Zeile bleibt, sonst legte sync_defaults den Check neu an.
+    removed = Column(Boolean, nullable=False, default=False, server_default="false")
     enabled = Column(Boolean, default=True)
     interval_min = Column(Integer, default=30)
     window_hours = Column(Float, default=4.0)                # so lange muss es schlecht sein
