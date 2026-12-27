@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.20.00.00
+# Version:     2026.12.27.21.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -50,7 +50,7 @@ ALL = tenancy.ALL_TENANTS
 logger = logging.getLogger("rimperio.mdm.android")
 RESEND_AFTER = timedelta(minutes=3)
 RESEND_LONG = timedelta(hours=2)                 # laufen im Hintergrund, das Ergebnis kommt später
-LONG = ("app_backup", "app_restore")
+LONG = ("app_backup", "app_restore", "file_restore")
 MAX_ATTEMPTS = 6
 CHECKIN_MINUTES = 15
 NO_PROFILE = "geht ohne Arbeitsprofil nicht - Android erlaubt das nur bei vollständiger Verwaltung"
@@ -533,6 +533,8 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
         if command.kind == "app_restore":
             commands.event(db, device, "app_restore", f"„{(command.payload or {}).get('name')}“ ließ sich nicht wiederherstellen: {error}",
                            level="error")
+        if command.kind == "file_restore":
+            commands.event(db, device, "file_restore", f"Bilder ließen sich nicht zurückholen: {error}", level="error")
         return
     commands.finish(command, "done")
     kind = command.kind
@@ -558,6 +560,9 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
     elif kind == "app_restore":
         commands.event(db, device, "app_restore", f"„{(command.payload or {}).get('name')}“ ist wiederhergestellt.")
         command.result = {"text": _text(values.get("text"), 500)}
+    elif kind == "file_restore":
+        command.result = {"text": _text(values.get("text"), 500)}
+        commands.event(db, device, "file_restore", f"Bilder zurückgeholt: {command.result['text'] or 'fertig'}")
     elif kind == "logs":
         command.result = {"text": str(values.get("text") or "")[-60_000:]}
 

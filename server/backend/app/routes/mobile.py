@@ -73,7 +73,7 @@ CAPABILITIES = [
     "log-tail",          # Nachlaufen ohne vollstaendiges Neuladen
     "device-summary",
     "family",            # ab 0.67.0: Kindersicherung - /api/family (Kinder, Regeln, Pause, Extrazeit, Wuensche)
-    "mdm-android-app",   # ab 0.81.0: Einladung `channel: app` (Android ohne Arbeitsprofil)
+    "mdm-android-app",   # ab 0.82.0: Einladung `channel: app` (Android ohne Arbeitsprofil)
     "mdm-areas",         # ab 0.70.0: Enterprise oder Family (org.settings.mode), `child` je Geraet
     "mdm-app-backup",    # ab 0.70.0: App-Sicherungen - /api/mdm/backups, /api/mdm/devices/{id}/backups
     "mdm",               # ab 0.65.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)
@@ -138,6 +138,8 @@ CAPABILITIES = [
                          # max_days, max_gb) und "retention_summary"; GET /api/backups/retention/presets,
                          # POST /api/backups/jobs/{id}/retention/preview|apply; Server-Sicherungen:
                          # GET/PUT /api/backup/retention. Ohne "retention" beim Aendern bleibt sie, wie sie ist.
+    "backup-mobile",     # ab 0.80.0: Backup-Auftrag "mdm_device" (source: device_id, media), POST /api/backups/runs/{id}/to-device,
+                         # Bilder: /api/mdm/devices/{id}/media (deleted, q), /media/restore, /api/mdm/media/{id}/thumb
     "backup-multi-target",  # ab 0.48.0: ein Backup-Auftrag je System mit mehreren Orten ("target_ids",
                          # auch beim Aendern; "targets" mit letztem Lauf je Ort). Die Daten werden einmal geholt
                          # und an jedem Ort abgelegt, je Ort ein Lauf ("target_id", "batch_id"). POST /jobs mit

@@ -1,0 +1,308 @@
+# ==============================================================================
+# Name:        Phydran6
+# Kontakt:     Phydran6
+# Changelog:   docs/changelog/backend.md
+# Version:     2026.12.27.18.00.00
+# Beschreibung: RIMPERIO - Mobilgerät als Backup-Auftrag: alles in eine Datei packen und wieder zurückholen
+# ==============================================================================
+"""
+App- und Bildersicherungen liegen auf dem RIMPERIO-Server. Ist der weg, sind auch
+sie weg - darum geht ein Gerät als Auftrag ``mdm_device`` wie eine FRITZ!Box an
+beliebig viele Orte (``app/backupjobs.py``).
+
+Die Datei ist ein gewöhnliches ZIP: ``manifest.json``, ``geraet.json``, dazu
+``apps/<Paket>/…`` und ``bilder/<Pfad am Gerät>``. Was darin steht, braucht zum
+Lesen kein RIMPERIO.
+
+Zurück geht es in zwei Schritten: Der Server holt die Datei vom Ort und legt
+Apps und Bilder wieder bei sich ab (``start_import``). Von dort kommt Einzelnes
+wie gewohnt aufs Gerät.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import shutil
+import zipfile
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..models import MdmAppBackup, MdmCommand, MdmDevice, MdmMedia, MdmOrg
+from . import alerting, appbackup, appcontrol, commands, engine, mediabackup, views
+from . import org as orgs
+
+logger = logging.getLogger("rimperio.mdm.export")
+FORMAT = "rimperio-mobile"
+VERSION = 1
+FRESH_WAIT = 30 * 60                            # so lange darf das Gerät vorher noch selbst sichern (Sekunden)
+POLL = 5
+SPARE = 1024 ** 3
+MANIFEST_LIMIT = 256 * 1024 ** 2
+_importing: Set[int] = set()
+_tasks: Set[asyncio.Task] = set()
+
+
+class ExportError(ValueError):
+    """Klartext für Protokoll und Oberfläche."""
+
+
+def parts(device: MdmDevice, org: Optional[MdmOrg]) -> List[Dict[str, Any]]:
+    """Was eine Sicherung dieses Geräts enthält - und warum etwas fehlt."""
+    if not commands.is_apple(device):
+        if not appbackup.supported(device):
+            why = "nur auf vollständig verwalteten Android-Geräten"
+        elif device.ownership == "personal":
+            why = "das Gerät gehört laut Zuordnung der Person"
+        else:
+            why = "ausgeschaltet – nur im Family-Betrieb, unter Einrichtung → App-Sicherungen"
+    else:
+        why = "Apple gibt das an keine Verwaltung heraus – dafür die iCloud-Sicherung nutzen"
+    apps, media = appbackup.active(device, org), mediabackup.active(device, org)
+    return [{"key": "device", "label": "Gerätedaten, Richtlinien und App-Liste", "ok": True, "why": ""},
+            {"key": "apps", "label": "Apps, ihre Rechte und abgelegte Dateien", "ok": apps, "why": "" if apps else why},
+            {"key": "media", "label": "Bilder und Videos", "ok": media, "why": "" if media else
+             "ausgeschaltet – unter Einrichtung → App-Sicherungen einschalten" if apps else why},
+            {"key": "inside", "label": "Anmeldungen, Nachrichten und Spielstände in den Apps", "ok": False,
+             "why": "gibt das Gerät an keine Verwaltung heraus – dafür die Sicherung von Google bzw. iCloud nutzen"}]
+
+
+# =============================================================================
+# Packen
+# =============================================================================
+async def _refresh(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg], log: Callable[[str], None]) -> bool:
+    """Das Gerät vorher noch einmal sichern lassen. Klappt das nicht, zählt sein letzter Stand."""
+    if not appbackup.active(device, org) or not appbackup.ready(device):
+        return False
+    if not views.online(device):
+        log("Das Gerät war seit einem Tag nicht erreichbar – gesichert wird der letzte Stand auf dem Server.")
+        return False
+    command = await commands.enqueue(db, device, "app_backup", origin="system", user="Backup")
+    await engine.wake(db, device)
+    await db.commit()
+    command_id = command.id
+    log("Das Gerät sichert zuerst, was sich geändert hat …")
+    await db.commit()
+    until = datetime.utcnow() + timedelta(seconds=FRESH_WAIT)
+    while datetime.utcnow() < until:
+        found = (await db.execute(select(MdmCommand.status, MdmCommand.error).where(MdmCommand.id == command_id)
+                                  .execution_options(**appbackup.ALL))).first()
+        await db.commit()                       # nicht mit offener Transaktion warten
+        if found is None or found.status not in commands.OPEN:
+            if found is not None and found.status == "done":
+                return True
+            log(f"Das Gerät konnte nicht sichern ({(found.error if found else '') or 'abgebrochen'}) – gesichert wird der letzte Stand.")
+            return False
+        await asyncio.sleep(POLL)
+    log(f"Das Gerät ist nach {FRESH_WAIT // 60} Minuten nicht fertig – gesichert wird der letzte Stand.")
+    return False
+
+
+def _facts(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
+    """Wie die Oberfläche es zeigt, aber ohne Standort und ohne Knöpfe. Schlüssel und Codes sind dort nie dabei."""
+    return {k: v for k, v in views.device_detail(device, org).items() if k not in ("location", "commands", "approval", "users")}
+
+
+async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bool, log: Callable[[str], None]) -> Dict[str, Any]:
+    """Sicherung nach ``target`` schreiben. Rückgabe: Zahlen für den Lauf - bewusst ohne Namen von Apps und Dateien."""
+    if device.status != "enrolled":
+        raise ExportError("Das Gerät wird nicht mehr verwaltet. Frühere Sicherungen bleiben liegen.")
+    org = await orgs.find(db, device.tenant_id)
+    fresh = await _refresh(db, device, org, log)
+    await db.refresh(device)
+    saves, tenant_id = appbackup.active(device, org), device.tenant_id
+    newest: Dict[str, MdmAppBackup] = {}
+    if saves:
+        for row in await appbackup._rows(db, device.id):
+            if row.status == "ready" and not appbackup.missing(row, tenant_id):
+                newest.setdefault(row.package, row)
+        if not newest:
+            raise ExportError("Von diesem Gerät liegt noch keine App-Sicherung vor. Es sichert im WLAN am Ladekabel, "
+                              "oder beim Gerät unter Sicherungen → Jetzt sichern.")
+    pictures: List[MdmMedia] = []
+    if media and mediabackup.active(device, org):
+        pictures = [r for r in await mediabackup.rows(db, device.id) if r.status == "ready" and r.deleted_at is None]
+    facts = {"device": _facts(device, org), "policies": await views.device_policies(db, device), "apps": await appcontrol.rows(db, device)}
+    manifest = {"format": FORMAT, "version": VERSION, "created_at": datetime.utcnow().isoformat() + "Z",
+                "device": {"name": alerting.device_name(device), "platform": device.platform, "model": device.model or "",
+                           "serial": facts["device"]["serial"]}, "fresh": fresh, "apps": [], "media": []}
+    files: List[Tuple[str, str]] = []
+    for row in newest.values():
+        manifest["apps"].append({"package": row.package, "name": row.name, "version": row.version, "version_code": row.version_code,
+                                 "mark": row.mark, "apks": row.apks or [], "data": row.data, "permissions": row.permissions or [],
+                                 "note": row.note or "", "created_at": row.created_at.isoformat() + "Z"})
+        files += [(f"apps/{row.package}/{p['name']}", p["sha256"]) for p in row.apks or []]
+        if row.data:
+            files.append((f"apps/{row.package}/dateien.zip", row.data["sha256"]))
+    for row in pictures:
+        manifest["media"].append({"path": row.path, "sha256": row.sha256, "size": row.size, "modified": row.modified})
+        files.append((f"bilder/{row.path}", row.sha256))
+    size = sum(p["size"] for row in newest.values() for p in appbackup.parts(row)) + sum(r.size for r in pictures)
+    # Das ZIP und gleich danach seine verschlüsselte Fassung liegen kurz nebeneinander.
+    if shutil.disk_usage(target.parent).free < 2 * size + SPARE:
+        raise ExportError(f"Zum Packen fehlt Platz auf dem Server (nötig: {(2 * size + SPARE) / 1024 ** 3:.1f} GB).")
+    await db.commit()
+    log(f"Wird gepackt: {len(newest)} Apps, {len(pictures)} Bilder und Videos.")
+    lost = await asyncio.to_thread(_pack, target, tenant_id, manifest, facts, files)
+    if lost:
+        log(f"{lost} Dateien fehlten auf dem Server und sind nicht dabei.")
+    for part in parts(device, org):
+        if not part["ok"]:
+            log(f"Nicht dabei: {part['label']} – {part['why']}.")
+    if not media and mediabackup.active(device, org):
+        log("Nicht dabei: Bilder und Videos – im Auftrag abgewählt.")
+    return {"device_id": device.id, "model": device.model, "os_version": device.os_version, "fresh": fresh,
+            "apps": len(newest), "media": len(pictures), "lost": lost}
+
+
+def _pack(target: Path, tenant_id: Optional[int], manifest: Dict[str, Any], facts: Dict[str, Any], files: List[Tuple[str, str]]) -> int:
+    lost = 0
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:      # APKs, JPEGs: längst gepackt
+        for name, value in (("manifest.json", manifest), ("geraet.json", facts)):
+            archive.writestr(name, json.dumps(value, ensure_ascii=False, indent=1, default=str), zipfile.ZIP_DEFLATED)
+        for name, sha256 in files:
+            path = appbackup.blob(tenant_id, sha256)
+            try:
+                if path is None:
+                    raise FileNotFoundError(name)
+                with path.open("rb") as source, archive.open(zipfile.ZipInfo(name, datetime.now().timetuple()[:6]), "w", force_zip64=True) as out:
+                    shutil.copyfileobj(source, out, 1024 * 1024)
+            except FileNotFoundError:
+                lost += 1
+    return lost
+
+
+# =============================================================================
+# Zurückholen
+# =============================================================================
+async def start_import(db: AsyncSession, run_id: int, device: MdmDevice, user: str) -> None:
+    """Sicherung vom Ort holen und für ``device`` ablegen - im Hintergrund, das kann lange dauern."""
+    if not appbackup.active(device, await orgs.find(db, device.tenant_id)):
+        raise ExportError("Auf diesem Gerät sind App-Sicherungen ausgeschaltet oder nicht möglich.")
+    if device.id in _importing:
+        raise ExportError("Für dieses Gerät wird gerade schon eine Sicherung zurückgeholt.")
+    _importing.add(device.id)
+    task = asyncio.create_task(_import(run_id, device.id, user))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+async def _import(run_id: int, device_id: int, user: str) -> None:
+    from .. import backupjobs, tenancy
+    from ..database import async_session
+    from ..models import BackupRun
+    tenancy.set_scope(None)                     # eigener Ablauf; geprüft hat das schon die Anfrage
+    path: Optional[Path] = None
+    try:
+        async with async_session() as db:
+            device = await db.get(MdmDevice, device_id)
+            try:
+                path, _ = await backupjobs.fetch(db, await db.get(BackupRun, run_id), decrypt=True)
+                text, level = await bring_back(db, device, path), "info"
+            except Exception as exc:            # Ort nicht erreichbar, Schlüssel fehlt, Datei beschädigt ...
+                await db.rollback()
+                logger.warning("Sicherung aus Lauf %s nicht zurückgeholt: %s", run_id, exc)
+                device = await db.get(MdmDevice, device_id)
+                text, level = f"Sicherung ließ sich nicht vom Ort holen: {exc}", "error"
+            if device is not None:
+                commands.event(db, device, "backup_import", text, level=level, actor=user)
+                await db.commit()
+    finally:
+        _importing.discard(device_id)
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+def _manifest(archive: zipfile.ZipFile) -> Dict[str, Any]:
+    try:
+        if archive.getinfo("manifest.json").file_size > MANIFEST_LIMIT:
+            raise ExportError("Die Sicherung ist unlesbar.")
+        out = json.loads(archive.read("manifest.json"))
+    except (KeyError, ValueError) as exc:
+        raise ExportError("Das ist keine Sicherung eines Mobilgeräts.") from exc
+    if not isinstance(out, dict) or out.get("format") != FORMAT:
+        raise ExportError("Das ist keine Sicherung eines Mobilgeräts.")
+    if out.get("version") != VERSION:
+        raise ExportError("Die Sicherung stammt von einer neueren RIMPERIO-Fassung.")
+    return out
+
+
+def _unpack(archive: zipfile.ZipFile, tenant_id: Optional[int], name: str, sha256: str) -> bool:
+    """Eine Datei in die Ablage legen, wenn ihre Prüfsumme stimmt."""
+    if appbackup.blob(tenant_id, sha256) is not None:
+        return True
+    target = appbackup._folder(tenant_id) / sha256[:2] / sha256
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp, digest = target.parent / f".upload-{os.urandom(6).hex()}", hashlib.sha256()
+    try:
+        with archive.open(name) as source, temp.open("wb") as out:
+            while block := source.read(1024 * 1024):
+                digest.update(block)
+                out.write(block)
+        if digest.hexdigest() != sha256:
+            return False
+        temp.replace(target)
+        return True
+    except (KeyError, zipfile.BadZipFile):
+        return False
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
+    """Apps als Sicherungen, Bilder als „gelöscht“ eintragen: So stehen sie zur Auswahl. Am Gerät ändert sich nichts."""
+    tenant_id, apps, pictures, broken = device.tenant_id, 0, 0, 0
+    with zipfile.ZipFile(path) as archive:
+        manifest = await asyncio.to_thread(_manifest, archive)
+        appbackup.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(appbackup.DATA_DIR).free - path.stat().st_size < appbackup.RESERVE:
+            raise ExportError("Auf dem Server ist zu wenig Speicher frei.")
+        known = {(r.package, r.mark, r.version_code) for r in await appbackup._rows(db, device.id) if r.status == "ready"}
+        for item in manifest.get("apps") or []:
+            package = str(item.get("package") or "")
+            if not appbackup._PACKAGE.fullmatch(package):
+                broken += 1
+                continue
+            if (package, item.get("mark"), item.get("version_code")) in known:
+                continue
+            apks = [appbackup._part(p, name=True) for p in item.get("apks") or []]
+            data = appbackup._part(item["data"], name=False) if item.get("data") else None
+            wanted = [(f"apps/{package}/{p['name']}", p["sha256"]) for p in apks] + ([(f"apps/{package}/dateien.zip", data["sha256"])] if data else [])
+            if not apks or not all([await asyncio.to_thread(_unpack, archive, tenant_id, *w) for w in wanted]):
+                broken += 1
+                continue
+            row = MdmAppBackup(device_id=device.id, package=package, name=appbackup._text(item.get("name"), 255) or package,
+                               version=appbackup._text(item.get("version"), 64), version_code=appbackup._text(item.get("version_code"), 32),
+                               status="ready", mark=appbackup._text(item.get("mark"), 64), apks=apks, data=data,
+                               permissions=[p for p in item.get("permissions") or [] if isinstance(p, str) and appbackup._PERMISSION.fullmatch(p)],
+                               note="Von einem Backup-Ort zurückgeholt")
+            row.size = sum({p["sha256"]: p["size"] for p in appbackup.parts(row)}.values())
+            db.add(row)
+            await db.commit()                   # sonst räumte „cleanup“ frisch abgelegte Dateien wieder weg
+            apps += 1
+        have = {(r.path, r.sha256) for r in await mediabackup.rows(db, device.id) if r.status == "ready"}
+        for item in manifest.get("media") or []:
+            try:
+                name, part = mediabackup.clean_path(item.get("path")), appbackup._part(item, name=False)
+            except appbackup.BackupError:
+                broken += 1
+                continue
+            if (name, part["sha256"]) in have and appbackup.blob(tenant_id, part["sha256"]) is not None:
+                continue
+            if not await asyncio.to_thread(_unpack, archive, tenant_id, f"bilder/{name}", part["sha256"]):
+                broken += 1
+                continue
+            if (name, part["sha256"]) not in have:
+                modified = item.get("modified")
+                db.add(MdmMedia(device_id=device.id, path=name, sha256=part["sha256"], size=part["size"], status="ready",
+                                modified=modified if type(modified) is int else 0, deleted_at=datetime.utcnow()))
+                await db.commit()
+            pictures += 1
+    text = f"Vom Backup-Ort zurückgeholt: {apps} Apps, {pictures} Bilder. Sie stehen unter Sicherungen zur Auswahl."
+    return text + (f" {broken} Einträge waren beschädigt." if broken else "")

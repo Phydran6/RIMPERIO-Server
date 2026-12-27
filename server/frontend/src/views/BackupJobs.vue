@@ -156,6 +156,18 @@
               <em>System → Sicherung</em> an der Box. RIMPERIO holt sie über die Sonde; das Kennwort der Datei liegt im Tresor.
               Vor jedem FRITZ!OS-Update aus RIMPERIO läuft der Auftrag automatisch.</p>
           </template>
+          <template v-if="form.kind === 'mdm_device'">
+            <label class="is-wide">Mobilgerät
+              <select v-model.number="form.source.device_id" class="select">
+                <option :value="null">— wählen —</option>
+                <option v-for="m in mobileList" :key="m.id" :value="m.id">{{ m.display_name }}{{ m.user_name ? ` – ${m.user_name}` : '' }}</option>
+              </select></label>
+            <label class="pol-check is-wide"><input v-model="form.source.media" type="checkbox" /> Bilder und Videos mitnehmen
+              <span class="rmm-muted">(jede Sicherung enthält alle – das kann viele GB je Stand sein)</span></label>
+            <p class="is-wide rmm-muted">Gerätedaten und Richtlinien, dazu im Family-Betrieb auf vollständig verwalteten Android-Geräten die Apps mit
+              Rechten und abgelegten Dateien sowie Bilder und Videos. Anmeldungen und Nachrichten in den Apps gibt kein Gerät an eine Verwaltung heraus.
+              Bei iPhones sind es nur die Gerätedaten. Was mitkommt, steht beim Gerät unter <em>Sicherungen</em>.</p>
+          </template>
           <template v-if="form.kind === 'pve'">
             <label>Proxmox-Host
               <select v-model.number="form.source.host_id" class="select">
@@ -202,7 +214,7 @@
             <router-link to="/backups/targets">Backup → Orte</router-link> einen anlegen.</p>
           <template v-if="!ownStorage(form)">
             <label class="pol-check"><input v-model="form.encrypt" type="checkbox" :disabled="needsEncrypt && form.encrypt" /> verschlüsseln (empfohlen)</label>
-            <span v-if="needsEncrypt" class="rmm-note is-wide">Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.</span>
+            <span v-if="needsEncrypt" class="rmm-note is-wide">{{ form.kind === 'mdm_device' ? 'Mobilgeräte werden nur verschlüsselt gesichert.' : 'Sensible Bereiche (Benutzer, Token, Zugangsdaten) werden nur verschlüsselt gesichert.' }}</span>
             <label v-if="form.encrypt" class="pol-check"><input v-model="form.own_key" type="checkbox" /> eigener Schlüssel für diesen Auftrag</label>
           </template>
 
@@ -249,6 +261,7 @@ const usableTargets = computed(() => targets.value.filter(t => t.enabled && t.ki
 // Sensible Bereiche (users, agents, nas_backup …) nur verschluesselt - das Backend lehnt sonst ab.
 // Leere Auswahl = Standardumfang, und der enthaelt sensible Bereiche.
 const needsEncrypt = computed(() => {
+  if (form.value?.kind === 'mdm_device') return true
   if (!form.value || form.value.kind !== 'rimperio') return false
   const picked = form.value.source.scopes || []
   const list = picked.length ? scopes.value.filter(s => picked.includes(s.id)) : scopes.value.filter(s => s.default)
@@ -281,6 +294,7 @@ const ov = ref({})
 const agents = ref([])
 const nasList = ref([])
 const fritzList = ref([])
+const mobileList = ref([])
 const pveHosts = ref([])
 const scopes = ref([])
 const tasks = ref([])
@@ -296,7 +310,7 @@ let timer = null
 
 const KINDS = { rimperio: 'RIMPERIO-Server (Datenbank, Einstellungen)', files: 'Ordner auf einem Rechner (Linux, Windows, Raspberry Pi)',
   nas_config: 'NAS-Konfiguration (Synology .dss)', nas_task: 'Hyper Backup auf dem NAS anstoßen und überwachen', pve: 'Proxmox-VM/-Container (vzdump)',
-  fritz_config: 'FRITZ!Box-Konfiguration (.export)' }
+  fritz_config: 'FRITZ!Box-Konfiguration (.export)', mdm_device: 'Mobilgerät (Handy, Tablet)' }
 const RUN = { done: ['badge-success', 'ok'], error: ['badge-danger', 'Fehler'], partial: ['badge-warning', 'teilweise'], running: ['badge-primary', 'läuft'],
   waiting: ['badge-primary', 'wartet auf Rechner'], paused: ['badge-warning', 'pausiert – nächstes Fenster'], deleted: ['badge-neutral', 'entfernt'] }
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
@@ -350,10 +364,16 @@ const suggestName = computed(() => {
   if (!f) return ''
   if (f.kind === 'files') return (selectedAgent.value?.hostname || 'Rechner') + ' – Ordner'
   if (f.kind === 'fritz_config') return (fritzList.value.find(x => x.id === f.source.fritz_id)?.name || 'FRITZ!Box') + ' – Konfiguration'
+  if (f.kind === 'mdm_device') return mobileList.value.find(x => x.id === f.source.device_id)?.display_name || 'Mobilgerät'
   if (f.kind === 'nas_config') return (nasList.value.find(n => n.id === f.source.nas_id)?.name || 'NAS') + ' – Konfiguration'
   if (f.kind === 'nas_task') return (nasList.value.find(n => n.id === f.source.nas_id)?.name || 'NAS') + ' – ' + (f.source.task_name || 'Hyper Backup')
   if (f.kind === 'pve') return 'Proxmox ' + (f.source.vmid || '')
   return 'RIMPERIO-Server'
+})
+watch(() => form.value?.kind, k => {
+  if (k !== 'mdm_device' || form.value.id) return
+  form.value.ret = { ...MOBILE_RET }
+  form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '03:00' }
 })
 watch(guestKey, k => {
   if (!form.value || !k) return
@@ -387,9 +407,9 @@ async function load() {
 async function loadRefs() {
   const tasksList = [auth.api('/api/rmm/agents').catch(() => []), auth.api('/api/nas').catch(() => []),
     auth.api('/api/patching/pve/hosts').catch(() => []), auth.api('/api/backup/overview').catch(() => ({ scopes: [] })),
-    auth.api('/api/fritzbox').catch(() => [])]
-  const [a, n, p, b, fz] = await Promise.all(tasksList)
-  agents.value = a; nasList.value = n; pveHosts.value = p; scopes.value = b.scopes || []; fritzList.value = fz
+    auth.api('/api/fritzbox').catch(() => []), auth.api('/api/mdm/devices?status=enrolled').catch(() => [])]
+  const [a, n, p, b, fz, m] = await Promise.all(tasksList)
+  agents.value = a; nasList.value = n; pveHosts.value = p; scopes.value = b.scopes || []; fritzList.value = fz; mobileList.value = m
 }
 async function loadTasks() {
   tasks.value = []
@@ -403,13 +423,15 @@ function taskName() {
 }
 
 function blank(kind = 'rimperio') {
-  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null, keep_on_pve: false, insecure: false },
+  return { name: '', kind, source: { scopes: [], paths: [], excludes: [], agent_uid: '', nas_id: null, task_id: null, host_id: null, storage: '', fritz_id: null, device_id: null, media: true, keep_on_pve: false, insecure: false },
     target_id: usableTargets.value[0]?.id ?? null, target_ids: [], encrypt: true, own_key: false,
     schedule: { type: 'daily', time: '02:30', days: [6], every_hours: 6, tz: 'Europe/Berlin' },
     keep_last: 3, keep_days: 0, max_age_hours: 0, enabled: true, note: '',
     // Aufbewahrung neuer Auftraege: Smart (7 Tage, 4 Wochen, 12 Monate je eine)
     ret: { ...SMART_RET } }
 }
+// Mobilgeraete sind gross, jeder Stand ist vollstaendig: wenige Staende, einmal die Woche.
+const MOBILE_RET = { keep_last: 2, keep_days: 0, daily: 0, weekly: 0, monthly: 0, yearly: 0, max_days: 0, max_gb: 0 }
 const SMART_RET = { keep_last: 3, keep_days: 0, daily: 7, weekly: 4, monthly: 12, yearly: 0, max_days: 0, max_gb: 0 }
 const RET_EXTRA = ['daily', 'weekly', 'monthly', 'yearly', 'max_days', 'max_gb']
 const retPreview = ref(null)
@@ -441,6 +463,7 @@ async function openForm(j, preset) {
     form.value = blank(preset?.kind)
     if (preset?.nas) form.value.source.nas_id = Number(preset.nas)
     if (preset?.fritz) form.value.source.fritz_id = Number(preset.fritz)
+    if (preset?.device) form.value.source.device_id = Number(preset.device)
     if (preset?.agent) form.value.source.agent_uid = String(preset.agent)
     if (preset?.task) { form.value.source.task_id = isNaN(Number(preset.task)) ? preset.task : Number(preset.task); form.value.source.task_name = preset.task_name || '' }
     if (['nas_config', 'fritz_config'].includes(preset?.kind)) form.value.schedule = { ...form.value.schedule, type: 'weekly', days: [6], time: '02:00' }
@@ -460,6 +483,7 @@ function sameSource(j, f) {
   if (!f || j.kind !== f.kind) return false
   const a = j.source || {}; const b = f.source || {}
   if (f.kind === 'fritz_config') return a.fritz_id === b.fritz_id
+  if (f.kind === 'mdm_device') return a.device_id === b.device_id
   if (f.kind === 'nas_config') return a.nas_id === b.nas_id
   if (f.kind === 'files') return a.agent_uid === b.agent_uid && (a.paths || []).join('|') === (b.paths || []).join('|')
   if (f.kind === 'pve') return a.host_id === b.host_id && Number(a.vmid) === Number(b.vmid)
@@ -545,7 +569,7 @@ onMounted(async () => {
   if (route.query.edit && auth.isAdmin) {
     const j = jobs.value.find(x => x.id === Number(route.query.edit))
     if (j) openForm(j)
-  } else if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz })
+  } else if (route.query.new && auth.isAdmin) openForm(null, { kind: String(route.query.new), nas: route.query.nas, task: route.query.task, task_name: route.query.task_name, agent: route.query.agent, fritz: route.query.fritz, device: route.query.device })
 })
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); clearTimeout(timer); clearTimeout(previewTimer) })
 </script>

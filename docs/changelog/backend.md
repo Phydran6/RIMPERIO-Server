@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.81.0 — Android ohne Arbeitsprofil
+## 0.82.0 — Android ohne Arbeitsprofil
 
 ### Added
 - `mdm`: Kanal `app` für Einladungen und Geräte. Fähigkeit `mdm-android-app` in `/api/app/bootstrap`.
@@ -11,6 +11,16 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Changed
 - Kanal `app`: keine Richtlinien; Befehle, die mehr Rechte brauchen, sind mit Grund gesperrt (`commands.WITHOUT_PROFILE`). App-Sicherungen auch hier.
 - Unbekannte Einladung: Die Meldung verweist auf den Link der neuesten.
+
+## 0.81.0 — Mobilgeräte: Bilder und ganzes Gerät
+
+### Added
+- `mdm/mediabackup.py`: Bilder und Videos je Gerät, gemeinsame Ablage mit den App-Sicherungen; Gelöschtes bleibt `backup_media_days` Tage. Geräteweg `/api/mdm/android/media…`, Befehl `file_restore`.
+- `mdm/export.py`: ganzes Gerät als ZIP packen und wieder einlesen. Auftragsart `mdm_device`, `POST /api/backups/runs/{id}/to-device`.
+- Einstellungen `backup_media` (aus), `backup_media_folders`, `backup_media_days` (90), `backup_media_gb` (100). Fähigkeit `backup-mobile`.
+
+### Changed
+- Zurück zu Enterprise geht es erst, wenn auch keine Bilder mehr gesichert sind (409).
 
 ## 0.80.0 — Gäste
 

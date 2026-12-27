@@ -11,17 +11,30 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.81.0 (2026-12-27) – Android ohne Arbeitsprofil
+## v0.82.0 (2026-12-27) – Android ohne Arbeitsprofil
 
 - **Das eigene Android-Handy verwalten, ohne Arbeitsprofil** (*Mobilgeräte → Registrieren → Android, in Benutzung*): Die App läuft
   im privaten Bereich. RIMPERIO sieht die Apps dort, installiert, aktualisiert und entfernt sie, sichert sie und schickt
   Nachrichten. Installieren und Entfernen bestätigt die Person am Handy, das verlangt Android.
 - **Family legt keine Arbeitsprofile mehr an.** Enterprise bietet beides an.
+- **Bilder sichern und Gelöschtes zurückholen** geht auch hier, sobald am Handy der Dateizugriff eingeschaltet ist.
 - **Nicht möglich ohne vollständige Verwaltung:** Richtlinien, Apps sperren, Kindersicherung, Kiosk, Zurücksetzen.
 - **Fix: „Diese Einladung gibt es nicht“ trotz gültiger Einladung.** Im Arbeitsprofil steckte noch eine ältere, gelöschte Einladung,
   und die App kam nicht davon los. Jetzt nimmt sie die neue an und bietet *Anderen Link einfügen* und *Arbeitsprofil entfernen* an.
-- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.5.0, zum Einladen in der RIMPERIO-App deren Version 0.44.0.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.6.0, zum Einladen in der RIMPERIO-App deren Version 0.45.0.
   [Einzelheiten](../mdm/README.md#android-registrieren)
+
+## v0.81.0 (2026-12-27) – Handy komplett sichern, gelöschte Bilder zurückholen
+
+- **Ein Handy lässt sich als Ganzes sichern, an mehrere Orte zugleich** – wie eine FRITZ!Box: *Backup → Aufträge*, Art *Mobilgerät*.
+  Immer verschlüsselt. Aus dem Verlauf kommt es zurück, auch für ein neues Handy.
+- **Bild oder Video aus Versehen gelöscht?** RIMPERIO holt es zurück: beim Gerät unter *Sicherungen* oder am Handy selbst in
+  „RIMPERIO Verwaltung“ unter *Gelöschte Bilder zurückholen*. Vorhandenes wird nie überschrieben.
+- **Die Bildersicherung ist ab Werk aus.** Einschalten unter *Mobilgeräte → Einrichtung → App-Sicherungen*. Gelöschtes bleibt
+  90 Tage, höchstens 100 GB je Gerät (einstellbar). Administratoren können die Bilder ansehen; das steht auch auf dem Gerät.
+- **Grenzen:** Apps und Bilder nur bei Family auf vollständig verwalteten Android-Geräten. Bei iPhones und Enterprise enthält der
+  Auftrag nur die Gerätedaten. Anmeldungen und Nachrichten in den Apps gibt Android nicht heraus.
+- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.44.0). [Anleitung](../mdm/README.md#bilder-und-videos)
 
 ## v0.80.0 (2026-12-27) – Gäste einladen
 

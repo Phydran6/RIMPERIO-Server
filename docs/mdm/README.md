@@ -180,7 +180,7 @@ Geräte der anderen und kommt ohne Anmeldung am Server aus.
 **Stand der Anmeldung:** Unter *Registrieren* und *Geräte* steht, wie weit ein eingeladenes Gerät ist und woran es hängt. Dafür
 meldet die App Modell und Android-Version, sobald jemand die Einladung darin öffnet.
 
-**Ohne Arbeitsprofil** (ab Server 0.81.0, „RIMPERIO Verwaltung“ ab 1.5.0): In der Einladung *Android, in Benutzung* wählen, in
+**Ohne Arbeitsprofil** (ab Server 0.82.0, „RIMPERIO Verwaltung“ ab 1.6.0): In der Einladung *Android, in Benutzung* wählen, in
 Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, App installieren, *Jetzt anmelden* tippen. Am Handy ändert sich
 nichts, es entsteht kein zweiter Bereich.
 
@@ -291,7 +291,8 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
   App-Starts, Installationen, USB, WLAN und das Protokoll der Verwaltungs-App; auf Wunsch jede Netzwerkverbindung. Sehen dürfen
   sie nur Admins. Android gibt sie gebündelt heraus, das kann einige Stunden dauern.
 - **Nicht dabei:** Meldungen, die Apps in Androids internes Protokoll (logcat) schreiben – das lässt Android Verwaltungs-Apps
-  nicht dauerhaft lesen. Auch Nachrichten, Fotos, Passwörter und Inhalte von Apps bleiben außen vor.
+  nicht dauerhaft lesen. Auch Nachrichten, Passwörter und Inhalte von Apps bleiben außen vor, Fotos ebenso – außer man
+  schaltet bei Family die [Bildersicherung](#bilder-und-videos) ein.
 - Solange es weitere Benutzer oder einen „sicheren Ordner“ (Samsung) gibt, kann Android das Mitschreiben verweigern. Der Grund
   steht dann im Protokoll des Agents.
 - Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
@@ -308,7 +309,8 @@ geändert hat. Ist eine App kaputt, gelöscht oder nach einem Update unbrauchbar
 | Dateien, die sie im gemeinsamen Speicher ablegt, z. B. die Chat-Sicherung von WhatsApp | ab Android 11; am Gerät einmal den **Dateizugriff** einschalten – die App führt hin |
 | Weitere Ordner, z. B. die Sicherung von Signal | unter *Einrichtung → App-Sicherungen* eintragen: `Paketname = Ordner` |
 | **Nicht:** das Innenleben einer App – Anmeldungen, Einstellungen, Spielstände | Android gibt es an keine Verwaltung heraus. RIMPERIO schaltet dafür die **Google-Sicherung** des Geräts frei; einschalten muss die Person sie selbst |
-| **Nicht:** Apps, die das Gerät mitbringt, und Bilder und Videos aus WhatsApp | – |
+| Bilder und Videos | auf Wunsch, siehe [unten](#bilder-und-videos) |
+| **Nicht:** Apps, die das Gerät mitbringt | – |
 
 **Wiederherstellen**
 
@@ -318,13 +320,50 @@ geändert hat. Ist eine App kaputt, gelöscht oder nach einem Update unbrauchbar
 - Auf eine **ältere Fassung** geht Android nur zurück, wenn die neuere vorher entfernt wird. Dabei gehen die Daten in der App
   verloren – darum fragt RIMPERIO danach eigens.
 
-**iPhone und iPad:** Apple erlaubt einer Verwaltung keine App-Sicherung. Dort hilft nur die iCloud-Sicherung.
+**iPhone und iPad:** Apple erlaubt einer Verwaltung weder App- noch Bildersicherung. Dort hilft nur die iCloud-Sicherung.
+
+### Bilder und Videos
+
+Aus Versehen ein Bild gelöscht? Mit eingeschalteter Bildersicherung holt RIMPERIO es zurück. Ab Werk ist sie **aus**.
+
+1. *Mobilgeräte → Einrichtung → App-Sicherungen → auch Bilder und Videos sichern*.
+2. Am Gerät einmal in *RIMPERIO Verwaltung* den **Dateizugriff** einschalten (ab Android 11), falls noch nicht geschehen.
+3. Das Gerät sichert mit, einmal am Tag im WLAN am Ladekabel. Die erste Sicherung kann mehrere Tage brauchen.
+
+**Zurückholen:** beim Gerät unter *Sicherungen → Bilder und Videos → Am Gerät gelöscht*, einzeln oder mehrere, auch auf ein anderes
+Gerät. Die Person selbst findet es in *RIMPERIO Verwaltung → Gelöschte Bilder zurückholen* (nicht auf Kindergeräten). Die Datei kommt
+an ihren alten Platz. Liegt dort inzwischen eine andere, bleibt sie, und die alte bekommt den Zusatz „(RIMPERIO)“.
+
+- **Gerettet werden kann nur, was schon gesichert war.** Ein Bild, das vor der nächsten Sicherung gelöscht wird, ist weg.
+- Gelöschtes bleibt **90 Tage** auf dem Server, je Gerät sind höchstens **100 GB** belegt. Ist der Platz voll, kommt nichts Neues
+  dazu, und die Oberfläche sagt es. Beides ist einstellbar.
+- Gesichert werden `DCIM`, `Pictures` und `Movies`. Für Bilder aus WhatsApp `Android/media/com.whatsapp/WhatsApp/Media` ergänzen.
+- Administratoren können die Bilder ansehen. Das steht auch auf dem Gerät und auf der Seite der Einladung – trotzdem vorher sagen.
+- Braucht „RIMPERIO Verwaltung“ ab 1.5.0.
+
+### Ganzes Gerät an mehrere Orte
+
+Wie bei der FRITZ!Box: beim Gerät unter *Sicherungen → Backup-Auftrag anlegen* oder unter *Backup → Aufträge*, Art **Mobilgerät**.
+Ein Auftrag, beliebig viele [Orte](../backup/jobs.md#orte--wohin) (NAS, HiDrive, S3 …), immer verschlüsselt.
+
+| Im Paket | Voraussetzung |
+|---|---|
+| Gerätedaten, zugewiesene Richtlinien, Liste der Apps | jedes Gerät, auch iPhone und Enterprise |
+| Apps, Rechte, abgelegte Dateien | Android, Family, vollständig verwaltet oder ohne Arbeitsprofil |
+| Bilder und Videos | dazu die Bildersicherung eingeschaltet |
+
+- Vor jedem Lauf bittet RIMPERIO das Gerät um den neuesten Stand und wartet höchstens 30 Minuten. Meldet es sich nicht, geht der
+  letzte Stand vom Server weg; das steht im Lauf.
+- Jede Sicherung enthält **alles**. Darum sind wöchentlich und zwei Stände vorgeschlagen.
+- **Zurück:** *Backup → Verlauf → Zurückholen* legt Apps und Bilder wieder auf den Server, auch für ein neues Handy. Danach dort
+  einzeln wiederherstellen. Das Paket ist ein ZIP und lässt sich auch ohne RIMPERIO lesen, wenn man es entschlüsselt herunterlädt.
 
 **Gut zu wissen**
 
 - Vorgaben: drei Fassungen je App, höchstens 20 GB je Gerät, Dateien einer App bis 2 GB.
 - Die Sicherungen liegen **unverschlüsselt** im Datenverzeichnis des Servers (`mdm/backups`) und sind **nicht** Teil der
-  RIMPERIO-Sicherung. Wer den Server verliert, verliert auch sie.
+  RIMPERIO-Sicherung. Wer den Server verliert, verliert auch sie – außer ein
+  [Backup-Auftrag](#ganzes-gerät-an-mehrere-orte) bringt sie an weitere Orte.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
 - **Ohne Arbeitsprofil** bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
 - Wird ein Gerät gelöscht, verschwinden seine Sicherungen mit. Nach einem Wechsel des Handys also erst zurückspielen, dann löschen.
@@ -342,7 +381,8 @@ Datenschutz.
   Push-Zertifikat. Ohne eigenes gilt das des Betreibers.
 - Ein verwaltetes Gerät zählt als „Mobilgerät“ in [Lizenz & Abrechnung](../license/README.md).
 - Die [Sicherung](../backup/README.md) enthält Geräte, Richtlinien, Schlüssel und Zertifikate. Ohne sie wären nach einem
-  Totalausfall alle Geräte neu zu registrieren. App-Sicherungen sind nicht dabei.
+  Totalausfall alle Geräte neu zu registrieren. App- und Bildersicherungen sind nicht dabei; dafür gibt es
+  den [Backup-Auftrag je Gerät](#ganzes-gerät-an-mehrere-orte).
 
 ## Fehlersuche
 
@@ -355,9 +395,10 @@ Datenschutz.
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
-| „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.5.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
-| „Die Verwaltungs-App auf dem Gerät ist zu alt“ | Einladungen ohne Arbeitsprofil brauchen 1.5.0 – App über den Link neu laden |
+| „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
+| „Die Verwaltungs-App auf dem Gerät ist zu alt“ | Einladungen ohne Arbeitsprofil brauchen 1.6.0 – App über den Link neu laden |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
+| Gelöschtes Bild steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
 | App-Sicherung: „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |

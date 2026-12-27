@@ -253,6 +253,12 @@ class TestPages(unittest.TestCase):
         self.assertIn("Ihre übrigen Apps", mine["cannot"])
         for found in (house, mine):
             self.assertTrue(any("das Gerät löschen" in line for line in found["cannot"]))
+            self.assertTrue(found["cannot"][0].startswith("Fotos"))
+        org.settings = {**org.settings, "app_backup": True, "backup_media": True}
+        for channel in ("app", "owner"):
+            found = enroll.privacy(org, channel, "company", "android")
+            self.assertTrue(any("Bilder und Videos" in line for line in found["can"]))
+            self.assertFalse(any("Fotos" in line for line in found["cannot"]))
 
 
 class TestApps(unittest.TestCase):

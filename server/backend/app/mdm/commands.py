@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.20.00.00
+# Version:     2026.12.27.21.00.00
 # Beschreibung: RIMPERIO - Befehle an Mobilgeräte: was gibt es, wer darf was, Warteschlange
 # ==============================================================================
 """
@@ -31,7 +31,7 @@ OPEN = ("queued", "sent", "notnow")
 APPROVAL = "approval"                   # wartet auf die Freigabe durch eine zweite Person
 APPROVAL_HOURS = 72
 # Android ohne Arbeitsprofil: Das kann eine gewöhnliche App, teils erst nach einer Freigabe am Gerät.
-WITHOUT_PROFILE = ("sync", "refresh", "lock", "lost_sound", "locate", "message", "unenroll", "logs", "app_backup", "app_restore")
+WITHOUT_PROFILE = ("sync", "refresh", "lock", "lost_sound", "locate", "message", "unenroll", "logs", "app_backup", "app_restore", "file_restore")
 SECRET_FIELDS = ("passcode", "password")
 
 
@@ -137,6 +137,7 @@ _ALL = [
     # ab hier: löst RIMPERIO selbst aus
     Kind("app_backup", "Apps sichern", android=True, owner=True, user=False, priority=90, hours=24),
     Kind("app_restore", "App wiederherstellen", android=True, owner=True, user=False, priority=65, hours=168),
+    Kind("file_restore", "Bilder zurückholen", android=True, owner=True, user=False, priority=66, hours=168),
     Kind("info", "Gerätedaten lesen", apple="DeviceInformation", user=False, priority=60),
     Kind("security", "Sicherheit lesen", apple="SecurityInfo", user=False, priority=61),
     Kind("apps", "Apps lesen", apple="InstalledApplicationList", user=False, priority=80),
