@@ -21,6 +21,7 @@ sortiert, nicht nach Bauteilen.
 | wissen, wie die Container vom Host getrennt sind (userns-remap) | [Container-Isolation](security/userns.md) |
 | die Konsole einrichten, SSH härten, sudo mit zweitem Faktor | [Terminal im Browser](security/terminal.md) |
 | wissen, wo Passwörter und API-Schlüssel liegen (OpenBao) | [OpenBao](security/openbao.md) |
+| wissen, was bei den wöchentlichen Sicherheitsprüfungen herauskam | [Prüfprotokoll](security/pruefprotokoll.md) |
 | wissen, wer wann was am System gemacht hat | [Betrieb → Systemtagebuch](operate/README.md#systemtagebuch) |
 | verstehen, welcher Container wem gehört | [Betrieb → Container](operate/README.md#container-und-ihre-updates) |
 | PostgreSQL, Caddy & Co. aktualisieren | [Betrieb → Container](operate/README.md#container-und-ihre-updates) |
