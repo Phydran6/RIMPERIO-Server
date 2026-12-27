@@ -3,7 +3,7 @@
 # Datei:        server/backend/scripts/tests/test-rimperio-update.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.26.17.00.00
+# Version:      2026.12.27.00.23.40
 # Beschreibung: Prüft den Rückfall von rimperio-update.sh an einem kleinen,
 #               echten Stack (PostgreSQL + Attrappe des Backends) mit echtem git.
 #
@@ -169,7 +169,8 @@ is "alter Stand läuft" "$(running)" 1.0.0
 is "Logs seit der Sicherung bleiben" "$(sql "SELECT count(*) FROM logs WHERE text = 'nach der Sicherung'")" 1
 
 echo "--- Update gelingt, danach von Hand zurück"
-fresh; run apply --ref v2; is "Update gelingt" $? 0
+fresh; mkdir -m 755 "$DIR-backups"; run apply --ref v2; is "Update gelingt" $? 0
+is "Sicherungen nur für root lesbar" "$(stat -c %a "$DIR-backups")" 700
 is "neuer Stand läuft" "$(running)" 2.0.0
 B="$(ls "$DIR-backups")"; cp "$DIR-backups/$B/database.sql.gz" "$W/gut.gz"
 

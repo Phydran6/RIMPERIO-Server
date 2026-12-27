@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.26.17.00.00
+# Version:      2026.12.27.00.23.40
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -266,6 +266,9 @@ create_backup() {
     BACKUP_NAME="$(date +%Y%m%d-%H%M%S)"
     local target="$BACKUP_ROOT/$BACKUP_NAME"
 
+    # Im Abzug stehen Konten und Logs, unter files/ die .env: nur fuer root.
+    { ( umask 077; mkdir -p "$BACKUP_ROOT" ) && chmod 700 "$BACKUP_ROOT"; } \
+        || finish_fail "Sicherungsverzeichnis $BACKUP_ROOT konnte nicht angelegt oder geschuetzt werden."
     mkdir -p "$target/files" || finish_fail "Sicherungsverzeichnis $target konnte nicht angelegt werden."
 
     # Dateien sichern. data/ bleibt aussen vor - das sind Protokolle dieses Skripts.
