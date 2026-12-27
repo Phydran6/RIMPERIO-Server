@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.12.00.00
+// Version:      2026.12.27.18.00.00
 //
 // Beschreibung: RAID unter Linux. Ohne root lesbar: mdadm (/proc/mdstat),
 //               Btrfs (/sys/fs/btrfs) und meist ZFS (zpool status). Hardware-
@@ -66,8 +66,15 @@ func raidControllers() []string {
 
 func collectRaidPlatform(r *RaidReport) {
 	if b, err := os.ReadFile("/proc/mdstat"); err == nil {
+		arrays := ParseMdstat(string(b))
+		enrichMembers(arrays, "/sys", "/run/udev/data")
 		r.addSource("mdadm")
-		r.Arrays = append(r.Arrays, ParseMdstat(string(b))...)
+		r.Arrays = append(r.Arrays, arrays...)
+	} else if os.IsNotExist(err) {
+		// Ohne geladenes md-Modul gibt es sicher keinen Verbund. Das ist eine
+		// Aussage: Nach einem Neustart ohne RAID muss der Server "nicht mehr
+		// gefunden" melden können.
+		r.addSource("mdadm")
 	}
 	zfsDirect := false
 	if hasCmd("zpool") {

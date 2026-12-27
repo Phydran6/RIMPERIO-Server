@@ -266,6 +266,9 @@
       </div>
       <div v-if="(r.disks || []).length" class="card">
         <div class="card-header"><h2 class="card-title">Physische Platten</h2></div>
+        <p v-if="r.platform === 'proxmox' && r.smart === false" class="card-body rmm-muted">
+          SMART und Restlebensdauer werden nicht abgefragt (Hypervisoren → Schwellen).
+        </p>
         <div class="rmm-table-wrap"><table class="table">
           <thead><tr><th>Platte</th><th>Knoten</th><th>Modell</th><th>Art</th><th>Größe</th><th>SMART</th><th>Restlebensdauer</th><th>genutzt für</th></tr></thead>
           <tbody><tr v-for="d in r.disks" :key="d.node + d.dev">

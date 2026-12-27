@@ -255,11 +255,12 @@ class ShapeTest(unittest.TestCase):
 
 class FakePve:
     def __init__(self, answers):
-        self.answers, self.calls = answers, []
+        self.answers, self.calls, self.params = answers, [], {}
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = unquote(request.url.path.split("/api2/json", 1)[1])
         self.calls.append(path)
+        self.params[path] = dict(request.url.params)
         data = self.answers.get(path)
         if isinstance(data, Exception):
             return httpx.Response(403, json={"message": str(data)})
@@ -323,6 +324,24 @@ class CollectTest(unittest.TestCase):
         r2 = asyncio.run(hvpve.collect(self.host(), r))
         self.assertNotIn("/nodes/pve1/qemu/101/snapshot", self.fake.calls)
         self.assertEqual(r2["guests"][0]["checkpoints"][0]["name"], "s1")
+
+    def test_smart_is_skipped_unless_enabled(self):
+        # Sonst ruft Proxmox smartctl für jede Platte auf - USB-Adapter hängen sich daran auf
+        r = asyncio.run(hvpve.collect(self.host()))
+        self.assertEqual(self.fake.params["/nodes/pve1/disks/list"], {"skipsmart": "1"})
+        self.assertIs(r["smart"], False)
+        self.assertIn("disk:", hv.evaluate(r, None, ST)[2])           # alter Alarm: keine Entwarnung
+        r = asyncio.run(hvpve.collect(self.host(), smart=True))
+        self.assertEqual(self.fake.params["/nodes/pve1/disks/list"], {"skipsmart": "0"})
+        self.assertNotIn("disk:", hv.evaluate(r, None, ST)[2])
+        self.assertIs(hv.clean_settings({})["pve_smart"], False)
+
+    def test_skipped_smart_values_raise_nothing(self):
+        # So antwortet Proxmox mit skipsmart=1
+        self.fake.answers["/nodes/pve1/disks/list"] = [{"devpath": "/dev/sda", "health": "UNKNOWN", "wearout": "N/A"}]
+        r = asyncio.run(hvpve.collect(self.host()))
+        self.assertIsNone(r["disks"][0]["wearout"])
+        self.assertFalse([k for k in hv.evaluate(r, None, ST)[0] if k.startswith("disk:")])
 
     def test_unreachable_raises(self):
         self.fake.answers["/cluster/resources"] = PermissionError("kein Recht")

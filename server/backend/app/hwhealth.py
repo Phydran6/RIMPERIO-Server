@@ -136,8 +136,10 @@ async def ingest(db: AsyncSession, agent: Agent, report: dict) -> None:
     active = (await db.execute(select(RmmAlert).where(
         RmmAlert.agent_id == agent.id, RmmAlert.active.is_(True),
         RmmAlert.kind.like("hw:%")))).scalars().all()
+    # Platten ohne gelesenes SMART (USB): Der Bericht sagt über sie nichts.
+    unread = {f"disk:{d['serial']}" for d in report["disks"] if d.get("serial") and d.get("health") == "unknown"}
     for a in active:
-        if a.kind not in findings and covered_by(a.kind, sources):
+        if a.kind not in findings and covered_by(a.kind, sources) and _event_key(a.kind) not in unread:
             await rmm.resolve_alert(db, agent, a.kind)
     agent.hwhealth = {"report": report, "summary": summary(report)}
     agent.hwhealth_at = datetime.utcnow()

@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.13.22.52
+// Version:      2026.12.27.19.00.00
 //
 // Beschreibung: Stufe 5a/5b - Wiederherstellungsschlüssel für OpenBao
 //               (5b: Ort je Teil festhalten, bao.recovery.mark).
@@ -307,6 +307,11 @@ func BaoUnsealRecovery(ctx context.Context, cfg Config, shares []string, say fun
 	if len(clean) == 0 {
 		return nil, errors.New("kein Teil angegeben")
 	}
+	unlock, err := lockUnseal(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	meta, _ := loadBaoState(cfg.baoFile())
 	if meta != nil && meta.Recovery != nil && len(meta.Recovery.IDs) > 0 {
 		known := map[string]bool{}

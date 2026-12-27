@@ -3,11 +3,12 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.23.40.00
+// Version:      2026.12.27.19.00.00
 //
 // Beschreibung: Linux-Teile: freier Plattenplatz, die UID am anderen Ende
-//               des Unix-Sockets (SO_PEERCRED) und der Besitzer beim
-//               Ersetzen einer Datei (keepOwner).
+//               des Unix-Sockets (SO_PEERCRED), der Besitzer beim
+//               Ersetzen einer Datei (keepOwner) und die Sperre zwischen
+//               Prozessen (tryLock).
 // ---------------------------------------------------------------------------
 
 //go:build linux
@@ -53,6 +54,16 @@ func listenUnix(path string) (net.Listener, error) {
 	old := syscall.Umask(0o111)
 	defer syscall.Umask(old)
 	return net.Listen("unix", path)
+}
+
+// tryLock sperrt eine offene Datei für andere Prozesse, ohne zu warten. Die
+// Sperre endet mit dem Schließen der Datei, also auch, wenn der Prozess stirbt.
+func tryLock(f *os.File) (bool, error) {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err == syscall.EWOULDBLOCK || err == syscall.EINTR {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // keepOwner: tmp bekommt Besitzer und Gruppe von path (falls es path gibt).

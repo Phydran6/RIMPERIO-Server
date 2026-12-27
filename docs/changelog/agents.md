@@ -2,6 +2,20 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.79.0 — RAID: schnelle Meldung, Seriennummern
+
+### Added
+- **`internal/core/raid_watch.go`:** liest alle 10 s `/proc/mdstat` und checkt bei geändertem Zustand sofort ein (nach zwei gleichen Lesungen).
+- **`internal/core/disk_linux.go`:** Modell und Seriennummer aus `/sys` und der udev-Datenbank, ohne die Platte anzusprechen. RAID-Bericht: `serial` je Platte, `total`/`missing` je mdadm-Verbund; Platte im Wiederaufbau aus `md/dev-*/state`.
+
+### Changed
+- Ein RAID-Bericht, der nicht ankam, geht mit dem nächsten Check-in erneut raus.
+- `hw-report` und der Agent als root: kein `smartctl` für Platten am USB (`usb-skip`), stattdessen ein Hinweis.
+
+### Fixed
+- Ohne `/proc/mdstat` (md-Modul nicht geladen) gilt mdadm als gelesen: Ein verschwundener Verbund fällt so auf.
+- Eine als defekt markierte Platte stand zusätzlich als „(fehlt)“ in der Liste.
+
 ## 0.77.0 — Pi-hole als Update
 
 ### Added

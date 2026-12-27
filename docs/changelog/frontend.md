@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.79.0 — RAID
+
+### Added
+- `RaidPanel.vue`: Seriennummer je Platte, *Nicht überwachen* / *Wieder überwachen* (Administratoren).
+- `Hypervisors.vue`: Schalter „SMART der Platten mit abfragen“. `HypervisorDetail.vue`: Hinweis, wenn SMART nicht abgefragt wird.
+
 ## 0.78.0 — Provider-Checks löschen und zuordnen
 
 ### Changed

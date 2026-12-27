@@ -14,12 +14,17 @@
 
 package hostd
 
-import "net"
+import (
+	"net"
+	"os"
+)
 
 func diskFreeMB(path string) (int64, bool) { return 0, false }
 
 func peerUID(conn net.Conn) int { return -1 }
 
 func listenUnix(path string) (net.Listener, error) { return net.Listen("unix", path) }
+
+func tryLock(f *os.File) (bool, error) { return true, nil }
 
 func keepOwner(tmp, path string) error { return nil }

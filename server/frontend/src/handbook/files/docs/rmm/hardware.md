@@ -48,3 +48,6 @@ konnte. Was nicht gelesen werden kann, steht als Hinweis beim Rechner (etwa „s
 RAM-Riegel, Seriennummern und SMART brauchen root. Der Agent läuft als Dienstkonto und holt sie über das
 Hilfsskript (`rimperio-helper hw-report`, nur lesend). Bei älteren Installationen `install-agent.sh` einmal erneut
 ausführen; SMART braucht das Paket `smartmontools`, RAM-Riegel `dmidecode`.
+
+**USB-Platten ohne SMART** (ab 0.79.0): Manche USB-Adapter hängen sich an `smartctl` auf, der Kernel setzt sie dann
+zurück – auch mitten in einer Kopie. Der Agent lässt Platten am USB darum aus und nennt sie als Hinweis beim Rechner.

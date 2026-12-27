@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.25.13.52.30
+# Version:      2026.12.27.19.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -381,7 +381,8 @@ jobs:
           check "2 Teile (Seite): entsperrt"          'curl -sf -X POST -H "Content-Type: application/json" http://localhost/api/sealed/unseal -d "{\"keys\":[\"$(share 0)\",\"$(share 2)\"]}" | jq -e ".sealed == false"'
           for _ in $(seq 1 60); do [ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost/api/health)" = 200 ] && break; sleep 2; done
           check "Backend startet danach"              '[ "$(curl -s -o /dev/null -w "%{http_code}" http://localhost/api/health)" = 200 ]'
-          check "Anmeldung geht wieder"               'api http://localhost/api/vault/openbao | jq -e ".logged_in == true and .host.seal.last_unseal.method == \"recovery\"" >/dev/null'
+          VS="$(api http://localhost/api/vault/openbao)"
+          check "Anmeldung geht wieder"               'echo "$VS" | jq -e ".logged_in == true and .host.seal.last_unseal.method == \"recovery\"" >/dev/null || { echo "$VS" | jq -c "{logged_in, error, sealed, last_unseal: .host.seal.last_unseal}"; false; }'
           check "Neu gebunden"                        'sudo test -f $E/openbao.cred'
           sudo rm -f /tmp/openbao.cred.smoke
 

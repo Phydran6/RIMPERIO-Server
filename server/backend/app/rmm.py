@@ -394,15 +394,17 @@ def _agent_detail(agent: Agent, kind: str, severity: str, extra: Optional[dict] 
 
 
 async def raise_alert(db: AsyncSession, agent: Agent, kind: str, severity: str, message: str,
-                      detail: Optional[dict] = None) -> None:
+                      detail: Optional[dict] = None, escalate: bool = False) -> None:
     """Alarm setzen bzw. fortschreiben. Gemeldet wird beim ersten Auftreten und
-    wenn er schlimmer wird - dann gilt eine Quittung nicht mehr."""
+    wenn er schlimmer wird - dann gilt eine Quittung nicht mehr. `escalate`:
+    schlimmer geworden, auch wenn die Schwere gleich bleibt (RAID: noch eine
+    Platte weg)."""
     kind, message = kind[:128], message[:512]
     now = datetime.utcnow()
     existing = await _active(db, agent.id, kind)
     level = "critical" if severity == "critical" else "warning"
     if existing is not None:
-        worse = SEVERITY_RANK.get(severity, 1) > SEVERITY_RANK.get(existing.severity or "warning", 1)
+        worse = escalate or SEVERITY_RANK.get(severity, 1) > SEVERITY_RANK.get(existing.severity or "warning", 1)
         if existing.message != message or existing.severity != severity:
             existing.updated_at = now
         existing.message, existing.severity = message, severity

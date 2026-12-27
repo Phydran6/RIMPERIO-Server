@@ -2,6 +2,24 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.79.0 — RAID: welche Platte, wie viel Reserve
+
+### Added
+- `raid.py`: merkt sich die Platten eines gesunden Verbunds (`known[…].members`) und nennt im Alarm die fehlenden samt Seriennummer; Reserve bei RAID 1/4/5/6; `ignored` je Rechner.
+- `PUT /api/rmm/agents/{uid}/raid/ignored`: Verbund nicht (mehr) überwachen.
+- `rmm.raise_alert(escalate=…)`: erneut melden, obwohl die Schwere gleich bleibt (RAID: weitere Platte weg).
+
+### Changed
+- Wiederaufbau, während zwei oder mehr Platten fehlen, ist kritisch.
+
+### Fixed
+- `hwhealth.py`: keine Entwarnung für Platten, deren SMART nicht gelesen wurde.
+- `alerts.py`: gescheiterte Wege werden nachgeholt (`RETRY_DELAYS`); vorher lief die Sperrfrist, obwohl nichts ankam. Nach dem zweiten Nachversuch Hinweis in der App (`delivery_failed`).
+- `PUT /api/alerts/config` verwarf `app`.
+- Host-Helfer (`bao_seal.go`, `bao_recovery.go`): Sperre `unseal.lock` um Entsperren, Vermerk und Neubinden; `bao.login` überschrieb sonst `last_unseal` von `bao.unseal`. Wer OpenBao schon offen vorfindet, vermerkt nichts.
+- Host-Helfer (`bao_snapshot.go`): „nothing new to snapshot“ (Raft hat seit dem Start noch keinen Eintrag) führt zu einem neuen Versuch statt zum Abbruch.
+- `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
+
 ## 0.78.0 — Provider-Checks löschen und zuordnen
 
 ### Added
