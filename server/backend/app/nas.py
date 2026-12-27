@@ -2033,69 +2033,145 @@ async def discovered(db: AsyncSession, live: bool = False) -> List[dict]:
              "connected": r.ip_address in known, "last_seen": _iso(r.last_seen)} for r in cand]
 
 
-async def special_systems(db: AsyncSession) -> dict:
-    """Raspberry Pi & Co.: Rechner mit Agent auf Einplatinen-Hardware und gefundene Pis ohne Agent."""
-    from .models import PatchItem
-    from .rmm import is_online
-    from sqlalchemy import func
-    agents = (await db.execute(select(Agent))).scalars().all()
-    open_patches = dict((await db.execute(
-        select(PatchItem.agent_id, func.count()).where(
-            PatchItem.status.in_(("auto", "approved", "needs_approval", "review"))).group_by(PatchItem.agent_id))).all())
-    out_agents, log_only = [], []
-    pi_macs, pi_ips = set(), set()
+def _pi_hints(a: Agent, hw: dict, is_pi: bool) -> List[str]:
+    hints = []
+    temp = hw.get("temp_c")
+    if is_pi and hw.get("throttled") is None and hw:
+        hints.append("Drosselung nicht lesbar: das Dienstkonto braucht die Gruppe video "
+                     "(sudo usermod -aG video rimperio && sudo systemctl restart rimperio-agent).")
+    if temp is not None and temp >= 80:
+        hints.append("SoC über 80 °C – Kühlkörper/Lüfter prüfen, der Pi drosselt sonst dauerhaft.")
+    if any("Unterspannung" in t and "jetzt" in t for t in (hw.get("throttled_text") or [])):
+        hints.append("Unterspannung jetzt: Netzteil (5,1 V / 3 A bzw. 5 A beim Pi 5) und Kabel tauschen.")
+    if a.last_disk is not None and a.last_disk >= 90:
+        hints.append(f"Speicherkarte zu {a.last_disk:.0f} % voll.")
+    return hints
+
+
+def sort_boards(agents: List[Agent], devices: List[DiscoveredDevice]) -> dict:
+    """Teilt auf in Boards mit Fernwartung, Pis mit nur Logs und gefundene Pis ohne alles.
+
+    Jeder Pi steht in genau einer Liste. Der Log-Agent meldet keine MAC-Adresse;
+    dass er auf einem Pi laeuft, weiss nur die Netzwerksuche. Darum gilt hier
+    derselbe Abgleich (MAC, IP, Name) wie dort.
+    """
+    from .discovery import match_agents
+
+    def macs_of(a: Agent) -> set:
+        macs = {m.lower().replace("-", ":") for m in (a.inventory or {}).get("macs") or [] if m}
+        if a.mac_address:
+            macs.add(a.mac_address.lower().replace("-", ":"))
+        return macs
+
+    boards: Dict[int, dict] = {}      # agent.id -> {"agent", "is_pi", "device"}
+    log_only: Dict[int, dict] = {}
+    pi_macs: set = set()
+    pi_ips: set = set()
     for a in agents:
         inv = a.inventory or {}
         hw = inv.get("hardware") or {}
-        model = hw.get("model") or ""
-        macs = [m.lower() for m in inv.get("macs") or []]
-        if a.mac_address:
-            macs.append(a.mac_address.lower())
+        macs = macs_of(a)
         arch = str(inv.get("arch") or a.arch or "")
-        is_pi = "raspberry" in model.lower() or any(is_raspberry_mac(m) for m in macs)
+        is_pi = "raspberry" in (hw.get("model") or "").lower() or any(is_raspberry_mac(m) for m in macs)
         is_arm = arch.startswith(("arm", "aarch")) or str(inv.get("kernel_arch", "")).startswith(("arm", "aarch"))
-        if not a.agent_uid:
-            # Nur Log-Agent (Syslog/Log-Lieferung): angebunden, aber ohne Fernwartung.
-            if is_pi:
-                log_only.append({"id": a.id, "hostname": a.hostname, "ip": a.ip_address, "mac": a.mac_address,
-                                 "last_seen": _iso(a.last_seen)})
-                pi_macs.update(macs)
-                if a.ip_address:
-                    pi_ips.add(a.ip_address)
-            continue
         # Auch aeltere Agents ohne Modell-Angabe: jede ARM-Linux-Maschine gehoert hierher.
-        if not (is_pi or hw.get("board") or is_arm):
+        if a.agent_uid and (is_pi or hw.get("board") or is_arm):
+            boards[a.id] = {"agent": a, "is_pi": is_pi, "device": None}
+        elif not a.agent_uid and is_pi:
+            log_only[a.id] = {"agent": a, "device": None}
+        else:
             continue
-        pi_macs.update(macs)
-        for ip in (a.ip_address, inv.get("local_ip")):
-            if ip:
-                pi_ips.add(ip)
-        temp, throttled = hw.get("temp_c"), hw.get("throttled")
-        hints = []
-        if is_pi and throttled is None and hw:
-            hints.append("Drosselung nicht lesbar: das Dienstkonto braucht die Gruppe video "
-                         "(sudo usermod -aG video rimperio && sudo systemctl restart rimperio-agent).")
-        if temp is not None and temp >= 80:
-            hints.append("SoC über 80 °C – Kühlkörper/Lüfter prüfen, der Pi drosselt sonst dauerhaft.")
-        if any("Unterspannung" in t and "jetzt" in t for t in (hw.get("throttled_text") or [])):
-            hints.append("Unterspannung jetzt: Netzteil (5,1 V / 3 A bzw. 5 A beim Pi 5) und Kabel tauschen.")
-        disk = a.last_disk
-        if disk is not None and disk >= 90:
-            hints.append(f"Speicherkarte zu {disk:.0f} % voll.")
-        out_agents.append({"agent_uid": a.agent_uid, "hostname": a.hostname,
-                           "model": model or ("Raspberry Pi" if is_pi else (inv.get("cpu_model") or "ARM-Rechner")),
-                           "arch": arch, "os": inv.get("os") or inv.get("platform"),
-                           "ip": (inv.get("local_ip") or a.ip_address),
-                           "online": is_online(a, 300), "raspberry_pi": is_pi,
-                           "temp_c": temp, "throttled": throttled,
-                           "throttled_text": hw.get("throttled_text"), "last_seen": _iso(a.rmm_last_seen),
-                           "agent_version": inv.get("agent_version"), "open_patches": int(open_patches.get(a.id, 0)),
-                           "hints": hints})
-    rows = (await db.execute(select(DiscoveredDevice))).scalars().all()
+        pi_macs |= macs
+        pi_ips |= {ip for ip in (a.ip_address, inv.get("local_ip")) if ip}
+
+    pis = [d for d in devices if is_raspberry_mac(d.mac_address)]
+    matches = match_agents(pis, agents)
+    loose = []
+    for d in pis:
+        a, how = matches.get(d.id, (None, ""))
+        mac = (d.mac_address or "").lower()
+        if a is not None and a.agent_uid and a.id not in boards:
+            # IP oder Name koennen inzwischen einem anderen Rechner gehoeren:
+            # meldet der Agent eigene MAC-Adressen und diese nicht, ist er es nicht.
+            if (a.platform or "linux") != "linux" or (how != "mac" and macs_of(a) and mac not in macs_of(a)):
+                a = None
+        if a is not None:
+            target = boards if a.agent_uid else log_only
+            entry = target.setdefault(a.id, {"agent": a, "is_pi": True, "device": None})
+            entry["device"] = entry["device"] or d
+            continue
+        if mac in pi_macs or d.ip_address in pi_ips or d.ignored:
+            continue
+        loose.append(d)
+    return {"boards": list(boards.values()), "log_only": list(log_only.values()), "loose": loose}
+
+
+async def special_systems(db: AsyncSession) -> dict:
+    """Raspberry Pi & Co.: Rechner mit Agent auf Einplatinen-Hardware und gefundene Pis ohne Agent."""
+    from . import patchmgmt as pm, systemlist
+    from .models import PatchItem, PatchRun, SystemList
+    from .rmm import is_online
+    from sqlalchemy import func
+    agents = (await db.execute(select(Agent))).scalars().all()
+    devices = (await db.execute(select(DiscoveredDevice).order_by(DiscoveredDevice.ip_address))).scalars().all()
+    found = sort_boards(agents, devices)
+
+    ids = [b["agent"].id for b in found["boards"]]
+    counts: Dict[int, Dict[str, int]] = {}
+    running: set = set()
+    pols: list = []
+    lists: Dict[int, SystemList] = {}
+    if ids:
+        for agent_id, status, n in (await db.execute(
+                select(PatchItem.agent_id, PatchItem.status, func.count())
+                .where(PatchItem.agent_id.in_(ids)).group_by(PatchItem.agent_id, PatchItem.status))).all():
+            counts.setdefault(agent_id, {})[status] = n
+        running = set((await db.execute(select(PatchRun.agent_id).where(
+            PatchRun.agent_id.in_(ids), PatchRun.status.in_(pm.ACTIVE_RUN)))).scalars())
+        pols = await pm.policies(db)
+        lists = {s.agent_id: s for s in (await db.execute(
+            select(SystemList).where(SystemList.agent_id.in_(ids)))).scalars()}
+
+    out_agents = []
+    for b in found["boards"]:
+        a, is_pi = b["agent"], b["is_pi"]
+        inv = a.inventory or {}
+        hw = inv.get("hardware") or {}
+        c = counts.get(a.id, {})
+        policy = pm.pick_policy(a, pols)
+        # Vor dem ersten Update muss die Systemliste bestaetigt sein - sonst
+        # wartet das Patchmanagement, und hier saehe es aus wie "tut nichts".
+        needs_list = (systemlist.required(pm.effective_settings(policy))
+                      and systemlist.public(lists.get(a.id), a)["status"] != "confirmed")
+        out_agents.append({
+            "agent_uid": a.agent_uid, "hostname": a.hostname,
+            "model": hw.get("model") or ("Raspberry Pi" if is_pi else (inv.get("cpu_model") or "ARM-Rechner")),
+            "arch": str(inv.get("arch") or a.arch or ""), "os": inv.get("os") or inv.get("platform") or a.os,
+            "ip": (inv.get("local_ip") or a.ip_address),
+            "online": is_online(a, 300), "raspberry_pi": is_pi,
+            "temp_c": hw.get("temp_c"), "throttled": hw.get("throttled"),
+            "throttled_text": hw.get("throttled_text"), "last_seen": _iso(a.rmm_last_seen),
+            "agent_version": inv.get("agent_version") or a.agent_version,
+            "cpu": a.last_cpu, "mem": a.last_mem, "disk": a.last_disk,
+            "open_patches": sum(c.get(s, 0) for s in pm.OPEN_STATES),
+            "patches": {"needs_approval": c.get("needs_approval", 0), "failed": c.get("failed", 0),
+                        "planned": c.get("auto", 0) + c.get("approved", 0), "running": a.id in running,
+                        "scanned_at": _iso(a.patch_scan_queued_at), "policy": policy.name if policy else None,
+                        "systems_unconfirmed": needs_list,
+                        "reboot_pending": bool((a.extra_data or {}).get("reboot_pending"))},
+            "hints": _pi_hints(a, hw, is_pi)})
+    out_agents.sort(key=lambda x: (x["hostname"] or "").lower())
+
+    log_only = []
+    for entry in found["log_only"]:
+        a, d = entry["agent"], entry["device"]
+        log_only.append({"id": a.id, "hostname": a.hostname, "ip": (d.ip_address if d else a.ip_address),
+                         "mac": (d.mac_address if d else a.mac_address), "os_guess": d.os_guess if d else None,
+                         # Nur was die Netzwerksuche kennt, laesst sich von hier per SSH nachruesten.
+                         "device_id": d.id if d else None, "ssh": bool(d and 22 in (d.open_ports or [])),
+                         "last_seen": _iso(a.last_seen)})
     loose = [{"id": r.id, "ip": r.ip_address, "hostname": r.hostname, "mac": r.mac_address, "os_guess": r.os_guess,
-              "ports": r.open_ports or [], "ssh": 22 in (r.open_ports or [])}
-             for r in rows if is_raspberry_mac(r.mac_address) and (r.mac_address or "").lower() not in pi_macs
-             and r.ip_address not in pi_ips and not r.ignored]
+              "ports": r.open_ports or [], "ssh": 22 in (r.open_ports or [])} for r in found["loose"]]
     return {"agents": out_agents, "log_only": log_only, "discovered": loose}
 
 

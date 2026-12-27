@@ -11,12 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.76.0 (2026-12-27) – Provider-Checks löschen und zuordnen
+## v0.77.0 (2026-12-27) – Provider-Checks löschen und zuordnen
 
 - **Fix: Von selbst angelegte Provider-Checks ließen sich nicht löschen.** *Einstellungen → Check entfernen* geht jetzt bei jedem
   Check, und er kommt nicht von selbst wieder. Auf der Seite des Modems lässt er sich wieder anlegen.
 - **Provider-Checks und FRITZ!Boxen lassen sich einem Mandanten zuordnen,** in den Einstellungen des Checks oder unter
   *Mandanten → Zuordnen*. Check und Modem wandern immer gemeinsam.
+
+## v0.76.0 (2026-12-27) – Raspberry Pis richtig verwalten
+
+- **Fix: „Per SSH einbinden“ führte bei Pis mit Log-Agent ins Leere.** Weil schon Logs ankamen, galt das Gerät als fertig
+  eingebunden. Jetzt steht dort „Nur Logs“, und der RIMPERIO-Agent lässt sich per SSH nachrüsten. Gerät und Logs bleiben
+  erhalten. Das gilt für alle Linux- und Windows-Rechner in der Netzwerksuche. Danach laufen Updates, Checks und Konsole.
+- **Fix: Der Einzeiler für Linux in der Netzwerksuche installierte nur den früheren Log-Agent.** Er richtet jetzt den
+  RIMPERIO-Agent ein.
+- **Raspberry Pi & Spezialsysteme ausgebaut:** je Board eine Karte mit Auslastung, Temperatur, Drosselung und dem Stand der
+  Updates, dazu *Updates suchen*. Pis ohne Fernwartung stehen gesammelt oben. [Einzelheiten](../rmm/nas.md#pi-schickt-nur-logs)
 
 ## v0.75.3 (2026-12-27) – Update-Sicherungen nur für root
 

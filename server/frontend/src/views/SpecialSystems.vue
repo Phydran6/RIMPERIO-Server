@@ -6,8 +6,10 @@
 
      Ein Raspberry Pi ist ein Linux-Rechner: er bekommt den normalen Agent
      (arm64, armv7 oder armv6 - der Installer waehlt selbst) und damit Shell,
-     Updates, Checks und Rechner-Sicherungen. Hier stehen zusaetzlich, was nur
-     Einplatinenrechner haben: SoC-Temperatur und Drosselung (Unterspannung!).
+     Updates, Checks und Rechner-Sicherungen. Hier steht je Board eine Karte:
+     Auslastung, Stand des Patchmanagements und was nur Einplatinenrechner
+     haben - SoC-Temperatur und Drosselung (Unterspannung!). Darunter Pis, die
+     nur Logs schicken oder gar keinen Agent haben, mit dem Weg zum Nachruesten.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -15,57 +17,112 @@
       <div>
         <h1 class="page-title">Raspberry Pi & Spezialsysteme</h1>
         <p class="page-subtitle">
-          Einplatinenrechner (Raspberry Pi, andere ARM-Boards) laufen mit dem normalen RIMPERIO-Agent – 64 und 32 Bit,
-          bis zum Pi Zero. Damit gehen Shell, Updates, Checks und <router-link to="/backups/jobs">Sicherungen von Ordnern</router-link>.
-          Zusätzlich: SoC-Temperatur und ob die Firmware wegen Unterspannung oder Hitze drosselt.
-          NAS-Systeme ohne Agent stehen unter <router-link to="/devices/nas">NAS</router-link>.
+          Einplatinenrechner (Raspberry Pi, andere ARM-Boards) mit RIMPERIO-Agent: Updates, Checks, Konsole und
+          <router-link to="/backups/jobs">Sicherungen</router-link> wie bei jedem Rechner, dazu Temperatur und Drosselung.
+          Sie stehen auch unter <router-link to="/rmm">Rechner</router-link> und im
+          <router-link to="/rmm/patches">Patch-Center</router-link>.
         </p>
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="busy" @click="load"><AppIcon name="refresh" :size="15" /> Neu laden</button>
     </div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
+    <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
 
-    <section class="card">
-      <div class="card-header"><h2 class="card-title">Mit Agent <span class="rmm-muted">{{ data.agents.length }}</span></h2></div>
+    <div class="sp-kpis">
+      <div v-for="k in kpis" :key="k.label" class="stat-card" :class="{ 'is-alert': k.alert }">
+        <span class="stat-label">{{ k.label }}</span><span class="stat-value">{{ k.value }}</span>
+      </div>
+    </div>
+
+    <!-- Ohne Fernwartung: zuerst, denn hier passiert ohne Zutun nichts -->
+    <section v-if="missing.length" class="card">
+      <div class="card-header"><h2 class="card-title">Ohne Fernwartung <span class="rmm-muted">{{ missing.length }}</span></h2>
+        <router-link to="/discovery" class="btn btn-ghost btn-sm">Netzwerksuche</router-link></div>
+      <p class="card-body rmm-muted">Auf diesen Pis fehlt der RIMPERIO-Agent – deshalb gibt es für sie keine Updates, Checks und Konsole.
+        „Nur Logs“ heißt: Der frühere Log-Agent oder Syslog liefert schon, mehr aber nicht. Beim Nachrüsten bleiben Gerät und Logs erhalten.</p>
       <div class="rmm-table-wrap">
         <table class="table">
-          <thead><tr><th>Rechner</th><th>Modell</th><th>System</th><th>Temperatur</th><th>Drosselung</th><th>Zuletzt</th><th>Aktionen</th></tr></thead>
+          <thead><tr><th>Name</th><th>IP</th><th>Erkannt</th><th>Stand</th><th></th></tr></thead>
           <tbody>
-            <tr v-if="!data.agents.length"><td colspan="7" class="rmm-muted">Noch kein Einplatinenrechner mit Agent. Unten steht, wie er dazukommt.</td></tr>
-            <template v-for="a in data.agents" :key="a.agent_uid">
-            <tr>
-              <td><span class="rmm-dot" :class="a.online ? 'is-online' : 'is-offline'" />
-                <router-link :to="`/rmm/agents/${a.agent_uid}`"><strong>{{ a.hostname }}</strong></router-link>
-                <div class="rmm-muted rmm-code">{{ a.ip || '' }}</div></td>
-              <td>{{ a.model || '–' }}</td>
-              <td>{{ a.os || '–' }} <span class="rmm-muted">{{ a.arch }}</span></td>
-              <td :class="a.temp_c >= 80 ? 'is-bad' : a.temp_c >= 70 ? 'is-warn' : ''">{{ a.temp_c != null ? a.temp_c + ' °C' : '–' }}</td>
-              <td>
-                <span v-if="!a.throttled" class="rmm-muted">–</span>
-                <span v-else-if="!(a.throttled_text || []).length" class="badge badge-success">nein</span>
-                <span v-for="t in a.throttled_text || []" v-else :key="t" class="badge" :class="t.includes('jetzt') ? 'badge-danger' : 'badge-warning'">{{ t }}</span>
-              </td>
-              <td>{{ fmtAgo(a.last_seen) }}</td>
-              <td class="sp-actions">
-                <router-link class="btn btn-secondary btn-sm" :to="{ path: `/rmm/agents/${a.agent_uid}`, query: { tab: 'console' } }">Konsole</router-link>
-                <router-link class="btn btn-secondary btn-sm" :to="{ path: `/rmm/agents/${a.agent_uid}`, query: { tab: 'patches' } }">
-                  Updates<span v-if="a.open_patches" class="badge badge-warning sp-badge">{{ a.open_patches }}</span></router-link>
-                <router-link class="btn btn-ghost btn-sm" :to="{ path: `/rmm/agents/${a.agent_uid}`, query: { tab: 'checks' } }">Checks</router-link>
-                <router-link class="btn btn-ghost btn-sm" :to="{ path: '/backups/jobs', query: { new: 'files', agent: a.agent_uid } }">Sichern</router-link>
-                <template v-if="auth.isAdmin">
-                  <button class="btn btn-ghost btn-sm" :disabled="!a.online || busyUid === a.agent_uid" @click="piCheck(a)">Zustand prüfen</button>
-                  <button class="btn btn-ghost btn-sm" :disabled="!a.online || busyUid === a.agent_uid" @click="reboot(a)">Neustart</button>
-                </template>
+            <tr v-for="d in missing" :key="d.key">
+              <td><strong>{{ d.hostname || '–' }}</strong><div class="rmm-muted rmm-code">{{ d.mac }}</div></td>
+              <td class="rmm-code">{{ d.ip || '–' }}</td>
+              <td>{{ d.os_guess || 'Raspberry Pi' }}</td>
+              <td><span v-if="d.logs" class="badge badge-warning" :title="`Letzte Logzeile: ${fmtAgo(d.last_seen)}`">Nur Logs</span>
+                <span v-else class="badge badge-neutral">Kein Agent</span></td>
+              <td class="sp-right">
+                <router-link v-if="d.ssh && auth.isAdmin" class="btn btn-primary btn-sm"
+                             :to="{ path: '/discovery', query: { ip: d.ip, onboard: 1 } }">{{ d.logs ? 'Per SSH nachrüsten' : 'Per SSH einbinden' }}</router-link>
+                <router-link v-else-if="auth.isAdmin" class="btn btn-secondary btn-sm" to="/rmm">Befehl anzeigen</router-link>
               </td>
             </tr>
-            <tr v-if="(a.hints || []).length"><td colspan="7" class="sp-hints">
-              <span v-for="h in a.hints" :key="h" class="rmm-note is-info">{{ h }}</span></td></tr>
-            </template>
           </tbody>
         </table>
       </div>
-      <p class="card-body rmm-muted">„Unterspannung“ heißt fast immer: Netzteil zu schwach oder Kabel zu dünn – Ursache Nummer eins für kaputte SD-Karten.</p>
     </section>
+
+    <section v-if="!data.agents.length" class="card">
+      <p class="card-body rmm-muted">{{ loaded ? 'Noch kein Einplatinenrechner mit RIMPERIO-Agent.' : 'Wird geladen …' }}</p>
+    </section>
+
+    <div class="sp-grid">
+      <article v-for="a in data.agents" :key="a.agent_uid" class="card sp-board">
+        <div class="card-header">
+          <div class="sp-title">
+            <h2 class="card-title"><span class="rmm-dot" :class="a.online ? 'is-online' : 'is-offline'" />
+              <router-link :to="agentLink(a)">{{ a.hostname }}</router-link></h2>
+            <div class="rmm-muted">{{ a.model || 'Einplatinenrechner' }}</div>
+          </div>
+          <span class="rmm-muted">{{ a.online ? 'online' : fmtAgo(a.last_seen) }}</span>
+        </div>
+        <div class="card-body sp-body">
+          <div class="rmm-muted">{{ [a.os, a.arch, a.ip].filter(Boolean).join(' · ') }}<template v-if="a.agent_version"> · Agent {{ a.agent_version }}</template></div>
+
+          <dl class="sp-metrics">
+            <div><dt>CPU</dt><dd :class="loadClass(a.cpu)">{{ fmtPct(a.cpu) }}</dd></div>
+            <div><dt>RAM</dt><dd :class="loadClass(a.mem)">{{ fmtPct(a.mem) }}</dd></div>
+            <div><dt>Speicher</dt><dd :class="loadClass(a.disk)">{{ fmtPct(a.disk) }}</dd></div>
+            <div><dt>SoC</dt><dd :class="a.temp_c >= 80 ? 'is-bad' : a.temp_c >= 70 ? 'is-warn' : ''">{{ a.temp_c != null ? a.temp_c + ' °C' : '–' }}</dd></div>
+          </dl>
+
+          <div class="sp-line"><span class="rmm-muted">Drosselung</span>
+            <span>
+              <span v-if="!a.throttled" class="rmm-muted">nicht gemeldet</span>
+              <span v-else-if="!(a.throttled_text || []).length" class="badge badge-success">nein</span>
+              <template v-else><span v-for="t in a.throttled_text" :key="t" class="badge" :class="t.includes('jetzt') ? 'badge-danger' : 'badge-warning'">{{ t }}</span></template>
+            </span></div>
+
+          <div class="sp-line"><span class="rmm-muted">Updates</span>
+            <span>
+              <span v-if="a.patches.running" class="badge badge-primary">werden installiert</span>
+              <span v-if="a.patches.needs_approval" class="badge badge-warning">{{ a.patches.needs_approval }} brauchen Freigabe</span>
+              <span v-if="a.patches.planned" class="badge badge-primary">{{ a.patches.planned }} eingeplant</span>
+              <span v-if="a.patches.failed" class="badge badge-danger">{{ a.patches.failed }} fehlgeschlagen</span>
+              <span v-if="a.patches.reboot_pending" class="badge badge-warning">Neustart ausstehend</span>
+              <span v-if="!a.patches.scanned_at" class="rmm-muted">noch nicht gesucht</span>
+              <span v-else-if="!a.open_patches && !a.patches.failed && !a.patches.running" class="badge badge-success">nichts offen</span>
+            </span></div>
+          <div class="sp-line"><span class="rmm-muted">Letzte Suche</span>
+            <span>{{ a.patches.scanned_at ? fmtAgo(a.patches.scanned_at) : '–' }}<template v-if="a.patches.policy"> · Richtlinie „{{ a.patches.policy }}“</template></span></div>
+
+          <p v-if="a.patches.systems_unconfirmed" class="rmm-note is-warning sp-hint">Installiert wird erst, wenn die Systemliste bestätigt ist:
+            <router-link class="sp-link" :to="{ path: '/rmm/patches', query: { tab: 'systems' } }">Systeme prüfen</router-link></p>
+          <p v-for="h in a.hints" :key="h" class="rmm-note is-info sp-hint">{{ h }}</p>
+
+          <div class="sp-actions">
+            <router-link class="btn btn-primary btn-sm" :to="agentLink(a, 'patches')">Updates</router-link>
+            <button v-if="auth.isAdmin" class="btn btn-secondary btn-sm" :disabled="!a.online || busyUid === a.agent_uid" @click="scan(a)">Updates suchen</button>
+            <router-link class="btn btn-secondary btn-sm" :to="agentLink(a, 'console')">Konsole</router-link>
+            <router-link class="btn btn-ghost btn-sm" :to="agentLink(a, 'checks')">Checks</router-link>
+            <router-link class="btn btn-ghost btn-sm" :to="{ path: '/backups/jobs', query: { new: 'files', agent: a.agent_uid } }">Sichern</router-link>
+            <template v-if="auth.isAdmin">
+              <button class="btn btn-ghost btn-sm" :disabled="!a.online || busyUid === a.agent_uid" @click="piCheck(a)">Zustand prüfen</button>
+              <button class="btn btn-ghost btn-sm" :disabled="!a.online || busyUid === a.agent_uid" @click="reboot(a)">Neustart</button>
+            </template>
+          </div>
+        </div>
+      </article>
+    </div>
 
     <div v-if="report" class="modal-backdrop" @click.self="report = null">
       <div class="modal max-w-2xl">
@@ -78,71 +135,49 @@
       </div>
     </div>
 
-    <section v-if="(data.log_only || []).length" class="card">
-      <div class="card-header"><h2 class="card-title">Nur Logs, ohne Fernwartung <span class="rmm-muted">{{ data.log_only.length }}</span></h2></div>
-      <p class="card-body rmm-muted">Diese Pis schicken Logs (Log-Agent bzw. Syslog), haben aber den RIMPERIO-Agent nicht –
-        darum gehen Konsole, Updates, Checks und Sicherungen noch nicht. Über die Netzwerksuche per SSH nachinstallieren
-        oder den Befehl unter <router-link to="/rmm">Geräte → Rechner → Agent hinzufügen</router-link> auf dem Pi ausführen.</p>
-      <div class="rmm-table-wrap">
-        <table class="table">
-          <thead><tr><th>Name</th><th>IP</th><th>Zuletzt</th><th></th></tr></thead>
-          <tbody>
-            <tr v-for="d in data.log_only" :key="d.id">
-              <td>{{ d.hostname }}<div class="rmm-muted">{{ d.mac }}</div></td><td class="rmm-code">{{ d.ip || '–' }}</td>
-              <td>{{ fmtAgo(d.last_seen) }}</td>
-              <td style="text-align:right"><router-link v-if="d.ip" class="btn btn-primary btn-sm" :to="{ path: '/discovery', query: { ip: d.ip } }">Agent nachinstallieren</router-link></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="card">
-      <div class="card-header"><h2 class="card-title">Im Netz gefunden, ohne Agent <span class="rmm-muted">{{ data.discovered.length }}</span></h2>
-        <router-link to="/discovery" class="btn btn-ghost btn-sm">Netzwerksuche</router-link></div>
-      <div class="rmm-table-wrap">
-        <table class="table">
-          <thead><tr><th>IP</th><th>Name</th><th>Erkannt</th><th></th></tr></thead>
-          <tbody>
-            <tr v-if="!data.discovered.length"><td colspan="4" class="rmm-muted">Keine Raspberry Pis (an der MAC-Adresse erkannt) ohne Agent.</td></tr>
-            <tr v-for="d in data.discovered" :key="d.id">
-              <td class="rmm-code">{{ d.ip }}</td><td>{{ d.hostname || '–' }}<div class="rmm-muted">{{ d.mac }}</div></td>
-              <td>{{ d.os_guess || 'Raspberry Pi' }}</td>
-              <td style="text-align:right"><router-link class="btn btn-primary btn-sm" :to="{ path: '/discovery', query: { ip: d.ip } }">{{ d.ssh ? 'Per SSH einbinden' : 'Einbinden' }}</router-link></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="card-header"><h2 class="card-title">Agent auf einem Pi installieren</h2></div>
+      <div class="card-header"><h2 class="card-title">Agent von Hand installieren</h2></div>
       <div class="card-body space-y-2 text-sm">
-        <p>Wie bei jedem Linux-Rechner – der Installer erkennt die Architektur selbst
-          (<span class="rmm-code">aarch64</span> → arm64, <span class="rmm-code">armv7l</span> → armv7 für Pi 2/3/4 mit 32-Bit-System,
-          <span class="rmm-code">armv6l</span> → armv6 für Pi 1 und Pi Zero). Den fertigen Befehl gibt es unter
-          <router-link to="/rmm">Geräte → Rechner → Agent hinzufügen</router-link>, oder ohne Handarbeit per SSH aus der
-          <router-link to="/discovery">Netzwerksuche</router-link>.</p>
-        <p class="rmm-muted">Drosselung liest der Agent mit <span class="rmm-code">vcgencmd</span> (Raspberry Pi OS hat es dabei). Das Dienstkonto
-          <span class="rmm-code">rimperio</span> braucht dafür die Gruppe <span class="rmm-code">video</span>:
-          <span class="rmm-code">sudo usermod -aG video rimperio</span>.</p>
+        <p>Wie bei jedem Linux-Rechner: Den fertigen Befehl gibt es unter <router-link to="/rmm">Rechner → Agent hinzufügen</router-link>.
+          Der Installer erkennt 64 und 32 Bit selbst, bis zum Pi Zero.</p>
+        <p class="rmm-muted">„Unterspannung“ heißt fast immer: Netzteil zu schwach oder Kabel zu dünn – Ursache Nummer eins für kaputte SD-Karten.</p>
       </div>
     </section>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
-import { fmtAgo } from '../utils/rmm'
+import { fmtAgo, fmtPct, loadClass } from '../utils/rmm'
 
 const auth = useAuthStore()
 const data = ref({ agents: [], log_only: [], discovered: [] })
+const loaded = ref(false)
 const error = ref('')
+const notice = ref('')
 const busy = ref(false)
 const busyUid = ref('')
 const report = ref(null)
+
+const missing = computed(() => [
+  ...data.value.log_only.map(d => ({ ...d, key: `a${d.id}`, logs: true })),
+  ...data.value.discovered.map(d => ({ ...d, key: `d${d.id}`, logs: false })),
+])
+const kpis = computed(() => {
+  const a = data.value.agents
+  const sum = f => a.reduce((n, x) => n + f(x), 0)
+  const failed = sum(x => x.patches.failed)
+  return [
+    { label: 'Online', value: `${a.filter(x => x.online).length} / ${a.length}` },
+    { label: 'Offene Updates', value: sum(x => x.open_patches) },
+    { label: 'Fehlgeschlagen', value: failed, alert: failed > 0 },
+    { label: 'Neustart ausstehend', value: a.filter(x => x.patches.reboot_pending).length },
+    { label: 'Ohne Fernwartung', value: missing.value.length, alert: missing.value.length > 0 },
+  ]
+})
+const agentLink = (a, tab) => ({ path: `/rmm/agents/${a.agent_uid}`, query: tab ? { tab } : {} })
 
 async function waitFor(uid, id) {
   for (let i = 0; i < 40; i++) {
@@ -152,6 +187,16 @@ async function waitFor(uid, id) {
     if (c && !['pending', 'running'].includes(c.status)) return c
   }
   return null
+}
+async function scan(a) {
+  busyUid.value = a.agent_uid
+  notice.value = ''
+  try {
+    await auth.api(`/api/patching/agents/${a.agent_uid}/scan`, { method: 'POST' })
+    notice.value = `${a.hostname}: Update-Suche gestartet. Das Ergebnis steht in ein paar Minuten hier.`
+    error.value = ''
+    await load()
+  } catch (e) { error.value = e.message } finally { busyUid.value = '' }
 }
 async function piCheck(a) {
   busyUid.value = a.agent_uid
@@ -169,13 +214,17 @@ async function reboot(a) {
   try {
     await auth.api(`/api/rmm/agents/${a.agent_uid}/reboot?delay=1`, { method: 'POST' })
     error.value = ''
-    alert(`${a.hostname}: Neustart in einer Minute geplant.`)
+    notice.value = `${a.hostname}: Neustart in einer Minute geplant.`
   } catch (e) { error.value = e.message } finally { busyUid.value = '' }
 }
 
 async function load() {
   busy.value = true
-  try { data.value = await auth.api('/api/nas/special'); error.value = '' } catch (e) { error.value = e.message } finally { busy.value = false }
+  try {
+    data.value = await auth.api('/api/nas/special')
+    loaded.value = true
+    error.value = ''
+  } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 onMounted(load)
 </script>
@@ -183,9 +232,22 @@ onMounted(load)
 <style scoped>
 .is-bad { color: var(--color-danger); font-weight: 600; }
 .is-warn { color: var(--color-warning); }
-td .badge + .badge { margin-left: .25rem; }
+.card { margin-bottom: 1rem; }
+.sp-kpis { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); margin-bottom: 1rem; }
+.stat-card.is-alert .stat-value { color: var(--color-warning); }
+.sp-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(24rem, 100%), 1fr)); margin-bottom: 1rem; }
+.sp-board { margin-bottom: 0; }
+.sp-title { min-width: 0; }
+.sp-title .rmm-dot { margin-right: .5rem; }
+.sp-link { color: var(--color-primary); text-decoration: underline; }
+.sp-body { display: flex; flex-direction: column; gap: .75rem; font-size: .875rem; }
+.sp-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+.sp-metrics dt { font-size: .75rem; color: var(--color-text-muted); }
+.sp-metrics dd { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.sp-line { display: flex; justify-content: space-between; gap: 1rem; }
+.sp-line > span:last-child { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; text-align: right; }
+.sp-hint { margin: 0; }
 .sp-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
-.sp-badge { margin-left: .3rem; }
-.sp-hints { display: flex; flex-direction: column; gap: .3rem; padding-top: 0; }
+.sp-right { text-align: right; }
 .sp-pre { white-space: pre-wrap; font-size: .8rem; max-height: 60vh; overflow: auto; background: var(--color-surface-2, rgba(0,0,0,.05)); padding: .75rem; border-radius: .5rem; }
 </style>

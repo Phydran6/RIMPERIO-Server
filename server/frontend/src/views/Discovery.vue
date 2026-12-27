@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.27.15.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systeme im Netz. Zeigt, was die Netzwerksuche
                    gefunden hat, ob es schon Logs liefert und wie man es
@@ -188,7 +188,7 @@
             <tbody>
               <tr v-for="d in filtered" :key="d.id" :class="{ 'row-absent': !d.present }" @click="openDevice(d)">
                 <td>
-                  <span class="badge" :class="STATUS[d.status].badge">{{ STATUS[d.status].label }}</span>
+                  <span class="badge" :class="statusOf(d).badge">{{ statusOf(d).label }}</span>
                 </td>
                 <td class="min-w-0">
                   <div v-if="d.hostname" class="font-medium truncate" :title="d.hostname_source_label ? `Name über ${d.hostname_source_label}` : ''">{{ d.hostname }}</div>
@@ -234,7 +234,7 @@
 
         <div class="card-body space-y-5 overflow-y-auto">
           <dl class="facts">
-            <div><dt>Status</dt><dd><span class="badge" :class="STATUS[selected.status].badge">{{ STATUS[selected.status].label }}</span></dd></div>
+            <div><dt>Status</dt><dd><span class="badge" :class="statusOf(selected).badge">{{ statusOf(selected).label }}</span></dd></div>
             <div><dt>Art</dt><dd>{{ selected.kind_label }}<template v-if="selected.os_guess"> · {{ selected.os_guess }}</template></dd></div>
             <div>
               <dt>Hostname</dt>
@@ -278,23 +278,35 @@
               ({{ AGENT_TYPES[selected.agent.device_type] || selected.agent.device_type }}, erkannt an {{ MATCHED_BY[selected.agent.matched_by] }}).
               Letzte Logzeile: {{ formatTime(selected.agent.last_seen) }}.
               <template v-if="selected.status === 'stale'"> Seitdem kommt nichts mehr.</template>
+              <p v-if="selected.agent.rmm" class="mt-1">
+                Fernwartung ist eingerichtet:
+                <router-link class="link" :to="`/rmm/agents/${selected.agent.agent_uid}`">Rechner öffnen</router-link>.
+              </p>
+              <p v-else-if="logsOnly(selected)" class="mt-1">
+                <strong>Nur als Log-Quelle eingebunden.</strong> Der RIMPERIO-Agent fehlt – darum gibt es für dieses
+                Gerät keine Updates, Checks, Konsole und Sicherungen.
+              </p>
             </div>
           </div>
 
           <!-- Empfehlung -->
-          <section v-if="selected.method !== 'none'" class="space-y-3">
-            <p class="section-title">So wird es eingebunden</p>
+          <section v-if="method !== 'none'" class="space-y-3">
+            <p class="section-title">{{ selected.method === 'none' ? 'Einrichtung' : logsOnly(selected) ? 'Fernwartung nachrüsten' : 'So wird es eingebunden' }}</p>
 
-            <template v-if="selected.method === 'agent_linux'">
-              <p class="text-sm">
-                Empfohlen: der <strong>HTTPS-Agent</strong> — verschlüsselt und mit eigenem Schlüssel,
-                funktioniert auch aus anderen Netzen.
+            <template v-if="method === 'agent_linux'">
+              <p v-if="logsOnly(selected)" class="text-sm">
+                Der <strong>RIMPERIO-Agent</strong> löst den bisherigen Log-Agent ab und schickt dessen Logs weiter.
+                Gerät und Verlauf bleiben erhalten.
+              </p>
+              <p v-else-if="selected.method !== 'none'" class="text-sm">
+                Empfohlen: der <strong>RIMPERIO-Agent</strong> — Logs, Updates, Checks und Konsole, verschlüsselt
+                über HTTPS, auch aus anderen Netzen.
               </p>
 
               <!-- Automatisch über SSH -->
               <div v-if="!onboard.open && !onboard.state" class="flex flex-wrap gap-2">
                 <button class="btn btn-primary btn-sm" @click="beginOnboard">
-                  <AppIcon name="terminal" :size="16" /> Automatisch einbinden (SSH)
+                  <AppIcon name="terminal" :size="16" /> {{ logsOnly(selected) ? 'Per SSH nachrüsten' : 'Automatisch einbinden (SSH)' }}
                 </button>
                 <button class="btn btn-secondary btn-sm" @click="onboard.manual = !onboard.manual">
                   Einzeiler anzeigen
@@ -337,11 +349,15 @@
                     </div>
                   </div>
                   <p v-if="serviceUserError" class="text-sm" style="color: var(--color-danger)">{{ serviceUserError }}</p>
-                  <label class="toggle">
+                  <label v-if="!logsOnly(selected)" class="toggle">
                     <input v-model="onboard.withRmm" type="checkbox">
                     <span>Den <strong>RIMPERIO-Agent</strong> einrichten (Logs, Patchen, Checks, Inventur, Befehle)</span>
                   </label>
-                  <p class="hint">
+                  <p v-if="logsOnly(selected)" class="hint">
+                    Das Programm lädt das Zielsystem selbst aus dem GitHub-Release (braucht curl oder wget
+                    und Zugang zu github.com).
+                  </p>
+                  <p v-else class="hint">
                     Das Programm lädt das Zielsystem selbst aus dem GitHub-Release (braucht curl oder wget
                     und Zugang zu github.com). Ohne Haken nur der frühere Log-Agent — er kommt ohne Internet
                     aus, das System erscheint dann aber nur als Log-Quelle.
@@ -392,7 +408,7 @@
               </template>
             </template>
 
-            <template v-else-if="selected.method === 'agent_windows'">
+            <template v-else-if="method === 'agent_windows'">
               <p class="text-sm">
                 Empfohlen: der <strong>RIMPERIO-Agent für Windows</strong> — Ereignisprotokoll, Patchen,
                 Checks, Inventur und Befehle, verschlüsselt über HTTPS.
@@ -523,7 +539,7 @@
               </template>
             </template>
 
-            <template v-else-if="selected.method === 'syslog'">
+            <template v-else-if="method === 'syslog'">
               <p class="text-sm">
                 Auf {{ articleFor(selected.kind) }} läuft kein Agent — hier ist <strong>Syslog</strong> der Weg.
                 In der Verwaltungsoberfläche des Geräts als Syslog-Server eintragen:
@@ -539,7 +555,7 @@
               </p>
             </template>
 
-            <template v-else-if="selected.method === 'nas_api'">
+            <template v-else-if="method === 'nas_api'">
               <p class="text-sm">
                 <template v-if="selected.details?.nas">Hier antwortet <strong>{{ selected.details.nas.label }}</strong>
                   ({{ selected.details.nas.scheme }}, Port {{ selected.details.nas.port }}).</template>
@@ -551,7 +567,7 @@
               <p class="hint">Logs des NAS zusätzlich per Syslog: {{ SYSLOG_HINTS.nas }} Server {{ selected.syslog_target || serverHost }}, Port 514.</p>
             </template>
 
-            <template v-else-if="selected.method === 'collector'">
+            <template v-else-if="method === 'collector'">
               <p class="text-sm">
                 Die FRITZ!Box spricht kein Syslog. RIMPERIO fragt sie <strong>über einen Agent im selben Netz als Sonde</strong>
                 ab – Zustand, Internet, WLAN, Heimnetz und das Ereignisprotokoll (landet in den Logs).
@@ -560,7 +576,7 @@
               <p class="hint">Ohne Agent im Netz geht weiterhin der n8n-Sammler (Vorlage <code>server/n8n/rimperio.json</code>).</p>
             </template>
 
-            <template v-else-if="selected.method === 'unsupported'">
+            <template v-else-if="method === 'unsupported'">
               <p class="text-sm">
                 Smartphones und Tablets lassen sich nicht einbinden: es gibt dort weder Syslog noch einen Agent,
                 und Fernzugriff ist gesperrt. Ausblenden hält die Liste übersichtlich.
@@ -727,6 +743,11 @@ const STATUS = {
   self: { label: 'RIMPERIO', badge: 'badge-neutral' },
 }
 
+// Logs kommen an, aber ohne RIMPERIO-Agent: weder Updates noch Checks noch Konsole.
+const logsOnly = d => !!d?.agent && !d.agent.rmm && ['agent_linux', 'agent_windows'].includes(d.method)
+const statusOf = d => (d.status === 'delivering' && logsOnly(d)
+  ? { label: 'Nur Logs', badge: 'badge-warning' } : STATUS[d.status])
+
 const FILTERS = [
   { key: 'todo', label: 'Zu erledigen' },
   { key: 'delivering', label: 'Liefert' },
@@ -799,6 +820,14 @@ function freshOnboard() {
 }
 const onboard = ref(freshOnboard())
 let onboardTimer = null
+
+// Nach dem Einbinden meldet der Server "none" - der Fortschritt soll trotzdem stehen bleiben.
+const method = computed(() => {
+  const d = selected.value
+  if (!d) return 'none'
+  if (d.method === 'none' && onboard.value.state) return d.kind === 'windows' ? 'agent_windows' : 'agent_linux'
+  return d.method
+})
 
 const serviceUserError = computed(() => {
   const u = (onboard.value.serviceUser || '').trim()
@@ -885,16 +914,13 @@ const serverHost = computed(() => {
   return window.location.hostname
 })
 
-const RAW = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/logship'
-// Erst GitHub, sonst der RIMPERIO-Server selbst — so klappt es auch ohne Internet.
-// Der Agent läuft danach als Dienstkonto (--user), nicht als root.
-const linuxCommand = computed(() =>
-  `sh -c 'curl -fsSL ${RAW}/install-linux.sh -o /tmp/lb.sh || ` +
-  `curl -fsSLk https://${serverHost.value}/api/agents/installer/linux -o /tmp/lb.sh' && ` +
-  `sudo bash /tmp/lb.sh --fqdn ${serverHost.value} --token EINLADUNG --user ${DEFAULT_SERVICE_USER} --yes`)
-// Windows: der RIMPERIO-Agent selbst (Patchen, Checks, Inventur, Befehle und seit 0.7.1
-// auch das Ereignisprotokoll) - nicht mehr der fruehere Log-Agent aus agent/logship.
+// Der RIMPERIO-Agent selbst (Patchen, Checks, Inventur, Befehle und Logs) - nicht mehr
+// der fruehere Log-Agent aus agent/logship, der ein Geraet nur als Log-Quelle anlegt.
+// Er laeuft unter Linux als Dienstkonto (--user), nicht als root.
 const RMM_RAW = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
+const linuxCommand = computed(() =>
+  `curl -sSL ${RMM_RAW}/linux/install-agent.sh | sudo bash -s -- ` +
+  `--server https://${serverHost.value} --secret EINLADUNG --site Standard --user ${DEFAULT_SERVICE_USER}`)
 const windowsCommand = computed(() =>
   `& ([scriptblock]::Create((irm ${RMM_RAW}/windows/install-agent.ps1))) -Server https://${serverHost.value} -Secret EINLADUNG -Site Standard`)
 
@@ -902,10 +928,12 @@ onMounted(async () => {
   await loadStatus()
   await loadDevices()
   if (scan.value.running) startPolling()
-  // Sprung aus anderen Seiten (z. B. Raspberry Pi & Spezialsysteme): ?ip=… oeffnet das Geraet.
+  // Sprung aus anderen Seiten (z. B. Raspberry Pi & Spezialsysteme): ?ip=… oeffnet das Geraet,
+  // &onboard=1 gleich die Einrichtung per SSH.
   if (route.query.ip) {
     const d = devices.value.find(x => x.ip_address === String(route.query.ip))
     if (d) openDevice(d)
+    if (d && route.query.onboard && d.method === 'agent_linux') beginOnboard()
   }
 })
 
