@@ -21,6 +21,8 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   als Admin über alle Mandanten. Mit mehreren Mandanten schalten sie oben um.
 - Rechte ändern, sperren und löschen wirkt sofort. Ein neuer Link hilft auch bei vergessenem Passwort.
 - Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
+- **Fix: Die Sicherung des Tresors konnte direkt nach einem Neustart scheitern** („nothing new to snapshot“). Der Host-Helfer wartet jetzt
+  bis zu 20 Sekunden, bis OpenBao so weit ist.
 
 ## v0.77.0 (2026-12-27) – Pi-hole als Update
 

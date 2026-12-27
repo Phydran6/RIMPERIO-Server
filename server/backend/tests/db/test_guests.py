@@ -2,11 +2,12 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.12.00.00
+# Version:     2026.12.27.14.41.52
 # Beschreibung: RIMPERIO - Tests mit Datenbank: Gäste (Einladung, Rechte je Mandant, Trennung)
 # ==============================================================================
 """Aufruf wie in base.py beschrieben."""
 
+import tempfile
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -41,9 +42,14 @@ class Guests(MdmCase):
         async def send(config, recipients, subject, body):
             self.sent.append((recipients, subject, body))
             return {"sent": True}
-        patcher = mock.patch("app.mail.send", send)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # Das Branding liegt sonst unter /app/data - das gibt es nur im Container.
+        data = tempfile.TemporaryDirectory()
+        self.addCleanup(data.cleanup)
+        for patcher in (mock.patch("app.mail.send", send),
+                        mock.patch("app.branding.ASSETS_DIR", f"{data.name}/assets"),
+                        mock.patch("app.branding.BRANDING_CONFIG_PATH", f"{data.name}/branding_config.json")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     async def call(self, method, path, body=None, *, user="chef", status=200, tenant=None, form=None):
         headers = {"Authorization": f"Bearer {self.tokens[user]}"} if user else {}

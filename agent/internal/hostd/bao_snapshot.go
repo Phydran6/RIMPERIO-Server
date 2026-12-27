@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.13.22.52
+// Version:      2026.12.27.14.41.08
 //
 // Beschreibung: Stufe 5c - der ganze Tresor in der Sicherung und zurück.
 //
@@ -100,6 +100,28 @@ func (b *baoClient) raw(ctx context.Context, method, path string, body []byte) (
 	return out, nil
 }
 
+// snapshotWait: so lange darf OpenBao nach dem Entsperren brauchen, bis Raft
+// den ersten Eintrag verarbeitet hat.
+const snapshotWait = 20 * time.Second
+
+// snapshot: Raft-Snapshot holen. Direkt nach Neustart und Entsperren lehnt Raft
+// mit "nothing new to snapshot" ab, bis der erste Eintrag verarbeitet ist - das
+// geht von selbst vorbei, darum nur diesen Fehler wiederholen.
+func (b *baoClient) snapshot(ctx context.Context, wait, every time.Duration) ([]byte, error) {
+	end := time.Now().Add(wait)
+	for {
+		out, err := b.raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
+		if err == nil || !strings.Contains(err.Error(), "nothing new to snapshot") || time.Now().After(end) {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(every):
+		}
+	}
+}
+
 func sealBox(key, plain []byte) (string, error) {
 	blk, err := aes.NewCipher(key)
 	if err != nil {
@@ -159,7 +181,7 @@ func BaoSnapshot(ctx context.Context, cfg Config) (*BaoSnapshotBundle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Teile des Hosts: %w", err)
 	}
-	snap, err := newBao(cfg.BaoAddr, st.Token).raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
+	snap, err := newBao(cfg.BaoAddr, st.Token).snapshot(ctx, snapshotWait, 500*time.Millisecond)
 	if err != nil {
 		return nil, fmt.Errorf("Snapshot: %w", err)
 	}
