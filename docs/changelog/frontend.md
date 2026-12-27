@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.76.0 — Provider-Checks löschen und zuordnen
+
+### Changed
+- `LineCheckCard.vue`: *Check entfernen* bei jedem Check, *Wieder anlegen*, Auswahl des Mandanten. `Tenants.vue`: FRITZ!Boxen und Provider-Checks.
+
 ## 0.75.0 — Container-Rückweg mit Daten
 
 ### Changed

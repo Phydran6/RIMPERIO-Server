@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.27.18.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Geraete -> Provider-Check: alle Internetleitungen
                    auf einen Blick (gemessen gegen Modem bzw. Vertrag), eine
@@ -50,7 +50,7 @@
             <tbody>
               <tr v-for="c in items" :key="c.id" class="lc-row" :style="c.enabled ? '' : 'opacity:.6'" @click="router.push(`/devices/linechecks/${c.id}`)">
                 <td><strong>{{ c.name }}</strong>
-                  <div class="rmm-muted">{{ c.device ? (c.device.kind === 'fritzbox' ? 'FRITZ!Box' : 'SNMP') : 'ohne Modem' }}{{ c.device?.model ? ' · ' + c.device.model : '' }}</div></td>
+                  <div class="rmm-muted">{{ c.device ? (c.device.kind === 'fritzbox' ? 'FRITZ!Box' : 'SNMP') : 'ohne Modem' }}{{ c.device?.model ? ' · ' + c.device.model : '' }}{{ showTenant ? ' · ' + tenantName(c.tenant_id) : '' }}</div></td>
                 <td><span class="badge" :class="STATUS[c.status]?.[0] || 'badge-neutral'">{{ STATUS[c.status]?.[1] || c.status }}</span>
                   <div v-if="c.bad_since" class="rmm-muted">seit {{ fmtTime(c.bad_since) }}</div></td>
                 <td>{{ mb(c.last.down_mbps) }}<div class="rmm-muted">von {{ mb(c.last.expected_down_mbps) }}</div></td>
@@ -94,15 +94,17 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { useTenantStore } from '../stores/tenantStore'
 import AppIcon from '../components/AppIcon.vue'
 import LineCheckCard from '../components/LineCheckCard.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
 import { every } from '../utils/poll'
 
 const auth = useAuthStore()
+const tenantStore = useTenantStore()
 const route = useRoute()
 const router = useRouter()
 const items = ref([])
@@ -113,6 +115,9 @@ const form = ref(null)
 const agents = ref([])
 const busy = ref(false)
 let timer = null
+
+const showTenant = computed(() => tenantStore.enabled && tenantStore.isProvider)
+function tenantName(id) { return id ? tenantStore.tenants.find(t => t.id === id)?.name || `#${id}` : 'Betreiber' }
 
 const STATUS = {
   ok: ['badge-success', 'in Ordnung'], degraded: ['badge-warning', 'zu langsam – beobachtet'],

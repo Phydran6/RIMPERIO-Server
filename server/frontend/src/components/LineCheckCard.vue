@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.27.18.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Provider-Check einer Leitung: Status, letzte Messung
                    gegen die Erwartung (Modem bzw. Vertrag), Verlauf Download und
@@ -12,7 +12,13 @@
 <template>
   <div class="lc">
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
-    <p v-if="!c && loaded && !error" class="rmm-muted">Noch kein Provider-Check – RIMPERIO legt ihn in der nächsten Minute von selbst an.</p>
+    <div v-if="!c && gone && !error" class="rmm-note">
+      <p>Der Provider-Check für dieses Modem wurde entfernt.</p>
+      <div v-if="auth.isAdmin" class="rmm-actions">
+        <button class="btn btn-secondary btn-sm" :disabled="saving" @click="restore">Wieder anlegen</button>
+      </div>
+    </div>
+    <p v-else-if="!c && loaded && !error" class="rmm-muted">Noch kein Provider-Check – RIMPERIO legt ihn in der nächsten Minute von selbst an.</p>
 
     <template v-if="c">
       <section class="card">
@@ -123,6 +129,12 @@
                 <option :value="0">Automatisch ({{ c.source === 'fritzbox' ? 'Sonde der FRITZ!Box' : (c.source === 'snmp' ? 'Agent, der das SNMP-Gerät abfragt' : 'gewählter Agent') }})</option>
                 <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.hostname }} · {{ a.site }}{{ !a.live ? ' · nicht verbunden' : (a.capable ? '' : ' · zu alt') }}</option>
               </select></label>
+            <label v-if="canAssign" class="is-wide">Mandant
+              <select v-model="edit.tenant_id" class="select">
+                <option :value="0">Betreiber (ohne Mandant)</option>
+                <option v-for="tn in tenantStore.tenants" :key="tn.id" :value="tn.id">{{ tn.name }}</option>
+              </select>
+              <span v-if="c.device" class="rmm-muted">{{ c.device.kind === 'fritzbox' ? 'Die FRITZ!Box' : 'Das SNMP-Gerät' }} „{{ c.device.name }}“ wandert mit.</span></label>
             <label class="is-wide">Speedtest-Dienst<input v-model="edit.test_url" class="input" :placeholder="rules.default_url" />
               <span class="rmm-muted">Leer = {{ rules.default_url }}. Ein eigener Dienst braucht dieselbe Schnittstelle (<span class="rmm-code">/__down?bytes=</span>, <span class="rmm-code">/__up</span>).</span></label>
           </div>
@@ -131,7 +143,7 @@
           <p v-if="edit.error" class="rmm-note is-error">{{ edit.error }}</p>
           <div class="rmm-actions">
             <button class="btn btn-primary btn-sm" :disabled="saving" @click="save">{{ saving ? 'Speichere …' : 'Speichern' }}</button>
-            <button v-if="!c.auto" class="btn btn-danger btn-sm" :disabled="saving" @click="remove">Check entfernen</button>
+            <button class="btn btn-danger btn-sm" :disabled="saving" @click="remove">Check entfernen</button>
           </div>
         </div>
       </div>
@@ -141,7 +153,9 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { useTenantStore } from '../stores/tenantStore'
 import AppIcon from './AppIcon.vue'
 import MetricChart from './MetricChart.vue'
 import { fmtAgo, fmtTime } from '../utils/rmm'
@@ -155,6 +169,11 @@ const props = defineProps({
 })
 const emit = defineEmits(['removed', 'loaded'])
 const auth = useAuthStore()
+const tenantStore = useTenantStore()
+const router = useRouter()
+// Zuordnen darf nur der Betreiber (POST /api/tenants/assign)
+const canAssign = computed(() => auth.isAdmin && tenantStore.enabled && tenantStore.isProvider)
+const gone = ref(null)                                    // entfernter Check dieses Modems
 const c = ref(null)
 const loaded = ref(false)
 const error = ref('')
@@ -200,6 +219,7 @@ async function resolveId() {
   if (props.checkId) return props.checkId
   const q = props.fritzId ? `fritz_id=${props.fritzId}` : `snmp_device_id=${props.snmpDeviceId}`
   const list = await auth.api(`/api/linechecks?${q}`)
+  gone.value = list.length ? null : (await auth.api(`/api/linechecks?${q}&removed=true`))[0] || null
   return list[0]?.id || null
 }
 async function load() {
@@ -223,7 +243,7 @@ async function openEdit() {
   const x = c.value
   edit.value = { name: x.name, enabled: x.enabled, booked_down_mbps: x.booked_down_mbps, booked_up_mbps: x.booked_up_mbps,
     threshold_pct: x.threshold_pct, window_hours: x.window_hours, interval_min: x.interval_min, test_seconds: x.test_seconds,
-    test_url: x.test_url, agent_id: x.agent_id || 0, error: '' }
+    test_url: x.test_url, agent_id: x.agent_id || 0, tenant_id: x.tenant_id || 0, error: '' }
   try { agents.value = await auth.api('/api/linechecks/agents') } catch (e) { edit.value.error = e.message }
 }
 async function save() {
@@ -235,7 +255,11 @@ async function save() {
       name: e.name, enabled: e.enabled, booked_down_mbps: num(e.booked_down_mbps), booked_up_mbps: num(e.booked_up_mbps),
       threshold_pct: e.threshold_pct, window_hours: e.window_hours, interval_min: e.interval_min,
       test_seconds: e.test_seconds, test_url: (e.test_url || '').trim(), agent_id: e.agent_id || null } })
+    const moved = canAssign.value && e.tenant_id !== (c.value.tenant_id || 0)
+    if (moved) await auth.api('/api/tenants/assign', { method: 'POST', body: { tenant_id: e.tenant_id, items: { line_checks: [c.value.id] } } })
     edit.value = null
+    // Ansicht auf einen Mandanten eingeschraenkt: Der Check ist hier jetzt nicht mehr zu sehen.
+    if (moved && tenantStore.scope) { router.push('/devices/linechecks'); return }
     notice.value = 'Gespeichert.'
     await load()
   } catch (err) { e.error = err.message } finally { saving.value = false }
@@ -243,7 +267,16 @@ async function save() {
 async function remove() {
   if (!window.confirm(`Provider-Check „${c.value.name}“ samt Messungen entfernen?`)) return
   saving.value = true
-  try { await auth.api(`/api/linechecks/${c.value.id}`, { method: 'DELETE' }); edit.value = null; emit('removed') } catch (e) { edit.value.error = e.message } finally { saving.value = false }
+  try {
+    await auth.api(`/api/linechecks/${c.value.id}`, { method: 'DELETE' })
+    edit.value = null; notice.value = ''
+    if (!props.checkId) await load()
+    emit('removed')
+  } catch (e) { edit.value.error = e.message } finally { saving.value = false }
+}
+async function restore() {
+  saving.value = true
+  try { await auth.api(`/api/linechecks/${gone.value.id}/restore`, { method: 'POST' }); await load() } catch (e) { error.value = e.message } finally { saving.value = false }
 }
 
 watch(() => [props.checkId, props.fritzId, props.snmpDeviceId], load)

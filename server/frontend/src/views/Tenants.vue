@@ -197,7 +197,7 @@
           <p class="hint">
             Geräte, Schlüssel, Proxmox-Hosts und SNMP-Geräte gehören einem Mandanten oder dem Betreiber. Skripte,
             Checks, Richtlinien und SNMP-Vorlagen ohne Mandant gelten für alle Mandanten. Logs, Messwerte und Updates
-            wandern mit ihrem Gerät.
+            wandern mit ihrem Gerät, Provider-Check und Modem (FRITZ!Box, SNMP-Gerät) immer gemeinsam.
           </p>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
@@ -274,12 +274,14 @@ const KINDS = {
   policies: 'Patch-Richtlinien',
   snmp_templates: 'SNMP-Vorlagen',
   nas_devices: 'NAS',
+  fritz_devices: 'FRITZ!Boxen',
+  line_checks: 'Provider-Checks',
   backup_targets: 'Sicherungsziele',
   backup_jobs: 'Sicherungsaufträge',
 }
 const SHARED = new Set(['scripts', 'checks', 'policies', 'snmp_templates'])
 const COUNT_LABELS = {
-  users: 'Benutzer', agents: 'Geräte', snmp_devices: 'SNMP', pve_hosts: 'Proxmox', nas_devices: 'NAS',
+  users: 'Benutzer', agents: 'Geräte', snmp_devices: 'SNMP', pve_hosts: 'Proxmox', nas_devices: 'NAS', fritz_devices: 'FRITZ!Box',
   backup_jobs: 'Sicherungen', tokens: 'Schlüssel',
 }
 
@@ -316,7 +318,7 @@ const selected = ref([])
 
 const ownerless = computed(() => (SHARED.has(assignKind.value) ? 'Für alle (Betreiber)' : 'Betreiber (ohne Mandant)'))
 
-const ADOPT_KEYS = ['agents', 'snmp_devices', 'pve_hosts', 'nas_devices', 'tokens']
+const ADOPT_KEYS = ['agents', 'snmp_devices', 'pve_hosts', 'nas_devices', 'fritz_devices', 'tokens']
 const unassignedTotal = computed(() => ADOPT_KEYS
   .reduce((sum, key) => sum + (unassigned.value[key] || 0), 0))
 const unassignedSummary = computed(() => countText(unassigned.value, ADOPT_KEYS))

@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.76.0 (2026-12-27) – Provider-Checks löschen und zuordnen
+
+- **Fix: Von selbst angelegte Provider-Checks ließen sich nicht löschen.** *Einstellungen → Check entfernen* geht jetzt bei jedem
+  Check, und er kommt nicht von selbst wieder. Auf der Seite des Modems lässt er sich wieder anlegen.
+- **Provider-Checks und FRITZ!Boxen lassen sich einem Mandanten zuordnen,** in den Einstellungen des Checks oder unter
+  *Mandanten → Zuordnen*. Check und Modem wandern immer gemeinsam.
+
 ## v0.75.3 (2026-12-27) – Update-Sicherungen nur für root
 
 - **Fix: Update-Sicherungen auf dem Host waren für jedes lokale Konto lesbar.** Der Ordner `/opt/rimperio-backups` mit dem

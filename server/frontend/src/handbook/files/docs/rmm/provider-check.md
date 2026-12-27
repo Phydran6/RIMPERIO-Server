@@ -21,8 +21,9 @@ der Reiter **Provider-Check** auf der Seite jeder FRITZ!Box und eine Karte beim 
 | **Andere Router** | – (*Leitung ohne Modem*: nur Vertragswerte) | ein gewählter Agent im Netz |
 
 Jede FRITZ!Box und jedes SNMP-Gerät mit der Vorlage „DSL-Leitung“ bekommt den Check
-innerhalb einer Minute von selbst. Abschalten geht in den Einstellungen des Checks; entfernen
-nicht – er käme sonst wieder.
+innerhalb einer Minute von selbst. Abschalten und entfernen geht in den Einstellungen des
+Checks. Ein entfernter Check kommt nicht von selbst wieder; *Wieder anlegen* steht auf der Seite
+des Modems (Reiter bzw. Karte *Provider-Check*) und behält die Einstellungen, nicht die Messungen.
 
 **Digitalisierungsbox einbinden:** In der Box SNMP (lesend) einschalten, dann unter
 *Geräte → Netzwerkgeräte (SNMP)* hinzufügen – RIMPERIO schlägt „DSL-Leitung“ anhand der
@@ -89,6 +90,7 @@ Externe IP: 203.0.113.7
 | Melden nach | 4 h | so lange muss es so gehen |
 | Messen alle | 30 min | 10 min bis 24 h |
 | Messdauer je Richtung | 8 s | 3–30 s |
+| Mandant | der des Modems | nur für den Betreiber; das Modem wandert mit |
 | Misst | automatisch | Sonde der FRITZ!Box bzw. SNMP-Poller, oder ein anderer Agent |
 | Speedtest-Dienst | `https://speed.cloudflare.com` | eigener Dienst mit derselben Schnittstelle (`GET /__down?bytes=N`, `POST /__up`), nur HTTPS. Vorgabe für alle: Umgebungsvariable `RIMPERIO_SPEEDTEST_URL` |
 
@@ -108,13 +110,17 @@ Fähigkeit dann nicht mehr an.
 
 | Aufruf | Zweck |
 |---|---|
-| `GET /api/linechecks` | Liste (`?fritz_id=` bzw. `?snmp_device_id=` für das Modem) |
+| `GET /api/linechecks` | Liste (`?fritz_id=` bzw. `?snmp_device_id=` für das Modem, `?removed=true` für entfernte) |
 | `GET /api/linechecks/summary` | Zahl je Status |
 | `GET /api/linechecks/agents` | Agents, die messen können (Admin) |
 | `GET /api/linechecks/{id}` | Detail mit Messungen (`hours`, Standard 168) |
 | `POST /api/linechecks` | Leitung ohne Modem: `{name, agent_id, booked_down_mbps, booked_up_mbps}` (Admin) |
 | `PUT /api/linechecks/{id}` | Einstellungen (Admin) |
 | `POST /api/linechecks/{id}/run` | jetzt messen, dauert etwa 30 s (Admin) |
-| `DELETE /api/linechecks/{id}` | nur Checks ohne Modem; Standard-Checks abschalten (Admin) |
+| `DELETE /api/linechecks/{id}` | Check samt Messungen entfernen (Admin) |
+| `POST /api/linechecks/{id}/restore` | entfernten Check eines Modems wieder anlegen (Admin) |
 
 Mandanten: Ein Check gehört dem Mandanten seines Modems; Mandanten-Konten sehen nur ihre eigenen.
+Der Betreiber ordnet ihn in den Einstellungen des Checks oder unter *Benutzer → Mandanten →
+Zuordnen* zu – Check und Modem wandern dabei immer gemeinsam. Der messende Agent bleibt, wo er ist;
+soll der Kunde selbst *Jetzt messen* können, auch den Agent zuordnen.
