@@ -17,9 +17,15 @@ Je Abfrage (Standard alle 5 Minuten):
 * ``/cluster/tasks`` – fehlgeschlagene Tasks, letzte Sicherung (vzdump) je Knoten,
 * ``/cluster/backup-info/not-backed-up`` – Gäste ohne Sicherungsauftrag,
 * je Knoten online: ``status`` (Last, IO-Wartezeit, Swap, Version, Kernel),
-  ``disks/list`` (SMART, Verschleiß), ``disks/zfs`` (Pools),
+  ``disks/list`` (Platten; SMART und Verschleiß nur, wenn eingeschaltet),
+  ``disks/zfs`` (Pools),
   ``certificates/info`` (Ablauf), ``replication`` (Replikationsjobs),
 * alle 30 Minuten je Gast die Snapshots (für „Snapshot zu alt“).
+
+**SMART ist ab Werk aus** (``skipsmart=1``, Einstellung ``pve_smart``): Sonst
+ruft Proxmox bei jeder Abfrage ``smartctl`` für jede Platte auf. Manche
+USB-Adapter hängen sich daran auf, der Kernel setzt sie dann alle paar Minuten
+zurück - mitten in laufenden Kopien.
 
 Was nicht lesbar ist (fehlendes Recht, älteres Proxmox), fehlt einfach – nur
 ``/cluster/resources`` muss gehen. Ein Knoten, dessen Status nicht lesbar
@@ -186,8 +192,9 @@ def failed_tasks(tasks: List[dict], limit: int = 20) -> List[dict]:
              "end": _iso(t.get("endtime"))} for t in bad[:limit]]
 
 
-async def collect(host: PveHost, previous: Optional[dict] = None) -> dict:
-    """Einen Proxmox-Host (oder -Cluster) vollständig lesen."""
+async def collect(host: PveHost, previous: Optional[dict] = None, smart: bool = False) -> dict:
+    """Einen Proxmox-Host (oder -Cluster) vollständig lesen. `smart`: SMART je
+    Platte mit abfragen (Proxmox ruft dafür smartctl auf)."""
     now = datetime.utcnow()
     prev = previous or {}
     errors: List[str] = []
@@ -218,7 +225,8 @@ async def collect(host: PveHost, previous: Optional[dict] = None) -> dict:
                     unread.append(node)
                     return {}
                 disks, pools, certs, repl = await asyncio.gather(
-                    opt(f"/nodes/{node}/disks/list", []), opt(f"/nodes/{node}/disks/zfs", []),
+                    opt(f"/nodes/{node}/disks/list", [], skipsmart=0 if smart else 1),
+                    opt(f"/nodes/{node}/disks/zfs", []),
                     opt(f"/nodes/{node}/certificates/info", []), opt(f"/nodes/{node}/replication", []))
                 return {"status": st, "disks": disks, "pools": pools, "certs": certs, "repl": repl}
 
@@ -301,7 +309,7 @@ async def collect(host: PveHost, previous: Optional[dict] = None) -> dict:
         "version": (version or {}).get("version") or "", "release": (version or {}).get("release") or "",
         "cluster": cluster, "quorate": quorate,
         "nodes": nodes, "guests": guests, "storages": shape_storages(rows, online),
-        "disks": disks, "pools": pools, "replication": replication,
+        "disks": disks, "smart": smart, "pools": pools, "replication": replication,
         "ha": [{"sid": h.get("sid"), "state": h.get("state"), "node": h.get("node"),
                 "crm_state": h.get("crm_state")} for h in ha or [] if isinstance(h, dict) and h.get("type") == "service"],
         "backups": backups_from_tasks(tasks or [], prev.get("backups")),

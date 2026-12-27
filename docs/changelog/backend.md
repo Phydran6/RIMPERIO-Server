@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.75.4 — Proxmox ohne SMART-Abfrage
+
+### Fixed
+- `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
+
 ## 0.75.3 — Update-Sicherungen nur für root
 
 ### Security

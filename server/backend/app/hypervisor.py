@@ -77,6 +77,7 @@ DEFAULTS: Dict[str, Any] = {
     "guest_down": True,       # Gast lief und läuft nicht mehr: melden
     "cert_days": 14,          # Zertifikat läuft in weniger als … Tagen ab
     "wearout_warn": 10,       # SSD: Warnung ab … % Restlebensdauer
+    "pve_smart": False,       # Proxmox: SMART je Platte mit abfragen (ruft dort smartctl auf)
     "unreachable_after": 3,   # Proxmox/VMware: nach … Fehlversuchen in Folge melden
     "license_days": 30,       # VMware: Lizenz läuft in weniger als … Tagen ab
     "vcenter_alarms": True,   # VMware: ausgelöste vCenter-Alarme übernehmen
@@ -413,6 +414,8 @@ def evaluate(report: dict, known: Optional[dict], st: dict, *, reporter: Optiona
                 storage=sname, node=node)
 
     # --- Platten, Pools, Replikation, HA, Sicherungen (Proxmox) ---------------
+    if platform == "proxmox" and report.get("smart") is False:
+        uncovered.append("disk:")        # SMART nicht abgefragt: keine falsche Entwarnung
     for d in _list(report, "disks"):
         node, dev = d.get("node") or "?", d.get("dev") or "?"
         health = str(d.get("health") or "").upper()
@@ -717,7 +720,8 @@ async def poll_pve(db: AsyncSession, host: PveHost, st: Optional[dict] = None) -
                          tenant_id=host.tenant_id, name=host.name)
     state.tenant_id = host.tenant_id
     try:
-        report = await hvpve.collect(host, state.report if isinstance(state.report, dict) else None)
+        report = await hvpve.collect(host, state.report if isinstance(state.report, dict) else None,
+                                     smart=bool(st.get("pve_smart")))
     except Exception as exc:                                        # PveError, Netz, Unerwartetes
         state.fails = int(state.fails or 0) + 1
         state.last_error = str(exc)[:1000] or exc.__class__.__name__

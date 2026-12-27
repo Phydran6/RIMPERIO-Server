@@ -52,7 +52,8 @@ Takt-Signal (Heartbeat), Integrationsdienste, Generation, Konfigurationsversion,
 **Speicher:** Proxmox-Speicher (lokal, NFS, Ceph, ZFS …; gemeinsame nur einmal) mit Belegung und
 Erreichbarkeit; Hyper-V-Volumes und Cluster Shared Volumes – markiert, wo VM-Dateien liegen.
 
-**Proxmox zusätzlich:** physische Platten (SMART, SSD-Restlebensdauer), ZFS-Pools (Zustand,
+**Proxmox zusätzlich:** physische Platten (SMART und SSD-Restlebensdauer nur, wenn eingeschaltet – siehe
+[Schwellen](#schwellen)), ZFS-Pools (Zustand,
 Fragmentierung), Replikationsjobs (letzter Abgleich, Fehlversuche, Fehlertext), HA-Dienste, letzte
 Sicherung (vzdump) je Knoten und fehlgeschlagene Tasks.
 
@@ -114,6 +115,7 @@ Unter *Überwachung → Hypervisoren → Schwellen* (Betreiber-Administrator):
 | Prüfpunkt/Snapshot zu alt ab | 7 Tage (0 = aus) |
 | Zertifikat: Warnung vor Ablauf | 14 Tage |
 | SSD: Warnung ab Restlebensdauer | 10 % |
+| Proxmox: SMART der Platten mit abfragen | aus |
 | Proxmox/VMware nicht erreichbar: melden nach | 3 Fehlversuchen |
 | VMware-Lizenz: Warnung vor Ablauf | 30 Tage (0 = aus) |
 | vCenter-Alarme übernehmen | an |

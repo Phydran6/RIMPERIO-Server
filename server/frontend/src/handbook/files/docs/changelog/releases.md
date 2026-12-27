@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.75.4 (2026-12-27) – Proxmox: keine SMART-Abfrage mehr alle 5 Minuten
+
+- **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der
+  Plattenliste für jede Platte `smartctl` auf. Manche USB-Adapter hängen sich daran auf, der Kernel setzt sie dann zurück. RIMPERIO
+  fragt die Liste jetzt ohne SMART ab.
+- **Wichtig:** SMART-Fehler und SSD-Restlebensdauer von Proxmox-Hosts meldet die Hypervisor-Überwachung damit nicht mehr. Wieder
+  einschalten: *Hypervisoren → Schwellen → „Proxmox: SMART der Platten mit abfragen“*. Offene SMART-Alarme bleiben stehen, bis
+  jemand sie schließt.
+
 ## v0.75.3 (2026-12-27) – Update-Sicherungen nur für root
 
 - **Fix: Update-Sicherungen auf dem Host waren für jedes lokale Konto lesbar.** Der Ordner `/opt/rimperio-backups` mit dem

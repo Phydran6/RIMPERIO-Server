@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.75.4 — Proxmox ohne SMART-Abfrage
+
+### Added
+- `Hypervisors.vue`: Schalter „SMART der Platten mit abfragen“. `HypervisorDetail.vue`: Hinweis, wenn SMART nicht abgefragt wird.
+
 ## 0.75.0 — Container-Rückweg mit Daten
 
 ### Changed
