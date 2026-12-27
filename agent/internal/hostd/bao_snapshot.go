@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.13.22.52
+// Version:      2026.12.27.20.30.00
 //
 // Beschreibung: Stufe 5c - der ganze Tresor in der Sicherung und zurück.
 //
@@ -135,6 +135,31 @@ func openBox(key []byte, box string) ([]byte, error) {
 	return gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(SnapshotKind))
 }
 
+var snapshotPause = time.Second
+
+// takeSnapshot holt den Raft-Snapshot. Direkt nach einem Neustart lehnt Raft ab
+// ("nothing new to snapshot"), bis der erste neue Eintrag angekommen ist. Dann
+// die eigene Policy unverändert zurückschreiben - das ist so ein Eintrag - und
+// noch einmal. Alle anderen Fehler gehen sofort zurück.
+func takeSnapshot(ctx context.Context, b *baoClient) ([]byte, error) {
+	for try := 1; ; try++ {
+		snap, err := b.raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
+		var be *BaoError
+		if err == nil || try == 5 || !errors.As(err, &be) || !strings.Contains(be.Msg, "nothing new to snapshot") {
+			return snap, err
+		}
+		const policy = "sys/policies/acl/rimperio-hostd"
+		if out, e := b.do(ctx, http.MethodGet, policy, nil, nil); e == nil {
+			if text, _ := dataOf(out)["policy"].(string); text != "" {
+				_, _ = b.do(ctx, http.MethodPut, policy, map[string]any{"policy": text}, nil)
+			}
+		}
+		if sleepCtx(ctx, snapshotPause) != nil {
+			return nil, err
+		}
+	}
+}
+
 // BaoSnapshot: Bündel für die Sicherung. Nur mit Wiederherstellungsschlüssel
 // (ohne ihn ließe sich der Snapshot nie wieder öffnen) und nicht im Cluster
 // (dort hat jeder Knoten die Daten; Zurückspielen geht nur am Einzelserver).
@@ -159,7 +184,7 @@ func BaoSnapshot(ctx context.Context, cfg Config) (*BaoSnapshotBundle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Teile des Hosts: %w", err)
 	}
-	snap, err := newBao(cfg.BaoAddr, st.Token).raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
+	snap, err := takeSnapshot(ctx, newBao(cfg.BaoAddr, st.Token))
 	if err != nil {
 		return nil, fmt.Errorf("Snapshot: %w", err)
 	}

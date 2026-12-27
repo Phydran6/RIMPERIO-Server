@@ -17,6 +17,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `alerts.py`: gescheiterte Wege werden nachgeholt (`RETRY_DELAYS`); vorher lief die Sperrfrist, obwohl nichts ankam. Nach dem zweiten Nachversuch Hinweis in der App (`delivery_failed`).
 - `PUT /api/alerts/config` verwarf `app`.
 - Host-Helfer (`bao_seal.go`, `bao_recovery.go`): Sperre `unseal.lock` um Entsperren, Vermerk und Neubinden; `bao.login` überschrieb sonst `last_unseal` von `bao.unseal`. Wer OpenBao schon offen vorfindet, vermerkt nichts.
+- Host-Helfer (`bao_snapshot.go`): „nothing new to snapshot“ (Raft hat seit dem Start noch keinen Eintrag) führt zu einem neuen Versuch statt zum Abbruch.
 - `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
 
 ## 0.77.0 — Pi-hole als Update

@@ -28,6 +28,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix: Die Auswahl, was die App meldet, wurde nicht gespeichert** (*Meldungen*, Spalte 📱).
 - **Fix: Nach dem Entsperren von OpenBao mit dem Wiederherstellungsschlüssel** stand manchmal, der Host habe selbst entsperrt.
   Anmeldung und Entsperren konnten sich überholen. Jetzt läuft immer nur ein Vorgang.
+- **Fix: Kurz nach einem Neustart von OpenBao konnte die Sicherung des Tresors scheitern.** Der Host-Helfer versucht es jetzt erneut.
 - **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der
   Plattenliste für jede Platte `smartctl` auf. Manche USB-Adapter hängen sich daran auf, der Kernel setzt sie dann zurück. RIMPERIO
   fragt die Liste jetzt ohne SMART ab.
