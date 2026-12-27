@@ -52,7 +52,7 @@ router = APIRouter(prefix="/api/app", tags=["Mobile App"])
 # ablesen, was dieser Server kann, statt es auszuprobieren.
 API_LEVEL = 4
 CAPABILITIES = [
-    "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy (Gaeste ab 0.76.0:
+    "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy (Gaeste ab 0.77.0:
                          # is_provider=false, "tenants" = wohin sie umschalten koennen)
     "notifications",     # /api/app/notifications - Eingang (Freigaben, Fehlschlaege)
     "patch-approvals",   # Updates freigeben/ablehnen inkl. KI-Einschaetzung

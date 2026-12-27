@@ -623,8 +623,14 @@ async def _prepare(session: AsyncSession, device_id: int, actor: str, *, with_rm
             created_by=f"onboard:{actor}"[:50],
             note=f"Automatisch beim Einbinden von {device['ip_address']} erzeugt.")
     else:
+        # Schickt das Geraet schon Logs, ist die Einladung an genau diesen Eintrag
+        # gebunden: Der Administrator hat das Ziel per Hostschluessel bestaetigt,
+        # und hinter Proxy oder NAT kaeme die Anmeldung sonst "von einer anderen
+        # Adresse" und wuerde abgelehnt (tokens.may_adopt).
+        known = device.get("agent") or {}
+        bind = known.get("id") if not known.get("rmm") and known.get("matched_by") in ("mac", "ip") else None
         _, rmm_plain = await tokens.create(
-            session, name=f"onboard-rmm:{device['ip_address']}"[:100], kind="enroll",
+            session, name=f"onboard-rmm:{device['ip_address']}"[:100], kind="enroll", agent_id=bind,
             device_type=device_type, expires_in_hours=ENROLL_HOURS, max_uses=1,
             created_by=f"onboard:{actor}"[:50],
             note=f"Automatisch beim Einbinden von {device['ip_address']} erzeugt (RMM-Agent).")

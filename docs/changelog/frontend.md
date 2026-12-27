@@ -2,11 +2,20 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.76.0 — Gäste
+## 0.77.0 — Gäste
 
 ### Added
 - `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.
 - Gäste mit mehreren Mandanten bekommen den Umschalter in der Kopfzeile (`tenantStore.canSwitch`).
+
+## 0.76.0 — Raspberry Pis richtig verwalten
+
+### Changed
+- `SpecialSystems.vue`: Kennzahlen, Karten je Board mit Patch-Stand und *Updates suchen*, eine Liste für Pis ohne Fernwartung.
+- `Discovery.vue`: Status „Nur Logs“ und *Per SSH nachrüsten*; `?ip=…&onboard=1` öffnet die Einrichtung direkt.
+
+### Fixed
+- `Discovery.vue`: Der Linux-Einzeiler richtet den RIMPERIO-Agent ein. Der Fortschritt bleibt nach dem Einbinden stehen.
 
 ## 0.75.0 — Container-Rückweg mit Daten
 
