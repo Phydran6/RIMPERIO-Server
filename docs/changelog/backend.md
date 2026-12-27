@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.75.3 — Update-Sicherungen nur für root
+
+### Security
+- `rimperio-update.sh`, `install-hostd.sh`: Ordner der Update-Sicherungen mit Rechten `700`.
+
 ## 0.75.2 — Obergrenze für Anfragen
 
 ### Security

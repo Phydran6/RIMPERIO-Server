@@ -3,7 +3,7 @@
 # Datei:        agent/hostd/install-hostd.sh
 # Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 # Autor:        Phydran6
-# Version:      2026.12.23.14.30.00
+# Version:      2026.12.27.00.23.49
 # Beschreibung: Richtet den Host-Helfer auf dem RIMPERIO-Server ein (als root).
 #
 #   Was danach da ist:
@@ -340,6 +340,8 @@ fi
 
 # --- Dienst ---------------------------------------------------------------------
 backups="${INSTALL_DIR}-backups"
+# Update-Sicherungen (Datenbank-Abzug, .env) gehen nur root etwas an.
+[ ! -d "$backups" ] || chmod 700 "$backups"
 tmp="$(mktemp)"
 # Liegt die Installation unter /home oder /root (etwa ein Checkout zum
 # Testen), darf ProtectHome sie nicht verstecken - dann nur schreibgeschützt.

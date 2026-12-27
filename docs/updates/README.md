@@ -387,6 +387,8 @@ nicht. Zwei gleichzeitige Läufe wären fatal: erst in die Zustandsdatei sehen.
 | `/opt/rimperio-backups/<Zeitstempel>/database.sql.gz` | der Datenbank-Abzug, falls angelegt |
 | `/opt/rimperio-backups/<Zeitstempel>/backup.json` | Version, Commit, Zweig, Ziel, ob ein Abzug dabei ist |
 
+`/opt/rimperio-backups` darf nur root lesen: Der Abzug enthält Konten und Logs, `files/` die `.env`.
+
 Die Logs selbst liegen in einem Docker-Volume, nicht in diesen Verzeichnissen —
 sie überstehen einen Neubau der Container.
 
