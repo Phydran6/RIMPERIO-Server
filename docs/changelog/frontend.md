@@ -2,11 +2,17 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.79.0 — Gäste
+## 0.80.0 — Gäste
 
 ### Added
 - `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.
 - Gäste mit mehreren Mandanten bekommen den Umschalter in der Kopfzeile (`tenantStore.canSwitch`).
+
+## 0.79.0 — RAID
+
+### Added
+- `RaidPanel.vue`: Seriennummer je Platte, *Nicht überwachen* / *Wieder überwachen* (Administratoren).
+- `Hypervisors.vue`: Schalter „SMART der Platten mit abfragen“. `HypervisorDetail.vue`: Hinweis, wenn SMART nicht abgefragt wird.
 
 ## 0.78.0 — Provider-Checks löschen und zuordnen
 

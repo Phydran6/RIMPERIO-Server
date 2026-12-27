@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.25.07.03.46
+// Version:      2026.12.27.18.00.00
 //
 // Beschreibung: Herzschlag und Dienstlogik. Als Systemdienst (Windows-Service
 //               bzw. systemd/launchd über kardianos/service): im Takt Messwerte
@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -327,6 +328,16 @@ func (p *program) run() {
 	// Erst nach dem ersten Check-in: Der räumt beim Server die Aufträge ab,
 	// die der vorige Prozess nicht mehr fertig bekommen hat.
 	go p.liveLoop(client)
+	if runtime.GOOS == "linux" {
+		go watchMdstat("/proc/mdstat", raidWatchEvery, p.stop, func() {
+			logf("RAID-Zustand hat sich geändert — checke sofort ein.")
+			markRaidDue()
+			select {
+			case p.early <- struct{}{}:
+			default:
+			}
+		})
+	}
 	lastInv := time.Now()
 
 	ticker := time.NewTicker(interval)
@@ -366,12 +377,13 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	}
 	tel := CollectTelemetry()
 	skipped := p.logs.skipped.pending()
+	raid := DueRaid()
 	resp, err := client.Checkin(CheckinRequest{
 		Version:   Version,
 		LocalIP:   LocalIP(),
 		Telemetry: &tel,
 		Restarted: !p.checkedIn,
-		Raid:      DueRaid(),
+		Raid:      raid,
 		HwHealth:  DueHwHealth(),
 		// Hyper-V-Host: VMs, Speicher, Replikation (hyperv.go)
 		Hypervisor: DueHypervisor(),
@@ -380,6 +392,9 @@ func (p *program) cycle(client *Client) (uninstalled bool) {
 	})
 	if err != nil {
 		logf("Check-in fehlgeschlagen: %v", err)
+		if raid != nil {
+			markRaidDue() // nicht angekommen: beim nächsten Check-in wieder mitschicken
+		}
 		p.publish(status.StateError, err.Error())
 		return false
 	}

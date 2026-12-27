@@ -13,7 +13,7 @@
         <p class="page-subtitle">
           Alle RAID-Verbünde der Rechner mit Agent: Hardware-Controller (Dell PERC, Broadcom/LSI MegaRAID, HPE Smart
           Array, Adaptec), Linux (mdadm, ZFS, Btrfs) und Windows (Speicherplätze, gespiegelte Datenträger). Der Agent
-          prüft alle 5 Minuten; fällt eine Platte aus, kommt sofort ein kritischer Alarm.
+          prüft alle 5 Minuten, Linux-Software-RAID (mdadm) alle 10 Sekunden; fällt eine Platte aus, kommt ein kritischer Alarm.
           NAS (Synology, TrueNAS) stehen unter <router-link to="/devices/nas">NAS</router-link>.
         </p>
       </div>
@@ -42,7 +42,7 @@
           <span v-if="h.power_state !== 'online'" class="badge badge-neutral">{{ h.power_state === 'off' ? 'ausgeschaltet' : 'offline – Stand veraltet' }}</span>
         </h2>
       </div>
-      <div class="card-body"><RaidPanel :data="h" /></div>
+      <div class="card-body"><RaidPanel :data="h" :uid="h.agent_uid" @changed="load" /></div>
     </section>
   </div>
 </template>
@@ -62,8 +62,8 @@ let timer = null
 
 const RANK = { failed: 5, degraded: 4, rebuilding: 3, unknown: 2, checking: 1, ok: 0 }
 const problem = h => (h.unmonitored || []).length > 0 || (h.missing || []).length > 0
-  || (h.arrays || []).some(a => ['failed', 'degraded', 'rebuilding', 'unknown'].includes(a.state))
-const score = h => Math.max(-1, ...(h.arrays || []).map(a => RANK[a.state] ?? 2))
+  || (h.arrays || []).some(a => !a.ignored && ['failed', 'degraded', 'rebuilding', 'unknown'].includes(a.state))
+const score = h => Math.max(-1, ...(h.arrays || []).filter(a => !a.ignored).map(a => RANK[a.state] ?? 2))
   + ((h.missing || []).length ? 10 : 0) + ((h.unmonitored || []).length ? 1 : 0)
 
 const shown = computed(() => [...hosts.value]
@@ -76,6 +76,7 @@ const totals = computed(() => {
     t.gaps += (h.unmonitored || []).length
     t.bad += (h.missing || []).length
     for (const a of h.arrays || []) {
+      if (a.ignored) continue
       t.arrays++
       if (a.state === 'ok' || a.state === 'checking') t.ok++
       else if (a.state === 'rebuilding') t.rebuilding++

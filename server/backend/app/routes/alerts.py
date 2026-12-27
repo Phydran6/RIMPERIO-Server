@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/alerts", tags=["Benachrichtigungen"])
 class ConfigRequest(BaseModel):
     channels: Optional[Dict[str, Dict[str, Any]]] = None
     events: Optional[Dict[str, bool]] = None
+    app: Optional[Dict[str, Any]] = None        # Handy-App: {enabled, events}
     silence_minutes: Optional[int] = None
     flood_per_minute: Optional[int] = None
     agent_offline_minutes: Optional[int] = None

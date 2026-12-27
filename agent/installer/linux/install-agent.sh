@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.27.16.30.00
+# Version:      2026.12.27.20.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -454,7 +454,8 @@ write_helper() {
 #                           nur lesend, feste Aufrufe, keine Angaben
 #   hw-report               Hardware-Angaben, die root brauchen: dmidecode (BIOS,
 #                           System, Mainboard, CPU, RAM-Module) und SMART aller
-#                           Platten (smartctl -a -j) - nur lesend, keine Angaben
+#                           Platten außer am USB (smartctl -a -j) - nur lesend,
+#                           keine Angaben
 #   ssh-harden status|apply strict|keys [--ca BASE64] [--confirm]|confirm|revert
 #                           SSH härten: nur Schlüssel, root gar nicht (strict)
 #                           oder nur mit Schlüssel (keys), optional die SSH-CA
@@ -849,6 +850,10 @@ cmd_hw_report() {
             [[ "$dev" =~ ^/dev/[A-Za-z0-9/_-]{1,64}$ ]] || continue
             [[ "$typ" =~ ^[a-z0-9,+_-]{1,32}$ ]] || typ=auto
             count=$((count + 1)); [ "$count" -le 64 ] || break
+            # USB-Adapter hängen sich an smartctl teils auf: auslassen.
+            if [[ "$(readlink -f "/sys/class/block/${dev##*/}" 2>/dev/null)" == */usb* ]]; then
+                echo "@@SECTION usb-skip $dev"; continue
+            fi
             echo "@@SECTION smart $dev $typ"
             timeout 60 smartctl -a -j -d "$typ" "$dev" 2>/dev/null || true
         done < <(timeout 60 smartctl --scan 2>/dev/null)

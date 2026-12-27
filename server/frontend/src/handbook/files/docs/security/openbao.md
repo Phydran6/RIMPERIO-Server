@@ -286,7 +286,9 @@ Start auf OpenBao und entsperrt es mit den Teilen aus dem TPM
 (`rimperio-hostd bao-unseal --boot`); im Cluster nur mit Freigabe von
 `rimperio-cluster`. Der Helfer darf dafür `/dev/tpmrm0` nutzen (sonst nur die
 üblichen Geräte). Jedes Entsperren wird festgehalten (`bao-seal status`,
-`last_unseal`).
+`last_unseal`). Es entsperrt immer nur ein Vorgang (Sperre `unseal.lock` im
+Arbeitsordner des Helfers); wer danach kommt, findet OpenBao offen vor und
+ändert den Vermerk nicht.
 
 **An PCRs binden (wahlweise).** `sudo rimperio-hostd bao-seal bind --pcrs 7`
 bindet die Teile zusätzlich an den Zustand von Secure Boot (PCR 7); `--pcrs

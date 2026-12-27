@@ -49,6 +49,7 @@
           <label>Proxmox/VMware nicht erreichbar: melden nach Fehlversuchen<input v-model.number="settings.unreachable_after" type="number" min="1" max="20" class="input" /></label>
           <label>VMware-Lizenz: Warnung ab Tagen vor Ablauf (0 = aus)<input v-model.number="settings.license_days" type="number" min="0" max="180" class="input" /></label>
           <label class="hv-check"><input v-model="settings.guest_down" type="checkbox" /> melden, wenn ein Gast läuft und dann nicht mehr</label>
+          <label class="hv-check"><input v-model="settings.pve_smart" type="checkbox" /> Proxmox: SMART der Platten mit abfragen (ruft dort bei jeder Abfrage smartctl auf – manche USB-Adapter hängen sich daran auf)</label>
           <label class="hv-check"><input v-model="settings.vcenter_alarms" type="checkbox" /> ausgelöste vCenter-Alarme übernehmen (in vCenter quittierte nicht)</label>
         </div>
         <div class="rmm-actions mt-3">

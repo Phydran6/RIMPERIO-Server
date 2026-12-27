@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.12.12.00.00
+// Version:      2026.12.27.18.00.00
 //
 // Beschreibung: RAID-Zustand: Software-RAID (mdadm, ZFS, Btrfs, Storage
 //               Spaces, Windows-Spiegel) und Hardware-Controller über die
@@ -11,7 +11,9 @@
 //               arcconf, Dell omreport). Hier stehen Datentypen, die Auswertung
 //               der Werkzeug-Ausgaben (plattformunabhängig, getestet) und der
 //               Takt: alle 5 Minuten neu, die Werkzeuge, die root brauchen,
-//               alle 15 Minuten. Der Server macht daraus Alarme.
+//               alle 15 Minuten. Ändert sich ein mdadm-Verbund, geht der
+//               Bericht sofort raus (raid_watch.go). Der Server macht
+//               daraus Alarme.
 //
 //               Zustände eines Verbunds: ok | checking (Prüflauf, kein
 //               Problem) | rebuilding (wird wieder aufgebaut) | degraded
@@ -40,8 +42,10 @@ type RaidMember struct {
 	State string `json:"state"`         // ok | failed | rebuilding | spare | missing | unknown
 	Raw   string `json:"raw,omitempty"` // Zustand im Wortlaut des Werkzeugs
 	Model string `json:"model,omitempty"`
-	Size  string `json:"size,omitempty"`
-	Note  string `json:"note,omitempty"`
+	// Seriennummer: Buchstaben wie sdb ändern sich beim Umstecken.
+	Serial string `json:"serial,omitempty"`
+	Size   string `json:"size,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // RaidArray ist ein Verbund: md-Gerät, ZFS-Pool, virtuelles Laufwerk …
@@ -53,6 +57,8 @@ type RaidArray struct {
 	State      string       `json:"state"`
 	Raw        string       `json:"raw,omitempty"`
 	Size       string       `json:"size,omitempty"`
+	Total      int          `json:"total,omitempty"`    // mdadm: Plätze im Verbund
+	Missing    int          `json:"missing,omitempty"`  // mdadm: davon ohne synchrone Platte
 	Progress   *float64     `json:"progress,omitempty"` // Wiederaufbau/Prüfung in %
 	Members    []RaidMember `json:"members,omitempty"`
 	Note       string       `json:"note,omitempty"`
@@ -123,6 +129,14 @@ func DueRaid() *RaidReport {
 	}
 	r := CollectRaid()
 	return &r
+}
+
+// markRaidDue: Der nächste Check-in nimmt wieder einen Bericht mit (Zustand
+// geändert, oder der letzte Bericht kam nicht an).
+func markRaidDue() {
+	raidState.mu.Lock()
+	raidState.last = time.Time{}
+	raidState.mu.Unlock()
 }
 
 // CollectRaid erhebt den RAID-Zustand sofort (Check-in, Inventur).
@@ -287,10 +301,18 @@ func ParseMdstat(text string) []RaidArray {
 			if up < total {
 				cur.State = worseRaid(cur.State, "degraded")
 				cur.Note = strings.TrimSpace(cur.Note + " " + strconv.Itoa(total-up) + " von " + strconv.Itoa(total) + " Platten fehlen [" + m[3] + "]")
-				for i := 0; i < total-up; i++ {
+				// Als defekt markierte Platten stehen schon in der Liste.
+				gone := total - up
+				for _, mem := range cur.Members {
+					if mem.State == "failed" {
+						gone--
+					}
+				}
+				for i := 0; i < gone; i++ {
 					cur.Members = append(cur.Members, RaidMember{Name: "(fehlt)", State: "missing"})
 				}
 			}
+			cur.Total, cur.Missing = total, max(0, total-up)
 		}
 		if m := mdSyncRe.FindStringSubmatch(line); m != nil {
 			p, _ := strconv.ParseFloat(m[2], 64)

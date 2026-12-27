@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.10.00.00
+// Version:      2026.12.27.19.00.00
 //
 // Beschreibung: Stufe 5a - Entsperrschlüssel und Token nicht mehr im
 //               Klartext. openbao.json enthält danach nur noch Angaben ohne
@@ -392,10 +392,54 @@ func saveUnsealRecord(c Config, u UnsealRecord) {
 	_ = writeFileAtomic(c.unsealRecordFile(), append(raw, '\n'), 0o640)
 }
 
+const unsealLockWait = 60 * time.Second
+
+// lockUnseal: Entsperren, Vermerk und Neubinden macht immer nur einer. Jede
+// Aktion läuft in einem eigenen Prozess (bao.login, bao.unseal, Start, Konsole);
+// ohne Sperre mischen sich ihre Teile in OpenBao, und der Vermerk des einen
+// überschreibt den des anderen. Nicht doppelt nehmen: Die Sperre wartet auch
+// auf den eigenen Prozess.
+func lockUnseal(ctx context.Context, cfg Config) (unlock func(), err error) {
+	_ = os.MkdirAll(cfg.StateDir, 0o750)
+	f, err := os.OpenFile(filepath.Join(cfg.StateDir, "unseal.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return func() {}, nil // nie ausgesperrt: dann ohne Sperre (etwa Platte voll)
+	}
+	ctx, cancel := context.WithTimeout(ctx, unsealLockWait)
+	defer cancel()
+	for {
+		ok, err := tryLock(f)
+		if ok || err != nil { // Dateisystem ohne Sperren: auch dann entsperren
+			return func() { _ = f.Close() }, nil
+		}
+		if sleepCtx(ctx, 50*time.Millisecond) != nil {
+			_ = f.Close()
+			return nil, errors.New("OpenBao wird gerade von einem anderen Vorgang entsperrt - gleich noch einmal versuchen")
+		}
+	}
+}
+
 // baoUnsealHost: mit den Teilen des Hosts entsperren. Hängt noch ein
 // unbestätigter Schlüsselwechsel (pending), wird der mitversucht und bei
-// Erfolg übernommen. Hält das Ergebnis fest.
+// Erfolg übernommen. Hält das Ergebnis fest. Hat inzwischen jemand anderes
+// entsperrt, bleibt dessen Vermerk stehen.
 func baoUnsealHost(ctx context.Context, cfg Config, b *baoClient, st *BaoState) error {
+	unlock, err := lockUnseal(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Unter der Sperre neu lesen: Die Teile können gerade neu gebunden worden sein.
+	if fresh, err := loadBao(cfg); err == nil {
+		*st = *fresh
+	}
+	if _, sealed, _, err := b.SealStatus(ctx); err == nil && !sealed {
+		return nil
+	}
+	return baoUnsealHostLocked(ctx, cfg, b, st)
+}
+
+func baoUnsealHostLocked(ctx context.Context, cfg Config, b *baoClient, st *BaoState) error {
 	err := baoUnsealHostTry(ctx, cfg, b, st)
 	if err != nil && needsRecovery(err) && !strings.Contains(err.Error(), RecoveryHint) {
 		// Backend und Meldung erkennen daran, dass nur noch der

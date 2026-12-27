@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.27.14.41.08
+// Version:      2026.12.27.20.30.00
 //
 // Beschreibung: Stufe 5c - der ganze Tresor in der Sicherung und zurück.
 //
@@ -100,28 +100,6 @@ func (b *baoClient) raw(ctx context.Context, method, path string, body []byte) (
 	return out, nil
 }
 
-// snapshotWait: so lange darf OpenBao nach dem Entsperren brauchen, bis Raft
-// den ersten Eintrag verarbeitet hat.
-const snapshotWait = 20 * time.Second
-
-// snapshot: Raft-Snapshot holen. Direkt nach Neustart und Entsperren lehnt Raft
-// mit "nothing new to snapshot" ab, bis der erste Eintrag verarbeitet ist - das
-// geht von selbst vorbei, darum nur diesen Fehler wiederholen.
-func (b *baoClient) snapshot(ctx context.Context, wait, every time.Duration) ([]byte, error) {
-	end := time.Now().Add(wait)
-	for {
-		out, err := b.raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
-		if err == nil || !strings.Contains(err.Error(), "nothing new to snapshot") || time.Now().After(end) {
-			return out, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(every):
-		}
-	}
-}
-
 func sealBox(key, plain []byte) (string, error) {
 	blk, err := aes.NewCipher(key)
 	if err != nil {
@@ -157,6 +135,31 @@ func openBox(key []byte, box string) ([]byte, error) {
 	return gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(SnapshotKind))
 }
 
+var snapshotPause = time.Second
+
+// takeSnapshot holt den Raft-Snapshot. Direkt nach einem Neustart lehnt Raft ab
+// ("nothing new to snapshot"), bis der erste neue Eintrag angekommen ist. Dann
+// die eigene Policy unverändert zurückschreiben - das ist so ein Eintrag - und
+// noch einmal. Alle anderen Fehler gehen sofort zurück.
+func takeSnapshot(ctx context.Context, b *baoClient) ([]byte, error) {
+	for try := 1; ; try++ {
+		snap, err := b.raw(ctx, http.MethodGet, "sys/storage/raft/snapshot", nil)
+		var be *BaoError
+		if err == nil || try == 5 || !errors.As(err, &be) || !strings.Contains(be.Msg, "nothing new to snapshot") {
+			return snap, err
+		}
+		const policy = "sys/policies/acl/rimperio-hostd"
+		if out, e := b.do(ctx, http.MethodGet, policy, nil, nil); e == nil {
+			if text, _ := dataOf(out)["policy"].(string); text != "" {
+				_, _ = b.do(ctx, http.MethodPut, policy, map[string]any{"policy": text}, nil)
+			}
+		}
+		if sleepCtx(ctx, snapshotPause) != nil {
+			return nil, err
+		}
+	}
+}
+
 // BaoSnapshot: Bündel für die Sicherung. Nur mit Wiederherstellungsschlüssel
 // (ohne ihn ließe sich der Snapshot nie wieder öffnen) und nicht im Cluster
 // (dort hat jeder Knoten die Daten; Zurückspielen geht nur am Einzelserver).
@@ -181,7 +184,7 @@ func BaoSnapshot(ctx context.Context, cfg Config) (*BaoSnapshotBundle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("Teile des Hosts: %w", err)
 	}
-	snap, err := newBao(cfg.BaoAddr, st.Token).snapshot(ctx, snapshotWait, 500*time.Millisecond)
+	snap, err := takeSnapshot(ctx, newBao(cfg.BaoAddr, st.Token))
 	if err != nil {
 		return nil, fmt.Errorf("Snapshot: %w", err)
 	}

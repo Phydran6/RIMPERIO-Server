@@ -1271,6 +1271,27 @@ async def agent_raid(uid: str, db: AsyncSession = Depends(get_db),
                                   "source_labels": raid.SOURCE_LABEL}
 
 
+class RaidIgnoreIn(BaseModel):
+    key: str = Field(min_length=1, max_length=128)
+    ignored: bool
+
+
+@router.put("/agents/{uid}/raid/ignored")
+async def raid_ignore(uid: str, data: RaidIgnoreIn, db: AsyncSession = Depends(get_db),
+                      user: User = Depends(get_current_admin)) -> dict:
+    """Einen Verbund nicht (mehr) überwachen - etwa eine Datenrettung, die
+    absichtlich eingeschränkt läuft. Ein laufender Alarm endet still."""
+    agent = await _agent(db, uid)
+    if not raid.set_ignored(agent, data.key, data.ignored):
+        raise HTTPException(status_code=404, detail="Diesen Verbund gibt es auf dem Rechner nicht.")
+    if data.ignored:
+        await rmm.resolve_alert(db, agent, data.key, quiet=True)
+    await db.commit()
+    rmm.record("raid.ignored", f"{user.username}: RAID-Verbund {data.key[5:]} wird "
+               f"{'nicht mehr' if data.ignored else 'wieder'} überwacht", actor=user.username, target=agent.hostname)
+    return raid.public(agent)
+
+
 @router.get("/raid")
 async def raid_overview(db: AsyncSession = Depends(get_db),
                         _: User = Depends(get_current_user)) -> List[dict]:

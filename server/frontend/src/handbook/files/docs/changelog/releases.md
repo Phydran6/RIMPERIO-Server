@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.79.0 (2026-12-27) – Gäste einladen
+## v0.80.0 (2026-12-27) – Gäste einladen
 
 - **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder
   *Admin*, auch gemischt. Der Gast legt über den Link (7 Tage, einmal gültig) sein Passwort fest und richtet einen Zweitfaktor ein.
@@ -21,8 +21,31 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   als Admin über alle Mandanten. Mit mehreren Mandanten schalten sie oben um.
 - Rechte ändern, sperren und löschen wirkt sofort. Ein neuer Link hilft auch bei vergessenem Passwort.
 - Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
-- **Fix: Die Sicherung des Tresors konnte direkt nach einem Neustart scheitern** („nothing new to snapshot“). Der Host-Helfer wartet jetzt
-  bis zu 20 Sekunden, bis OpenBao so weit ist.
+
+## v0.79.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
+
+- **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu
+  5 Minuten. Ging der Bericht verloren, kommt er mit dem nächsten Check-in.
+- **Der Alarm nennt die ausgefallene Platte mit Modell und Seriennummer** und sagt, ob noch Reserve da ist. Fällt eine weitere
+  Platte aus, meldet er sich erneut.
+- **Verbünde lassen sich ausnehmen** (*Rechner → RAID → Nicht überwachen*), etwa eine Datenrettung, die absichtlich
+  eingeschränkt läuft.
+- **Fix: Ein fehlendes RAID blieb nach einem Neustart unbemerkt,** wenn der Kernel gar kein md-Modul geladen hatte.
+- **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
+  aus und nennt sie als Hinweis.
+- **Wichtig:** Braucht Agent 0.79.0. [Einzelheiten](../rmm/raid.md)
+- **Fix: Scheiterte eine Meldung per Mail, Telegram oder Webhook einmal, war sie verloren.** Jetzt versucht RIMPERIO es noch
+  viermal (nach 30 s, 2 min, 10 min, 30 min). Klemmt ein Weg länger, steht das mit Grund in der App.
+- **Fix: Die Auswahl, was die App meldet, wurde nicht gespeichert** (*Meldungen*, Spalte 📱).
+- **Fix: Nach dem Entsperren von OpenBao mit dem Wiederherstellungsschlüssel** stand manchmal, der Host habe selbst entsperrt.
+  Anmeldung und Entsperren konnten sich überholen. Jetzt läuft immer nur ein Vorgang.
+- **Fix: Kurz nach einem Neustart von OpenBao konnte die Sicherung des Tresors scheitern.** Der Host-Helfer versucht es jetzt erneut.
+- **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der
+  Plattenliste für jede Platte `smartctl` auf. Manche USB-Adapter hängen sich daran auf, der Kernel setzt sie dann zurück. RIMPERIO
+  fragt die Liste jetzt ohne SMART ab.
+- **Wichtig:** SMART-Fehler und SSD-Restlebensdauer von Proxmox-Hosts meldet die Hypervisor-Überwachung damit nicht mehr. Wieder
+  einschalten: *Hypervisoren → Schwellen → „Proxmox: SMART der Platten mit abfragen“*. Offene SMART-Alarme bleiben stehen, bis
+  jemand sie schließt.
 
 ## v0.78.0 (2026-12-27) – Provider-Checks löschen und zuordnen
 
