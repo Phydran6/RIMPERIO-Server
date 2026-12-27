@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.77.0 — RAID
+## 0.78.0 — RAID
 
 ### Added
 - `RaidPanel.vue`: Seriennummer je Platte, *Nicht überwachen* / *Wieder überwachen* (Administratoren).

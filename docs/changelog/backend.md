@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.77.0 — RAID: welche Platte, wie viel Reserve
+## 0.78.0 — RAID: welche Platte, wie viel Reserve
 
 ### Added
 - `raid.py`: merkt sich die Platten eines gesunden Verbunds (`known[…].members`) und nennt im Alarm die fehlenden samt Seriennummer; Reserve bei RAID 1/4/5/6; `ignored` je Rechner.
@@ -18,6 +18,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `PUT /api/alerts/config` verwarf `app`.
 - Host-Helfer (`bao_seal.go`, `bao_recovery.go`): Sperre `unseal.lock` um Entsperren, Vermerk und Neubinden; `bao.login` überschrieb sonst `last_unseal` von `bao.unseal`. Wer OpenBao schon offen vorfindet, vermerkt nichts.
 - `hvpve.py`: `disks/list` mit `skipsmart=1`; Proxmox startet sonst je Abfrage und Platte `smartctl`, woran sich manche USB-Adapter aufhängen. Einstellung `pve_smart` (ab Werk aus) schaltet SMART wieder ein. Ohne SMART keine Entwarnung für offene Plattenalarme.
+
+## 0.77.0 — Pi-hole als Update
+
+### Added
+- `patchmgmt.py`: Pi-hole ist ohne passende Regel *Wichtig* statt *Grundpatch*. Gilt auch für gespeicherte Richtlinien.
+
+### Fixed
+- `patchmgmt.py`: Der Standard je Plattform (`fallback`) galt bei *Wichtig* und *Kritisch* als *Grundpatch*.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
 

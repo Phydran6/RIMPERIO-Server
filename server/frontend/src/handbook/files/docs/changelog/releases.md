@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.77.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
+## v0.78.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
 
 - **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu
   5 Minuten. Ging der Bericht verloren, kommt er mit dem nächsten Check-in.
@@ -22,7 +22,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix: Ein fehlendes RAID blieb nach einem Neustart unbemerkt,** wenn der Kernel gar kein md-Modul geladen hatte.
 - **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
   aus und nennt sie als Hinweis.
-- **Wichtig:** Braucht Agent 0.77.0. [Einzelheiten](../rmm/raid.md)
+- **Wichtig:** Braucht Agent 0.78.0. [Einzelheiten](../rmm/raid.md)
 - **Fix: Scheiterte eine Meldung per Mail, Telegram oder Webhook einmal, war sie verloren.** Jetzt versucht RIMPERIO es noch
   viermal (nach 30 s, 2 min, 10 min, 30 min). Klemmt ein Weg länger, steht das mit Grund in der App.
 - **Fix: Die Auswahl, was die App meldet, wurde nicht gespeichert** (*Meldungen*, Spalte 📱).
@@ -34,6 +34,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Wichtig:** SMART-Fehler und SSD-Restlebensdauer von Proxmox-Hosts meldet die Hypervisor-Überwachung damit nicht mehr. Wieder
   einschalten: *Hypervisoren → Schwellen → „Proxmox: SMART der Platten mit abfragen“*. Offene SMART-Alarme bleiben stehen, bis
   jemand sie schließt.
+
+## v0.77.0 (2026-12-27) – Pi-hole als Update
+
+- **Pi-hole im Patchmanagement:** Neue Versionen stehen als eigenes Update in der Liste und laufen über `pihole -up`, mit
+  Wartungsfenster, Freigabe und Verlauf wie alles andere. Stufe *Wichtig*, ein Sprung der Hauptversion braucht eine Freigabe.
+  Danach prüft der Agent die Versionen und ob der DNS-Dienst läuft. Braucht Agent 0.77.0.
+  [Einzelheiten](../rmm/patching.md#pi-hole)
+- **Fix: Der Standard je Plattform in einer Patch-Richtlinie griff nicht.** Stand er auf *Wichtig* oder *Kritisch*, liefen
+  Updates ohne passende Regel trotzdem als *Grundpatch*, also ohne Freigabe.
 
 ## v0.76.0 (2026-12-27) – Raspberry Pis richtig verwalten
 

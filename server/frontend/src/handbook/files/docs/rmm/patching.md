@@ -14,7 +14,7 @@ Die Standardrichtlinie gilt für alle Rechner mit RIMPERIO-Agent:
 | Schritt | Standard |
 |---|---|
 | Systemliste | der Agent erkennt Dienste, Container und Proxmox-Gäste; **erst nach einmaliger Bestätigung gibt es Updates** |
-| Suche | täglich 12:00 (Windows Update, apt/dnf/yum, Docker-Images) |
+| Suche | täglich 12:00 (Windows Update, apt/dnf/yum, Pi-hole, Docker-Images) |
 | Einstufung | Stufe und Dringlichkeit nach Regeln, siehe unten |
 | KI-Prüfung | an, entscheidet bei „Wichtig“ mit (kann die Dringlichkeit anheben); Grundpatches warten nicht auf sie |
 | Meldung | Freigabe nötig → App, Glocke, Mail/Telegram/Webhook (falls eingerichtet); „sofort“ als kritische Meldung |
@@ -36,7 +36,7 @@ Jedes Update bekommt zwei Eigenschaften – sie gelten für Betriebssystem-Updat
 | Stufe | Verhalten | Typisch |
 |---|---|---|
 | **Grundpatch** | läuft **immer von selbst**, ohne Rückfrage und ohne auf die KI zu warten | Sicherheitsupdates, die monatlichen Sicherheits- und kritischen Windows-Updates, Defender-Definitionen, Tool zum Entfernen bösartiger Software, Edge/WebView2, Zeitzonen und Zertifikate, gewöhnliche Pakete, Container-Neubauten |
-| **Wichtig** | läuft von selbst – Freigabe **nur**, wenn es Fehler auslösen könnte | Kernel, systemd/libc/OpenSSL, Docker-Engine, Treiber, Vorschau-Updates |
+| **Wichtig** | läuft von selbst – Freigabe **nur**, wenn es Fehler auslösen könnte | Kernel, systemd/libc/OpenSSL, Docker-Engine, Treiber, Vorschau-Updates, Pi-hole |
 | **Kritisch** | **nie** ohne Freigabe – außer eine Sicherheitskorrektur ohne Versionssprung (dann wie *Wichtig*, abschaltbar) | Datenbanken, Webserver/Reverse-Proxys, Anmeldung und Zugang (SSH, PAM, LDAP, SSO, VPN), Proxmox, Windows-Funktionsupdates, Sprung der Hauptversion |
 
 „Könnte Fehler auslösen“ heißt bei **Wichtig** (einzeln einstellbar): die KI sieht ein hohes Risiko oder rät zum
@@ -89,6 +89,7 @@ irgendwann). Eine aktiv ausgenutzte Lücke ist immer „sofort“; die KI darf d
 | Linux: Docker-Engine, containerd, runc | Wichtig | |
 | Linux: Kernel | Wichtig | |
 | Linux: systemd, libc, OpenSSL, Bootloader, sudo | Wichtig | |
+| Linux: Pi-hole (eingebaut, steht nicht in der Regelliste) | Wichtig | |
 | Windows: monatliche Sicherheits- und kritische Updates, Update-Rollups | Grundpatch | zeitnah |
 | Windows: Microsoft Edge / WebView2 | Grundpatch | zeitnah |
 | alle: Zeitzonen, Zertifikate, Länderdaten | Grundpatch | |
@@ -106,6 +107,26 @@ Mensch entschieden hat.
 bleiben; dort wird `automatisch` zu *Normal* und `Freigabe` zu *Kritisch*, die frühere Rückstellung gilt für
 „zeitnah“ und „irgendwann“. Webserver- und Anmelde-Regeln fehlen dann – „Mitgelieferte Regeln wiederherstellen“
 holt sie.
+
+## Pi-hole
+
+Pi-hole kommt nicht über `apt`, sondern aktualisiert sich mit `pihole -up`. Ab Agent 0.77.0 steht es darum als eigenes
+Update in der Liste, zum Beispiel „Pi-hole v6.7 (FTL v6.9.1, Web v6.6.2)“. Core, FTL und Weboberfläche gehören zusammen
+und laufen immer gemeinsam.
+
+- **Stufe:** *Wichtig*, bei einem Sprung der Hauptversion *Kritisch*. Eine eigene Regel mit `package` = `pi-hole` geht
+  vor, etwa *Kritisch*, wenn jedes Update auf eine Freigabe warten soll.
+- **Kurzer DNS-Ausfall:** FTL startet beim Update neu. Ist das Pi-hole der einzige DNS-Server im Netz, sollte das
+  Wartungsfenster nachts liegen.
+- **Geprüft wird das Ergebnis:** `pihole -up` meldet auch dann Erfolg, wenn es gescheitert ist. Der Agent liest darum
+  danach die Versionen und sieht nach, ob `pihole-FTL` noch läuft. Sonst gilt das Update als fehlgeschlagen.
+- **Kein automatischer Rückweg auf einem Raspberry Pi:** Ein Snapshot vorher geht nur bei VMs und Containern unter Proxmox.
+
+Nicht dabei sind Pi-hole im Docker-Container (dort ist es ein Container-Update) und Pi-hole auf einem anderen Zweig als
+`master`.
+
+**Es erscheint kein Update?** Der Agent liest `/etc/pihole/versions`. Steht dort `CORE_VERSION=null`, erkennt Pi-hole
+seine eigene Version nicht; `sudo pihole -r` auf dem Pi behebt das meist.
 
 ## Datenbanken: Vorbereitung vor der Freigabe
 
