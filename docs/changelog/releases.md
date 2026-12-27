@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.80.0 (2026-12-27) – Handy komplett sichern, gelöschte Bilder zurückholen
+
+- **Ein Handy lässt sich als Ganzes sichern, an mehrere Orte zugleich** – wie eine FRITZ!Box: *Backup → Aufträge*, Art *Mobilgerät*.
+  Immer verschlüsselt. Aus dem Verlauf kommt es zurück, auch für ein neues Handy.
+- **Bild oder Video aus Versehen gelöscht?** RIMPERIO holt es zurück: beim Gerät unter *Sicherungen* oder am Handy selbst in
+  „RIMPERIO Verwaltung“ unter *Gelöschte Bilder zurückholen*. Vorhandenes wird nie überschrieben.
+- **Die Bildersicherung ist ab Werk aus.** Einschalten unter *Mobilgeräte → Einrichtung → App-Sicherungen*. Gelöschtes bleibt
+  90 Tage, höchstens 100 GB je Gerät (einstellbar). Administratoren können die Bilder ansehen; das steht auch auf dem Gerät.
+- **Grenzen:** Apps und Bilder nur bei Family auf vollständig verwalteten Android-Geräten. Bei iPhones und Enterprise enthält der
+  Auftrag nur die Gerätedaten. Anmeldungen und Nachrichten in den Apps gibt Android nicht heraus.
+- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.43.0). [Anleitung](../mdm/README.md#bilder-und-videos)
+
 ## v0.79.0 (2026-12-27) – RAID: schnell, mit Seriennummer; Proxmox ohne SMART-Abfrage
 
 - **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu

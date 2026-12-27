@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -301,6 +301,8 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
                 can.append("welche App sich mit welcher Adresse im Internet verbindet")
         if platform == "android" and channel == "owner" and options["mode"] == "home" and options["app_backup"]:
             can.append("Ihre Apps sichern und zurückholen" + (", dazu Dateien, die Apps offen ablegen" if options["backup_files"] else ""))
+            if options["backup_media"]:
+                can.append("Ihre Bilder und Videos sichern, ansehen und zurückholen")
         if options["location"] == "always" and platform == "android":
             can.append("den Standort abfragen")
         elif options["location"] == "lost":

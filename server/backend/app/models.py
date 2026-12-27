@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.18.00.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1186,6 +1186,7 @@ class BackupJob(Base):
     # nas_config = Konfiguration eines NAS (Synology .dss)
     # nas_task   = Sicherungsaufgabe auf dem NAS anstossen und ueberwachen (Hyper Backup)
     # pve        = Proxmox-VM/-Container per vzdump
+    # mdm_device = Mobilgeraet: Geraetedaten, Apps, Bilder (app/mdm/export.py)
     kind = Column(String(16), nullable=False)
     source = Column(JSON, default=dict)                      # je Art: scopes | agent_id+paths | nas_id | task_id | host_id+vmid
     # Erster Ort - fuer aeltere Apps; massgeblich ist target_ids (ab 0.48.0: ein Auftrag je System,
@@ -1554,6 +1555,22 @@ class MdmAppBackup(Base):
     created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 
+class MdmMedia(Base):
+    """Ein Bild oder Video von einem Familiengerät (app/mdm/mediabackup.py). Geht es am Gerät verloren,
+    bleibt die Zeile mit ``deleted_at`` noch eine Weile stehen und lässt sich zurückholen."""
+    __tablename__ = "mdm_media"
+    id = Column(Integer, primary_key=True)
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), index=True, nullable=False)
+    path = Column(String(1000), nullable=False)              # ab dem gemeinsamen Speicher: DCIM/Camera/x.jpg
+    sha256 = Column(String(64), nullable=False, index=True)
+    size = Column(BigInteger, default=0)
+    modified = Column(BigInteger, default=0)                 # Änderungszeit am Gerät, Millisekunden
+    status = Column(String(16), default="uploading")         # uploading | ready
+    deleted_at = Column(DateTime, nullable=True, index=True)  # am Gerät gelöscht oder ersetzt
+    created_at = Column(DateTime, default=datetime.utcnow)
+    __table_args__ = (Index("ix_mdm_media_device_path", "device_id", "path"),)
+
+
 class MdmCommand(Base):
     """Warteschlange und Verlauf der Befehle an ein Gerät."""
     __tablename__ = "mdm_commands"
@@ -1783,7 +1800,7 @@ class MdmAdeDevice(Base):
 
 MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
               MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
-              MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmAppBackup.__table__, MdmCommand.__table__, MdmEvent.__table__,
+              MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmAppBackup.__table__, MdmMedia.__table__, MdmCommand.__table__, MdmEvent.__table__,
               MdmDeviceDetail.__table__, MdmLog.__table__,
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
               MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,

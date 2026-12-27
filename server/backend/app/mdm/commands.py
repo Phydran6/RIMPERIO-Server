@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - Befehle an Mobilgeräte: was gibt es, wer darf was, Warteschlange
 # ==============================================================================
 """
@@ -135,6 +135,7 @@ _ALL = [
     # ab hier: löst RIMPERIO selbst aus
     Kind("app_backup", "Apps sichern", android=True, owner=True, user=False, priority=90, hours=24),
     Kind("app_restore", "App wiederherstellen", android=True, owner=True, user=False, priority=65, hours=168),
+    Kind("file_restore", "Bilder zurückholen", android=True, owner=True, user=False, priority=66, hours=168),
     Kind("info", "Gerätedaten lesen", apple="DeviceInformation", user=False, priority=60),
     Kind("security", "Sicherheit lesen", apple="SecurityInfo", user=False, priority=61),
     Kind("apps", "Apps lesen", apple="InstalledApplicationList", user=False, priority=80),

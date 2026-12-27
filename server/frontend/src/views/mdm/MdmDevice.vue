@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.26.00.20.00
+     Version:     2026.12.27.18.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -104,7 +104,7 @@
             <tr v-if="!shownApps.length"><td colspan="5" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
       </section>
 
-      <MdmAppBackups v-if="tab === 'backups'" :id="d.id" />
+      <template v-if="tab === 'backups'"><MdmDeviceJobs :id="d.id" class="dv-gap" /><template v-if="d.app_backup"><MdmMedia :id="d.id" class="dv-gap" /><MdmAppBackups :id="d.id" /></template></template>
       <MdmDetails v-if="tab === 'details'" :base="base" />
       <MdmLogs v-if="tab === 'logs'" :base="base" />
 
@@ -131,8 +131,10 @@ import { useAuthStore } from '../../stores/auth'
 import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
 import MdmAppControl from '../../components/mdm/MdmAppControl.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
+import MdmDeviceJobs from '../../components/mdm/MdmDeviceJobs.vue'
 import MdmDetails from '../../components/mdm/MdmDetails.vue'
 import MdmLogs from '../../components/mdm/MdmLogs.vue'
+import MdmMedia from '../../components/mdm/MdmMedia.vue'
 import { fmtAgo, fmtTime } from '../../utils/rmm'
 import { badge, COMMAND, COMPLIANCE, day, DEVICE_STATUS, deviceName, PLATFORM, STATE } from '../../utils/mdm'
 import { every } from '../../utils/poll'
@@ -163,7 +165,7 @@ const base = computed(() => `/api/mdm/devices/${route.params.id}`)
 const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
 const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },
-  ...(auth.isAdmin && d.value?.app_backup ? [{ key: 'backups', label: 'Sicherungen' }] : []),
+  ...(auth.isAdmin ? [{ key: 'backups', label: 'Sicherungen' }] : []),
   ...(d.value?.platform === 'android' ? [{ key: 'details', label: 'Alle Daten' }, ...(auth.isAdmin ? [{ key: 'logs', label: 'Logs' }] : [])] : []),
   { key: 'history', label: 'Verlauf' }])
 const STORES = { 'com.android.vending': 'Google Play', 'com.sec.android.app.samsungapps': 'Galaxy Store', 'org.fdroid.fdroid': 'F-Droid', 'com.google.android.packageinstaller': 'Datei (APK)', 'de.phytech.rimperio.mdm': 'RIMPERIO' }

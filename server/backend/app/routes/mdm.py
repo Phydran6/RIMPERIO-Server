@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.26.00.20.00
+# Version:     2026.12.27.18.30.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -39,7 +39,7 @@ from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
                    devicelogs, engine, enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
-from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
+from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmMedia, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
                       MdmGroupMember, MdmProfile, MdmPushCert, MdmUpdatePlan, User)
 
@@ -109,10 +109,11 @@ async def _leave_family(db: AsyncSession, org) -> None:
     mine = groups.of_tenant(MdmDevice, org.tenant_id)
     kids = (await db.execute(select(FamilyChild.id).where(groups.of_tenant(FamilyChild, org.tenant_id)).limit(1))).first()
     saved = (await db.execute(select(MdmAppBackup.id).join(MdmDevice, MdmDevice.id == MdmAppBackup.device_id).where(mine).limit(1))).first()
-    left = [text for found, text in ((kids, "die Kinder unter Kindersicherung"), (saved, "die App-Sicherungen")) if found]
+    media = (await db.execute(select(MdmMedia.id).join(MdmDevice, MdmDevice.id == MdmMedia.device_id).where(mine).limit(1))).first()
+    left = [text for found, text in ((kids, "die Kinder unter Kindersicherung"), (saved, "die App-Sicherungen"), (media, "die gesicherten Bilder")) if found]
     if left:
-        raise HTTPException(status_code=409, detail=f"Vor dem Wechsel zu Enterprise bitte löschen: {' und '.join(left)}. "
-                                                    "Beides gibt es nur im Family-Betrieb.")
+        raise HTTPException(status_code=409, detail=f"Vor dem Wechsel zu Enterprise bitte löschen: {', '.join(left)}. "
+                                                    "Das gibt es nur im Family-Betrieb.")
 
 
 @router.put("/org")

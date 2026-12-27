@@ -30,7 +30,7 @@ from .. import backupjobs as bj
 from .. import journal, retention, vault
 from ..auth import admin_from_token, get_current_admin, get_current_user
 from ..database import get_db
-from ..models import (Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, NasDevice, PveHost, StoredSecret,
+from ..models import (Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, MdmDevice, NasDevice, PveHost, StoredSecret,
                       User)
 
 router = APIRouter(prefix="/api/backups", tags=["Backup"])
@@ -67,7 +67,7 @@ class HiDriveSetupIn(BaseModel):
 
 class JobIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
-    kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config)$")
+    kind: str = Field(pattern="^(rimperio|files|nas_config|nas_task|pve|fritz_config|mdm_device)$")
     source: Dict[str, Any] = Field(default_factory=dict)
     target_id: Optional[int] = Field(default=None, description="Erster Ort (ältere Apps); maßgeblich ist target_ids")
     target_ids: List[int] = Field(default_factory=list, description=(
@@ -416,6 +416,13 @@ async def _validate_job(db: AsyncSession, data: JobIn, job: Optional[BackupJob] 
     if data.kind == "fritz_config":
         if not src.get("fritz_id") or await db.get(FritzDevice, src["fritz_id"]) is None:
             raise HTTPException(status_code=422, detail="Bitte eine FRITZ!Box wählen.")
+    if data.kind == "mdm_device":
+        if not src.get("device_id") or await db.get(MdmDevice, src["device_id"]) is None:
+            raise HTTPException(status_code=422, detail="Bitte ein Mobilgerät wählen.")
+        if not data.encrypt:
+            raise HTTPException(status_code=422, detail="Mobilgeräte nur verschlüsselt sichern – darin stecken Bilder, "
+                                "Apps und Dateien einer Person.")
+        data.source = {"device_id": src["device_id"], "media": src.get("media", True) is not False}
     if data.kind == "pve":
         if not src.get("host_id") or await db.get(PveHost, src["host_id"]) is None or not src.get("vmid") or not src.get("node"):
             raise HTTPException(status_code=422, detail="Bitte Proxmox-Host und VM/Container wählen.")
@@ -718,6 +725,32 @@ async def to_restore(run_id: int, db: AsyncSession = Depends(get_db), user: User
     journal.fire(category="backup", event="backup.prepare_restore", actor=user.username,
                  message=f"Sicherung aus Lauf {run_id} zum Zurückspielen bereitgelegt: {name}.")
     return {"name": name}
+
+
+class ToDeviceIn(BaseModel):
+    device_id: Optional[int] = Field(default=None, description="Leer = das Gerät, von dem die Sicherung stammt")
+
+
+@router.post("/runs/{run_id}/to-device", status_code=202)
+async def to_device(run_id: int, data: ToDeviceIn, db: AsyncSession = Depends(get_db),
+                    user: User = Depends(get_current_admin)) -> dict:
+    """Mobilgerät: Apps und Bilder vom Ort zurück auf den Server holen. Danach lassen sie sich beim Gerät
+    unter *Sicherungen* einzeln wiederherstellen. Läuft im Hintergrund; das Ergebnis steht im Verlauf des Geräts."""
+    from ..mdm import export
+    r = await _run(db, run_id)
+    job = await db.get(BackupJob, r.job_id)
+    if job is None or job.kind != "mdm_device" or r.status != "done" or not r.file_name:
+        raise HTTPException(status_code=422, detail="Das ist keine fertige Sicherung eines Mobilgeräts.")
+    device = await db.get(MdmDevice, data.device_id or (job.source or {}).get("device_id") or 0)
+    if device is None:
+        raise HTTPException(status_code=422, detail="Bitte ein Gerät wählen – das ursprüngliche gibt es nicht mehr.")
+    try:
+        await export.start_import(db, r.id, device, user.username)
+    except export.ExportError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    journal.fire(category="backup", event="backup.to_device", actor=user.username,
+                 message=f"Sicherung aus Lauf {run_id} wird für „{device.name or device.model or device.id}“ zurückgeholt.")
+    return {"device_id": device.id}
 
 
 @router.delete("/runs/{run_id}")

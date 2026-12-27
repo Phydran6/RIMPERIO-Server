@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.80.0 — Mobilgeräte: Bilder und ganzes Gerät
+
+### Added
+- `components/mdm/MdmMedia.vue`: gesicherte Bilder ansehen, Gelöschtes zurückholen. `components/mdm/MdmDeviceJobs.vue`: Backup-Aufträge des Geräts.
+- `BackupJobs.vue`: Art *Mobilgerät*. `BackupRuns.vue`: *Zurückholen* für Mobilgeräte. `MdmSetup.vue`: Bildersicherung einstellen.
+
+### Changed
+- `MdmDevice.vue`: *Sicherungen* gibt es für Administratoren bei jedem Gerät.
+
 ## 0.79.0 — RAID
 
 ### Added
