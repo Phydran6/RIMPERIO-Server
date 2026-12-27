@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.77.0 — Gäste
+## 0.78.0 — Gäste
 
 ### Added
 - `guests.py`, `routes/guests.py`: `GET/POST /api/guests`, `PUT/DELETE /api/guests/{id}`, `POST /api/guests/{id}/invite` (nur Betreiber-Admins), `POST /api/auth/invite/check` und `/accept` (öffentlich, begrenzt).
@@ -12,6 +12,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Security
 - `sso.upsert_user` weist Gastkonten ab.
+
+## 0.77.0 — Pi-hole als Update
+
+### Added
+- `patchmgmt.py`: Pi-hole ist ohne passende Regel *Wichtig* statt *Grundpatch*. Gilt auch für gespeicherte Richtlinien.
+
+### Fixed
+- `patchmgmt.py`: Der Standard je Plattform (`fallback`) galt bei *Wichtig* und *Kritisch* als *Grundpatch*.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
 

@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.77.0 — Gäste
+## 0.78.0 — Gäste
 
 ### Added
 - `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.

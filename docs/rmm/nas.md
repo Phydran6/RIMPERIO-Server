@@ -281,8 +281,8 @@ Netzwerksuche ebenso. Ohne RIMPERIO-Agent gibt es für ihn keine Updates, Checks
 2. Der RIMPERIO-Agent löst den Log-Agent ab und liest das Journal selbst weiter. Gerät und Logs bleiben erhalten.
 3. Einmal die [Systemliste](patching.md) bestätigen – vorher installiert das Patchmanagement nichts.
 
-Aktualisiert werden die Pakete des Systems (`apt`: Raspberry Pi OS, Kernel, Firmware). Programme, die sich an `apt`
-vorbei installieren, gehören nicht dazu: **Pi-hole** selbst aktualisiert man weiter auf dem Pi mit `sudo pihole -up`.
+Aktualisiert werden die Pakete des Systems (`apt`: Raspberry Pi OS, Kernel, Firmware) und
+[Pi-hole](patching.md#pi-hole). Andere Programme, die sich an `apt` vorbei installieren, gehören nicht dazu.
 
 ## API
 

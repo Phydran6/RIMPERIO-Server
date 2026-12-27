@@ -168,6 +168,9 @@ _RX_LOGIN_IMAGE = (r"goauthentik/|netbirdio/|bitwarden/|(^|/)(keycloak|authelia|
 
 _RX_TZ_CERTS = r"^(tzdata|tzdata-legacy|ca-certificates|ca-certificates-java|distro-info-data|publicsuffix|iso-codes|locales|wireless-regdb)$"
 
+# Kennung des Agents fuer Pi-hole (agent/internal/core/pihole.go)
+PIHOLE = "pi-hole"
+
 DEFAULT_RULES: List[dict] = [
     # --- Grundpatches: laufen immer von selbst, keine Freigabe -----------------
     {"name": "Definitionsupdates (Defender)", "platform": "windows", "field": "category",
@@ -715,7 +718,12 @@ def classify(it: PatchItem, settings: dict) -> Tuple[str, str, str, str]:
         rule = normalize_rule(raw)
         if rule_matches(rule, facts):
             return rule["tier"], rule["urgency"], rule.get("name", "Regel"), f"Regel „{rule.get('name', '')}“"
-    tier = _LEGACY_ACTION.get((settings.get("fallback") or {}).get(it.platform, "normal"), "normal")
+    # Nach den Regeln, damit eine eigene Regel Vorrang hat - und nicht als Regel,
+    # weil gespeicherte Richtlinien ihre Regeln mitbringen und keine neuen bekaemen.
+    tier = (settings.get("fallback") or {}).get(it.platform) or "normal"
+    tier = _LEGACY_ACTION.get(tier, tier)
+    if tier == "normal" and it.platform == "linux" and facts["package"] == PIHOLE:
+        return "important", "", "Pi-hole", "Pi-hole ist der DNS-Server im Netz"
     return tier, "", "Standard", f"Standard für {it.platform}"
 
 

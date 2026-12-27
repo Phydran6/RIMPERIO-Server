@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.26.12.00.00
+# Version:      2026.12.27.16.30.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -439,6 +439,8 @@ write_helper() {
 # Aufgaben (die sudo-Regel in /etc/sudoers.d/rimperio-agent erlaubt nur dieses Skript):
 #   pkg-refresh             Paketlisten auffrischen (apt-get update / dnf makecache)
 #   pkg-upgrade [PAKET …]   genannte Pakete aktualisieren, ohne Angabe alle
+#   pihole-check            Pi-hole nach neuen Versionen sehen lassen
+#   pihole-update           Pi-hole aktualisieren (pihole -up)
 #   reboot [MINUTEN]        Neustart planen (Standard: in 1 Minute)
 #   uninstall               Agent vollständig entfernen
 #   agent-update VERSION    Agent auf VERSION (z. B. 0.17.0) bringen: Programm aus dem
@@ -532,6 +534,29 @@ cmd_pkg_upgrade() {
         dnf) dnf -y upgrade "$@" ;;
         yum) yum -y upgrade "$@" ;;
     esac
+}
+
+# Pi-hole bringt seine Aktualisierung selbst mit. Aufgerufen wird nur das fest
+# installierte Programm, und nur, wenn allein root es ändern kann.
+PIHOLE=/usr/local/bin/pihole
+
+run_pihole() {   # <Sekunden> <Angabe>
+    local perm
+    [ -f "$PIHOLE" ] || die "Pi-hole ist nicht installiert ($PIHOLE)"
+    perm="$(stat -L -c '%u %A' "$PIHOLE")"
+    [[ "$perm" =~ ^0\ .{5}-..-.$ ]] || die "$PIHOLE gehört nicht root oder ist für andere schreibbar"
+    # git und der Installer von Pi-hole erwarten HOME und TERM.
+    HOME=/root TERM=dumb DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l timeout "$1" "$PIHOLE" "$2" </dev/null
+}
+
+cmd_pihole_check() {
+    [ $# -eq 0 ] || die "pihole-check erwartet keine Angaben"
+    run_pihole 150 updatechecker
+}
+
+cmd_pihole_update() {
+    [ $# -eq 0 ] || die "pihole-update erwartet keine Angaben"
+    run_pihole 3300 -up
 }
 
 # QEMU-Gastagent für Proxmox VE: IP-Adressen, sauberes Herunterfahren,
@@ -1103,6 +1128,8 @@ esac
 case "${1:-}" in
     pkg-refresh) shift; cmd_pkg_refresh "$@" ;;
     pkg-upgrade) shift; cmd_pkg_upgrade "$@" ;;
+    pihole-check) shift; cmd_pihole_check "$@" ;;
+    pihole-update) shift; cmd_pihole_update "$@" ;;
     reboot)      shift; cmd_reboot "$@" ;;
     uninstall)   shift; cmd_uninstall "$@" ;;
     agent-update) shift; cmd_agent_update "$@" ;;
@@ -1113,7 +1140,7 @@ case "${1:-}" in
     family)      shift; cmd_family "$@" ;;
     guest-agent) shift; cmd_guest_agent "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, guest-agent, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], pihole-check, pihole-update, reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, guest-agent, version" ;;
 esac
 HELPER
     } > "$tmp"

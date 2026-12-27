@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.77.0 (2026-12-27) – Gäste einladen
+## v0.78.0 (2026-12-27) – Gäste einladen
 
 - **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder
   *Admin*, auch gemischt. Der Gast legt über den Link (7 Tage, einmal gültig) sein Passwort fest und richtet einen Zweitfaktor ein.
@@ -21,6 +21,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   als Admin über alle Mandanten. Mit mehreren Mandanten schalten sie oben um.
 - Rechte ändern, sperren und löschen wirkt sofort. Ein neuer Link hilft auch bei vergessenem Passwort.
 - Umschalten in der App braucht App 0.43.0. [Einzelheiten](../tenants/README.md#gäste)
+
+## v0.77.0 (2026-12-27) – Pi-hole als Update
+
+- **Pi-hole im Patchmanagement:** Neue Versionen stehen als eigenes Update in der Liste und laufen über `pihole -up`, mit
+  Wartungsfenster, Freigabe und Verlauf wie alles andere. Stufe *Wichtig*, ein Sprung der Hauptversion braucht eine Freigabe.
+  Danach prüft der Agent die Versionen und ob der DNS-Dienst läuft. Braucht Agent 0.77.0.
+  [Einzelheiten](../rmm/patching.md#pi-hole)
+- **Fix: Der Standard je Plattform in einer Patch-Richtlinie griff nicht.** Stand er auf *Wichtig* oder *Kritisch*, liefen
+  Updates ohne passende Regel trotzdem als *Grundpatch*, also ohne Freigabe.
 
 ## v0.76.0 (2026-12-27) – Raspberry Pis richtig verwalten
 
