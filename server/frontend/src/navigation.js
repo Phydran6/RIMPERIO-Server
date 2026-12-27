@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.22.30.00
+// Version:     2026.12.27.14.30.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -294,6 +294,7 @@ export function tenantMayOpen(route) {
 /**
  * Menue fuer diesen Benutzer: ohne Admin-Punkte, leere Bereiche fallen weg.
  * opts.provider  = Konto ohne Mandant (Betreiber); false = Mandanten-Konto
+ * opts.guest     = Gast: verwaltet keine Benutzer
  * opts.home      = Mobilgeraete im Family-Betrieb; sonst Enterprise
  * opts.family    = Kindersicherung zeigen
  */
@@ -307,6 +308,7 @@ export function sectionsFor(isAdmin, opts = {}) {
       items: section.items.map(item => (opts.home && item.homeGroup ? { ...item, group: item.homeGroup } : item)).filter(item => (isAdmin || !item.admin)
         && (provider || TENANT_KEYS.has(item.key))
         && (!item.provider || provider)
+        && !(opts.guest && item.key === 'users')
         && (!item.when || opts[item.when])),
     }))
     .filter(section => section.items.length)

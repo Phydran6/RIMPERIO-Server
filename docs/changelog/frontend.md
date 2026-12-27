@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.80.0 — Gäste
+
+### Added
+- `components/GuestPanel.vue` (*Benutzer → Gäste*), `views/Invite.vue`, `views/MfaSetup.vue`.
+- Gäste mit mehreren Mandanten bekommen den Umschalter in der Kopfzeile (`tenantStore.canSwitch`).
+
 ## 0.79.0 — RAID
 
 ### Added

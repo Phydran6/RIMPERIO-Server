@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Tenant Store
 // Kontakt:     Phydran6
-// Version:     2026.11.27.22.00.00
+// Version:     2026.12.27.14.30.00
 // Beschreibung: Mandanten - Kontext (an/aus, eigener Mandant, Umschalter)
 // ==============================================================================
 // Der Server liefert unter /api/tenants/context, ob die Mandantenfaehigkeit an
@@ -27,6 +27,8 @@ export const useTenantStore = defineStore('tenant', () => {
 
   const enabled = computed(() => !!context.value?.enabled)
   const isProvider = computed(() => context.value ? !!context.value.is_provider : true)
+  // Umschalten: Betreiber immer, Gäste mit Zugriff auf mehrere Mandanten.
+  const canSwitch = computed(() => isProvider.value || (!!context.value?.is_guest && tenants.value.length > 1))
   const ownTenant = computed(() => context.value?.tenant || null)
   const tenants = computed(() => context.value?.tenants || [])
   const scopeLabel = computed(() => {
@@ -44,8 +46,8 @@ export const useTenantStore = defineStore('tenant', () => {
     }
     // Gewaehlter Mandant gibt es nicht mehr (geloescht) oder Funktion aus:
     // zurueck auf "alle".
-    if (scope.value && (!enabled.value || !isProvider.value
-        || (scope.value !== '0' && !tenants.value.some(t => String(t.id) === scope.value)))) {
+    if (scope.value && (!enabled.value || !canSwitch.value
+        || (!(scope.value === '0' && isProvider.value) && !tenants.value.some(t => String(t.id) === scope.value)))) {
       setScope('', false)
     }
     return context.value
@@ -62,5 +64,5 @@ export const useTenantStore = defineStore('tenant', () => {
     if (reload) window.location.reload()
   }
 
-  return { context, scope, enabled, isProvider, ownTenant, tenants, scopeLabel, load, setScope }
+  return { context, scope, enabled, isProvider, canSwitch, ownTenant, tenants, scopeLabel, load, setScope }
 })

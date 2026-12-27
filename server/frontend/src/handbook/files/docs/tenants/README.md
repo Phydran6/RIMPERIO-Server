@@ -82,6 +82,27 @@ Mit **„Ansehen“** in der Liste (oder dem Umschalter oben rechts) sieht der B
 genau, was dieser Kunde sieht; was er in dieser Ansicht anlegt, gehört dem Kunden.
 *Nur Betreiber* zeigt alles ohne Mandant.
 
+### Gäste
+
+Für Leute von außen, die einzelne oder alle Kunden mitbetreuen: *Benutzer → Gäste → Gast einladen*. Adresse
+eintragen, Rechte wählen, fertig. Der Gast bekommt per Mail einen Link (7 Tage, einmal gültig), legt ein Passwort
+fest und richtet einen Zweitfaktor ein. Vorher kommt er nirgends hinein.
+
+| Recht | Bedeutung |
+|---|---|
+| **Alle Mandanten** | jeder Mandant, auch künftige – nicht der Bestand des Betreibers |
+| **einzelner Mandant** | nur dieser; geht vor „Alle Mandanten“ (z. B. überall *Benutzer*, bei einem *Admin*) |
+| **Benutzer / Admin** | dieselben Grenzen wie bei einem Kunden-Konto, aber ohne Benutzerverwaltung |
+
+- Mit mehreren Mandanten schaltet der Gast oben in der Kopfzeile um. Er arbeitet immer in genau einem.
+- **Keine Anmeldung über Microsoft 365 (Single Sign-on):** Gäste haben oft ihr eigenes 365, und RIMPERIO müsste sonst jedes
+  einzelne ansprechen. Sie melden sich mit E-Mail-Adresse und Passwort an, auch wenn Single Sign-on eingerichtet ist.
+- **Neuer Link** hilft bei abgelaufener Einladung und bei vergessenem Passwort. Der Zweitfaktor bleibt; ihn setzt *MFA-Reset* zurück.
+- Rechte ändern, *Sperren* und *Löschen* wirken sofort. Wird ein Mandant gelöscht, verschwindet das Recht darauf mit.
+- Ohne eingerichteten [Mailversand](../integrations/README.md) zeigt RIMPERIO den Link zum Weitergeben an.
+- Ohne Mandantenfähigkeit gilt ein Gastrecht für die ganze Instanz, ebenfalls ohne Server-Einstellungen.
+- Einladen und verwalten kann nur ein Admin des Betreibers. Kunden-Admins sehen Gäste nicht.
+
 ### Geräte anbinden
 
 Unter *Geräte → Zugangsschlüssel* beim Anlegen den **Mandanten** wählen (Kunden-Admins
@@ -184,6 +205,8 @@ Ansicht um (*Mehr → Mandant*). Braucht einen Server mit der Fähigkeit `tenant
 - Kunden-Konten erreichen nur die Wege in `tenancy.TENANT_PATHS` (Positivliste).
 - Eindeutig ist ein Gerät je Mandant: Index `idx_agents_hostname_ip_tenant` auf
   Hostname, IP und Mandant.
+- Gäste: `users.is_guest`, Rechte in `guest_access`, Einladung in `guest_invites` (nur der Abdruck). Mandant und Rolle gelten
+  je Anfrage und stehen nie im Konto (`app/guests.py`). API: `/api/guests`.
 - API: `GET /api/tenants/context` (für alle), `GET/POST/PUT/DELETE /api/tenants`,
   `POST /api/tenants/enable`, `GET /api/tenants/assignable`, `POST /api/tenants/assign`
   (nur Betreiber-Admins).

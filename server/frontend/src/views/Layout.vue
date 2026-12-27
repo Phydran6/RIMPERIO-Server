@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.22.30.00
+     Version:     2026.12.27.14.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -65,19 +65,19 @@
       <!-- Mandant: auch links umschaltbar (wie oben rechts). Das native
            Auswahlfeld liegt unsichtbar über der Zeile - so geht es auch in
            der eingeklappten Icon-Leiste mit einem Klick. -->
-      <div v-if="tenantStore.enabled && tenantStore.ownTenant" class="sidebar-tenant">
+      <div v-if="tenantStore.enabled && tenantStore.ownTenant && !tenantStore.canSwitch" class="sidebar-tenant">
         <div class="tenant-row is-scoped" :title="t('tenants.ownTenant') + ': ' + tenantStore.ownTenant.name">
           <AppIcon name="stacks" :size="16" class="shrink-0" />
           <span v-if="!isCollapsed" class="tenant-name">{{ tenantStore.ownTenant.name }}</span>
         </div>
       </div>
-      <div v-else-if="tenantStore.enabled && tenantStore.isProvider" class="sidebar-tenant">
-        <label class="tenant-row" :class="{ 'is-scoped': !!tenantStore.scope }"
+      <div v-else-if="tenantStore.enabled && tenantStore.canSwitch" class="sidebar-tenant">
+        <label class="tenant-row" :class="{ 'is-scoped': !!tenantScope }"
                :title="t('tenants.switchHint') + ': ' + tenantScopeText">
           <AppIcon name="stacks" :size="16" class="shrink-0" />
           <span v-if="!isCollapsed" class="tenant-name">{{ tenantScopeText }}</span>
           <AppIcon v-if="!isCollapsed" name="chevronDown" :size="14" class="shrink-0 tenant-chevron" />
-          <select class="tenant-select" :value="tenantStore.scope" :aria-label="t('tenants.switchHint')"
+          <select class="tenant-select" :value="tenantScope" :aria-label="t('tenants.switchHint')"
                   @change="tenantStore.setScope($event.target.value)">
             <option v-for="opt in tenantOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
           </select>
@@ -288,15 +288,15 @@
           <span class="hidden sm:inline">Lizenz</span>
         </router-link>
         <!-- Mandant: Kunden sehen ihren Namen, Betreiber koennen umschalten -->
-        <span v-if="tenantStore.enabled && tenantStore.ownTenant" class="tenant-pill"
+        <span v-if="tenantStore.enabled && tenantStore.ownTenant && !tenantStore.canSwitch" class="tenant-pill"
               :title="t('tenants.ownTenant')">
           <AppIcon name="stacks" :size="14" />
           <span class="hidden sm:inline">{{ tenantStore.ownTenant.name }}</span>
         </span>
-        <label v-else-if="tenantStore.enabled && tenantStore.isProvider" class="tenant-switch"
-               :class="{ 'is-scoped': !!tenantStore.scope }" :title="t('tenants.switchHint')">
+        <label v-else-if="tenantStore.enabled && tenantStore.canSwitch" class="tenant-switch"
+               :class="{ 'is-scoped': !!tenantScope }" :title="t('tenants.switchHint')">
           <AppIcon name="stacks" :size="14" />
-          <select :value="tenantStore.scope" :aria-label="t('tenants.switchHint')"
+          <select :value="tenantScope" :aria-label="t('tenants.switchHint')"
                   @change="tenantStore.setScope($event.target.value)">
             <option v-for="opt in tenantOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
           </select>
@@ -341,15 +341,19 @@ const { t, locale, locales, localeInfo, setLocale } = useI18n()
 
 // Auswahl fuer den Mandanten-Umschalter - oben rechts und im linken Menue gleich.
 const tenantOptions = computed(() => [
-  { value: '', label: t('tenants.allTenants') },
-  { value: '0', label: t('tenants.providerOnly') },
+  // Gäste arbeiten immer in genau einem Mandanten - für sie gibt es kein „alle“.
+  ...(tenantStore.isProvider ? [
+    { value: '', label: t('tenants.allTenants') },
+    { value: '0', label: t('tenants.providerOnly') },
+  ] : []),
   ...tenantStore.tenants.map(tn => ({
     value: String(tn.id),
     label: tn.name + (tn.is_active ? '' : ' (' + t('tenants.locked') + ')'),
   })),
 ])
+const tenantScope = computed(() => tenantStore.scope || String(tenantStore.ownTenant?.id || ''))
 const tenantScopeText = computed(() =>
-  tenantOptions.value.find(opt => opt.value === tenantStore.scope)?.label || tenantStore.scopeLabel)
+  tenantOptions.value.find(opt => opt.value === tenantScope.value)?.label || tenantStore.scopeLabel)
 
 const appVersion = pkg.version
 
@@ -429,7 +433,7 @@ watch(() => route.name, name => { if (/^(Family|MdmSetup)/.test(String(name))) a
 window.addEventListener('rimperio:mdm-mode', askFamily)
 onBeforeUnmount(() => window.removeEventListener('rimperio:mdm-mode', askFamily))
 askFamily()
-const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, home: home.value, family: family.value }))
+const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, guest: !!auth.user?.is_guest, home: home.value, family: family.value }))
 const active = computed(() => findActive(sections.value, route))
 
 const searching = computed(() => query.value.trim().length > 0)

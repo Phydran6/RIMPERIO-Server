@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.14.30.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -51,7 +51,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterable, Optional
 
-from sqlalchemy import event, inspect as sa_inspect, or_, select
+from sqlalchemy import and_, event, inspect as sa_inspect, or_, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
 logger = logging.getLogger("rimperio.tenancy")
@@ -71,6 +71,10 @@ _scope: ContextVar[Optional[int]] = ContextVar("rimperio_tenant_scope", default=
 # True, wenn der Mandant erzwungen ist (Mandanten-Benutzer, Agent eines
 # Mandanten) - dann darf auch nichts "fuer alle" angelegt werden.
 _forced: ContextVar[bool] = ContextVar("rimperio_tenant_forced", default=False)
+
+# Der angemeldete Gast: in der Datenbank ohne Mandant, sein eigenes Konto (samt
+# Passkeys, App-Anmeldung ...) sieht er trotzdem - sonst nie jemand anderen.
+_guest: ContextVar[Optional[int]] = ContextVar("rimperio_guest", default=None)
 
 _enabled: Optional[bool] = None
 
@@ -151,9 +155,10 @@ def forced() -> bool:
     return _forced.get()
 
 
-def set_scope(tenant_id: Optional[int], *, force: bool = False) -> None:
+def set_scope(tenant_id: Optional[int], *, force: bool = False, guest_id: Optional[int] = None) -> None:
     """Setzt den Mandanten fuer den Rest dieser Anfrage/Aufgabe."""
     _scope.set(tenant_id)
+    _guest.set(guest_id)
     _forced.set(bool(force) and tenant_id is not None)
 
 
@@ -306,10 +311,18 @@ def _criteria(tid: int, write: bool) -> list:
 
     agents = select(Agent.id).where(own(Agent.tenant_id))
     devices = select(SnmpDevice.id).where(own(SnmpDevice.tenant_id))
-    users = select(User.id).where(own(User.tenant_id))
+    me = _guest.get()
+    own_user = own(User.tenant_id)
+    if me is not None:
+        # Ein Gast sieht sich selbst, aber keine anderen Gaeste.
+        own_user = or_(and_(own_user, User.is_guest.is_(False)), User.id == me)
+    users = select(User.id).where(own_user)
 
     opts = []
     for m in _strict:
+        if m is User:
+            opts.append(with_loader_criteria(m, own_user, include_aliases=True))
+            continue
         opts.append(with_loader_criteria(m, own(m.tenant_id), include_aliases=True))
     for m in _shared:
         if write or tid == UNASSIGNED:
@@ -356,7 +369,7 @@ def _original(obj, attr: str = "tenant_id"):
 
 def _matches(value, tid: int) -> bool:
     if tid == UNASSIGNED:
-        return value is None
+        return value in (None, UNASSIGNED)
     return value == tid
 
 

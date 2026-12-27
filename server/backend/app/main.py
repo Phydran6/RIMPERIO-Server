@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.00.14.38
+# Version:     2026.12.27.14.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -37,9 +37,9 @@ from . import proxy_detect
 from . import schema
 from . import startpassword
 from .config import settings, validate_security_settings
-from .database import get_db, async_session, engine
+from .database import Base, get_db, async_session, engine
 from .limiter import limiter, agent_key, client_ip as real_client_ip
-from .models import Webhook, Log, Agent, AgentToken
+from .models import GUEST_TABLES, Webhook, Log, Agent, AgentToken
 from sqlalchemy import func
 from .schemas import LogResponse, LogDetailResponse, LogIngestRequest, LogIngestResponse
 from .routes import (auth_router, mfa_router, health_router, users_router, agents_router,
@@ -82,6 +82,7 @@ from .routes.family import router as family_router
 from .routes.mdm import router as mdm_router
 from .routes.mdm_backup import router as mdm_backup_router
 from .routes.mdm_device import router as mdm_device_router, wellknown as mdm_wellknown_router
+from .routes.guests import invite_router as guest_invite_router, router as guests_router
 from .routes.tenants import router as tenants_router
 from . import tenancy
 from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns, vulnfix
@@ -269,6 +270,8 @@ app.include_router(mdm_backup_router)
 app.include_router(mdm_router)
 app.include_router(family_router)
 app.include_router(tenants_router)
+app.include_router(guests_router)
+app.include_router(guest_invite_router)
 app.include_router(caddy_router.router)
 app.include_router(network_router.router)
 app.include_router(cluster_router)
@@ -318,6 +321,7 @@ async def ensure_user_schema():
         async with engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
             await schema.add_columns(conn, "users", schema.USER_COLUMNS)
+            await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=GUEST_TABLES))
         logger.info("users ready")
     except Exception as exc:
         logger.warning("users migration skipped: %s", exc)

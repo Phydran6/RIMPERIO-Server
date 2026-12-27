@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.05.30.17.22.26
+     Version:     2026.12.27.14.30.00
      Beschreibung: RIMPERIO - MFA-Verwaltung für eigenen User (Setup/Disable/Backup-Codes)
      ============================================================================== -->
 
@@ -222,6 +222,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 
+const emit = defineEmits(['enabled'])
 const auth = useAuthStore()
 
 const status = ref(null)
@@ -327,6 +328,7 @@ async function doVerify() {
   try {
     const res = await auth.api('/api/auth/mfa/verify', { method: 'POST', body: { code: verifyCode.value.trim() } })
     generatedBackupCodes.value = res.backup_codes || []
+    emit('enabled')
     setupData.value = null
     verifyCode.value = ''
     mode.value = null

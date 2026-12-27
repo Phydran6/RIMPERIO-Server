@@ -34,10 +34,10 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, func, select
+from sqlalchemy import and_, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import loghandling, logparse, logquery, public_url, tenancy
+from .. import guests, loghandling, logparse, logquery, public_url, tenancy
 from ..auth import get_current_admin, get_current_user
 from ..branding import load_config as load_branding
 from ..config import settings
@@ -52,7 +52,8 @@ router = APIRouter(prefix="/api/app", tags=["Mobile App"])
 # ablesen, was dieser Server kann, statt es auszuprobieren.
 API_LEVEL = 4
 CAPABILITIES = [
-    "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy
+    "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy (Gaeste ab 0.80.0:
+                         # is_provider=false, "tenants" = wohin sie umschalten koennen)
     "notifications",     # /api/app/notifications - Eingang (Freigaben, Fehlschlaege)
     "patch-approvals",   # Updates freigeben/ablehnen inkl. KI-Einschaetzung
     "patch-runs",        # Laeufe ansehen, zurueckrollen
@@ -222,6 +223,9 @@ async def bootstrap(db: AsyncSession = Depends(get_db), user=Depends(get_current
         tenant_list = [{"id": t.id, "name": t.name, "slug": t.slug}
                        for t in (await db.execute(select(Tenant).where(Tenant.is_active.is_(True))
                                                   .order_by(Tenant.name))).scalars()]
+    if user.is_guest:
+        tenant_list = [{"id": c.tenant_id, "name": c.name, "slug": c.slug}
+                       for c in await guests.choices(db, user) if c.tenant_id]
     return {
         "tenancy": {
             "enabled": tenancy.enabled(),
@@ -814,7 +818,16 @@ async def push_poll(request: Request, since_id: Optional[int] = Query(None),
     owner = await db.get(User, dev.user_id)
     if owner is None or not owner.is_active:
         raise HTTPException(status_code=401, detail="Das Konto zu diesem Gerät ist gesperrt.")
-    if owner.tenant_id is not None:
+    guest_only = None
+    if owner.is_guest:
+        # Gast: Meldungen aus allen Mandanten, auf die er gerade Zugriff hat.
+        # "Familie" bleibt draussen - dort zaehlen die Eltern, nicht die Rolle.
+        ids = [c.tenant_id for c in await guests.choices(db, owner)]
+        if not ids or not owner.mfa_enabled:
+            raise HTTPException(status_code=401, detail="Dieser Gastzugang hat keinen Zugriff mehr.")
+        guest_only = and_(Notification.category != "family",
+                          func.coalesce(Notification.tenant_id, tenancy.UNASSIGNED).in_(ids))
+    elif owner.tenant_id is not None:
         # Die Hintergrundabfrage eines Mandanten-Kontos: nur seine Meldungen.
         from ..models import Tenant
         tenant = await db.get(Tenant, owner.tenant_id)
@@ -825,7 +838,7 @@ async def push_poll(request: Request, since_id: Optional[int] = Query(None),
     if not dev.last_seen_at or (now - dev.last_seen_at).total_seconds() > 60:
         dev.last_seen_at, dev.last_ip = now, _client_ip(request)
         await db.commit()
-    allowed = await notify.visible(db, owner)
+    allowed = guest_only if guest_only is not None else await notify.visible(db, owner)
     q = select(Notification).where(allowed)
     if since_id:
         q = q.where(Notification.id > since_id)
