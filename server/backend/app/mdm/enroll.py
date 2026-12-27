@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -10,7 +10,8 @@ Wege in die Verwaltung:
 
 * **Link oder QR-Code** - iPhone: Seite öffnen, Profil laden, in den
   Einstellungen installieren. Android: QR-Code beim ersten Start scannen
-  (vollständig verwaltet) oder Agent installieren (Arbeitsprofil).
+  (vollständig verwaltet) oder Agent installieren - mit Arbeitsprofil oder ohne
+  (``app``: Die App läuft im privaten Bereich und kann nur, was Android jeder App erlaubt).
 * **Apple Business** - das iPhone richtet sich beim ersten Einschalten selbst
   ein (app/mdm/ade.py).
 * **Privates iPhone** - in den Einstellungen mit dem verwalteten Apple-Account
@@ -37,7 +38,7 @@ from . import org as orgs
 
 # Ohne 0/O und 1/I/L: der Code wird auch abgetippt.
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
-CHANNELS = {"apple": ("device", "user"), "android": ("owner", "work"), "any": ("device",)}
+CHANNELS = {"apple": ("device", "user"), "android": ("owner", "work", "app"), "any": ("device",)}
 
 
 class EnrollError(ValueError):
@@ -58,7 +59,7 @@ def normalize(token: str) -> str:
 async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: str) -> Tuple[MdmEnrollment, str]:
     platform = values.get("platform") or "any"
     channel = values.get("channel") or CHANNELS[platform][0]
-    if platform not in CHANNELS or channel not in CHANNELS[platform] + (("owner", "work") if platform == "any" else ()):
+    if platform not in CHANNELS or channel not in CHANNELS[platform] + (("owner", "work", "app") if platform == "any" else ()):
         raise EnrollError("Diese Art der Registrierung gibt es für das System nicht.")
     ownership = "personal" if channel in ("user", "work") else (values.get("ownership") or "company")
     if ownership not in ("company", "personal"):
@@ -69,7 +70,7 @@ async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: st
     token, days = new_token(), values.get("days")
     options = {k: v for k, v in (values.get("options") or {}).items() if k not in ("wifi_password", "child_id")}
     if values.get("child_id"):
-        if channel in ("user", "work"):
+        if channel in ("user", "work", "app"):
             raise EnrollError("Die Kindersicherung braucht ein vollständig verwaltetes Gerät.")
         options["child_id"] = int(values["child_id"])
     row = MdmEnrollment(
@@ -89,7 +90,7 @@ async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: st
 def usable(row: Optional[MdmEnrollment]) -> str:
     """"" = gilt, sonst der Grund."""
     if row is None:
-        return "Diese Einladung gibt es nicht."
+        return "Diese Einladung gibt es nicht mehr. Bitte den Link aus der neuesten Einladung öffnen."
     if row.revoked:
         return "Diese Einladung wurde zurückgezogen."
     if row.expires_at and row.expires_at < datetime.utcnow():
@@ -178,7 +179,7 @@ async def for_invitation(db: AsyncSession, row: MdmEnrollment) -> bytes:
     reason = usable(row)
     if reason:
         raise EnrollError(reason)
-    if row.platform == "android" or row.channel in ("owner", "work"):
+    if row.platform == "android" or row.channel in ("owner", "work", "app"):
         raise EnrollError("Diese Einladung ist für Android.")
     if row.channel == "user":
         raise EnrollError("Ein privates iPhone wird in den Einstellungen angemeldet, nicht über ein Profil.")
@@ -283,6 +284,8 @@ async def for_byod(db: AsyncSession, org: MdmOrg, bearer: str) -> Optional[bytes
 # -----------------------------------------------------------------------------
 def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[str, List[str]]:
     options, personal = orgs.settings(org), ownership == "personal"
+    if channel == "app":
+        return _privacy_app(options, personal)
     can = ["Modell, Betriebssystem, freier Speicher, Akkustand", "ob ein Code gesetzt ist",
            "Einstellungen und Apps verteilen, die von uns kommen"]
     cannot = ["Fotos, Nachrichten, E-Mails, Anrufe, Browserverlauf", "Passwörter und Inhalte von Apps"]
@@ -307,4 +310,27 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
             can.append("den Standort, wenn das Gerät als verloren gemeldet ist")
         else:
             cannot.append("Ihren Standort")
+    return {"can": can, "cannot": cannot}
+
+
+def _privacy_app(options: Dict[str, Any], personal: bool) -> Dict[str, List[str]]:
+    """Android ohne Arbeitsprofil: Alles Wichtige bestätigt die Person selbst."""
+    can = ["Modell, Betriebssystem, freier Speicher, Akkustand, ob ein Code gesetzt ist",
+           "Apps vorschlagen, aktualisieren und entfernen - Android fragt Sie dabei am Gerät",
+           "Nachrichten schicken und einen Ton abspielen", "den Bildschirm sperren, wenn Sie das in der App einschalten"]
+    cannot = ["Fotos, Nachrichten, E-Mails, Anrufe, Browserverlauf", "Passwörter und Inhalte von Apps",
+              "das Gerät löschen, Einstellungen ändern oder Apps sperren"]
+    if not personal and options["company_apps"] or personal and options["personal_apps"]:
+        can.append("welche Apps installiert sind (nicht, was darin passiert)")
+    else:
+        cannot.append("Ihre übrigen Apps")
+    if not personal and options["details"]:
+        can.append("alle technischen Daten, die Android herausgibt (Netz, Sensoren, Einstellungen, Rechte der Apps)")
+    if not personal and options["mode"] == "home" and options["app_backup"]:
+        can.append("Ihre Apps sichern" + (", dazu Dateien, die Apps offen ablegen, wenn Sie den Dateizugriff einschalten"
+                                          if options["backup_files"] else ""))
+    if not personal and options["location"] == "always":
+        can.append("den Standort abfragen, wenn Sie das in der App erlauben")
+    else:
+        cannot.append("Ihren Standort")
     return {"can": can, "cannot": cannot}

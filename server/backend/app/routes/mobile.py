@@ -73,6 +73,7 @@ CAPABILITIES = [
     "log-tail",          # Nachlaufen ohne vollstaendiges Neuladen
     "device-summary",
     "family",            # ab 0.67.0: Kindersicherung - /api/family (Kinder, Regeln, Pause, Extrazeit, Wuensche)
+    "mdm-android-app",   # ab 0.81.0: Einladung `channel: app` (Android ohne Arbeitsprofil)
     "mdm-areas",         # ab 0.70.0: Enterprise oder Family (org.settings.mode), `child` je Geraet
     "mdm-app-backup",    # ab 0.70.0: App-Sicherungen - /api/mdm/backups, /api/mdm/devices/{id}/backups
     "mdm",               # ab 0.65.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)

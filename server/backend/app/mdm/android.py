@@ -2,12 +2,13 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.26.00.20.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
 Auf einem Android-Gerät arbeitet die eigene Verwaltungs-App (android-agent/ in
-RIMPERIO-App) - als Besitzer des Geräts oder des Arbeitsprofils. Ohne Google
+RIMPERIO-App) - als Besitzer des Geräts (``owner``) oder des Arbeitsprofils
+(``work``), oder als gewöhnliche App im privaten Bereich (``app``). Ohne Google
 dazwischen: Sie spricht nur mit diesem Server.
 
 Ablauf
@@ -52,6 +53,7 @@ RESEND_LONG = timedelta(hours=2)                 # laufen im Hintergrund, das Er
 LONG = ("app_backup", "app_restore")
 MAX_ATTEMPTS = 6
 CHECKIN_MINUTES = 15
+NO_PROFILE = "geht ohne Arbeitsprofil nicht - Android erlaubt das nur bei vollständiger Verwaltung"
 
 
 class Refused(Exception):
@@ -120,11 +122,14 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         raise Refused(403, reason)
     if row.platform == "apple" or row.channel in ("user", "device") and row.platform != "any":
         raise Refused(403, "Diese Einladung ist für ein iPhone oder iPad.")
-    channel = "owner" if data.get("mode") == "owner" else "work"
+    channel = data.get("mode") if data.get("mode") in ("owner", "app") else "work"
     if row.channel == "owner" and channel != "owner":
         raise Refused(403, "Diese Einladung verlangt ein vollständig verwaltetes Gerät. Es muss dafür beim ersten "
                            "Einschalten eingerichtet werden.")
-    if row.channel == "work" and channel == "owner":
+    if row.channel == "app" and channel != "app":
+        raise Refused(403, "Diese Einladung ist für die Verwaltung ohne Arbeitsprofil. Bitte das Arbeitsprofil entfernen und den "
+                           "Link im privaten Bereich öffnen.")
+    if row.channel != "app" and channel == "app" or row.channel == "work" and channel == "owner":
         raise Refused(403, "Diese Einladung ist für ein Arbeitsprofil auf einem eigenen Gerät.")
     org, info, now = await orgs.ensure(db, row.tenant_id), data.get("info") or {}, datetime.utcnow()
     serial, ident = _text(info.get("serial"), 64), _text(data.get("ident"), 128)
@@ -202,10 +207,16 @@ async def progress(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any]:
     step = str(data.get("step") or "")
     if step not in enroll.FROM_APP:
         raise Refused(400, "Unbekannter Schritt")
+    if row.channel == "app" and "app" not in (data.get("can") or []):
+        # Ältere Fassungen legten trotzdem ein Arbeitsprofil an.
+        text = "Die Verwaltungs-App auf dem Gerät ist zu alt. Bitte auf der Seite der Einladung neu laden und darüber installieren."
+        enroll.track(row, "failed", text, _named(data.get("info")))
+        await db.commit()
+        raise Refused(403, text)
     enroll.track(row, step, _text(data.get("text"), 500), _named(data.get("info")))
     org = await orgs.ensure(db, row.tenant_id)
     await db.commit()
-    return {"org": orgs.display_name(org)}
+    return {"org": orgs.display_name(org), "channel": row.channel, "ownership": row.ownership or "company"}
 
 
 async def _release_token(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> None:
@@ -232,6 +243,8 @@ async def release(db: AsyncSession, device: MdmDevice) -> None:
 def sections(profile: MdmProfile, device: MdmDevice) -> Tuple[List[dict], Dict[str, str]]:
     """(passende Bausteine, {Baustein: Grund, warum nicht})"""
     good, skipped = [], {}
+    if device.channel == "app":
+        return [], {section.get("id", ""): NO_PROFILE for section in profile.content or []}
     for section in profile.content or []:
         item = catalog.get(section.get("type", ""))
         if item is None or item["platform"] != "android":
@@ -312,11 +325,13 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     if saving is not None:
         policy["app_backup"] = saving
         # Googles eigene Sicherung ist auf verwalteten Geräten ab Werk aus. Sie allein kennt das Innere der Apps.
-        if "backup_service" not in (policy.get("restrictions") or []) + (policy.get("off") or []):
+        if device.channel == "owner" and "backup_service" not in (policy.get("restrictions") or []) + (policy.get("off") or []):
             policy["backup"] = True
     policy["report"] = {"apps": "all" if child is not None or saving is not None or inventory.personal_apps_allowed(device, org) else "managed",
                         "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES,
                         **devicelogs.wanted(device, settings)}
+    if device.channel == "app":                 # soll die App nach dem Standort fragen?
+        policy["report"]["locate"] = settings["location"] == "always" and device.ownership != "personal"
     agent = await agentapk.info(db)
     if agent.get("sha256"):
         policy["agent"] = {k: agent[k] for k in ("version", "version_code", "sha256", "size")}
@@ -366,7 +381,8 @@ async def reconcile(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: 
         if (row.detail or {}).get("skipped") != skipped:
             row.detail = {**(row.detail or {}), "skipped": skipped}
         if not good:
-            row.status, row.error = "skipped", "Kein Baustein passt zu diesem Gerät."
+            row.status, row.error = "skipped", "Ohne Arbeitsprofil wirken Richtlinien nicht." if device.channel == "app" else \
+                "Kein Baustein passt zu diesem Gerät."
         else:
             row.status, row.error = androidpolicy.profile_state(states), "; ".join(texts)[:1000]
     for identifier, row in rows.items():

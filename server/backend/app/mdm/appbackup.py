@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -65,7 +65,7 @@ class BackupError(ValueError):
 # Wer darf?
 # =============================================================================
 def supported(device: MdmDevice) -> bool:
-    return device.platform == "android" and device.channel == "owner"
+    return device.platform == "android" and device.channel in ("owner", "app")
 
 
 def ready(device: MdmDevice) -> bool:
@@ -347,7 +347,7 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
     rows, last = await _rows(db, device.id), (device.state or {}).get("app_backup") or {}
     done = [r for r in rows if r.status == "ready"]
     if not supported(device):
-        problem = "Nur auf vollständig verwalteten Android-Geräten möglich."
+        problem = "Im Arbeitsprofil nicht möglich, nur auf Android-Geräten der Familie."
     elif device.ownership == "personal":
         problem = "Das Gerät gehört der Person - unter Übersicht → Zuordnung auf den Haushalt umstellen, dann wird es gesichert."
     elif not ready(device):

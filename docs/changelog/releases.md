@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.81.0 (2026-12-27) – Android ohne Arbeitsprofil
+
+- **Das eigene Android-Handy verwalten, ohne Arbeitsprofil** (*Mobilgeräte → Registrieren → Android, in Benutzung*): Die App läuft
+  im privaten Bereich. RIMPERIO sieht die Apps dort, installiert, aktualisiert und entfernt sie, sichert sie und schickt
+  Nachrichten. Installieren und Entfernen bestätigt die Person am Handy, das verlangt Android.
+- **Family legt keine Arbeitsprofile mehr an.** Enterprise bietet beides an.
+- **Nicht möglich ohne vollständige Verwaltung:** Richtlinien, Apps sperren, Kindersicherung, Kiosk, Zurücksetzen.
+- **Fix: „Diese Einladung gibt es nicht“ trotz gültiger Einladung.** Im Arbeitsprofil steckte noch eine ältere, gelöschte Einladung,
+  und die App kam nicht davon los. Jetzt nimmt sie die neue an und bietet *Anderen Link einfügen* und *Arbeitsprofil entfernen* an.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.5.0, zum Einladen in der RIMPERIO-App deren Version 0.44.0.
+  [Einzelheiten](../mdm/README.md#android-registrieren)
+
 ## v0.80.0 (2026-12-27) – Gäste einladen
 
 - **Gäste per Mail einladen** (*Benutzer → Gäste*): Rechte für alle Mandanten, auch künftige, oder je Mandant – als *Benutzer* oder

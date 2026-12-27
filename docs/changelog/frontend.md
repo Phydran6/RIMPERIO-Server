@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.81.0 — Android ohne Arbeitsprofil
+
+### Added
+- `MdmEnroll.vue`: „Android, in Benutzung“ (Family, statt Arbeitsprofil) und „Android ohne Arbeitsprofil“ (Enterprise).
+- `MdmAppControl.vue`: Bei diesen Geräten nur Anbieten und Löschen.
+
 ## 0.80.0 — Gäste
 
 ### Added

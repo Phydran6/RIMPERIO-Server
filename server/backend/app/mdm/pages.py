@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Seiten, die auf dem Handy bei der Registrierung erscheinen
 # ==============================================================================
 """
@@ -108,6 +108,9 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
                       "ersten Einschalten: Auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen und den QR-Code "
                       "scannen, den die Verwaltung angelegt hat. Ein Gerät in Benutzung muss dafür zurückgesetzt werden.</p>"
                       "</div>" + _privacy(org, "owner", row.ownership or "company", "android") + contact)
+    if row.channel == "app" and here:
+        return _shell(title, head + _android_app(row, android.link(org, token)) + _privacy(org, "app", row.ownership or "company", "android")
+                      + contact)
     if not here:
         return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link auf dem "
                       "Android-Gerät, das angemeldet werden soll.</p></div>" + contact)
@@ -122,6 +125,17 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
           f"dann von selbst weiter. Bleibt es dabei, das alte Arbeitsprofil in den Einstellungen des Geräts entfernen (im "
           f"Suchfeld „Arbeitsprofil“ eingeben).</p></div>")
     return _shell(title, head + _privacy(org, "work", "personal", "android") + go + contact)
+
+
+def _android_app(row: MdmEnrollment, link: str) -> str:
+    return (f"<div class=\"card\"><h2>1. App laden und installieren</h2><p>Android fragt, ob der Browser Apps installieren darf. "
+            f"Bitte zustimmen.</p><a class=\"go\" href=\"/api/mdm/android/agent.apk\">App laden</a>"
+            f"<h2>2. Anmelden</h2><p>Die App läuft ganz normal im privaten Bereich. Es entsteht kein Arbeitsprofil, und Ihre Apps "
+            f"und Daten bleiben, wie sie sind.</p><a class=\"go\" href=\"{escape(link, quote=True)}\">Jetzt anmelden</a>"
+            f"<h2>3. Freigaben</h2><p>Die App zeigt danach, was sie noch braucht - zum Beispiel, um Apps zu installieren. Sie "
+            f"entscheiden bei jedem Punkt.</p></div>"
+            f"<div class=\"card\"><h2>Schon ein Arbeitsprofil von einem früheren Versuch?</h2><p>Das braucht es nicht mehr. "
+            f"Entfernen: in den Einstellungen des Geräts nach „Arbeitsprofil“ suchen. Gelöscht wird nur, was darin liegt.</p></div>")
 
 
 def sign_in(org: MdmOrg, account: str, error: str = "") -> str:

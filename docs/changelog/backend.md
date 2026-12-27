@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.81.0 — Android ohne Arbeitsprofil
+
+### Added
+- `mdm`: Kanal `app` für Einladungen und Geräte. Fähigkeit `mdm-android-app` in `/api/app/bootstrap`.
+- `POST /api/mdm/android/progress` nennt `channel` und `ownership` der Einladung. Agents ohne `can: ["app"]` bekommen bei solchen Einladungen `403`.
+
+### Changed
+- Kanal `app`: keine Richtlinien; Befehle, die mehr Rechte brauchen, sind mit Grund gesperrt (`commands.WITHOUT_PROFILE`). App-Sicherungen auch hier.
+- Unbekannte Einladung: Die Meldung verweist auf den Link der neuesten.
+
 ## 0.80.0 — Gäste
 
 ### Added

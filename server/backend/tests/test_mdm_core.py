@@ -245,6 +245,15 @@ class TestPages(unittest.TestCase):
         firm = enroll.privacy(org, "device", "company", "apple")
         self.assertTrue(any("zurücksetzen" in line for line in firm["can"]))
 
+    def test_privacy_without_a_work_profile(self):
+        org = MdmOrg(settings={"mode": "home", "location": "always"})
+        house, mine = (enroll.privacy(org, "app", owner, "android") for owner in ("company", "personal"))
+        self.assertTrue(any("Standort" in line for line in house["can"]))
+        self.assertIn("Ihren Standort", mine["cannot"])
+        self.assertIn("Ihre übrigen Apps", mine["cannot"])
+        for found in (house, mine):
+            self.assertTrue(any("das Gerät löschen" in line for line in found["cannot"]))
+
 
 class TestApps(unittest.TestCase):
     def test_config_secrets(self):

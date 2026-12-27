@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.23.00.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -118,6 +118,49 @@ class TestEnroll(AndroidCase):
         await SimAndroid(self.http, mode="work").enroll(out["token"], 403)   # verbraucht - ändert nichts mehr
         await report("failed", 403)
         self.assertEqual((await state())["step"], "done")
+
+    async def test_without_a_work_profile(self):
+        """Die App läuft im privaten Bereich: Apps und Bestand ja, alles was Verwaltungsrechte braucht nein."""
+        await self.ready(mode="home", location="always")
+        invite = {"platform": "android", "channel": "app", "ownership": "company", "max_uses": 1}
+        out = await self.api("POST", "/enrollments", invite)
+        page = (await self.http.get(out["url"], headers={"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10)"})).text
+        self.assertIn("Es entsteht kein Arbeitsprofil", page)
+        self.assertIn("rimperio-mdm://enroll?", page)
+        old = await self.http.post("/api/mdm/android/progress", json={"code": out["token"], "step": "app"})
+        self.assertEqual(old.status_code, 403)                      # ältere App: legte sonst ein Arbeitsprofil an
+        self.assertIn("zu alt", (await self.api("GET", "/enrollments"))[0]["progress"]["text"])
+        new = await self.http.post("/api/mdm/android/progress", json={"code": out["token"], "step": "app", "can": ["app"]})
+        self.assertEqual((new.json()["channel"], new.json()["ownership"]), ("app", "company"))
+        for wrong in ("work", "owner"):
+            await SimAndroid(self.http, mode=wrong).enroll(out["token"], 403)
+        await self.policy([{"type": "android.restrictions", "values": {"allowCamera": False}}])
+        phone = SimAndroid(self.http, mode="app", agent_version="1.5.0")
+        device_id = (await phone.enroll(out["token"]))["device_id"]
+        phone.apps = {"org.privat": {"name": "Privat", "version": "1", "version_code": "1"}}
+        await phone.checkin(apps=True)
+        found = await self.api("GET", f"/devices/{device_id}")
+        self.assertEqual((found["channel_label"], found["ownership"], found["supervised"]), ("Android ohne Arbeitsprofil", "company", False))
+        self.assertEqual(phone.policy["restrictions"], [])
+        self.assertIn("app_backup", phone.policy)
+        self.assertNotIn("backup", phone.policy)
+        rows = await self.api("GET", f"/devices/{device_id}/apps")
+        self.assertEqual([(r["identifier"], r["control"]["limited"]) for r in rows], [("org.privat", True)])
+        await self.api("PUT", f"/devices/{device_id}/apps/org.privat", {"intent": "", "lock": "on", "keep": False}, status=400)
+        await self.api("PUT", f"/devices/{device_id}/apps/org.privat", {"intent": "remove", "lock": "", "keep": False})
+        await phone.checkin()
+        self.assertEqual([(a["package"], a["intent"]) for a in phone.policy["apps"]], [("org.privat", "remove")])
+        for kind in ("wipe", "lost_on", "restart", "clear_passcode"):
+            await self.api("POST", f"/devices/{device_id}/commands", {"kind": kind, "confirm": found["display_name"]}, status=400)
+        for kind in ("locate", "lock", "lost_sound"):
+            await self.api("POST", f"/devices/{device_id}/commands", {"kind": kind})
+        await phone.checkin()
+        self.assertEqual({c["kind"] for c in phone.seen}, {"locate", "lock", "lost_sound"})
+        await self.api("PUT", f"/devices/{device_id}", {"ownership": "personal"})
+        await self.api("POST", f"/devices/{device_id}/commands", {"kind": "locate"}, status=400)
+        work = await self.api("POST", "/enrollments", {**invite, "channel": "work"})
+        await SimAndroid(self.http, mode="app").enroll(work["token"], 403)
+        await self.api("POST", "/enrollments", {**invite, "child_id": 1}, status=400)
 
     async def test_new_agent_also_for_invited_devices(self):
         from unittest import mock

@@ -1645,7 +1645,7 @@ class MdmEnrollment(Base):
     label = Column(String(128), default="")
     token_hash = Column(String(64), unique=True, nullable=False)
     platform = Column(String(16), default="any")             # any | apple | android
-    channel = Column(String(16), default="device")           # Apple: device | user; Android: owner | work
+    channel = Column(String(16), default="device")           # Apple: device | user; Android: owner | work | app
     ownership = Column(String(16), default="company")
     user_name = Column(String(200), default="")
     user_email = Column(String(200), default="")

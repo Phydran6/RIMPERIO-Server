@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.26.00.20.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: eine einzelne App auf einem Gerät steuern (Knopf „Verwalten“)
 # ==============================================================================
 """
@@ -72,7 +72,8 @@ async def rows(db: AsyncSession, device: MdmDevice) -> List[Dict[str, Any]]:
         rule = rules.get(row["identifier"]) or {}
         row["control"] = {"intent": own.get(row["app_id"], ""), "effective": given.get(row["app_id"], ""),
                           "lock": rule.get("lock", ""), "keep": bool(rule.get("keep")),
-                          "fixed": row["identifier"] in UNTOUCHABLE}
+                          "fixed": row["identifier"] in UNTOUCHABLE,
+                          "limited": device.channel == "app"}        # ohne Arbeitsprofil: nur installieren und entfernen
         if rule and re.search(rf"(?<![\w.]){re.escape(row['identifier'])}(?![\w.])", report):
             row["error"] = row["error"] or report
     return out
@@ -86,6 +87,8 @@ async def change(db: AsyncSession, device: MdmDevice, package: str, *, intent: s
         raise Refused("Das ist kein gültiger Paketname.")
     if package in UNTOUCHABLE:
         raise Refused("Diese App braucht das Gerät selbst. Sie lässt sich nicht verwalten.")
+    if device.channel == "app" and (lock or keep):
+        raise Refused("Ohne Arbeitsprofil lassen sich Apps nicht sperren oder festhalten.")
     if lock == "on" and intent in ("required", "available"):
         raise Refused("Entweder sperren oder installieren bzw. anbieten - beides zugleich geht nicht.")
     row = (await db.execute(select(MdmDeviceApp).where(MdmDeviceApp.device_id == device.id, MdmDeviceApp.identifier == package)

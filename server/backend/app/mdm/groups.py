@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.16.00.00
+# Version:     2026.12.27.20.00.00
 # Beschreibung: RIMPERIO - Gerätegruppen (von Hand oder nach Regeln) und Zuweisungen auflösen
 # ==============================================================================
 """
@@ -31,7 +31,8 @@ FIELDS: Dict[str, Dict[str, Any]] = {
     "ownership": {"label": "Gehört", "type": "choice", "values": {"company": "der Firma", "personal": "der Person"}},
     "channel": {"label": "Registrierung", "type": "choice", "values": {
         "ade": "Apple Business", "device": "Profil von Hand", "user": "Privates iPhone (Benutzerregistrierung)",
-        "owner": "Android vollständig verwaltet", "work": "Android-Arbeitsprofil", "amapi": "Google-Verwaltung"}},
+        "owner": "Android vollständig verwaltet", "work": "Android-Arbeitsprofil",
+        "app": "Android ohne Arbeitsprofil", "amapi": "Google-Verwaltung"}},
     "supervised": {"label": "Betreut", "type": "bool"},
     "os_version": {"label": "Version des Betriebssystems", "type": "version"},
     "model": {"label": "Modell", "type": "text"}, "product": {"label": "Modellnummer", "type": "text"},
