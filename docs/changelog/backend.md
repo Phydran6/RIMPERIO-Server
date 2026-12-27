@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.75.2 — Obergrenze für Anfragen
+
+### Security
+- `bodylimit.py`: Obergrenze für den Rumpf jeder Anfrage (`413`), auch ohne `Content-Length`. FastAPI liest ihn vor der Anmeldeprüfung ein.
+
 ## 0.75.1 — Rückfall nur mit passender Datenbank
 
 ### Fixed

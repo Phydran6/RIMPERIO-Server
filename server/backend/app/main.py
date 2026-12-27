@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.27.00.14.38
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -51,6 +51,7 @@ from .routes import (auth_router, mfa_router, health_router, users_router, agent
                      discovery_router,
                      alerts_router,
                      caddy as caddy_router, network as network_router)
+from .bodylimit import BodyLimitMiddleware
 from .branding import branding_router
 from .routes.rmm import router as rmm_router, agent_router as rmm_agent_router
 from .routes.cluster import router as cluster_router
@@ -178,6 +179,9 @@ app = FastAPI(
 # Rate-Limiter am App registrieren
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+# Zu große Anfragen abweisen, bevor sie im Speicher liegen (app/bodylimit.py).
+app.add_middleware(BodyLimitMiddleware)
 
 # GZip für alle Responses > 1 KB. Stufe 5 statt 9: bei Log-Listen ein Sechstel
 # der Rechenzeit für gut ein Zehntel mehr Daten.

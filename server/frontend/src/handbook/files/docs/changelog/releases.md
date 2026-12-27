@@ -11,6 +11,11 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.75.2 (2026-12-27) – Obergrenze für Anfragen
+
+- **Fix: Der Server nahm beliebig große Anfragen an, auch ohne Anmeldung.** Eine einzige reichte, um den Speicher zu füllen. Jetzt
+  gilt: 1 MB für die Anmeldung, 64 MB für alles andere. Hochgeladene Sicherungen und Apps behalten ihre eigenen, größeren Grenzen.
+
 ## v0.75.1 (2026-12-26) – Selbst-Update: nie alter Stand auf neuer Datenbank
 
 - **Fix: Nach einem gescheiterten Update startete der alte Stand auf der schon umgebauten Datenbank.** Der Abzug kam erst danach
