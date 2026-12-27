@@ -24,8 +24,8 @@ from .. import installers, journal, tenancy, tokens
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..limiter import client_ip as real_client_ip
-from ..models import (AGENT_SLIM, Agent, AgentToken, BackupJob, BackupTarget, Check, NasDevice, Notification,
-                      PatchPolicy, PveHost, Script, SnmpCredential, SnmpDevice, SnmpTemplate, Tenant,
+from ..models import (AGENT_SLIM, Agent, AgentToken, BackupJob, BackupTarget, Check, FritzDevice, LineCheck,
+                      NasDevice, Notification, PatchPolicy, PveHost, Script, SnmpCredential, SnmpDevice, SnmpTemplate, Tenant,
                       User)
 
 router = APIRouter(prefix="/api/tenants", tags=["Mandanten"])
@@ -42,13 +42,16 @@ ASSIGNABLE = {
     "checks": Check,
     "policies": PatchPolicy,
     "nas_devices": NasDevice,
+    "fritz_devices": FritzDevice,
+    "line_checks": LineCheck,
     "backup_targets": BackupTarget,
     "backup_jobs": BackupJob,
 }
 # Was beim Anlegen mit "alles Bisherige uebernehmen" mitwandert: was einem
 # Kunden gehoert. Skripte, Checks, Richtlinien und Vorlagen bleiben beim
 # Betreiber - sie gelten dann weiter fuer alle.
-ADOPT = ("agents", "snmp_devices", "snmp_credentials", "pve_hosts", "tokens", "nas_devices")
+ADOPT = ("agents", "snmp_devices", "snmp_credentials", "pve_hosts", "tokens", "nas_devices", "fritz_devices",
+         "line_checks")
 
 
 async def provider_admin(admin: User = Depends(get_current_admin)) -> User:
@@ -116,6 +119,7 @@ async def _counts(db: AsyncSession) -> Dict[Optional[int], dict]:
     out: Dict[Optional[int], dict] = {}
     for key, model in (("users", User), ("agents", Agent), ("snmp_devices", SnmpDevice),
                        ("pve_hosts", PveHost), ("tokens", AgentToken), ("nas_devices", NasDevice),
+                       ("fritz_devices", FritzDevice),
                        ("backup_jobs", BackupJob)):
         q = select(model.tenant_id, func.count()).group_by(model.tenant_id)
         if model is AgentToken:
@@ -191,7 +195,26 @@ async def _move(db: AsyncSession, kind: str, ids: List[int], target: Optional[in
             for n in rows:
                 if (n.data or {}).get("agent_uid") in uids:
                     n.tenant_id = target
+    # Ein Provider-Check gehoert immer dem Mandanten seines Modems: Wandert eins, wandert das andere mit.
+    if kind == "fritz_devices":
+        await _move_checks(db, LineCheck.fritz_id.in_(ids), target)
+        # Die Geraetezeile, unter der das Ereignisprotokoll der Box liegt
+        logs = (await db.execute(select(FritzDevice.log_agent_id).where(
+            FritzDevice.id.in_(ids), FritzDevice.log_agent_id.is_not(None)))).scalars().all()
+        await _move(db, "agents", list(logs), target)
+    if kind == "snmp_devices":
+        await _move_checks(db, LineCheck.snmp_device_id.in_(ids), target)
+    if kind == "line_checks":
+        modems = (await db.execute(select(LineCheck.fritz_id, LineCheck.snmp_device_id)
+                                   .where(LineCheck.id.in_(ids)))).all()
+        await _move(db, "fritz_devices", [f for f, _ in modems if f], target)
+        await _move(db, "snmp_devices", [s for _, s in modems if s], target)
     return moved
+
+
+async def _move_checks(db: AsyncSession, which, target: Optional[int]) -> None:
+    await db.execute(update(LineCheck).where(which).values(tenant_id=target)
+                     .execution_options(synchronize_session=False))
 
 
 # ------------------------------------------------------------------------------
@@ -239,7 +262,8 @@ async def assignable(db: AsyncSession = Depends(get_db), _: User = Depends(provi
         "snmp_credentials": lambda r: r.name, "snmp_templates": lambda r: r.name,
         "pve_hosts": lambda r: r.name, "tokens": lambda r: r.name,
         "scripts": lambda r: r.name, "checks": lambda r: r.name, "policies": lambda r: r.name,
-        "nas_devices": lambda r: r.name, "backup_targets": lambda r: r.name, "backup_jobs": lambda r: r.name,
+        "nas_devices": lambda r: r.name, "fritz_devices": lambda r: r.name, "line_checks": lambda r: r.name,
+        "backup_targets": lambda r: r.name, "backup_jobs": lambda r: r.name,
     }
     for kind, model in ASSIGNABLE.items():
         q = select(model)
@@ -247,6 +271,8 @@ async def assignable(db: AsyncSession = Depends(get_db), _: User = Depends(provi
             q = q.options(*AGENT_SLIM)
         if model is AgentToken:
             q = q.where(AgentToken.revoked_at.is_(None), AgentToken.kind != "global")
+        if model is LineCheck:
+            q = q.where(LineCheck.removed.is_(False))
         if model is PatchPolicy:
             q = q.where(PatchPolicy.builtin.is_(False))
         rows = (await db.execute(q.order_by(model.id).limit(5000))).scalars().all()

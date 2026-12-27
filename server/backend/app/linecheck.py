@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.27.18.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Provider-Check: misst alle 30 Minuten Download und
 #               Upload der Internetleitung (ueber einen Agent im Netz des
@@ -62,7 +62,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import alerts, background, journal, relay, vault
-from .models import Agent, FritzDevice, LineCheck, LineSample, SnmpDevice, SnmpMetric
+from .models import Agent, FritzDevice, LineCheck, LineSample, Notification, SnmpDevice, SnmpMetric
 
 logger = logging.getLogger("rimperio.linecheck")
 
@@ -87,6 +87,7 @@ LOOP_SECONDS = 60
 PARALLEL = 4
 # SNMP-Vorlage "dsl" (app/snmp_templates.py): Schluessel der Leitungsraten in Mbit/s
 SNMP_TEMPLATE = "dsl"
+REMOVED_TEXT = "Der Provider-Check wurde während der Messung entfernt."
 
 _busy: Dict[int, bool] = {}
 _agents_busy: Dict[int, bool] = {}
@@ -327,6 +328,7 @@ def public(c: LineCheck, agent: Optional[Agent] = None) -> dict:
     st = c.state or {}
     return {"id": c.id, "name": c.name, "source": c.source, "fritz_id": c.fritz_id,
             "snmp_device_id": c.snmp_device_id, "agent_id": c.agent_id, "auto": bool(c.auto),
+            "tenant_id": c.tenant_id, "removed": bool(c.removed),
             "enabled": bool(c.enabled), "interval_min": c.interval_min, "window_hours": c.window_hours,
             "threshold_pct": c.threshold_pct, "booked_down_mbps": c.booked_down_mbps,
             "booked_up_mbps": c.booked_up_mbps, "test_seconds": c.test_seconds, "test_url": c.test_url or "",
@@ -390,6 +392,27 @@ async def sync_defaults(db: AsyncSession) -> int:
         await db.commit()
         logger.info("Provider-Check: %d Standard-Check(s) angelegt", made)
     return made
+
+
+async def remove(db: AsyncSession, c: LineCheck) -> None:
+    """Check samt Messungen entfernen. Haengt er an einem Modem, bleibt die Zeile
+    als Merker stehen - sonst kaeme der Standard-Check in der naechsten Minute wieder."""
+    for n in (await db.execute(select(Notification).where(
+            Notification.category == "fritzbox", Notification.resolved_at.is_(None)))).scalars().all():
+        if (n.data or {}).get("linecheck_id") == c.id:
+            n.resolved_at = datetime.utcnow()
+    alerts.forget(f"line:{c.id}")
+    if not (c.fritz_id or c.snmp_device_id):
+        await db.delete(c)
+        return
+    await db.execute(delete(LineSample).where(LineSample.check_id == c.id))
+    c.removed, c.enabled, c.status, c.state = True, False, "unknown", {}
+    c.bad_since = c.fault_since = c.last_run_at = c.last_ok_at = c.last_error = None
+
+
+async def _gone(db: AsyncSession, check_id: int) -> bool:
+    """Wurde der Check waehrend der Messung entfernt?"""
+    return (await db.execute(select(LineCheck.removed).where(LineCheck.id == check_id))).scalar() is not False
 
 
 async def agent_for(db: AsyncSession, c: LineCheck) -> Optional[Agent]:
@@ -549,9 +572,14 @@ async def run(db: AsyncSession, c: LineCheck, manual: bool = False) -> dict:
         c.state = st
         await db.commit()
         return {"ok": False, "error": c.last_error}
+    # Vor der Messung (rund 30 s) festschreiben - sonst haelt sie die Zeile gesperrt
+    # und Aendern oder Entfernen wartet so lange.
+    await db.commit()
     try:
         m = await measure(db, c, agent)
     except relay.RelayError as exc:
+        if await _gone(db, c.id):
+            return {"ok": False, "error": REMOVED_TEXT}
         c.last_error = str(exc)
         st["hint"] = c.last_error
         if c.status in ("unknown", "error"):
@@ -561,6 +589,8 @@ async def run(db: AsyncSession, c: LineCheck, manual: bool = False) -> dict:
         await db.commit()
         return {"ok": False, "error": c.last_error}
 
+    if await _gone(db, c.id):
+        return {"ok": False, "error": REMOVED_TEXT}
     if m.get("skipped"):
         sample = LineSample(check_id=c.id, ts=now, verdict="skipped", error=m["skipped"][:1000],
                             sync_down_mbps=(m.get("line") or {}).get("sync_down"),
@@ -700,11 +730,13 @@ async def cleanup() -> None:
 
 
 async def ensure_schema() -> None:
+    from . import schema
     from .database import Base, engine
     from .models import LINE_TABLES
     try:
         async with engine.begin() as conn:
             await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=LINE_TABLES))
+            await schema.add_columns(conn, "line_checks", ("removed BOOLEAN NOT NULL DEFAULT FALSE",))
         logger.info("Provider-Check-Schema bereit")
     except Exception as exc:                                        # defensiv
         logger.error("Provider-Check-Schema nicht angelegt: %s", exc)

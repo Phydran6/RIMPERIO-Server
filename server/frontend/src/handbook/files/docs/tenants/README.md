@@ -53,10 +53,10 @@ Beim Einschalten gehört alles Vorhandene dem **Betreiber**. Dann:
 
 1. *Benutzer → Mandanten → Neuen Mandanten anlegen*. Gehörte die Instanz bisher genau
    einem Kunden: „Den bisherigen Bestand übernehmen“ anhaken – Geräte, SNMP, Proxmox-Hosts,
-   NAS und Zugangsschlüssel wandern zu ihm.
+   NAS, FRITZ!Boxen, Provider-Checks und Zugangsschlüssel wandern zu ihm.
 2. Sonst unten unter **Zuordnen**: Art wählen (Geräte, Schlüssel, Proxmox-Hosts …),
    markieren, Ziel-Mandant, *zuordnen*. Logs, Messwerte, Befehle, Alarme und Updates
-   wandern mit ihrem Gerät.
+   wandern mit ihrem Gerät, Provider-Check und Modem (FRITZ!Box, SNMP-Gerät) immer gemeinsam.
 3. Unter *Benutzer* je Kunde Konten anlegen und den Mandanten wählen.
 
 ### Wer sieht was
@@ -169,7 +169,7 @@ Ansicht um (*Mehr → Mandant*). Braucht einen Server mit der Fähigkeit `tenant
 
 - Tabelle `tenants`; Spalte `tenant_id` an `users`, `agents`, `agent_tokens`,
   `pve_hosts`, `notifications`, `snmp_devices`, `snmp_credentials`, `nas_devices`,
-  `backup_targets`, `backup_jobs` (gehört genau einem; NAS-Vorgänge und Sicherungsläufe hängen daran)
+  `fritz_devices`, `line_checks`, `backup_targets`, `backup_jobs` (gehört genau einem; NAS-Vorgänge und Sicherungsläufe hängen daran)
   und `scripts`, `checks`, `patch_policies`, `snmp_templates` (leer = für alle).
   Angelegt beim Start (`app/tenancy.py`, `ensure_schema`). Dazu `tenants.installers` (JSON):
   Installer-Auswahl je Mandant (`app/installers.py`, `GET /api/agent-tokens/installers`).
