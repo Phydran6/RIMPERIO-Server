@@ -408,7 +408,7 @@
     <!-- RAID ------------------------------------------------------------------->
     <section v-if="tab === 'raid'" class="card">
       <div class="card-body">
-        <RaidPanel :data="raidInfo" />
+        <RaidPanel :data="raidInfo" :uid="uid" @changed="load" />
       </div>
     </section>
 

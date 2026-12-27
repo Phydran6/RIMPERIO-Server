@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.76.0 — RAID: welche Platte, wie viel Reserve
+
+### Added
+- `raid.py`: merkt sich die Platten eines gesunden Verbunds (`known[…].members`) und nennt im Alarm die fehlenden samt Seriennummer; Reserve bei RAID 1/4/5/6; `ignored` je Rechner.
+- `PUT /api/rmm/agents/{uid}/raid/ignored`: Verbund nicht (mehr) überwachen.
+- `rmm.raise_alert(escalate=…)`: erneut melden, obwohl die Schwere gleich bleibt (RAID: weitere Platte weg).
+
+### Changed
+- Wiederaufbau, während zwei oder mehr Platten fehlen, ist kritisch.
+
+### Fixed
+- `hwhealth.py`: keine Entwarnung für Platten, deren SMART nicht gelesen wurde.
+
 ## 0.75.4 — Proxmox ohne SMART-Abfrage
 
 ### Fixed

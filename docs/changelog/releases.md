@@ -11,6 +11,19 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.76.0 (2026-12-27) – RAID: schnell, mit Seriennummer
+
+- **Fällt in einem Linux-Software-RAID (mdadm) eine Platte aus, weiß es der Server nach etwa 20 Sekunden** statt nach bis zu
+  5 Minuten. Ging der Bericht verloren, kommt er mit dem nächsten Check-in.
+- **Der Alarm nennt die ausgefallene Platte mit Modell und Seriennummer** und sagt, ob noch Reserve da ist. Fällt eine weitere
+  Platte aus, meldet er sich erneut.
+- **Verbünde lassen sich ausnehmen** (*Rechner → RAID → Nicht überwachen*), etwa eine Datenrettung, die absichtlich
+  eingeschränkt läuft.
+- **Fix: Ein fehlendes RAID blieb nach einem Neustart unbemerkt,** wenn der Kernel gar kein md-Modul geladen hatte.
+- **Fix: Der Agent fragte SMART auch bei USB-Platten ab.** Manche USB-Adapter hängen sich daran auf. Platten am USB lässt er jetzt
+  aus und nennt sie als Hinweis.
+- **Wichtig:** Braucht Agent 0.76.0. [Einzelheiten](../rmm/raid.md)
+
 ## v0.75.4 (2026-12-27) – Proxmox: keine SMART-Abfrage mehr alle 5 Minuten
 
 - **Fix: Die Hypervisor-Überwachung brachte USB-Platten an Proxmox-Hosts zum Aussetzen.** Proxmox ruft beim Lesen der

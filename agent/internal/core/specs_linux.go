@@ -5,14 +5,15 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.13.20.00.00
+// Version:      2026.12.27.18.00.00
 //
 // Beschreibung: Specs und Hardware-Zustand unter Linux.
 //
 //               Ohne root: /sys/class/dmi/id, /sys/block, /sys/class/net,
 //               EDAC-Zähler, Kernel-Journal (Gruppe systemd-journal), lspci.
 //               Mit root (Hilfsskript "hw-report" über sudo, als root direkt):
-//               dmidecode (RAM-Riegel, Seriennummern) und SMART aller Platten.
+//               dmidecode (RAM-Riegel, Seriennummern) und SMART aller Platten
+//               außer denen am USB: Manche Adapter hängen sich daran auf.
 //               Fehlt das, steht der Grund in "gaps" – die übrigen Angaben
 //               kommen trotzdem.
 // ---------------------------------------------------------------------------
@@ -24,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,6 +76,10 @@ func directHwReport() map[string]string {
 	for i, line := range strings.Split(scan, "\n") {
 		f := strings.Fields(line)
 		if i >= 64 || len(f) < 3 || !strings.HasPrefix(f[0], "/dev/") {
+			continue
+		}
+		if isUSBDisk("/sys", f[0]) {
+			outs["usb-skip "+f[0]] = ""
 			continue
 		}
 		o, _ := runTool(60*time.Second, smart, "-a", "-j", "-d", f[2], f[0])
@@ -127,10 +133,38 @@ func linuxDisks(outs map[string]string) (disks []SpecsDisk, smart bool) {
 		smart = true
 		disks = append(disks, d)
 	}
-	if smart {
-		sortDisks(disks)
-		return disks, true
+	all := sysfsDisks()
+	if !smart {
+		sortDisks(all)
+		return all, false
 	}
+	// USB-Platten ohne SMART trotzdem zeigen (Zustand unbekannt).
+	for _, d := range all {
+		if _, skipped := outs["usb-skip "+d.Name]; skipped {
+			disks = append(disks, d)
+		}
+	}
+	sortDisks(disks)
+	return disks, true
+}
+
+// usbGap nennt die Platten, deren SMART bewusst nicht gelesen wird ("" = keine).
+func usbGap(outs map[string]string) string {
+	var devs []string
+	for key := range outs {
+		if d, ok := strings.CutPrefix(key, "usb-skip "); ok {
+			devs = append(devs, d)
+		}
+	}
+	if len(devs) == 0 {
+		return ""
+	}
+	sort.Strings(devs)
+	return "SMART wird bei USB-Platten nicht abgefragt (manche Adapter hängen sich daran auf): " + strings.Join(devs, ", ")
+}
+
+// sysfsDisks: physische Platten aus /sys/block, ohne sie anzusprechen.
+func sysfsDisks() (disks []SpecsDisk) {
 	ents, _ := os.ReadDir("/sys/block")
 	for _, e := range ents {
 		n := e.Name()
@@ -143,9 +177,8 @@ func linuxDisks(outs map[string]string) (disks []SpecsDisk, smart bool) {
 		if _, err := os.Stat(filepath.Join(base, "device")); err != nil {
 			continue
 		}
-		d := SpecsDisk{Name: "/dev/" + n, Health: "unknown",
-			Model:  strings.TrimSpace(readSys(filepath.Join(base, "device", "model"))),
-			Serial: strings.TrimSpace(readSys(filepath.Join(base, "device", "serial")))}
+		d := SpecsDisk{Name: "/dev/" + n, Health: "unknown"}
+		d.Model, d.Serial = diskIdentity("/sys", "/run/udev/data", n)
 		if sz, err := strconv.ParseFloat(strings.TrimSpace(readSys(filepath.Join(base, "size"))), 64); err == nil && sz > 0 {
 			d.SizeGB = round1(sz * 512 / 1e9)
 		}
@@ -162,8 +195,7 @@ func linuxDisks(outs map[string]string) (disks []SpecsDisk, smart bool) {
 		}
 		disks = append(disks, d)
 	}
-	sortDisks(disks)
-	return disks, false
+	return disks
 }
 
 func sortDisks(d []SpecsDisk) {
@@ -207,7 +239,11 @@ func collectSpecsPlatform(s *Specs) {
 	}
 	disks, smart := linuxDisks(outs)
 	s.Disks = disks
-	if !smart && len(disks) > 0 {
+	usb := usbGap(outs)
+	if usb != "" {
+		s.Gaps = append(s.Gaps, usb)
+	}
+	if !smart && len(disks) > 0 && usb == "" {
 		switch {
 		case rootErr != "":
 			if len(s.Gaps) == 0 || s.Gaps[len(s.Gaps)-1] != rootErr {
@@ -401,7 +437,10 @@ func collectHwHealthPlatform(h *HwHealth) {
 	if smart {
 		h.Sources = append(h.Sources, "smart")
 		h.Disks = disks
-	} else if len(disks) > 0 {
+	}
+	if usb := usbGap(outs); usb != "" {
+		h.Gaps = append(h.Gaps, usb)
+	} else if !smart && len(disks) > 0 {
 		if rootErr != "" {
 			h.Gaps = append(h.Gaps, rootErr)
 		} else {

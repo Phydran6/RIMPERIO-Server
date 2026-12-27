@@ -5,6 +5,13 @@ weiterläuft, merkt sonst niemand etwas, bis die zweite Platte geht. Der RIMPERI
 prüft darum **alle 5 Minuten** jeden RAID-Verbund des Rechners und meldet ihn dem Server.
 Der macht daraus Alarme über Mail, Telegram, Webhook/n8n und die App.
 
+**Linux-Software-RAID (mdadm) meldet schneller** (Agent ab 0.76.0): Der Agent liest alle 10 Sekunden `/proc/mdstat`
+und meldet sich sofort, wenn sich der Zustand ändert – ein Ausfall ist nach etwa 20 Sekunden beim Server. Kommt der
+Bericht nicht an, geht er mit dem nächsten Check-in noch einmal raus.
+
+> **Welcher Weg ist schnell?** Telegram, Mail und Webhook gehen sofort raus. Die App fragt im Hintergrund nur alle
+> 15 Minuten nach (kürzer erlaubt Android nicht). Wer sofort Bescheid wissen will, richtet Telegram ein.
+
 ← [Fernwartung](README.md) · [Agent](../../agent/README.md)
 
 ## Was erkannt wird
@@ -58,11 +65,32 @@ Werkzeugs und die betroffenen Platten, z. B.:
 > srv-dc01: RAID c0/v0/0 OS (RAID1) – PERC H730P Mini eingeschränkt – ohne volle Redundanz.
 > Status: Dgrd. Platten: 32:1 defekt
 
+Bei mdadm (Agent ab 0.76.0) steht außerdem dabei:
+
+- **welche Platte** ausgefallen ist, mit Modell und **Seriennummer** – auch wenn sie ganz verschwunden ist. RIMPERIO
+  merkt sich dafür die Platten, solange der Verbund gesund ist.
+- **wie viel Reserve bleibt** (RAID 1, 4, 5, 6): „Noch eine Platte Reserve“ oder „KEINE Reserve mehr“. Fällt eine
+  weitere Platte aus, geht der Alarm erneut raus („Verschlechtert: …“), auch wenn er schon quittiert war.
+
+> imperio: RAID md0 (raid6) – Linux-Software-RAID (mdadm) eingeschränkt – ohne volle Redundanz. Noch eine Platte
+> Reserve. Ausgefallen: sdb1, WDC WD20EFRX, S/N WD-WCC4M0000000
+
 Ereignisart unter *Benachrichtigungen*: **RAID defekt oder eingeschränkt** (`rmm_raid`),
 ab Werk an, auch für die App.
 
 Ein bewusst entfernter Verbund („nicht mehr gefunden“) wird vergessen, sobald ein
 Administrator den Alarm **schließt**.
+
+### Verbund nicht überwachen
+
+Läuft ein Verbund absichtlich eingeschränkt (etwa bei einer Datenrettung), nimmt ihn ein Administrator im Reiter *RAID*
+des Rechners mit **Nicht überwachen** aus. Ein laufender Alarm endet still. Verschwindet der Verbund, verfällt die
+Ausnahme: Ein neuer mit demselben Namen wird wieder überwacht.
+
+### Ist das RAID auch eingehängt?
+
+Das prüft ein Check: *Überwachung → Checks*, Typ **Skript**, Shell `sh`, Skript `mountpoint -q /srv/daten`, Schwere
+**kritisch**, Takt 60 s, nur für diesen Rechner.
 
 ## Quittieren
 
@@ -102,6 +130,7 @@ Jede Quittung steht im Systemtagebuch (Kategorie `rmm`).
 | `POST /api/rmm/alerts/ack` `{"ids": […]}` oder `{"all_open": true, "agent_uid": "…"}` | mehrere quittieren |
 | `POST /api/rmm/alerts/{id}/resolve` | schließen (Admin) |
 | `GET /api/rmm/agents/{uid}/raid` | RAID-Bericht eines Rechners |
+| `PUT /api/rmm/agents/{uid}/raid/ignored` `{"key": "raid:mdadm:md50", "ignored": true}` | Verbund nicht (mehr) überwachen (Admin) |
 | `GET /api/rmm/raid` | alle Rechner mit RAID |
 
 Der Agent schickt den Bericht im Check-in (`POST /api/rmm/agent/checkin`, Feld `raid`).
