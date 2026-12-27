@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.77.0 — Provider-Checks löschen und zuordnen
+## 0.78.0 — Provider-Checks löschen und zuordnen
 
 ### Added
 - `/api/tenants/assign`, `/assignable`: `fritz_devices`, `line_checks`. Check, Modem und Protokoll-Gerät der FRITZ!Box wandern gemeinsam.
@@ -11,6 +11,14 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 ### Fixed
 - `DELETE /api/linechecks/{id}` auch für Standard-Checks; offene Meldungen dazu werden erledigt.
 - `linecheck.run`: hält die Zeile während der Messung nicht mehr gesperrt.
+
+## 0.77.0 — Pi-hole als Update
+
+### Added
+- `patchmgmt.py`: Pi-hole ist ohne passende Regel *Wichtig* statt *Grundpatch*. Gilt auch für gespeicherte Richtlinien.
+
+### Fixed
+- `patchmgmt.py`: Der Standard je Plattform (`fallback`) galt bei *Wichtig* und *Kritisch* als *Grundpatch*.
 
 ## 0.76.0 — Raspberry Pis richtig verwalten
 

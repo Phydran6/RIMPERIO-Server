@@ -42,6 +42,26 @@ class TierTests(unittest.TestCase):
         self.assertEqual((it.tier, it.urgency, it.status), ("normal", "low", "auto"))
         self.assertEqual(it.not_before, NOW + timedelta(days=3))
 
+    def test_fallback_tier_is_respected(self):
+        for want in ("normal", "important", "critical", "ignore"):
+            s = settings(fallback={"linux": want}, rules=[])
+            self.assertEqual(pm.classify(item(key="htop"), s)[0], want)
+
+    def test_pihole_is_important_and_major_is_critical(self):
+        def pihole(to):
+            return item(key="pi-hole", data={"package": "pi-hole", "kind": "software"},
+                        version_from="v6.6 (FTL v6.9, Web v6.6.2)", version_to=to)
+        it = pihole("v6.7 (FTL v6.9.1, Web v6.6.2)")
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.urgency, it.status), ("important", "soon", "auto"))
+        it = pihole("v7.0 (FTL v7.0, Web v7.0)")
+        pm.decide_status(it, settings(), NOW)
+        self.assertEqual((it.tier, it.status), ("critical", "needs_approval"))
+        # Strenger eingestellt bleibt strenger, und eine eigene Regel geht vor.
+        self.assertEqual(pm.classify(pihole("v6.7"), settings(fallback={"linux": "critical"}, rules=[]))[0], "critical")
+        own = {"name": "x", "platform": "linux", "field": "package", "op": "equals", "value": "pi-hole", "tier": "ignore"}
+        self.assertEqual(pm.classify(pihole("v6.7"), settings(rules=[own]))[0], "ignore")
+
     def test_security_update_is_baseline_immediate_and_automatic(self):
         it = item(key="libxml2", security=True)
         pm.decide_status(it, settings(), NOW)
