@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.77.0 (2026-12-27) – Pi-hole als Update
+
+- **Pi-hole im Patchmanagement:** Neue Versionen stehen als eigenes Update in der Liste und laufen über `pihole -up`, mit
+  Wartungsfenster, Freigabe und Verlauf wie alles andere. Stufe *Wichtig*, ein Sprung der Hauptversion braucht eine Freigabe.
+  Danach prüft der Agent die Versionen und ob der DNS-Dienst läuft. Braucht Agent 0.77.0.
+  [Einzelheiten](../rmm/patching.md#pi-hole)
+- **Fix: Der Standard je Plattform in einer Patch-Richtlinie griff nicht.** Stand er auf *Wichtig* oder *Kritisch*, liefen
+  Updates ohne passende Regel trotzdem als *Grundpatch*, also ohne Freigabe.
+
 ## v0.76.0 (2026-12-27) – Raspberry Pis richtig verwalten
 
 - **Fix: „Per SSH einbinden“ führte bei Pis mit Log-Agent ins Leere.** Weil schon Logs ankamen, galt das Gerät als fertig

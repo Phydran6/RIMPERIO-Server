@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.77.0 — Pi-hole als Update
+
+### Added
+- `patchmgmt.py`: Pi-hole ist ohne passende Regel *Wichtig* statt *Grundpatch*. Gilt auch für gespeicherte Richtlinien.
+
+### Fixed
+- `patchmgmt.py`: Der Standard je Plattform (`fallback`) galt bei *Wichtig* und *Kritisch* als *Grundpatch*.
+
 ## 0.76.0 — Raspberry Pis richtig verwalten
 
 ### Added

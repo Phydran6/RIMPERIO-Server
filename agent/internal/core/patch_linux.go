@@ -5,13 +5,14 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.08.17.00.00
+// Version:      2026.12.27.16.30.00
 //
 // Beschreibung: Patchmanagement unter Linux über den vorhandenen Paketmanager
 //               (apt / dnf / yum). Die Suche liefert je Paket installierte und
 //               angebotene Version, das Archiv und ob es ein Sicherheitsupdate
 //               ist (apt: *-security, dnf/yum: updateinfo). Eingespielt werden
-//               nur die übergebenen Pakete — nie still „alles“.
+//               nur die übergebenen Pakete — nie still „alles“. Pi-hole läuft
+//               als eigenes Update mit (pihole_linux.go).
 //
 //               Der Agent läuft als Dienstkonto: Lesen (Liste der Updates) geht
 //               ohne Rechte, Auffrischen, Einspielen und Neustart laufen über
@@ -73,10 +74,34 @@ func patchScan() (PatchScanResult, error) {
 	default:
 		return res, fmt.Errorf("kein unterstützter Paketmanager (apt/dnf/yum) gefunden")
 	}
+	if u := piholeScan(); u != nil {
+		res.Updates = append(res.Updates, *u)
+	}
 	return res, nil
 }
 
 func patchApply(ids []string) (*PatchApplyResult, error) {
+	packages, pihole := splitPihole(ids)
+	if !pihole {
+		return packageApply(ids)
+	}
+	// Nur Pi-hole verlangt: Der Paketmanager bleibt aus dem Spiel, denn ohne
+	// Paketnamen spielte er alles ein.
+	res, err := &PatchApplyResult{}, error(nil)
+	if len(packages) > 0 {
+		if r, perr := packageApply(packages); r != nil {
+			res, err = r, perr
+		} else {
+			return nil, perr
+		}
+	}
+	if perr := piholeApply(res); err == nil {
+		err = perr
+	}
+	return res, err
+}
+
+func packageApply(ids []string) (*PatchApplyResult, error) {
 	res := &PatchApplyResult{}
 	pkgs := quoted(ids)
 	task := append([]string{"pkg-upgrade"}, ids...)

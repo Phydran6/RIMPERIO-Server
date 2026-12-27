@@ -2,6 +2,13 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.77.0 — Pi-hole als Update
+
+### Added
+- `internal/core/pihole.go`, `pihole_linux.go`: Pi-hole (Core, FTL, Web) als ein Update `pi-hole` in `patch_scan` und `patch_apply`. Ob es geklappt hat, entscheiden die Versionen danach und der Dienst `pihole-FTL`, nicht der Exit-Code.
+- Hilfsskript: Aufgaben `pihole-check` und `pihole-update`, ohne Angaben; nur, wenn `/usr/local/bin/pihole` root gehört und für andere nicht schreibbar ist.
+- Test: `installer/linux/test-pihole.sh`.
+
 ## 0.75.0 — Container-Rückweg mit Daten
 
 ### Added
