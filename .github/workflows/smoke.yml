@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.27.19.00.00
+# Version:      2026.12.28.01.30.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -24,6 +24,7 @@
 #               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
 #               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao,
 #               Sicherung samt Inhalten aus OpenBao und Zurückspielen,
+#               Backup-Schlüssel auslesen (docs/backup/rimperio-keys.py),
 #               Schlüssel verschlüsselt, Wiederherstellungsschlüssel 2 von 3:
 #               1 Teil reicht nicht, 2 entsperren und binden neu; Teile
 #               ablegen per rclone/selbst, Entsperr-Seite bei versiegeltem
@@ -282,6 +283,9 @@ jobs:
           BKN="$(echo "$BK" | jq -r .name)"
           check "Sicherung nimmt OpenBao-Inhalte mit"  'echo "$BK" | jq -e ".openbao.settings >= 1 and .openbao.nas_backup >= 1 and (.openbao_unreadable | length) == 0"'
           check "Kein Geheimnis im Klartext in der Sicherung" '! docker compose exec -T backend cat "/backups/$BKN" | grep -aq "Smoke-Zugang-Geheim\|Smoke-SMTP-Geheim"'
+          # Die Schlüssel zum Offline-Ablegen, wie in docs/backup/restore.md - hier mit
+          # OpenBao und kurzlebigem Datenbank-Konto. Nur prüfen, nicht ausgeben.
+          check "Backup-Schlüssel auslesbar (rimperio-keys.py)" 'as_app python - < docs/backup/rimperio-keys.py 2>/tmp/keys.err | grep -Eq "^RIMPERIO · Backup-Schlüssel: .{20,}" || { tail -n 3 /tmp/keys.err; false; }'
           check "Einträge in OpenBao gelöscht (neuer Server)" 'as_app python -c "import asyncio
           from app import bao
           async def m():

@@ -11,6 +11,19 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.83.0 (2026-12-28) – Wiederherstellen: Schritt für Schritt
+
+- **Eine Anleitung für jede Sicherungsart**, auch wenn RIMPERIO weg ist: RIMPERIO selbst, Ordner von Rechnern, Synology, Hyper Backup,
+  FRITZ!Box, Proxmox, Mobilgeräte, Datenbankserver. Im Handbuch und unter *Backup → Verlauf* verlinkt.
+  [Zur Anleitung](../backup/restore.md)
+- **Schlüssel offline ablegen, auch ohne Vaultwarden:** Ein Befehl auf dem Server zeigt Backup-Schlüssel und Kennwörter der
+  FRITZ!Box-Sicherungen. **Bitte einmal ausführen:** Auf Servern ohne OpenBao kann der bei der Installation notierte Schlüssel der
+  falsche sein. [So geht's](../backup/restore.md#zuerst-was-brauche-ich)
+- **Anleitung korrigiert:** Neuere Sicherungen und andere Hauptversionen lassen sich nicht erzwingen. Beim Umzug zählt der
+  Backup-Schlüssel des alten Servers, dazu sein `secret_key`. Ab 1.000 Teilen setzte der bisherige Befehl die Datei falsch zusammen.
+- **Bekannte Lücken:** Ein neuer Server nimmt `.rimpbak` noch nicht direkt an, das ISO findet nur `rimperio-backup-*.zip`. Der Umweg
+  steht in der Anleitung.
+
 ## v0.82.0 (2026-12-27) – Android ohne Arbeitsprofil
 
 - **Das eigene Android-Handy verwalten, ohne Arbeitsprofil** (*Mobilgeräte → Registrieren → Android, in Benutzung*): Die App läuft

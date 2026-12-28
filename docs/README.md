@@ -36,6 +36,7 @@ sortiert, nicht nach Bauteilen.
 | auf einen früheren Stand zurückfallen | [Updates → Zurückfallen](updates/README.md#zurückfallen) |
 | einem fehlgeschlagenen Update nachgehen | [Updates → Fehlersuche](updates/README.md#fehlersuche) |
 | sichern und zurückspielen | [Sicherung](backup/README.md) |
+| etwas wiederherstellen: RIMPERIO, Ordner, NAS, FRITZ!Box, VM, Handy | [Wiederherstellen](backup/restore.md) |
 | Rechner, Raspberry Pis, NAS und Proxmox-VMs nach Zeitplan verschlüsselt sichern (NAS per SMB, SFTP, HiDrive, S3, WebDAV) | [Backup-Bereich](backup/jobs.md) |
 | in STRATO HiDrive sichern – nur nachts, fortsetzbar über mehrere Nächte | [STRATO HiDrive](backup/hidrive.md) |
 | in SharePoint, OneDrive (Business und privat), Google Drive oder Dropbox sichern – Ort im Assistenten wählen oder anlegen | [Cloud-Orte](backup/cloud.md) |
