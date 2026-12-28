@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.84.1 (2026-12-28) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump the python group across 1 directory with 2 updates (#180)
+- Sicherheit: Bump softprops/action-gh-release from 3.1.0 to 3.1.1 in the actions group (#179)
+
 ## v0.84.0 (2026-12-28) – Einladung per E-Mail, Family nie mit Arbeitsprofil
 
 - **Family legt nie mehr ein Arbeitsprofil an**, auch nicht mit älteren Einladungen oder einer älteren App. Die Verwaltung läuft im
