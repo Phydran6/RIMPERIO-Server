@@ -3,7 +3,7 @@
 # Datei:        server/iso/autoinstall/user-data
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.14.00.00
+# Version:      2026.12.28.21.57.00
 # Beschreibung: Autoinstall (Subiquity) des RIMPERIO-ISO.
 #
 #   Gefragt wird nur das Netzwerk (DHCP, statisch, VLAN). Alles andere steht
@@ -77,6 +77,7 @@ autoinstall:
     - tar -xzf /cdrom/rimperio/src.tar.gz -C /target/opt/rimperio-iso
     - install -m 755 /cdrom/rimperio/appliance/rimperio-appliance.sh /target/usr/local/sbin/rimperio-appliance
     - install -m 644 /cdrom/rimperio/appliance/webwizard.py /target/usr/local/lib/rimperio-appliance/webwizard.py
+    - install -m 644 /cdrom/rimperio/appliance/restore_find.py /target/usr/local/lib/rimperio-appliance/restore_find.py
     - install -m 644 /cdrom/rimperio/appliance/rimperio-firstboot.service /cdrom/rimperio/appliance/rimperio-console.service /cdrom/rimperio/appliance/rimperio-webwizard.service /target/etc/systemd/system/
     # Block-Text, damit YAML das ": " im JSON nicht als Schluessel liest.
     - |

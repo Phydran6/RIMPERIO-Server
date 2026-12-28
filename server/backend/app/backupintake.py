@@ -17,6 +17,10 @@ Browser hochgeladen oder aus dem Verlauf eines Auftrags bereitgelegt (``take``).
   Servers verschluesselt (``payload.bin``), bevor die Datei in der Liste steht.
 * ZIP mit eigenem Passwort: unveraendert abgelegt.
 
+``/backups/eingang`` fuellt der Assistent des ISO: Sicherungen, die er auf USB, SMB
+oder NFS gefunden hat, aber nicht oeffnen kann. Sie warten dort auf den Schluessel
+des alten Servers (``waiting``, ``take_waiting``).
+
 Klartext gibt es dabei nur kurz als Zwischendatei (Rechte 0600), die auch im
 Fehlerfall verschwindet. Ver- und entschluesselt wird stueckweise - eine grosse
 Sicherung liegt also nie als Ganzes im Arbeitsspeicher.
@@ -48,6 +52,7 @@ BLOCK = 1024 * 1024
 MAX_BYTES = int(1.5 * 1024 * 1024 * 1024)
 MAX_MANIFEST = 16 * 1024 * 1024
 TEMP_PREFIX = ".annahme-"
+INBOX = "eingang"
 ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06")
 RIMPERIO = "rimperio-backup"
 # Was sonst in einer .rimpbak stecken kann (Feld ``content`` im Kopf).
@@ -273,3 +278,77 @@ async def seal(session: AsyncSession, name: str) -> dict:
     await asyncio.to_thread(work)
     logger.warning("Sicherung nachträglich verschlüsselt: %s", name)
     return backup.inspect(name)
+
+
+# =============================================================================
+# Eingang: gefunden, noch verschlossen
+# =============================================================================
+def _waiting_paths() -> List[Path]:
+    inbox = backup.BACKUP_DIR / INBOX
+    if not inbox.is_dir():
+        return []
+    return sorted(p for p in inbox.iterdir() if not p.name.startswith(".") and p.is_file() and not p.is_symlink())
+
+
+def _waiting_path(name: str) -> Path:
+    """Nur was wirklich im Eingang liegt - der Name kommt von aussen."""
+    path = next((p for p in _waiting_paths() if p.name == name), None)
+    if path is None:
+        raise FileNotFoundError("Diese Sicherung liegt nicht (mehr) im Eingang.")
+    return path
+
+
+def _look(path: Path) -> dict:
+    """Angaben zu einer wartenden Sicherung, soweit ohne Schluessel lesbar."""
+    from . import backupjobs
+    item = {"name": path.name, "size_bytes": path.stat().st_size, "created_at": None, "job": "", "locked": True, "error": None}
+    try:
+        with open(path, "rb") as src:
+            if src.read(8) == backupjobs.MAGIC:
+                src.seek(0)
+                header = backupjobs.read_header(src)
+                item.update(created_at=str(header.get("created") or "")[:40] or None, job=str(header.get("job") or "")[:200])
+            else:
+                with zipfile.ZipFile(src) as container:
+                    manifest = _manifest(container)
+                    item.update(created_at=str(manifest.get("created_at") or "")[:40] or None, locked=False)
+    except (backupjobs.BackupError, zipfile.BadZipFile, ValueError, EOFError, OSError) as exc:
+        item["error"] = f"Nicht lesbar: {exc}"
+    return item
+
+
+def waiting() -> List[dict]:
+    """Was der Assistent gefunden hat und noch auf den Schluessel wartet, neueste zuerst."""
+    return sorted((_look(p) for p in _waiting_paths()), key=lambda i: i["created_at"] or "", reverse=True)
+
+
+def waiting_bytes() -> int:
+    return sum(p.stat().st_size for p in _waiting_paths())
+
+
+async def take_waiting(session: AsyncSession, name: str, passphrase: str = "") -> dict:
+    """Aus dem Eingang uebernehmen; die Datei dort geht erst, wenn die Sicherung in der Liste steht."""
+    path = _waiting_path(name)
+    with open(path, "rb") as src:
+        manifest = await take(session, src, original_name=name, passphrase=passphrase)
+    path.unlink(missing_ok=True)
+    return manifest
+
+
+def discard_waiting(name: str) -> None:
+    _waiting_path(name).unlink()
+    logger.warning("Sicherung aus dem Eingang gelöscht: %s", name)
+
+
+async def seal_waiting(session: AsyncSession) -> int:
+    """Einmal am Tag: Was offen im Eingang liegt, braucht keinen Schluessel - versiegeln statt warten."""
+    done = 0
+    for item in waiting():
+        if item["locked"] or item["error"]:
+            continue
+        try:
+            await take_waiting(session, item["name"])
+            done += 1
+        except (ValueError, OSError) as exc:
+            logger.warning("Sicherung %s im Eingang nicht übernommen: %s", item["name"], exc)
+    return done

@@ -2,24 +2,30 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.21.00.00
+# Version:      2026.12.28.22.45.00
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
 #               und Code-Sperre des Web-Assistenten (webwizard.py),
 #               Auswahl der Module (RMM, MDM, LogM),
-#               daemon.json aus user-data (userns-remap ab Werk).
+#               daemon.json aus user-data (userns-remap ab Werk),
+#               Sicherungen vom Datentraeger uebernehmen (restore_find.py).
 #
 #   python3 -m unittest discover -s server/iso/tests
 # ---------------------------------------------------------------------------
 """Tests fuer server/iso (nur Standardbibliothek)."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
+import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +34,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "appliance"))
 sys.dont_write_bytecode = True
 
 import early  # noqa: E402
+import restore_find  # noqa: E402
 import webwizard  # noqa: E402
 
 GB = 10 ** 9
@@ -232,7 +239,6 @@ class DockerDaemonConfigTest(unittest.TestCase):
     eigenem Datenordner und userns-remap (Stufe 2 des Sicherheitsumbaus)."""
 
     def test_daemon_json(self):
-        import subprocess
         with open(os.path.join(HERE, "..", "autoinstall", "user-data"), encoding="utf-8") as fh:
             text = fh.read()
         line = next(l.strip() for l in text.splitlines() if "daemon.json" in l and "printf" in l)
@@ -244,6 +250,253 @@ class DockerDaemonConfigTest(unittest.TestCase):
         self.assertEqual(data.get("data-root"), "/srv/rimperio/docker")
         self.assertEqual(data.get("userns-remap"), "default")
         self.assertIn("chmod 755 /target/srv/rimperio", text)
+
+
+class RestoreTest(unittest.TestCase):
+    """Sicherungen vom Datentraeger uebernehmen - ohne Einbinden, in Ordnern."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.src, self.vol = os.path.join(tmp.name, "quelle"), os.path.join(tmp.name, "vol")
+        os.mkdir(self.src)
+        os.mkdir(self.vol)
+
+    # --- Dateien bauen -------------------------------------------------------
+    def put(self, path, data):
+        full = os.path.join(self.src, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "wb") as fh:
+            fh.write(data)
+
+    @staticmethod
+    def rimpbak(content="rimperio-backup", created="2026-12-01T02:30:00", blocks=3, job="Server"):
+        """Aufbau wie RIMPBAK1; der Inhalt ist Fuellung - hier wird nichts entschluesselt."""
+        head = json.dumps({"content": content, "created": created, "job": job, "iter": 1, "salt": "", "nonce": ""}).encode()
+        body = b"".join(struct.pack(">I", 1000) + bytes([i]) * 1000 for i in range(blocks))
+        return b"RIMPBAK1" + struct.pack(">I", len(head)) + head + body
+
+    @staticmethod
+    def zip(inner="payload.bin", name="rimperio-backup-20261201-023000.zip", created="2026-12-01T02:30:00+00:00"):
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("manifest.json", json.dumps({"name": name, "created_at": created, "payload_sha256": "x"}))
+            z.writestr(inner, b"inhalt")
+        return out.getvalue()
+
+    def run_find(self, **kw):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = restore_find.run(self.vol, [self.src], reserve=0, **kw)
+        return rc, out.getvalue()
+
+    def have(self, *names):
+        found = sorted(os.path.relpath(os.path.join(d, f), self.vol) for d, _, fs in os.walk(self.vol) for f in fs)
+        self.assertEqual(found, sorted(names))
+
+    # --- der Weg des Assistenten ---------------------------------------------
+    def test_shell_findet_sicherung_aus_auftrag(self):
+        """apply_restore_source mit Attrappen fuer mount und docker. Bis 0.90: nichts gefunden."""
+        self.put("rimperio/0001-Server/Server-20261201-023000.zip.rimpbak", self.rimpbak())
+        rc, out, calls = self.shell()
+        self.assertEqual(rc, 0, out)
+        self.have("eingang/Server-20261201-023000.zip.rimpbak")
+        self.assertIn("noch verschlossen", out)
+        self.assertEqual([c.split()[0] for c in calls], ["mount", "umount"])
+        self.assertIn("ro,", calls[0])
+
+    def test_shell_ohne_treffer_wird_ausgehaengt(self):
+        self.put("Bilder/urlaub.jpg", b"x")
+        rc, out, calls = self.shell()
+        self.assertEqual(rc, 1)
+        self.assertIn("FEHLER", out)
+        self.assertEqual([c.split()[0] for c in calls], ["mount", "umount"])
+        self.have()
+
+    def test_shell_ohne_volume_wird_ausgehaengt(self):
+        rc, out, calls = self.shell(volume="")
+        self.assertEqual((rc, [c.split()[0] for c in calls]), (1, ["mount", "umount"]), out)
+
+    def test_shell_usb_alle_datentraeger_je_einmal(self):
+        """Der erste Stick traegt oft das ISO selbst; die Sicherung liegt auf dem zweiten."""
+        for name in ("sda", "sda1", "sdb"):
+            open(os.path.join(self.root, name), "w").close()
+        by_id = os.path.join(self.root, "by-id")
+        os.mkdir(by_id)
+        for link, dev in (("usb-iso-0:0", "sda"), ("usb-iso-0:0-part1", "sda1"), ("usb-platte-0:0", "sdb")):
+            os.symlink(os.path.join(self.root, dev), os.path.join(by_id, link))
+        os.mkdir(self.src + "-2")
+        with open(self.src + "-2/a.zip.rimpbak", "wb") as fh:
+            fh.write(self.rimpbak())
+        rc, out, calls = self.shell(source="usb")
+        self.assertEqual(rc, 0, out)
+        self.have("eingang/a.zip.rimpbak")
+        self.assertEqual([os.path.basename(c.split()[-2]) for c in calls if c.startswith("mount")], ["sda1", "sda", "sdb"])
+
+    def test_dieselbe_datei_zweimal(self):
+        self.put("a/x.zip.rimpbak", self.rimpbak())
+        self.put("b/x.zip.rimpbak", self.rimpbak())
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("eingang/x.zip.rimpbak")
+
+    def shell(self, volume=None, source="nfs"):
+        script = os.path.join(HERE, "..", "appliance", "rimperio-appliance.sh")
+        with open(script, encoding="utf-8") as fh:
+            text = fh.read()
+        funcs = ""
+        for name in ("restore_cleanup", "apply_restore_source"):
+            if f"\n{name}() {{" in text:
+                start = text.index(f"\n{name}() {{")
+                funcs += text[start:text.index("\n}\n", start) + 3]
+        code = f"""
+            set -o pipefail; umask 077
+            STATE={self.root}; LOG={self.root}/log; RESTORE_MNT={self.src}; USB_DEVS={self.root}/by-id; declare -A A=([restore_source]={source} [restore_path]=nas:/x)
+            RESTORE_FIND={os.path.join(HERE, "..", "appliance", "restore_find.py")}
+            say() {{ printf '%s\\n' "$*"; }}; die() {{ say "FEHLER: $*"; exit 1; }}
+            mount() {{ echo "mount $*" >> {self.root}/calls; }}
+            umount() {{ echo "umount $*" >> {self.root}/calls; }}
+            mountpoint() {{ [ -f {self.root}/calls ] && ! grep -q ^umount {self.root}/calls; }}
+            apt-get() {{ :; }}
+            docker() {{ [ "$2" = ls ] && echo x_backup_data || echo "{self.vol if volume is None else volume}"; }}
+            {funcs}
+            trap 'rc=$?; declare -F restore_cleanup >/dev/null && restore_cleanup; exit $rc' EXIT
+            apply_restore_source"""
+        done = subprocess.run(["bash", "-c", code], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
+                              env={**os.environ, "RIMPERIO_RESTORE_RESERVE": "0"})
+        with open(os.path.join(self.root, "calls"), encoding="utf-8") as fh:
+            return done.returncode, done.stdout, fh.read().splitlines()
+
+    # --- Suche und Auswahl ---------------------------------------------------
+    def test_zip_wie_bisher(self):
+        self.put("rimperio-backup-20261201-023000.zip", self.zip())
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("rimperio-backup-20261201-023000.zip")
+
+    def test_zip_aus_auftrag_unter_seinem_namen(self):
+        self.put("a/b/c/d/Server-taeglich.zip", self.zip())
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("rimperio-backup-20261201-023000.zip")
+
+    def test_offene_zip_kommt_in_den_eingang(self):
+        self.put("rimperio-backup-20200101-000000.zip", self.zip(inner="payload.zip"))
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("eingang/rimperio-backup-20200101-000000.zip")
+
+    def test_tiefe(self):
+        self.put("1/2/3/4/5/x.zip.rimpbak", self.rimpbak())
+        self.assertEqual(self.run_find()[0], 1)
+        self.have()
+
+    def parts(self, count, size=700):
+        data = self.rimpbak(blocks=6)
+        cut = [data[i:i + size] for i in range(0, len(data), size)]
+        self.assertGreater(len(cut), 3)
+        for i, piece in enumerate(cut[:count], 1):
+            self.put(f"r/x.zip.rimpbak.part{i:03d}", piece)
+        return data, len(cut)
+
+    def test_teile_vollstaendig(self):
+        data, _ = self.parts(None)
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("eingang/x.zip.rimpbak")
+        with open(os.path.join(self.vol, "eingang", "x.zip.rimpbak"), "rb") as fh:
+            self.assertEqual(fh.read(), data)
+
+    def test_tausend_teile_in_der_richtigen_reihenfolge(self):
+        """part999 -> part1000: nach Nummer, nicht nach Alphabet."""
+        data, n = self.parts(None, size=6)
+        self.assertGreater(n, 1000)
+        self.assertEqual(self.run_find()[0], 0)
+        with open(os.path.join(self.vol, "eingang", "x.zip.rimpbak"), "rb") as fh:
+            self.assertEqual(fh.read(), data)
+
+    def test_teil_fehlt(self):
+        self.parts(None)
+        os.unlink(os.path.join(self.src, "r/x.zip.rimpbak.part002"))
+        rc, out = self.run_find()
+        self.assertEqual(rc, 1)
+        self.assertIn("x.zip.rimpbak: Teil 2 fehlt", out)
+        self.have()
+
+    def test_erster_oder_letzter_teil_fehlt(self):
+        _, n = self.parts(None)
+        os.unlink(os.path.join(self.src, f"r/x.zip.rimpbak.part{n:03d}"))
+        rc, out = self.run_find()
+        self.assertEqual(rc, 1)
+        self.assertIn("unvollstaendig", out)
+        os.unlink(os.path.join(self.src, "r/x.zip.rimpbak.part001"))
+        self.assertIn("Teil 1 fehlt", self.run_find()[1])
+        self.have()
+
+    def test_nur_fremde(self):
+        self.put("r/box.export.rimpbak", self.rimpbak("fritzbox-export", job="FRITZ!Box"))
+        self.put("r/pc.tar.gz.rimpbak", self.rimpbak("tar.gz"))
+        self.put("r/fotos.zip", self.foreign_zip())
+        self.put("r/leer.zip.rimpbak", b"")
+        self.put("r/kopf.zip.rimpbak", b"RIMPBAK1" + struct.pack(">I", 2 ** 31) + b"x")
+        rc, out = self.run_find()
+        self.assertEqual(rc, 1)
+        self.have()
+        for text in ("Keine Sicherung von RIMPERIO", "vier Ordner tief", "*.zip.rimpbak", "box.export.rimpbak: FRITZ!Box",
+                     "pc.tar.gz.rimpbak: Ordner auf einem Rechner"):
+            self.assertIn(text, out)
+        self.assertNotIn("fotos.zip", out)       # fremde ZIP sind Alltag, keine Meldung wert
+
+    @staticmethod
+    def foreign_zip():
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w") as z:
+            z.writestr("manifest.json", '{"name": "App"}')
+        return out.getvalue()
+
+    def test_neueste_fuenf_ueber_alle_arten(self):
+        for day in range(1, 8):
+            self.put(f"r/s{day}.zip.rimpbak", self.rimpbak(created=f"2026-12-0{day}T02:30:00"))
+        self.put("rimperio-backup-20261208-000000.zip",
+                 self.zip(name="rimperio-backup-20261208-000000.zip", created="2026-12-08T00:00:00+00:00"))
+        rc, out = self.run_find()
+        self.assertEqual(rc, 0)
+        self.have("rimperio-backup-20261208-000000.zip", *(f"eingang/s{d}.zip.rimpbak" for d in (4, 5, 6, 7)))
+        self.assertIn("3 aeltere", out)
+
+    def test_beschaedigte_neueste_verdraengt_keine(self):
+        self.put("neu.zip.rimpbak", self.rimpbak(created="2026-12-09T00:00:00")[:-5])
+        self.put("alt.zip.rimpbak", self.rimpbak())
+        self.assertEqual(self.run_find(keep=1)[0], 0)
+        self.have("eingang/alt.zip.rimpbak")
+
+    def test_platz(self):
+        self.put("a.zip.rimpbak", self.rimpbak())
+        rc, out = self.run_find(free=lambda _: 1000)
+        self.assertEqual(rc, 1)
+        self.assertIn("zu wenig freier Platz", out)
+        self.have()
+
+    def test_zu_gross_fuer_die_oberflaeche(self):
+        self.put("a.zip.rimpbak", self.rimpbak())
+        rc, out = self.run_find(limit=1000)
+        self.assertEqual(rc, 1)
+        self.assertIn("groesser als", out)
+
+    def test_nichts_ueberschreiben_und_rechte(self):
+        with open(os.path.join(self.vol, "rimperio-backup-20261201-023000.zip"), "wb") as fh:
+            fh.write(b"schon da")
+        self.put("rimperio-backup-20261201-023000.zip", self.zip())
+        self.put("a.zip.rimpbak", self.rimpbak())
+        self.put("ordner/a.zip.rimpbak", self.rimpbak(created="2026-11-01T00:00:00"))
+        os.symlink("/etc/passwd", os.path.join(self.src, "link.zip.rimpbak"))
+        self.assertEqual(self.run_find()[0], 0)
+        self.have("rimperio-backup-20261201-023000.zip", "eingang/a.zip.rimpbak", "eingang/2-a.zip.rimpbak")
+        with open(os.path.join(self.vol, "rimperio-backup-20261201-023000.zip"), "rb") as fh:
+            self.assertEqual(fh.read(), b"schon da")
+        inbox = os.path.join(self.vol, "eingang")
+        self.assertEqual(stat.S_IMODE(os.stat(inbox).st_mode), 0o700)
+        self.assertEqual({stat.S_IMODE(os.stat(os.path.join(inbox, f)).st_mode) for f in os.listdir(inbox)}, {0o600})
+
+    def test_dateiname_kann_die_konsole_nicht_steuern(self):
+        self.put("\x1b[2Jbox.export.rimpbak", self.rimpbak("fritzbox-export"))
+        self.assertNotIn("\x1b", self.run_find()[1])
 
 
 if __name__ == "__main__":

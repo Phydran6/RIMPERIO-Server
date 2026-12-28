@@ -104,15 +104,19 @@ versiegelt (TPM getauscht, VM umgezogen), steht das in `/etc/issue`; entsperren 
 
 1. ISO booten, **RIMPERIO wiederherstellen** wählen, Netzwerk angeben.
 2. Im Assistenten zusätzlich die Quelle wählen: USB-Datenträger, SMB-Freigabe, NFS-Export oder
-   „später im Browser hochladen“. Gefundene `rimperio-backup-*.zip` landen im
-   Sicherungsverzeichnis.
-3. In RIMPERIO **System → Sicherung** die Sicherung mit dem **Backup-Schlüssel des alten Servers** zurückspielen.
-   Ab 0.61 auf Wunsch auch den **ganzen Tresor** – dafür braucht es die Teile des
+   „später im Browser hochladen“. Er sucht bis vier Ordner tief und übernimmt die **neuesten fünf** Sicherungen von RIMPERIO:
+   - aus Backup-Aufträgen (`….zip.rimpbak`, auch in Teilen `.part001` …),
+   - von Hand angelegte (`rimperio-backup-*.zip`) und andere ZIP-Dateien von RIMPERIO.
+
+   Der Datenträger wird nur lesend eingehängt. Was nicht passt, nennt das Protokoll mit Grund: ein Teil fehlt, zu wenig Platz,
+   Sicherung eines anderen Geräts.
+3. In RIMPERIO *Backup → RIMPERIO selbst sichern* öffnen. `.rimpbak`-Dateien stehen dort unter **„Gefunden, noch
+   verschlossen“**: den **Backup-Schlüssel des alten Servers** eingeben, *Öffnen*. Der Assistent fragt nie danach.
+4. Die Sicherung aus der Liste **zurückspielen**. Bei `rimperio-backup-*.zip` kommt der Backup-Schlüssel des alten Servers erst hier
+   ins Passwortfeld. Ab 0.61 auf Wunsch auch den **ganzen Tresor** – dafür braucht es die Teile des
    Wiederherstellungsschlüssels, der beim Sichern galt; danach gibt es einen neuen.
 
-> **Sicherungen aus Backup-Aufträgen** (`….zip.rimpbak`) findet der Assistent noch nicht. Dann als Quelle „später im
-> Browser hochladen“ wählen und dieser Anleitung folgen:
-> [Wiederherstellen → Auf einem neuen Server](../backup/restore.md#auf-einem-neuen-server).
+Schritt für Schritt, auch danach: [Wiederherstellen → Auf einem neuen Server](../backup/restore.md#auf-einem-neuen-server).
 
 **Gebraucht wird vom alten Server:**
 

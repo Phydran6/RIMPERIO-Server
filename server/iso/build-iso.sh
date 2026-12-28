@@ -3,7 +3,7 @@
 # Datei:        server/iso/build-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2026.12.28.21.57.00
 # Beschreibung: Baut das RIMPERIO-ISO aus dem offiziellen Ubuntu-Server-ISO.
 #
 #   Schritte (Konzept "ISO- und Cluster-Konzept"):
@@ -104,7 +104,7 @@ log "RIMPERIO $VERSION einspielen"
 mkdir -p "$TREE/nocloud" "$TREE/rimperio/appliance" "$TREE/boot/grub/theme"
 install -m 644 "$HERE/autoinstall/user-data" "$HERE/autoinstall/meta-data" "$TREE/nocloud/"
 install -m 644 "$HERE/autoinstall/early.py" "$TREE/rimperio/early.py"
-for f in rimperio-appliance.sh webwizard.py rimperio-firstboot.service rimperio-console.service rimperio-webwizard.service; do
+for f in rimperio-appliance.sh webwizard.py restore_find.py rimperio-firstboot.service rimperio-console.service rimperio-webwizard.service; do
     install -m 644 "$HERE/appliance/$f" "$TREE/rimperio/appliance/$f"
 done
 git -C "$REPO" archive --format=tar --prefix=src/ "$REF" | gzip -9 > "$TREE/rimperio/src.tar.gz"
