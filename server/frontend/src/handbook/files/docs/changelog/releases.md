@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.90.0 (2026-12-28) – SMS ohne zweite App
+
+- **Keine zweite App mehr.** SMS sichert jetzt „RIMPERIO-MDM“ selbst. Auf einem Handy gibt es damit höchstens zwei Apps von RIMPERIO:
+  RIMPERIO-MGMT und RIMPERIO-MDM. Die Zusatz-App „RIMPERIO SMS“ aus 0.87 kann weg; „RIMPERIO-MDM“ zeigt dafür einen Knopf.
+- **Einschalten** wie bei Kontakten: am Handy zustimmen, Android fragt einmal. Schon gesicherte SMS bleiben.
+- **SMS trotz vollem Server:** 5 GB bleiben auf dem Server immer frei. Bisher scheiterten daran auch SMS und Kontakte, obwohl sie kaum Platz
+  brauchen. Kleines wird jetzt gesichert, bis nur noch 0,5 GB frei sind. Die Meldung nennt den freien Platz.
+- **Zu beachten:** Google Play Protect kann Apps sperren, die SMS lesen dürfen und nicht aus einem App-Store kommen. Das kann das Installieren
+  oder Aktualisieren von „RIMPERIO-MDM“ treffen. Ist sie schon da, läuft sie in der bisherigen Fassung weiter.
+- **Wichtig:** Braucht „RIMPERIO-MDM“ 1.14.0 (kommt von selbst). [Einzelheiten](../mdm/README.md#sms)
+
 ## v0.89.0 (2026-12-28) – Zwei Apps, zwei Namen
 
 - **RIMPERIO-MGMT** heißt jetzt die App fürs eigene Handy, mit der man alles sieht und steuert (blaues Logo mit Monitor).
@@ -55,7 +66,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Zuverlässiger:** Wurde „RIMPERIO Verwaltung“ am Handy mit *Beenden erzwingen* gestoppt, meldet und sichert sich das Handy wieder, sobald
   jemand die App öffnet. Bisher brauchte es einen Neustart.
 - **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.11.0 (kommt von selbst) und für die App deren Version 0.49.0.
-  [Einzelheiten](../mdm/README.md#sms-mit-der-zusatz-app)
+  [Einzelheiten](../mdm/README.md#sms)
 
 ## v0.86.1 (2026-12-28) – Der angezeigte Backup-Schlüssel gilt sofort
 

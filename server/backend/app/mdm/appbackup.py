@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.21.05.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -50,6 +50,8 @@ DATA_DIR = Path(os.getenv("RIMPERIO_DATA_DIR", "/app/data")) / "mdm" / "backups"
 AGENT = "1.4.0"                                 # ab dieser Verwaltungs-App
 MAX_FILE = 4 * 1024 ** 3
 RESERVE = 5 * 1024 ** 3                         # so viel bleibt auf dem Server immer frei
+SMALL = 50 * 1024 ** 2                          # bis hierhin gilt eine Datei als klein: Kontakte, SMS und Ähnliches ...
+SMALL_RESERVE = 512 * 1024 ** 2                 # ... und darf auch dann noch, wenn für Apps und Bilder kein Platz mehr ist
 STALE = timedelta(days=2)                       # angefangene Sicherungen und verwaiste Dateien
 _SHA = re.compile(r"[0-9a-f]{64}")
 _PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+")
@@ -154,6 +156,20 @@ def _text(value: Any, size: int) -> str:
     return "".join(c for c in str(value if value is not None else "") if c >= " ")[:size].strip()
 
 
+def _gb(size: int) -> str:
+    return f"{max(0, size) / 1024 ** 3:.1f}".replace(".", ",") + " GB"
+
+
+def full(size: int) -> str:
+    """Warum passen ``size`` Bytes nicht mehr auf den Server? "" = sie passen."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    free, reserve = shutil.disk_usage(DATA_DIR).free, SMALL_RESERVE if size <= SMALL else RESERVE
+    if free - size >= reserve:
+        return ""
+    return (f"Auf dem Server ist zu wenig Speicher frei: noch {_gb(free)}, davon bleiben {_gb(reserve)} als Reserve. "
+            "Dort Platz schaffen oder die Festplatte vergrößern.")
+
+
 async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str, Any]) -> Dict[str, Any]:
     """Eintrag anlegen: {id, missing: [Prüfsummen, die noch hochzuladen sind]}."""
     if not active(device, org):
@@ -176,9 +192,8 @@ async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str
     quota = orgs.settings(org)["backup_quota_gb"]
     if await used(db, device.id) + fresh > quota * 1024 ** 3:
         raise BackupError(f"Der Platz für dieses Gerät ist voll ({quota} GB). Alte Sicherungen löschen oder die Grenze erhöhen.")
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(DATA_DIR).free - fresh < RESERVE:
-        raise BackupError("Auf dem Server ist zu wenig Speicher frei.")
+    if fresh and (reason := full(fresh)):
+        raise BackupError(reason)
     # Ein abgebrochener Versuch derselben App ist damit hinfällig.
     for old in await _rows(db, device.id):
         if old.package == package and old.status == "uploading":

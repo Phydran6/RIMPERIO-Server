@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Mobilgerät als Backup-Auftrag: alles in eine Datei packen und wieder zurückholen
 # ==============================================================================
 """
@@ -335,9 +335,8 @@ async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
     tenant_id, apps, pictures, broken = device.tenant_id, 0, 0, 0
     with zipfile.ZipFile(path) as archive:
         manifest = await asyncio.to_thread(_manifest, archive)
-        appbackup.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(appbackup.DATA_DIR).free - path.stat().st_size < appbackup.RESERVE:
-            raise ExportError("Auf dem Server ist zu wenig Speicher frei.")
+        if reason := appbackup.full(path.stat().st_size):
+            raise ExportError(reason)
         known = {(r.package, r.mark, r.version_code) for r in await appbackup._rows(db, device.id) if r.status == "ready"}
         for item in manifest.get("apps") or []:
             package = str(item.get("package") or "")

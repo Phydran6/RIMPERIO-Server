@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -424,14 +424,9 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
         policy["controls"] = steering
     if device.channel == "work" and settings["mode"] == "home":
         policy["obsolete"] = True               # Arbeitsprofil von früher: Die App bietet an, es zu entfernen
-    agent = await agentapk.offer(db, agentapk.AGENT)
-    if agent is not None:
-        policy["agent"] = agent
-    # Die Zusatz-App nur dort, wo SMS gesichert werden sollen oder gerade ein Stand zurückkommt.
-    if "sms" in ((saving or {}).get("data") or []) or moving is not None and databackup.ready(device, "sms"):
-        addon = await agentapk.offer(db, agentapk.SMS)
-        if addon is not None:
-            policy["sms"] = addon
+    agent = await agentapk.info(db)
+    if agent.get("sha256"):
+        policy["agent"] = {k: agent[k] for k in ("version", "version_code", "sha256", "size")}
     token = hashlib.sha256(json.dumps(policy, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:32]
     return policy, token, builder, errors
 

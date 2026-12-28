@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.90.0 — SMS ohne zweite App
+
+### Changed
+- `MdmBackups.vue`, `MdmAndroid.vue`: Die Zusatz-App „RIMPERIO SMS“ entfällt.
+
 ## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
 
 ### Changed

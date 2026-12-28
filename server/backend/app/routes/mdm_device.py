@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Adressen, die Mobilgeräte selbst aufrufen (ohne Anmeldung am Portal)
 # ==============================================================================
 """
@@ -430,15 +430,6 @@ async def agent_apk(request: Request, db: AsyncSession = Depends(get_db)):
     if path is None:
         raise HTTPException(status_code=404, detail="Die Verwaltungs-App liegt noch nicht auf dem Server.")
     return FileResponse(path, media_type="application/vnd.android.package-archive", filename="rimperio-mdm.apk")
-
-
-@router.get("/android/sms.apk", include_in_schema=False)
-@limiter.limit("120/minute")
-async def sms_apk(request: Request, db: AsyncSession = Depends(get_db)):
-    path = agentapk.path(await agentapk.info(db, agentapk.SMS))
-    if path is None:
-        raise HTTPException(status_code=404, detail="Die Zusatz-App für SMS liegt noch nicht auf dem Server.")
-    return FileResponse(path, media_type="application/vnd.android.package-archive", filename="rimperio-sms.apk")
 
 
 @router.post("/android/enroll", include_in_schema=False)

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, desc, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import background, journal, tenancy
+from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
@@ -139,8 +139,6 @@ async def put_org(data: OrgIn, db: AsyncSession = Depends(get_db), admin: User =
     await db.commit()
     _log(admin, "org.updated", "Grunddaten der Mobilgeräte geändert")
     await engine.touch_tenant(db, org.tenant_id)
-    if "backup_data" in data.settings and "sms" in orgs.settings(org)["backup_data"] and not (await agentapk.info(db, agentapk.SMS)).get("sha256"):
-        background.spawn(engine.fetch_addon())
     out = orgs.public(org)
     if before and orgs.server_url(org) != before:
         out["warning"] = (f"Schon registrierte iPhones melden sich weiter unter {before}. Diese Adresse muss "
@@ -1301,30 +1299,28 @@ async def _create_play(db: AsyncSession, data: AppIn, tenant_id: Optional[int], 
 # --- Verwaltungs-App für Android ----------------------------------------------
 @router.get("/android-agent")
 async def android_agent(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    """Hinterlegte Verwaltungs-App, unter ``sms`` ihre Zusatz-App."""
-    return await agentapk.public(db)
+    return await agentapk.info(db)
 
 
 @router.post("/android-agent/refresh")
 async def android_agent_refresh(db: AsyncSession = Depends(get_db), admin: User = Depends(get_operator_admin)):
-    """Neueste Fassungen von GitHub holen."""
+    """Neueste Fassung von GitHub holen."""
     try:
-        await agentapk.refresh(db)
+        return await agentapk.refresh(db)
     except agentapk.AgentError as exc:
         raise _bad(exc, 502) from exc
-    return await agentapk.public(db)
 
 
 @router.post("/android-agent/upload")
 async def android_agent_upload(request: Request, db: AsyncSession = Depends(get_db),
                                admin: User = Depends(get_operator_admin)):
-    """Verwaltungs-App oder Zusatz-App von Hand hinterlegen - für Server ohne Internetzugang."""
+    """Verwaltungs-App von Hand hinterlegen - für Server ohne Internetzugang."""
     try:
         value = await agentapk.upload(db, request.stream())
     except agentapk.AgentError as exc:
         raise _bad(exc) from exc
-    _log(admin, "agent.uploaded", f"{value['title']} {value['version']} hinterlegt")
-    return await agentapk.public(db)
+    _log(admin, "agent.uploaded", f"Verwaltungs-App für Android {value['version']} hinterlegt")
+    return value
 
 
 @router.post("/apps/upload")
@@ -1342,8 +1338,8 @@ async def upload_app(request: Request, filename: str = Query(max_length=300), ap
         info = await asyncio.to_thread(apps.read_ipa if platform == "apple" else apps.read_apk, apps.path_of(file))
         if app is not None and app.identifier != info["identifier"]:
             raise apps.AppError(f"Das ist eine andere App ({info['identifier']} statt {app.identifier}).")
-        if own := agentapk.APPS.get(info["identifier"]):
-            raise apps.AppError(f"Die {own.title} verteilt RIMPERIO selbst. Hochladen geht unter Einrichtung.")
+        if info["identifier"] == agentapk.PACKAGE:
+            raise apps.AppError("Die Verwaltungs-App verteilt RIMPERIO selbst. Hochladen geht unter Einrichtung.")
     except apps.AppError as exc:
         raise _bad(exc) from exc
     if app is None:
