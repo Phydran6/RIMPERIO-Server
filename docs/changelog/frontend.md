@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.87.0 — SMS sichern
+
+### Changed
+- `MdmBackups.vue`: SMS und die Zusatz-App „RIMPERIO SMS“ erklärt. `MdmTransfer.vue`: nennt den Grund, wenn etwas nicht mitkann.
+- `MdmAndroid.vue`: Stand der Zusatz-App; *Datei hochladen* nimmt beide Apps an.
+
 ## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
 
 ### Added

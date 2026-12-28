@@ -11,6 +11,22 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.87.0 (2026-12-28) – SMS sichern
+
+- **SMS gehören jetzt zur Sicherung der Familien-Handys.** Einschalten wie bisher unter *Mobilgeräte → Sicherungen*, in der App wie im Web.
+  Wer schon „Alles sichern“ gewählt hat, tippt noch einmal darauf.
+- **Eigene kleine App dafür:** SMS liest „RIMPERIO SMS“, nicht die Verwaltungs-App. Sie kommt erst aufs Handy, wenn die Person dort
+  zustimmt, hat keinen Zugang zum Internet und verschickt nichts. Sperrt Google Play Protect sie, läuft alles andere weiter.
+- **Zurückholen** bestätigt die Person am Handy. Dazu kommt, was fehlt; gelöscht oder doppelt eingetragen wird nichts. Das geht auch beim
+  Umzug auf ein neues Handy.
+- **Zweite Kopie:** SMS liegen dort zusätzlich als `sms.xml` im Format von SMS Backup & Restore.
+- **Klarer:** Kann ein Gerät etwas nicht, etwa ein Tablet ohne SMS, ist das kein Fehler mehr, sondern steht als Grund dabei.
+- **Nicht dabei:** Bilder in Nachrichten (MMS) und Chats über RCS.
+- **Zuverlässiger:** Wurde „RIMPERIO Verwaltung“ am Handy mit *Beenden erzwingen* gestoppt, meldet und sichert sich das Handy wieder, sobald
+  jemand die App öffnet. Bisher brauchte es einen Neustart.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.11.0 (kommt von selbst) und für die App deren Version 0.49.0.
+  [Einzelheiten](../mdm/README.md#sms-mit-der-zusatz-app)
+
 ## v0.86.1 (2026-12-28) – Der angezeigte Backup-Schlüssel gilt sofort
 
 - **Fix:** Der bei der Installation angezeigte Backup-Schlüssel gilt jetzt ab dem ersten Start. Bisher übernahm RIMPERIO ihn erst nach

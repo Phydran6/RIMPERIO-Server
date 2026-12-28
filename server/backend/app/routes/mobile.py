@@ -82,6 +82,7 @@ CAPABILITIES = [
     "mdm-data-backup",   # ab 0.86.0: Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen: GET /api/mdm/devices/{id}/data,
                          # POST /api/mdm/data/{id}/restore; alle Dateien (settings.backup_all_files); Umzug auf ein anderes
                          # Handy: GET/POST /api/mdm/devices/{id}/transfer
+    "mdm-sms-backup",    # ab 0.87.0: SMS als weitere Art (`sms`). Zurueck geht es am Handy weiter (`attended`)
     "mdm-areas",         # ab 0.70.0: Enterprise oder Family (org.settings.mode), `child` je Geraet
     "mdm-app-backup",    # ab 0.70.0: App-Sicherungen - /api/mdm/backups, /api/mdm/devices/{id}/backups
     "mdm",               # ab 0.65.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)

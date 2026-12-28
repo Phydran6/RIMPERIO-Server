@@ -2,13 +2,14 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
-# Beschreibung: RIMPERIO - Gesicherte Kontakte und Termine als vCard und iCalendar
+# Version:     2026.12.28.20.22.00
+# Beschreibung: RIMPERIO - Gesicherte Kontakte, Termine und SMS als vCard, iCalendar und XML
 # ==============================================================================
 import gzip
 import json
 import unittest
 from datetime import datetime, timezone
+from xml.etree import ElementTree
 
 from app.mdm import portable
 
@@ -88,6 +89,21 @@ class Calendars(unittest.TestCase):
     def test_unknown_zone(self):
         out = self.calendar({"id": 1, "title": "x", "start": ms(2026, 1, 7, 18), "zone": "Mars/Olympus", "rrule": "FREQ=DAILY"})
         self.assertIn("DTSTART:20260107T180000Z", out)
+
+
+class Messages(unittest.TestCase):
+    def test_everything_a_message_has(self):
+        text = "Bis \"gleich\" & <3\n😊\x00\t'ja'"
+        raw = portable.smses(packed("messages", [
+            {"at": ms(2026, 7, 1, 8), "number": "+49 170 1", "type": 1, "text": text, "sent": ms(2026, 7, 1, 7), "unread": True},
+            {"at": ms(2026, 12, 24, 17), "number": "Post & Co", "type": 2, "text": ""}, {"at": "gestern", "type": 1, "text": "kaputt"}]))
+        root = ElementTree.fromstring(raw)
+        self.assertEqual((root.tag, root.get("count"), len(root)), ("smses", "2", 2))
+        got, sent = root
+        self.assertEqual(got.get("body"), text.replace("\x00", ""))
+        self.assertEqual([got.get(k) for k in ("address", "date", "date_sent", "type", "read", "readable_date")],
+                         ["+49 170 1", str(ms(2026, 7, 1, 8)), str(ms(2026, 7, 1, 7)), "1", "0", "01.07.2026 10:00:00"])
+        self.assertEqual([sent.get(k) for k in ("address", "body", "type", "read", "date_sent", "status", "subject")], ["Post & Co", "", "2", "1", "0", "-1", "null"])
 
 
 if __name__ == "__main__":

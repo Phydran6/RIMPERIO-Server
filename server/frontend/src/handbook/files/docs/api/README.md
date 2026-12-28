@@ -261,8 +261,8 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | App zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
 | `GET /api/mdm/devices/{id}/media[?deleted=&q=&what=media\|files&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder, Videos und andere Dateien (nur Admins) |
 | `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Dateien zurückholen (`ids`, `device_id`), vom Server löschen |
-| `GET /api/mdm/devices/{id}/data`, `DELETE …/devices/{id}/data[?kind=]` | Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen: Stände mit Anzahl, nie mit Inhalt; löschen (nur Admins) |
-| `POST /api/mdm/data/{id}/restore`, `DELETE …/data/{id}` | Stand zurückholen (`device_id`, leer = dasselbe Handy), löschen |
+| `GET /api/mdm/devices/{id}/data`, `DELETE …/devices/{id}/data[?kind=]` | Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild, Einstellungen: Stände mit Anzahl, nie mit Inhalt; löschen (nur Admins) |
+| `POST /api/mdm/data/{id}/restore`, `DELETE …/data/{id}` | Stand zurückholen (`device_id`, leer = dasselbe Handy; bei SMS geht es am Handy weiter), löschen |
 | `GET /api/mdm/devices/{id}/transfer?to=`, `POST …/devices/{id}/transfer` | alles auf ein anderes Handy: was möglich ist; loslegen (`device_id`, `apps`, `data`, `files`). Abbrechen: `DELETE /api/mdm/commands/{id}` |
 | `GET /api/mdm/devices/{id}/controls[?ask=true]` | Einstellungen eines Android-Handys: was gilt, was vorgegeben ist, was am Handy fehlt. `ask` fragt beim Handy nach, wenn der Stand älter ist (`asked`) |
 | `PUT /api/mdm/devices/{id}/controls` | ändern: `set` (`{Punkt: {value, hold}}`), `clear` (Vorgaben aufheben). Beliebige Werte: `raw:system/…`, `raw:secure/…`, `raw:global/…` |
@@ -275,7 +275,7 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
 | `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |
-| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android (nur Betreiber) |
+| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android, unter `sms` ihre Zusatz-App für SMS (nur Betreiber) |
 
 Die Wege `/api/mdm/enroll`, `/api/mdm/apple`, `/api/mdm/android` und `/api/mdm/scep` benutzen nur die Geräte selbst.
 

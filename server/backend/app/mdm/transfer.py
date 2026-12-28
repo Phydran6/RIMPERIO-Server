@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - Handy kaputt oder neu: alles Gesicherte eines Handys auf ein anderes holen (nur Family)
 # ==============================================================================
 """
@@ -37,9 +37,14 @@ def obstacle(target: MdmDevice) -> str:
     """Warum geht das auf dieses Handy nicht? "" = es geht."""
     if target.status != "enrolled" or not appbackup.supported(target):
         return "Das geht nur auf ein verwaltetes Android-Handy der Familie."
-    if not databackup.ready(target):
-        return f"Das Handy braucht „RIMPERIO Verwaltung“ ab {databackup.AGENT}. Es aktualisiert sich von selbst."
-    return ""
+    return "" if databackup.ready(target) else databackup.too_old()
+
+
+def _kind_obstacle(kind: str, target: MdmDevice, same: bool) -> str:
+    """Dasselbe für eine einzelne Art."""
+    if databackup.KINDS[kind].private and not same:
+        return "Nur auf ein Handy derselben Person. Beim Zielgerät unter Übersicht → Zuordnung dieselbe Person eintragen, dann klappt es."
+    return "" if databackup.ready(target, kind) else databackup.too_old(kind)
 
 
 async def _apps(db: AsyncSession, source: MdmDevice) -> List[MdmAppBackup]:
@@ -68,11 +73,24 @@ async def running(db: AsyncSession, device: MdmDevice) -> Optional[MdmCommand]:
 async def offer(db: AsyncSession, source: MdmDevice, target: MdmDevice) -> Dict[str, Any]:
     """Für die Oberfläche: Was gibt es von ``source``, und was davon darf auf ``target``?"""
     same, apps, order = await databackup.same_person(db, source, target), await _apps(db, source), await running(db, target)
-    data = [{**databackup.public(row), "possible": same or not databackup.KINDS[kind].private}
-            for kind, row in (await databackup.newest(db, source)).items()]
+    data = [{**databackup.public(row), "possible": not reason, "reason": reason}
+            for kind, row in (await databackup.newest(db, source)).items() for reason in [_kind_obstacle(kind, target, same)]]
     return {"reason": obstacle(target), "same_person": same, "manual": target.channel != "owner",
             "apps": {"count": len(apps), "size": sum(r.size or 0 for r in apps)}, "data": data, "files": await _files(db, source.id),
             "running": commands.public(order) if order is not None else None}
+
+
+async def place(db: AsyncSession, source: MdmDevice, target: MdmDevice, user: str, *, apps: Iterable[int] = (), data: Iterable[int] = (),
+                files: bool = False) -> str:
+    """Auftrag für die Seite „Daten zurückholen“ am Handy (ohne commit). Rückgabe: Klartext, was jetzt passiert."""
+    if await running(db, target) is not None:
+        raise BackupError("Auf dieses Handy wird gerade schon ein Stand geholt.")
+    name = alerting.device_name(source)
+    await commands.enqueue(db, target, KIND, {"from": source.id, "name": name, "apps": list(apps), "data": list(data), "files": files},
+                           origin="user", user=user, once=False)
+    commands.event(db, target, KIND, f"Der Stand von „{name}“ steht zum Zurückholen bereit.", actor=user)
+    return ("Am Handy erscheint ein Hinweis, spätestens nach etwa 15 Minuten. Sofort kommt er, wenn dort „RIMPERIO Verwaltung“ geöffnet "
+            "wird. Hinweis antippen, dann auf „Jetzt zurückholen“ gehen.")
 
 
 async def order(db: AsyncSession, source: MdmDevice, target: MdmDevice, org: MdmOrg, *, apps: bool, data: Iterable[str], files: bool,
@@ -90,15 +108,13 @@ async def order(db: AsyncSession, source: MdmDevice, target: MdmDevice, org: Mdm
             raise BackupError("Davon gibt es keine Sicherung.")
         await databackup.check(db, found[kind], target)
         if databackup.KINDS[kind].phone:
+            if not databackup.ready(target, kind):
+                raise BackupError(f"{databackup.KINDS[kind].label}: {databackup.too_old(kind)}")
             ids.append(found[kind].id)
     chosen = [r.id for r in await _apps(db, source)] if apps else []
     files = files and (await _files(db, source.id))["count"] > 0
     if chosen or ids or files:
-        name = alerting.device_name(source)
-        await commands.enqueue(db, target, KIND, {"from": source.id, "name": name, "apps": chosen, "data": ids, "files": files},
-                               origin="user", user=user, once=False)
-        commands.event(db, target, KIND, f"Der Stand von „{name}“ steht zum Zurückholen bereit.", actor=user)
-        said.append("Am Handy erscheint gleich ein Hinweis. Dort antippen und auf „Jetzt zurückholen“ gehen.")
+        said.append(await place(db, source, target, user, apps=chosen, data=ids, files=files))
     if "settings" in data:
         said.append(await databackup.put_settings(db, found["settings"], target, org, user))
     if not said:

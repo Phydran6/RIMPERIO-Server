@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - Mobilgerät als Backup-Auftrag: alles in eine Datei packen und wieder zurückholen
 # ==============================================================================
 """
@@ -12,7 +12,7 @@ beliebig viele Orte (``app/backupjobs.py``), immer verschlüsselt.
 
 Die Datei ist ein gewöhnliches ZIP: ``manifest.json``, ``geraet.json``, dazu
 ``apps/<Paket>/…``, ``bilder/<Pfad am Gerät>`` (auch alle anderen Dateien) und
-``daten/…``: Kontakte und Kalender auch als vCard und iCalendar (``portable``).
+``daten/…``: Kontakte, Kalender und SMS auch als vCard, iCalendar und XML (``portable``).
 Was darin steht, braucht zum Lesen kein RIMPERIO.
 
 Zurück geht es in zwei Schritten: Der Server holt die Datei vom Ort und legt
@@ -192,13 +192,15 @@ def _blob(tenant_id: Optional[int], sha256: str) -> Iterator[bytes]:
 
 
 def _readable(row: MdmDataBackup, path: Path, secret: str) -> List[Tuple[str, Iterator[bytes]]]:
-    """Kontakte und Kalender noch einmal so, dass jedes Handy sie versteht. Klappt das nicht, bleibt das Original."""
-    if row.kind not in ("contacts", "calendar") or row.size > READABLE_LIMIT:
+    """Kontakte, Kalender und SMS noch einmal so, dass man sie auch ohne RIMPERIO lesen kann. Klappt das nicht, bleibt das Original."""
+    if row.kind not in ("contacts", "calendar", "sms") or row.size > READABLE_LIMIT:
         return []
     try:
         raw = b"".join(databackup.read(path, secret))
         if row.kind == "contacts":
             return [("daten/kontakte.vcf", iter([portable.vcards(raw)]))]
+        if row.kind == "sms":
+            return [("daten/sms.xml", iter([portable.smses(raw)]))]
         return [(f"daten/kalender/{name}.ics", iter([content])) for name, content in portable.calendars(raw)]
     except Exception:                           # etwas, das wir noch nicht kennen
         logger.exception("%s nicht umgewandelt", row.kind)

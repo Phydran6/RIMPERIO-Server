@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.19.01.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1601,7 +1601,7 @@ class MdmMedia(Base):
 
 
 class MdmDataBackup(Base):
-    """Ein Stand von Kontakten, Kalender, Anrufliste, Hintergrundbild oder Einstellungen (app/mdm/databackup.py).
+    """Ein Stand von Kontakten, Kalender, Anrufliste, SMS, Hintergrundbild oder Einstellungen (app/mdm/databackup.py).
     Der Inhalt liegt verschlüsselt auf der Platte."""
     __tablename__ = "mdm_data_backups"
     id = Column(Integer, primary_key=True)
