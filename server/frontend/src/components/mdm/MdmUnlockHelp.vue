@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.19.00.00
+     Version:     2026.12.28.21.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: Anleitung, wie ein Android-Handy mehr freigibt -
                    am Handy selbst oder einmal mit einem Computer.
@@ -20,11 +20,11 @@
     </section>
     <section v-if="access.level !== 'owner'">
       <h3>Volle Verwaltung</h3>
-      <p>Für Kinder-Handys und Geräte, die Sie ganz verwalten: dazu Verbote, feste Regeln, WLAN und Bluetooth, Apps ohne Nachfrage und Zurücksetzen aus der Ferne. Das Handy wird dafür nicht zurückgesetzt. Alle Konten müssen aber kurz abgemeldet sein, auch das von Google.</p>
+      <p>Für Kinder-Handys und Geräte, die Sie ganz verwalten: dazu Verbote, feste Regeln, WLAN und Bluetooth, Apps ohne Nachfrage und Zurücksetzen aus der Ferne. Das Handy wird dafür nicht zurückgesetzt. Ihre Konten bleiben angemeldet. Ein Arbeitsprofil oder „Sicherer Ordner“ muss aber vorher weg.</p>
       <ol v-if="access.on_phone">
         <li>Am Handy in „RIMPERIO Verwaltung“ auf „{{ access.level === 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten' }}“ tippen.</li>
         <li>„Volle Verwaltung gleich mit einrichten“ ankreuzen und zustimmen.</li>
-        <li>Die App zeigt, welche Konten im Weg sind. Danach lassen sie sich wieder anmelden.</li>
+        <li>Die App pausiert kurz die Apps, zu denen Konten gehören, und weckt sie danach wieder.</li>
       </ol>
     </section>
     <section v-if="missing.length">
