@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.21.05.00
 # Beschreibung: RIMPERIO - Verwaltungs-App für Android und ihre Zusatz-App für SMS: holen, prüfen, bereithalten
 # ==============================================================================
 """
@@ -10,15 +10,15 @@ Handys laden die Verwaltungs-App vom eigenen Server, nicht aus dem Internet:
 beim ersten Einrichten (QR-Code) kennt das Gerät nur die Adresse im Code, und
 spätere Fassungen verteilt die Verwaltung selbst.
 
-Woher der Server sie hat: aus dem Release der RIMPERIO-App auf GitHub
-(``rimperio-mdm-<Version>.apk``), geprüft über die Prüfsumme, die GitHub zum
+Woher der Server sie hat: aus den Releases von Phydran6/RIMPERIO-App auf GitHub
+(``rimperio-mdm-<Version>.apk``, höchste Version), geprüft über die Prüfsumme, die GitHub zum
 Anhang nennt, und über die Unterschrift. Ohne Internet lädt man die Datei
 unter „Einrichtung“ von Hand hoch.
 
 Die Unterschrift darf sich nie ändern - Android nähme eine anders
 unterschriebene Fassung nicht an, und ein untergeschobenes Paket fiele auf.
 
-Aus demselben Release kommt die Zusatz-App für SMS (``rimperio-sms-<Version>.apk``).
+Ebenso kommt die Zusatz-App für SMS (``rimperio-sms-<Version>.apk``).
 Sie muss unterschrieben sein wie die Verwaltungs-App: Nur dann reden beide
 miteinander. Fehlt sie, fehlen bloß die SMS.
 """
@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import Setting
 from . import apk
 
-NAME = "RIMPERIO Verwaltung"
+NAME = "RIMPERIO-MDM"
 PACKAGE = "de.phytech.rimperio.mdm"
 COMPONENT = f"{PACKAGE}/.Admin"
 REPO = os.getenv("RIMPERIO_APP_REPO", "Phydran6/RIMPERIO-App")
@@ -171,10 +171,13 @@ async def upload(db: AsyncSession, chunks: AsyncIterator[bytes], *, replace_sign
 
 
 async def _fetch(db: AsyncSession, client: httpx.AsyncClient, assets: List[Dict[str, Any]], app: App) -> Dict[str, Any]:
-    name = re.compile(rf"^{app.asset}-\d+\.\d+\.\d+\.apk$")
-    asset = next((a for a in assets if name.match(str(a.get("name") or ""))), None)
-    if asset is None:
+    # Beide Apps haben eigene Releases und hängen zusätzlich an denen der Haupt-App. Es zählt die höchste Version,
+    # nicht das jüngste Release; bei gleicher Version die erste Datei.
+    name = re.compile(rf"^{app.asset}-(\d+)\.(\d+)\.(\d+)\.apk$")
+    found = [(tuple(map(int, m.groups())), a) for a in assets if (m := name.match(str(a.get("name") or "")))]
+    if not found:
         raise AgentError(f"Es gibt noch keine veröffentlichte {app.title}.")
+    asset = max(found, key=lambda f: f[0])[1]
     digest = str(asset.get("digest") or "").removeprefix("sha256:")
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise AgentError(f"GitHub nennt keine Prüfsumme zur {app.title}.")
@@ -205,7 +208,7 @@ async def refresh(db: AsyncSession) -> Dict[str, Any]:
         have = await info(db)
         try:
             async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
-                answer = await client.get(f"{API}/repos/{REPO}/releases", params={"per_page": 20},
+                answer = await client.get(f"{API}/repos/{REPO}/releases", params={"per_page": 100},
                                           headers={"Accept": "application/vnd.github+json"})
                 answer.raise_for_status()
                 assets = [a for r in answer.json() if not r.get("draft") and not r.get("prerelease") for a in r.get("assets") or []]

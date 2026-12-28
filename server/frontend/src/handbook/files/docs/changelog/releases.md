@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.89.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
+## v0.90.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
 
 - **`.rimpbak` im Browser hochladen:** Ein neuer Server nimmt die Sicherungen der Backup-Aufträge direkt an. Datei wählen,
   Backup-Schlüssel des alten Servers eingeben, zurückspielen. Entschlüsseln von Hand ist nicht mehr nötig.
@@ -22,6 +22,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   verschlüsselt*. Ein Klick auf **Jetzt verschlüsseln** genügt. Von selbst ändert oder löscht RIMPERIO dort nichts.
 - **Fix:** *Zurückspielen* ging bei Sicherungen mit dem Backup-Schlüssel nur, wenn man ihn eintippte. Leer lassen reicht wieder.
 - **Fix:** Zweimal dieselbe Sicherung hochgeladen? Löschen und Herunterladen trafen dann die falsche.
+
+## v0.89.0 (2026-12-28) – Zwei Apps, zwei Namen
+
+- **RIMPERIO-MGMT** heißt jetzt die App fürs eigene Handy, mit der man alles sieht und steuert (blaues Logo mit Monitor).
+- **RIMPERIO-MDM** heißt jetzt die App auf verwalteten Android-Geräten, bisher „RIMPERIO Verwaltung“ (grünes Logo mit Handy).
+- **Nichts zu tun:** Beide Apps aktualisieren sich wie gewohnt, Anmeldungen und Geräte bleiben. Bis zum Update steht am Handy noch der alte Name.
+- **Eigene Releases:** Ändert sich nur RIMPERIO-MDM, gibt es für RIMPERIO-MGMT kein Update mehr. Der Server holt RIMPERIO-MDM weiter selbst.
+  [Einzelheiten](../mdm/README.md)
 
 ## v0.88.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
 

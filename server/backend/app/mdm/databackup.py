@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.21.05.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen der Familiengeräte sichern
 # ==============================================================================
 """
@@ -78,7 +78,7 @@ KINDS: Dict[str, Kind] = {k.key: k for k in (
          "Helligkeit, Töne, Internet und alles andere, was sich aus der Ferne einstellen lässt", phone=False, private=False),
 )}
 # So meldet es das Handy: Was fehlt noch, damit es diese Art sichern kann?
-STATES = {"grant": "Am Handy noch nicht erlaubt. Dort in RIMPERIO Verwaltung unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.",
+STATES = {"grant": "Am Handy noch nicht erlaubt. Dort in RIMPERIO-MDM unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.",
           "off": "Am Handy ausgeschaltet."}
 PART = "part"                                   # nur bei Dateien: Bilder und Videos ja, alles andere nein
 
@@ -110,7 +110,7 @@ def ready(device: MdmDevice, kind: str = "") -> bool:
 
 
 def too_old(kind: str = "") -> str:
-    return f"Braucht „RIMPERIO Verwaltung“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
+    return f"Braucht „RIMPERIO-MDM“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
 
 
 def wanted(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:

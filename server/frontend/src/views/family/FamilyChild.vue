@@ -27,7 +27,7 @@
         </div></section>
         <FamilyUsage :child="c.id" />
         <section v-if="c.ask_url" class="card"><div class="card-header"><h2 class="card-title">Seite für {{ c.name }}</h2></div><div class="card-body text-sm space-y-2">
-          <p>Hier sieht {{ c.name }} ohne Anmeldung, was gerade gilt, und kann um mehr Zeit bitten. Auf verwalteten iPhones und iPads liegt die Seite als „Mehr Zeit“ auf dem Home-Bildschirm, auf Android steckt sie in der App „RIMPERIO Verwaltung“. Für PC oder Konsole den Link als Lesezeichen speichern.</p>
+          <p>Hier sieht {{ c.name }} ohne Anmeldung, was gerade gilt, und kann um mehr Zeit bitten. Auf verwalteten iPhones und iPads liegt die Seite als „Mehr Zeit“ auf dem Home-Bildschirm, auf Android steckt sie in der App „RIMPERIO-MDM“. Für PC oder Konsole den Link als Lesezeichen speichern.</p>
           <div class="rmm-actions"><input :value="c.ask_url" class="input fk-url" readonly aria-label="Adresse der Seite" @focus="$event.target.select()" /><a class="btn btn-secondary btn-sm" :href="safeUrl(c.ask_url)" target="_blank" rel="noopener noreferrer">Öffnen</a></div></div></section>
         <p v-else class="rmm-muted">Damit {{ c.name }} um mehr Zeit bitten kann, braucht RIMPERIO eine Adresse, die die Geräte erreichen. <router-link v-if="auth.isAdmin" to="/mdm/setup">Adresse eintragen</router-link></p>
       </template>

@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.89.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
+## 0.90.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
 
 ### Added
 - `backupintake.py`: der eine Weg nach `/backups`, für Upload und *Zurückspielen …*. `take` erkennt ZIP und RIMPBAK1 am Inhalt, prüft den Kopf (nur `content = rimperio-backup`), öffnet mit dem angegebenen Passwort oder den Schlüsseln dieses Servers und versiegelt offenen Inhalt (`payload.zip` → `payload.bin`). Stückweise, Zwischendateien mit 0600, auch im Fehlerfall gelöscht und beim Start aufgeräumt.
@@ -16,6 +16,12 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Tests
 - `tests/db/test_backup_intake.py`. Smoke: Auftrag, `.rimpbak`, Hochladen, Zurückspielen.
+
+## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
+
+### Changed
+- Die Verwaltungs-App heißt „RIMPERIO-MDM“ (bisher „RIMPERIO Verwaltung“), die App fürs eigene Handy „RIMPERIO-MGMT“. Paketnamen, Schnittstellen und Dateinamen bleiben.
+- `agentapk`: Beide Apps haben eigene Releases (`mdm-v…`, `sms-v…`). Gesucht wird in den letzten 100 Releases, es zählt die höchste Version statt der ersten Fundstelle.
 
 ## 0.88.0 — Module RMM, MDM und LogM
 

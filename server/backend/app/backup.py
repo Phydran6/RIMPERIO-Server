@@ -727,7 +727,7 @@ def read_manifest(path: Path) -> dict:
         raise ValueError("Manifest hat ein unerwartetes Format.")
     # Der Dateiname zaehlt: unter ihm wird heruntergeladen, zurueckgespielt und geloescht.
     manifest["name"] = path.name
-    # Inhalt offen lesbar (Altbestand bis 0.88) - backupintake.seal() verschluesselt ihn.
+    # Inhalt offen lesbar (Altbestand bis 0.89) - backupintake.seal() verschluesselt ihn.
     manifest["open"] = is_open
     manifest["size_bytes"] = path.stat().st_size
     return manifest

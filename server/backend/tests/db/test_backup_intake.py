@@ -299,7 +299,7 @@ class TestJob(IntakeCase):
         return run_id
 
     async def test_prepare_restore_leaves_no_plaintext(self):
-        """*Zurückspielen …* im Verlauf: bis 0.88 lag danach payload.zip offen in /backups."""
+        """*Zurückspielen …* im Verlauf: bis 0.89 lag danach payload.zip offen in /backups."""
         for encrypt in (True, False):
             with self.subTest(encrypt=encrypt):
                 run_id = await self.run_job(encrypt)

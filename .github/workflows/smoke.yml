@@ -313,7 +313,7 @@ jobs:
           check "Zugang nach dem Zurückspielen wieder lesbar" '[ "$got" = Smoke-Zugang-Geheim ]'
           check "Mail-Passwort wieder da, nur Verweis in der DB" 'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true" && [ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
 
-          # Der ganze Weg einer geplanten Sicherung (ab 0.89): Auftrag mit „Verschlüsseln“, Datei vom Ort
+          # Der ganze Weg einer geplanten Sicherung (ab 0.90): Auftrag mit „Verschlüsseln“, Datei vom Ort
           # holen, im Browser hochladen, zurückspielen. Der Ort ist hier ein Ordner im Volume.
           docker compose exec -T -u 10020:10020 backend python - > /tmp/job.txt 2>/tmp/job.err <<'PY'
           import asyncio

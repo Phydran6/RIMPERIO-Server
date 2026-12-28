@@ -135,7 +135,7 @@ einer Warnung; einfacher ist ein Zertifikat von Let’s Encrypt.
 
 ## Gerät einladen
 
-In der RIMPERIO-App unter *Mobilgeräte → Gerät hinzufügen*, im Web unter *Mobilgeräte → Registrieren*. Beide zeigen dieselbe
+In RIMPERIO-MGMT, der App fürs eigene Handy, unter *Mobilgeräte → Gerät hinzufügen*, im Web unter *Mobilgeräte → Registrieren*. Beide zeigen dieselbe
 Auswahl; was es gibt, hängt von [Enterprise oder Family](#enterprise-oder-family) ab.
 
 1. Art des Geräts wählen, Name und **E-Mail** der Person eintragen.
@@ -189,17 +189,17 @@ Einladungen aus der Zeit vor dem Wechsel zu Family. Solange weder Family noch En
 | Kiosk, Verloren-Modus, Systemupdates | ja | nein | nein |
 | Alles löschen | ja | nein, nur das Arbeitsprofil | nein |
 
-RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO Verwaltung*, Quelltext im Repository der App). Der Server holt sie
-aus dem jüngsten Release, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
+RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO-MDM*, Quelltext im Repository der App; früher hieß
+sie *RIMPERIO Verwaltung*). Der Server holt die neueste Version aus den Releases, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
 
 **Warum eine zweite App?** Android gibt Verwaltungsrechte nur einer App, die auf dem verwalteten Gerät selbst sitzt und das
-Arbeitsprofil angelegt hat. Die RIMPERIO-App ist die Fernbedienung für die Administration; *RIMPERIO Verwaltung* gehört auf die
+Arbeitsprofil angelegt hat. RIMPERIO-MGMT (blaues Logo mit Monitor) ist die Fernbedienung für die Administration; *RIMPERIO-MDM* (grünes Logo mit Handy) gehört auf die
 Geräte der anderen und kommt ohne Anmeldung am Server aus.
 
 **Stand der Anmeldung:** Unter *Registrieren* und *Geräte* steht, wie weit ein eingeladenes Gerät ist und woran es hängt. Dafür
 meldet die App Modell und Android-Version, sobald jemand die Einladung darin öffnet.
 
-**Ohne Arbeitsprofil** (Server ab 0.84.0, „RIMPERIO Verwaltung“ ab 1.8.0): In der Einladung *Android-Handy, das schon benutzt
+**Ohne Arbeitsprofil** (Server ab 0.84.0, „RIMPERIO-MDM“ ab 1.8.0): In der Einladung *Android-Handy, das schon benutzt
 wird* wählen, in Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, App installieren, *Jetzt anmelden* tippen. Am Handy
 ändert sich nichts, es entsteht kein zweiter Bereich.
 
@@ -216,7 +216,7 @@ wird* wählen, in Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, Ap
 **Altes Arbeitsprofil loswerden** (Family): Steckt ein Handy noch in einem Arbeitsprofil von früher, gibt es zwei Wege. Private
 Apps und Daten bleiben bei beiden unberührt, gelöscht wird nur das Arbeitsprofil.
 
-- **Am Handy:** *RIMPERIO Verwaltung* mit dem kleinen Koffer im Symbol öffnen, *Jetzt umziehen* antippen, im privaten Bereich
+- **Am Handy:** *RIMPERIO-MDM* mit dem kleinen Koffer im Symbol öffnen, *Jetzt umziehen* antippen, im privaten Bereich
   *Jetzt anmelden*. Danach verschwindet das Arbeitsprofil von selbst.
 - **Aus der Ferne:** beim Gerät *Jetzt umstellen*. Das legt eine neue Einladung an; meldet sich das Handy damit an, übernimmt es
   Notiz und Gruppen, und das Arbeitsprofil verschwindet.
@@ -233,8 +233,8 @@ Web in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 > mit Google-Diensten den QR-Code ablehnen. Dann hilft das USB-Kabel.
 
 > **Ab 2027: Entwicklerprüfung.** Google verlangt dann weltweit, dass jede App von einem registrierten Entwickler stammt, auch wenn sie
-> nicht aus Google Play kommt ([Erklärung von Google](https://developer.android.com/developer-verification)). Das betrifft *RIMPERIO
-> Verwaltung*, ihre Zusatz-App *RIMPERIO SMS* und die RIMPERIO-App als APK. Registrieren muss sie, wer sie herausgibt; wer RIMPERIO nur
+> nicht aus Google Play kommt ([Erklärung von Google](https://developer.android.com/developer-verification)). Das betrifft *RIMPERIO-MDM*,
+> ihre Zusatz-App *RIMPERIO SMS* und RIMPERIO-MGMT als APK. Registrieren muss sie, wer sie herausgibt; wer RIMPERIO nur
 > benutzt, hat nichts zu tun. Ohne Registrierung lassen sie sich nur noch mit einer Freischaltung am Handy (ein Tag Wartezeit) oder per
 > ADB installieren und aktualisieren.
 
@@ -257,7 +257,7 @@ Android den Netzverkehr – dann kann es bis zu einigen Minuten dauern. Ohne die
 
 ## Einstellungen steuern (Android)
 
-*Geräte → Gerät → Einstellungen*, in der App wie im Web (Server ab 0.85.0, App ab 0.47.0, „RIMPERIO Verwaltung“ ab 1.9.0): sehen,
+*Geräte → Gerät → Einstellungen*, in der App wie im Web (Server ab 0.85.0, App ab 0.47.0, „RIMPERIO-MDM“ ab 1.9.0): sehen,
 was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen in Sekunden an.
 
 | Bereich | Beispiele |
@@ -276,7 +276,7 @@ was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen in Se
 - **Auf andere Handys übertragen:** alle Vorgaben eines Handys auf einmal. Was dort nicht geht, steht danach dabei.
 - **Vorgabe aufheben** ändert am Handy nichts. Sie gibt den Punkt nur wieder frei.
 - Gibt eine [Richtlinie](#richtlinien) etwas vor, steht das am Punkt. Ändern lässt es sich dann nur dort.
-- Am Handy zeigt *RIMPERIO Verwaltung* unter *Einstellungen*, was gerade vorgegeben ist.
+- Am Handy zeigt *RIMPERIO-MDM* unter *Einstellungen*, was gerade vorgegeben ist.
 
 ### Was geht wann?
 
@@ -291,7 +291,7 @@ was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen in Se
 Einmal am Handy, ab Android 12 ohne Computer. Nichts wird gelöscht, es ist kein Root und kein Eingriff ins System. Android verlangt
 diesen Schritt von Hand, damit keine App ihn heimlich gehen kann. Er dauert etwa zwei Minuten:
 
-1. Am Handy *RIMPERIO Verwaltung* öffnen, *Alle Einstellungen freischalten* antippen, lesen und zustimmen.
+1. Am Handy *RIMPERIO-MDM* öffnen, *Alle Einstellungen freischalten* antippen, lesen und zustimmen.
 2. Die App führt durch den Rest: mit einem WLAN verbinden, *Entwickleroptionen* einschalten (siebenmal auf „Build-Nummer“ tippen)
    und darin *Debugging über WLAN*.
 3. Dort *Gerät über einen Kopplungscode koppeln* wählen und die sechs Ziffern in die Benachrichtigung von RIMPERIO eintragen.
@@ -406,20 +406,20 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
   kommen nur mit den [Sicherungen](#sicherungen-family) auf den Server.
 - Solange es weitere Benutzer oder einen „sicheren Ordner“ (Samsung) gibt, kann Android das Mitschreiben verweigern. Der Grund
   steht dann im Protokoll des Agents.
-- Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
+- Voraussetzung ist „RIMPERIO-MDM“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
 
 ## Sicherungen (Family)
 
 Android-Handys der Familie sichern einmal am Tag auf den RIMPERIO-Server: im WLAN, am Ladekabel und nur, was sich geändert hat.
 Geht etwas verloren oder kommt ein neues Handy, holen Sie es von dort zurück. Ab Werk ist alles **aus**.
 
-**Einschalten:** *Mobilgeräte → Sicherungen → Alles sichern*, in der RIMPERIO-App wie im Web. Einzeln geht es in der App über das Symbol
+**Einschalten:** *Mobilgeräte → Sicherungen → Alles sichern*, in RIMPERIO-MGMT wie im Web. Einzeln geht es in der App über das Symbol
 oben rechts auf derselben Seite, im Web unter *Einrichtung → Sicherungen*.
 
 ### Dreimal Ja, vorher passiert nichts
 
 1. **Sie** schalten in RIMPERIO ein, was gesichert werden soll.
-2. **Die Person am Handy** erlaubt es: *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*, alles auf einmal oder einzeln.
+2. **Die Person am Handy** erlaubt es: *RIMPERIO-MDM → Sicherung → Ansehen und entscheiden*, alles auf einmal oder einzeln.
    Bis dahin erinnert sie eine Benachrichtigung.
 3. **Android** fragt für Kontakte, Kalender, Anrufliste, SMS und Dateien noch einmal selbst.
 
@@ -456,22 +456,22 @@ Apps, die SMS lesen wollen und nicht aus einem App-Store kommen
 ([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)). Trifft es die Zusatz-App, fehlen nur die
 SMS. Die Verwaltung läuft weiter.
 
-- **Einrichten:** SMS wie oben einschalten. Stimmt die Person am Handy zu, lädt „RIMPERIO Verwaltung“ die Zusatz-App vom RIMPERIO-Server.
-  Android fragt, ob sie installiert werden und ob sie SMS lesen darf. Beim ersten Mal öffnet es vorher eine Seite, auf der „RIMPERIO
-  Verwaltung“ das Installieren erlaubt wird: Schalter einschalten, die Frage nach der Installation kommt dann von selbst.
+- **Einrichten:** SMS wie oben einschalten. Stimmt die Person am Handy zu, lädt „RIMPERIO-MDM“ die Zusatz-App vom RIMPERIO-Server.
+  Android fragt, ob sie installiert werden und ob sie SMS lesen darf. Beim ersten Mal öffnet es vorher eine Seite, auf der „RIMPERIO-MDM“
+  das Installieren erlaubt wird: Schalter einschalten, die Frage nach der Installation kommt dann von selbst.
 - **Was sie kann:** SMS lesen und beim Zurückholen eintragen. Sie hat keinen Zugang zum Internet, verschickt nichts und gibt die SMS nur
   der Verwaltungs-App.
 - **Zurückholen** geht nur mit der Person am Handy: Eintragen darf Android zufolge allein die SMS-App des Handys. Darum wird „RIMPERIO
   SMS“ dafür kurz selbst zur SMS-App und trägt ein, was fehlt. Android fragt vorher: „RIMPERIO SMS“ antippen und bestätigen. Zurück
-  geht es von selbst. Android setzt dabei die SMS-App ein, die ab Werk dafür da ist. Nutzt die Person eine andere, erinnert „RIMPERIO
-  Verwaltung“ sie danach daran, mit einem Knopf zu den Einstellungen.
+  geht es von selbst. Android setzt dabei die SMS-App ein, die ab Werk dafür da ist. Nutzt die Person eine andere, erinnert „RIMPERIO-MDM“
+  sie danach daran, mit einem Knopf zu den Einstellungen.
 - **Gerade wird ein wichtiger Code per SMS erwartet?** Dann erst den abwarten. SMS, die während des Zurückholens kommen, landen im
   Eingang. Nur in den Sekunden, in denen Android die SMS-App wechselt, kann eine verloren gehen: Im Dauertest mit einer SMS alle zwei Sekunden
   fehlten danach 2 von 42.
 - **Play Protect sperrt die Installation?** Dann bleibt für SMS die Sicherung von Google: am Handy *Einstellungen → Google → Alle Dienste →
   Sicherung & Wiederherstellung → Sicherung* ([Anleitung](https://support.google.com/android/answer/2819582?hl=de)). Zurück geht sie nur beim
   Einrichten eines Handys.
-- **Wieder loswerden:** SMS ausschalten, dann in „RIMPERIO Verwaltung“ auf *Zusatz-App entfernen* tippen.
+- **Wieder loswerden:** SMS ausschalten, dann in „RIMPERIO-MDM“ auf *Zusatz-App entfernen* tippen.
 
 ### Zurückholen
 
@@ -482,7 +482,7 @@ SMS. Die Verwaltung läuft weiter.
 | Gelöschte Bilder und Dateien | *Sicherungen → Bilder und Dateien → Am Gerät gelöscht*, einzeln oder mehrere. Sie kommen an ihren alten Platz. Liegt dort inzwischen etwas anderes, bleibt es, und das Alte bekommt den Zusatz „(RIMPERIO)“ |
 | Eine App | *Sicherungen → Apps → Wiederherstellen*: die App, ihre Rechte oder nur ihre Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben |
 
-- **Selbst am Handy** geht es auch, nur nicht bei den Einstellungen: *RIMPERIO Verwaltung → Sicherung*. Abschaltbar; auf Kindergeräten
+- **Selbst am Handy** geht es auch, nur nicht bei den Einstellungen: *RIMPERIO-MDM → Sicherung*. Abschaltbar; auf Kindergeräten
   geht es nie.
 - Auf eine **ältere Fassung** einer App geht Android nur zurück, wenn die neuere vorher entfernt wird. Dabei gehen die Daten in der App
   verloren, darum fragt RIMPERIO danach eigens.
@@ -495,7 +495,7 @@ Das alte ist kaputt, verloren oder zurückgesetzt? So kommt alles auf das neue:
 1. Das neue Handy mit dem gewohnten Google-Konto einrichten und [mit RIMPERIO verbinden](#android-registrieren).
 2. *Sicherungen → Auf ein anderes Handy übertragen*: altes und neues Handy wählen und was mitkommen soll.
 3. Am neuen Handy auf den Hinweis tippen, dann auf *Jetzt zurückholen*. Der Hinweis kommt spätestens nach etwa 15 Minuten, sofort beim
-   Öffnen von *RIMPERIO Verwaltung*. Android fragt bei jeder App einmal nach.
+   Öffnen von *RIMPERIO-MDM*. Android fragt bei jeder App einmal nach.
 4. Die Apps erst öffnen, wenn dort „Fertig“ steht. WhatsApp bietet seine Chats an, sobald man sich mit derselben Nummer anmeldet.
 
 - Kontakte, Termine, Anrufe und SMS gehen nur auf ein Handy **derselben Person** (dasselbe Kind, sonst dieselbe E-Mail-Adresse oder derselbe Name).
@@ -536,7 +536,7 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 - Die erste Sicherung vieler Bilder kann mehrere Tage brauchen.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
 - Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
-- Braucht „RIMPERIO Verwaltung“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0, für SMS ab 1.11.0. Sie aktualisiert sich selbst.
+- Braucht „RIMPERIO-MDM“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0, für SMS ab 1.11.0. Sie aktualisiert sich selbst.
 
 ## Datenschutz
 
@@ -565,25 +565,25 @@ Datenschutz.
 | App „wartet auf die Person“ | keine Lizenz aus Apple Business oder App aus Google Play; die Person muss zustimmen |
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto oder ein zweiter Bereich – [am Handy selbst einrichten](#volle-verwaltung-ohne-zurücksetzen), dann bleiben die Konten |
-| Einstellung „Fehlt am Handy“ | in *RIMPERIO Verwaltung* unter *Freigaben* einschalten oder [alles freischalten](#alle-einstellungen-freischalten); die Änderung kommt dann von selbst an |
+| Einstellung „Fehlt am Handy“ | in *RIMPERIO-MDM* unter *Freigaben* einschalten oder [alles freischalten](#alle-einstellungen-freischalten); die Änderung kommt dann von selbst an |
 | Freischalten: keine Benachrichtigung für den Code | Bildschirm teilen (oben die Einstellungen, unten RIMPERIO) und den Code dort eintragen; im Gäste-WLAN klappt die Suche oft nicht |
 | Freischalten: „verweigert“ (Xiaomi, Redmi, POCO) | in den Entwickleroptionen zusätzlich „USB-Debugging (Sicherheitseinstellungen)“ einschalten |
 | Banking-App startet nicht mehr | *Einstellungen → Standort und Sicherheit*: USB-Debugging und Entwickleroptionen ausschalten |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
-| „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
+| „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO-MDM* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
 | „Die Verwaltungs-App auf dem Gerät ist zu alt“ | App über den Link der Einladung neu laden und darüber installieren |
 | „Der Server braucht erst ein Update“ (am Handy) | der Server ist älter als 0.84.0 und sagt nicht, ob es um die Familie oder eine Firma geht – ohne diese Angabe legt die App kein Arbeitsprofil an |
 | Trotz Family ein Arbeitsprofil auf dem Handy | es stammt von einer Fassung vor 1.8.0 – siehe *Altes Arbeitsprofil loswerden* unter [Android registrieren](#android-registrieren) |
 | Einladung kommt nicht an | Grund steht an der Einladung; Mailversand prüfen (*Einstellungen → E-Mail*), Spam-Ordner ansehen, *Erneut schicken* |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
 | Gelöschtes Bild oder gelöschte Datei steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
-| „Am Handy noch nicht erlaubt“ | *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
-| „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
+| „Am Handy noch nicht erlaubt“ | *RIMPERIO-MDM → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
+| „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO-MDM* einschalten – Android lässt das nur von Hand zu |
 | „RIMPERIO SMS“ lässt sich nicht installieren | Play Protect sperrt die App – dann hilft für SMS nur die Sicherung von Google, siehe [SMS mit der Zusatz-App](#sms-mit-der-zusatz-app) |
 | „Die Zusatz-App liegt noch nicht auf dem Server“ | der Server holt sie von GitHub. Der Stand steht im Web unter *Einrichtung → Android*, dort geht es auch sofort oder von Hand |
-| Nach dem Zurückholen von SMS ist eine andere SMS-App eingestellt | Android setzt danach die SMS-App ab Werk ein – am Handy unter *Standard-Apps → SMS-App* die gewohnte wählen; in *RIMPERIO Verwaltung* führt ein Knopf dorthin |
+| Nach dem Zurückholen von SMS ist eine andere SMS-App eingestellt | Android setzt danach die SMS-App ab Werk ein – am Handy unter *Standard-Apps → SMS-App* die gewohnte wählen; in *RIMPERIO-MDM* führt ein Knopf dorthin |
 | Kontakte, Anrufliste oder SMS lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
-| Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
-| Android meldet sich gar nicht mehr | jemand hat die App mit *Beenden erzwingen* gestoppt – am Handy einmal *RIMPERIO Verwaltung* öffnen, dann meldet und sichert es wieder von selbst (vor Fassung 1.11.0 erst nach einem Neustart) |
+| Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO-MDM* ausschalten |
+| Android meldet sich gar nicht mehr | jemand hat die App mit *Beenden erzwingen* gestoppt – am Handy einmal *RIMPERIO-MDM* öffnen, dann meldet und sichert es wieder von selbst (vor Fassung 1.11.0 erst nach einem Neustart) |
 | Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |
