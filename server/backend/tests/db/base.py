@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.08.00.00
+# Version:     2026.12.28.19.30.00
 # Beschreibung: RIMPERIO - Grundlage der Tests gegen eine echte Datenbank
 # ==============================================================================
 """
@@ -39,7 +39,7 @@ class MdmCase(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         from sqlalchemy import text
-        from app import auth, main, tenancy
+        from app import agentwake, auth, main, tenancy
         from app.database import Base, async_session, engine
         from app.mdm import apns
         from app.models import Tenant, User
@@ -57,6 +57,9 @@ class MdmCase(unittest.IsolatedAsyncioTestCase):
         if not _created:
             await tenancy.ensure_schema(engine)
         _created = True
+        # Jeder Test hat eine eigene Ereignisschleife, und die Nummern der Geräte fangen wieder bei 1 an.
+        for left in (agentwake._events, agentwake._last_wait, agentwake._round):
+            left.clear()
         self.session, tenancy_state = async_session, tenancy
         main.app.state.limiter.enabled = False
         async with async_session() as db:
