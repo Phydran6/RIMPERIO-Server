@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.91.0 (2026-12-28) – ISO findet alle Sicherungen
+
+- **Wiederherstellen vom ISO:** Der Assistent findet auf USB, SMB und NFS jetzt auch die Sicherungen der Backup-Aufträge
+  (`.rimpbak`), bis vier Ordner tief und auch in Teilen. Er übernimmt die neuesten fünf.
+- **Danach nur noch der Schlüssel:** Unter *Backup → RIMPERIO selbst sichern* stehen sie als *Gefunden, noch verschlossen*. Den
+  Backup-Schlüssel des alten Servers eingeben, *Öffnen*, zurückspielen. Kein Umweg über einen anderen Rechner mehr.
+- **Nichts gefunden?** Das Protokoll sagt, wo und wonach gesucht wurde und was stattdessen da lag.
+- **Fix:** Steckten mehrere USB-Sticks, sah der Assistent nur auf den ersten, oft den mit dem ISO.
+
 ## v0.90.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
 
 - **`.rimpbak` im Browser hochladen:** Ein neuer Server nimmt die Sicherungen der Backup-Aufträge direkt an. Datei wählen,

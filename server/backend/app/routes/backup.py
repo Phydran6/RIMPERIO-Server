@@ -68,6 +68,8 @@ async def overview(_=Depends(get_current_admin)):
         "scopes": backup_module.scope_catalog(),
         "default_scopes": backup_module.DEFAULT_SCOPES,
         "backups": backup_module.list_backups(),
+        # Vom ISO-Assistenten gefunden, noch mit dem Schluessel des alten Servers verschlossen.
+        "waiting": backupintake.waiting(),
         "storage": backup_module.disk_usage(),
         "format_version": backup_module.FORMAT_VERSION,
     }
@@ -152,14 +154,48 @@ async def upload(file: UploadFile = File(..., description="`.zip` oder `.rimpbak
 
     Nimmt `.zip` und die Dateien der Backup-Aufträge (`.zip.rimpbak`). Abgelegt wird nur verschlüsselt:
     Ein offener Inhalt wird vorher mit dem Backup-Schlüssel dieses Servers versiegelt."""
+    return await _taken(backupintake.take(db, file.file, original_name=file.filename or "", passphrase=passphrase.strip()))
+
+
+async def _taken(work) -> dict:
     try:
-        return await backupintake.take(db, file.file, original_name=file.filename or "", passphrase=passphrase.strip())
+        return await work
     except backupintake.NeedsPassword as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except backupintake.TooLarge as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class TakeRequest(BaseModel):
+    passphrase: str = Field(default="", max_length=1024,
+                            description="Backup-Schlüssel des Servers, der sie gemacht hat; leer = Schlüssel dieses Servers")
+
+
+@router.post("/waiting/{name}/take", responses={409: {"description": "Passwort passt nicht (oder fehlt)"}})
+async def take_waiting(name: str, data: TakeRequest, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Eine Sicherung übernehmen, die der Assistent des ISO gefunden hat (`waiting` in der Übersicht).
+
+    Danach liegt sie mit dem Backup-Schlüssel dieses Servers verschlüsselt in der Liste."""
+    result = await _taken(backupintake.take_waiting(db, name, data.passphrase.strip()))
+    journal.fire(category="backup", event="backup.taken", actor=admin.username, level="info", ok=True,
+                 message=f"Gefundene Sicherung {name} übernommen als {result['name']}.")
+    return result
+
+
+@router.delete("/waiting/{name}")
+async def discard_waiting(name: str, admin=Depends(get_current_admin)):
+    """Eine gefundene Sicherung verwerfen. Am ursprünglichen Ort (USB, SMB, NFS) bleibt sie liegen."""
+    try:
+        backupintake.discard_waiting(name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    journal.fire(category="backup", event="backup.discarded", actor=admin.username, level="info", ok=True,
+                 message=f"Gefundene Sicherung {name} aus dem Eingang gelöscht.")
+    return {"deleted": True, "name": name}
 
 
 @router.post("/{name}/seal")

@@ -96,9 +96,9 @@ Der neue Server braucht **dieselbe oder eine neuere Version** innerhalb derselbe
 ([Versionsprüfung](README.md#versionsprüfung)).
 
 1. **Installieren.**
-   - Mit dem [ISO](../install/iso.md#wiederherstellen): *RIMPERIO wiederherstellen*, als Quelle **„später im Browser hochladen“**. USB, SMB und NFS finden derzeit nur Dateien namens `rimperio-backup-*.zip`, nicht die der Backup-Aufträge.
+   - Mit dem [ISO](../install/iso.md#wiederherstellen): *RIMPERIO wiederherstellen*. Von USB, SMB oder NFS holt der Assistent die neuesten fünf Sicherungen selbst, auch `.rimpbak` und Dateien in Teilen. Liegt sie woanders (SFTP, S3, HiDrive), „später im Browser hochladen“ wählen.
    - Ohne ISO: wie eine [neue Installation](../install/README.md).
-2. **Hochladen.** *Backup → RIMPERIO selbst sichern*, unter *Sicherung von einem anderen Server*: die Datei wählen, so wie sie am Ort liegt (`.zip.rimpbak` oder `.zip`, höchstens 1,5 GB, Teile vorher [zusammensetzen](#ohne-rimperio)). Bei `.rimpbak` den Backup-Schlüssel des **alten** Servers dazu eingeben, denn der neue hat einen eigenen (oder den eigenen Schlüssel des Auftrags). RIMPERIO öffnet sie damit und legt sie mit dem Schlüssel des neuen Servers verschlüsselt ab.
+2. **Öffnen oder hochladen,** beides unter *Backup → RIMPERIO selbst sichern*. Hat der Assistent sie gefunden, steht sie unter *Gefunden, noch verschlossen*: Backup-Schlüssel des alten Servers eingeben, *Öffnen*. Sonst unter *Sicherung von einem anderen Server* die Datei wählen, so wie sie am Ort liegt (`.zip.rimpbak` oder `.zip`, höchstens 1,5 GB, Teile vorher [zusammensetzen](#ohne-rimperio)). Bei `.rimpbak` den Backup-Schlüssel des **alten** Servers dazu eingeben, denn der neue hat einen eigenen (oder den eigenen Schlüssel des Auftrags). RIMPERIO öffnet sie damit und legt sie mit dem Schlüssel des neuen Servers verschlüsselt ab.
 3. **Zurückspielen**, Modus *Ersetzen*. Das Passwortfeld bleibt bei `.rimpbak` leer. Bei einer `.zip` (aus Aufträgen ohne „Verschlüsseln“ oder von Hand angelegt) gehört der Backup-Schlüssel des alten Servers hinein oder das eigene Passwort. Mit den Teilen des Wiederherstellungsschlüssels kommt auf Wunsch der ganze Tresor mit.
 4. **Neu anmelden**, mit Konto und Passwort des alten Servers.
 5. **Meldet RIMPERIO „Schlüssel fehlt, bitte hinterlegen“?** Dann den `secret_key` des alten Servers eintragen. Bis dahin schlagen auch neue Sicherungen fehl. Die Datei vom alten Server liegt hier als `secret_key.alt`:
@@ -119,7 +119,7 @@ Gut zu wissen:
 - Logdaten kommen nur zurück, wenn der Bereich im Auftrag angehakt war.
 - Nicht dabei sind die Sicherungen der [Handys](#mobilgerät) und eigene App-Dateien.
 
-*Geprüft: Auftrag mit und ohne „Verschlüsseln“, Datei vom Ort hochladen und zurückspielen, auch mit dem Schlüssel eines anderen Servers (die CI prüft das bei jeder Änderung); Anmelden mit dem alten Konto und Eintragen des `secret_key` mit 0.82.0 zwischen zwei Servern ohne OpenBao. Nicht geprüft: der Weg über das ISO und der ganze Tresor in diesem Ablauf.*
+*Geprüft: Auftrag mit und ohne „Verschlüsseln“, Datei vom Ort hochladen und zurückspielen, auch mit dem Schlüssel eines anderen Servers (die CI prüft das bei jeder Änderung); Anmelden mit dem alten Konto und Eintragen des `secret_key` mit 0.82.0 zwischen zwei Servern ohne OpenBao. Suche und Übernahme des ISO-Assistenten mit einem Datenträger-Abbild. Nicht geprüft: eine Installation vom ISO mit echtem USB-Datenträger, SMB oder NFS und der ganze Tresor in diesem Ablauf.*
 
 ---
 

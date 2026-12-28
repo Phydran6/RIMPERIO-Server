@@ -2,6 +2,13 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.91.0 — Eingang für gefundene Sicherungen
+
+### Added
+- `backupintake`: `/backups/eingang` mit den Sicherungen, die der ISO-Assistent gefunden hat. `waiting` in `GET /api/backup/overview`, `POST /api/backup/waiting/{name}/take`, `DELETE /api/backup/waiting/{name}`. Übernommen wird über `take`, danach ist die Datei im Eingang weg. Der Ordner zählt beim belegten Platz mit.
+- Offener Altbestand im Eingang braucht keinen Schlüssel und wird täglich versiegelt (`seal_waiting`).
+- ISO: `server/iso/appliance/restore_find.py` sucht, wählt und kopiert; `rimperio-appliance.sh` hängt nur noch ein und aus (auch im Fehlerfall).
+
 ## 0.90.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
 
 ### Added

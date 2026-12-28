@@ -277,6 +277,77 @@ class TestSeal(IntakeCase):
         self.assertEqual(out["payload_bytes"], len(sealed))
 
 
+class TestInbox(IntakeCase):
+    """Vom Assistenten des ISO gefunden (restore_find.py), noch verschlossen."""
+
+    async def put(self, name, raw):
+        inbox = self.dir / "eingang"
+        inbox.mkdir(exist_ok=True)
+        (inbox / name).write_bytes(raw)
+
+    async def overview(self):
+        return (await self.http.get("/api/backup/overview", headers=self.head)).json()
+
+    async def take(self, name, password="", status=200):
+        r = await self.http.post(f"/api/backup/waiting/{name}/take", headers=self.head, json={"passphrase": password})
+        self.assertEqual(r.status_code, status, r.text[:500])
+        return r.json()
+
+    async def test_find_then_open_with_the_old_key(self):
+        """Der ganze Weg ab ISO: finden, listen, mit dem alten Schlüssel öffnen, zurückspielen."""
+        import subprocess
+        import sys
+        usb = Path(self.folder.name) / "usb/rimperio/0001-Server"
+        usb.mkdir(parents=True)
+        raw = self.rimpbak(await self.open_zip())
+        for i in range(1, 4):
+            size = len(raw) // 3 + 1
+            (usb / f"Server.zip.rimpbak.part00{i}").write_bytes(raw[(i - 1) * size:i * size])
+        script = Path(__file__).parents[4] / "server/iso/appliance/restore_find.py"
+        found = subprocess.run([sys.executable, "-I", str(script), str(self.dir), str(usb.parents[1])], capture_output=True,
+                               text=True, env={**os.environ, "RIMPERIO_RESTORE_RESERVE": "0"})
+        self.assertEqual(found.returncode, 0, found.stdout + found.stderr)
+        view = await self.overview()
+        self.assertEqual(view["backups"], [])
+        self.assertEqual([(w["name"], w["job"], w["locked"], w["error"]) for w in view["waiting"]],
+                         [("Server.zip.rimpbak", "Server täglich", True, None)])
+        self.assertEqual(view["storage"]["backup_bytes"], len(raw))
+        self.assertIn("anderen Schlüssel", (await self.take("Server.zip.rimpbak", status=409))["detail"])
+        self.assertEqual(len((await self.overview())["waiting"]), 1)
+        out = await self.take("Server.zip.rimpbak", OLD_KEY)
+        self.assertSealed()                                         # der Eingang ist leer
+        await self.mark("anders")
+        await self.restore(out["name"])
+        self.assertEqual(await self.marked(), MARK)
+
+    async def test_names_from_outside(self):
+        (self.dir / "geheim.txt").write_text(MARK)
+        await self.put("x.zip.rimpbak", b"kaputt")
+        (self.dir / "eingang/link").symlink_to(self.dir / "geheim.txt")
+        for name in ("..%2Fgeheim.txt", "link", ".annahme", "gibtsnicht"):
+            await self.take(name, status=404)
+            r = await self.http.delete(f"/api/backup/waiting/{name}", headers=self.head)
+            self.assertEqual(r.status_code, 404, name)
+        self.assertTrue((self.dir / "geheim.txt").exists())
+        (item,) = (await self.overview())["waiting"]
+        self.assertIn("Nicht lesbar", item["error"])
+        self.assertEqual((await self.http.delete("/api/backup/waiting/x.zip.rimpbak", headers=self.head)).status_code, 200)
+        self.assertEqual((await self.overview())["waiting"], [])
+        r = await self.http.post("/api/backup/waiting/x/take", json={}, headers={"Authorization": f"Bearer {self.tokens['gast']}"})
+        self.assertEqual(r.status_code, 403)
+
+    async def test_open_ones_do_not_wait(self):
+        """Offener Inhalt braucht keinen Schlüssel: spätestens nach einem Tag versiegelt."""
+        from app import backupintake
+        await self.put("alt.zip", await self.open_zip())
+        await self.put("zu.zip.rimpbak", self.rimpbak(b"x"))
+        async with self.session() as db:
+            self.assertEqual(await backupintake.seal_waiting(db), 1)
+        self.assertEqual([w["name"] for w in (await self.overview())["waiting"]], ["zu.zip.rimpbak"])
+        (self.dir / "eingang/zu.zip.rimpbak").unlink()
+        self.assertSealed()
+
+
 class TestJob(IntakeCase):
     async def run_job(self, encrypt=True):
         from app import backupjobs as bj

@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.21.00.00
+# Version:      2026.12.28.22.45.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -40,6 +40,8 @@
 #     Beitritt zu einem Cluster gelten die von Knoten 1), Firewall (UFW, Standard aus), Cluster (keiner | neuen anlegen | beitreten - Beitritt auf der
 #     Konsole mit dem Beitrittsblock), im Modus "restore" zusaetzlich die
 #     Quelle der Sicherung (USB, SMB, NFS oder spaeter im Browser hochladen).
+#     Gesucht wird mit restore_find.py; nach dem Backup-Schluessel des alten
+#     Servers fragt erst RIMPERIO.
 #
 #   Das Netzwerk fragt schon der Installer (DHCP, statisch, VLAN).
 # ---------------------------------------------------------------------------
@@ -81,6 +83,7 @@ done_marker() { [ -f "$STATE/done" ]; }
 finished() { [ -f "$STATE/finished" ]; }
 CLUSTER_TOOL="$INSTALL_DIR/server/cluster/rimperio-cluster.sh"
 HOSTD_BIN=/usr/local/lib/rimperio/rimperio-hostd
+RESTORE_FIND=/usr/local/lib/rimperio-appliance/restore_find.py
 
 primary_ip() {
     ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}'
@@ -347,37 +350,56 @@ apply_firewall() {
     ufw --force enable >/dev/null
 }
 
+RESTORE_MNT=/mnt/rimperio-restore
+USB_DEVS=/dev/disk/by-id
+
+restore_cleanup() {
+    # Laeuft auch im Fehlerfall (EXIT-Falle in cmd_apply): nichts bleibt eingehaengt.
+    local m
+    rm -f "$STATE/smb.cred"
+    for m in "$RESTORE_MNT" "$RESTORE_MNT"-*; do
+        mountpoint -q "$m" 2>/dev/null && { umount "$m" || umount -l "$m" || true; }
+    done
+    return 0
+}
+
 apply_restore_source() {
-    local src="${A[restore_source]:-none}" mnt=/mnt/rimperio-restore dev found=0 f vol
+    local src="${A[restore_source]:-none}" mnt="$RESTORE_MNT" dev seen="" vol out rc line
+    local ro=ro,nosuid,nodev,noexec
+    local -a from=()
     [ "$src" = none ] || [ "$src" = upload ] && return 0
     mkdir -p "$mnt"
     case "$src" in
         usb)
-            for dev in /dev/disk/by-id/usb-*-part*; do
+            # Alle USB-Datentraeger: Der erste ist oft der Stick mit diesem ISO.
+            # Partitionen zuerst, dann Sticks ohne Partitionstabelle.
+            for dev in "$USB_DEVS"/usb-*-part* "$USB_DEVS"/usb-*; do
                 [ -e "$dev" ] || continue
-                mount -o ro "$dev" "$mnt" 2>/dev/null && { found=1; break; }
+                dev="$(readlink -f "$dev")"
+                case " $seen " in *" $dev "*) continue ;; esac
+                seen+=" $dev"
+                mkdir -p "$mnt-${#from[@]}"
+                mount -o "$ro" "$dev" "$mnt-${#from[@]}" 2>/dev/null && from+=("$mnt-${#from[@]}")
             done
-            [ "$found" = 1 ] || die "Kein lesbarer USB-Datentraeger gefunden." ;;
+            [ "${#from[@]}" -gt 0 ] || die "Kein lesbarer USB-Datentraeger gefunden." ;;
         smb)
             apt-get install -y -qq cifs-utils >> "$LOG" 2>&1 || die "cifs-utils fehlt"
             printf 'username=%s\npassword=%s\n' "${A[restore_user]:-guest}" "${A[restore_pass]:-}" > "$STATE/smb.cred"
-            mount -t cifs -o "ro,credentials=$STATE/smb.cred" "${A[restore_path]}" "$mnt" \
-                || { rm -f "$STATE/smb.cred"; die "SMB-Freigabe nicht erreichbar"; }
-            rm -f "$STATE/smb.cred" ;;
+            mount -t cifs -o "$ro,credentials=$STATE/smb.cred" "${A[restore_path]}" "$mnt" || die "SMB-Freigabe nicht erreichbar"
+            rm -f "$STATE/smb.cred"
+            from=("$mnt") ;;
         nfs)
             apt-get install -y -qq nfs-common >> "$LOG" 2>&1 || die "nfs-common fehlt"
-            mount -t nfs -o ro "${A[restore_path]}" "$mnt" || die "NFS-Freigabe nicht erreichbar" ;;
+            mount -t nfs -o "$ro" "${A[restore_path]}" "$mnt" || die "NFS-Freigabe nicht erreichbar"
+            from=("$mnt") ;;
     esac
     vol="$(docker volume inspect -f '{{.Mountpoint}}' "$(docker volume ls -q | grep -E '(^|_)backup_data$' | head -n1)" 2>/dev/null)"
-    [ -n "$vol" ] && [ -d "$vol" ] || { umount "$mnt"; die "Sicherungsverzeichnis von RIMPERIO nicht gefunden"; }
-    found=0
-    while IFS= read -r -d '' f; do
-        # Besitzer wie der Ordner: das Backend (mit userns-remap verschoben).
-        cp -- "$f" "$vol/" && chown --reference="$vol" "$vol/$(basename "$f")" && found=$((found+1))
-    done < <(find "$mnt" -maxdepth 2 -type f -name 'rimperio-backup-*.zip' -print0)
-    umount "$mnt" || true
-    [ "$found" -gt 0 ] || die "Keine Sicherung (rimperio-backup-*.zip) gefunden."
-    say "$found Sicherung(en) uebernommen - zurueckspielen unter System -> Sicherung, mit dem Backup-Schluessel."
+    [ -n "$vol" ] && [ -d "$vol" ] || die "Sicherungsverzeichnis von RIMPERIO nicht gefunden"
+    say "Suche Sicherungen ..."
+    out="$(python3 "$RESTORE_FIND" "$vol" "${from[@]}" 2>&1)"; rc=$?
+    while IFS= read -r line; do say "$line"; done <<< "$out"
+    restore_cleanup
+    [ "$rc" -eq 0 ] || die "Es wurde keine Sicherung uebernommen (Gruende oben)."
 }
 
 write_credentials() {
@@ -410,7 +432,7 @@ cmd_apply() {
     # Antwortdateien des Web-Assistenten enthalten Passwoerter: sofort weg.
     case "$file" in "$STATE"/answers.*) rm -f -- "$file" ;; esac
     # Scheitert ein Schritt, sieht der Web-Assistent "failed" statt ewig "running".
-    trap 'rc=$?; [ "$rc" -ne 0 ] && echo failed > "$STATE/apply-state"' EXIT
+    trap 'rc=$?; restore_cleanup; [ "$rc" -ne 0 ] && echo failed > "$STATE/apply-state"' EXIT
     validate_answers
     # Antworten ohne Passwoerter aufheben (fuer "status" und zur Nachsicht).
     local k
