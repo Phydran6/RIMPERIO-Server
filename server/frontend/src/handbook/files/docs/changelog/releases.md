@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.89.0 (2026-12-28) – Zwei Apps, zwei Namen
+
+- **RIMPERIO-MGMT** heißt jetzt die App fürs eigene Handy, mit der man alles sieht und steuert (blaues Logo mit Monitor).
+- **RIMPERIO-MDM** heißt jetzt die App auf verwalteten Android-Geräten, bisher „RIMPERIO Verwaltung“ (grünes Logo mit Handy).
+- **Nichts zu tun:** Beide Apps aktualisieren sich wie gewohnt, Anmeldungen und Geräte bleiben. Bis zum Update steht am Handy noch der alte Name.
+- **Eigene Releases:** Ändert sich nur RIMPERIO-MDM, gibt es für RIMPERIO-MGMT kein Update mehr. Der Server holt RIMPERIO-MDM weiter selbst.
+  [Einzelheiten](../mdm/README.md)
+
 ## v0.88.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
 
 - **Du wählst, was läuft:** RMM (Rechner und Netz), MDM (Handys, Tablets, Kindersicherung) und LogM (Logs) – eines, zwei oder alle.

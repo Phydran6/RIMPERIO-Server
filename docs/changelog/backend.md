@@ -2,6 +2,12 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
+
+### Changed
+- Die Verwaltungs-App heißt „RIMPERIO-MDM“ (bisher „RIMPERIO Verwaltung“), die App fürs eigene Handy „RIMPERIO-MGMT“. Paketnamen, Schnittstellen und Dateinamen bleiben.
+- `agentapk`: Beide Apps haben eigene Releases (`mdm-v…`, `sms-v…`). Gesucht wird in den letzten 100 Releases, es zählt die höchste Version statt der ersten Fundstelle.
+
 ## 0.88.0 — Module RMM, MDM und LogM
 
 ### Added

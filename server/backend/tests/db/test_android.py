@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.21.05.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -358,6 +358,10 @@ class TestEnroll(AndroidCase):
                 files["rimperio-sms-1.0.0.apk"] = ADDON
             out = await self.api("GET", "/android-agent")
             self.assertEqual((out["version"], out["sms"]["version"], out["sms"]["error"]), ("1.2.0", "1.0.0", ""))
+            # Eigene Releases der Apps: Die höchste Version zählt, auch wenn ein Release mit einer älteren davor steht.
+            files["rimperio-mdm-1.10.0.apk"] = apk("de.phytech.rimperio.mdm", "1.10.0", 1100, "RIMPERIO", "Phytech")
+            files["rimperio-mdm-1.9.0.apk"] = apk("de.phytech.rimperio.mdm", "1.9.0", 1090, "RIMPERIO", "Phytech")
+            self.assertEqual((await self.api("POST", "/android-agent/refresh"))["version"], "1.10.0")
 
     async def test_new_agent_also_for_invited_devices(self):
         from unittest import mock

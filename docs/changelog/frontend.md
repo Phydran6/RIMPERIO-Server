@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
+
+### Changed
+- Neue Namen der beiden Apps in allen Texten.
+
 ## 0.88.0 — Module RMM, MDM und LogM
 
 ### Added

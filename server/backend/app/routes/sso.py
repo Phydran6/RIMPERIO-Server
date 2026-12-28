@@ -151,7 +151,7 @@ def _back_to_app(request: Optional[Request] = None, **params: str):
     t = html.escape(target, quote=True)
     ok = "code" in params
     title = "Angemeldet" if ok else "Anmeldung fehlgeschlagen"
-    text = ("Zurück zur RIMPERIO-App …" if ok
+    text = ("Zurück zu RIMPERIO-MGMT …" if ok
             else html.escape(params.get("error") or "Unbekannter Fehler"))
     body = f"""<!doctype html>
 <html lang="de"><head><meta charset="utf-8">

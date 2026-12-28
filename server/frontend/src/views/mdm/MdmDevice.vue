@@ -199,7 +199,7 @@ const facts = computed(() => {
     ['Netz', [x.info.network, x.info.carrier, x.info.ip].filter(Boolean).join(' · ')], ['Akku', x.battery !== null && x.battery !== undefined ? `${Math.round(x.battery)} %` : null],
     ['Speicher', x.storage_total ? `${Math.round(x.storage_free || 0)} von ${Math.round(x.storage_total)} GB frei` : null],
     ['Registriert', `${fmtTime(x.enrolled_at)} · ${x.channel_label}`], [x.platform === 'android' ? 'Vollständig verwaltet' : 'Betreut', yes(x.supervised)], ['Sicherheitsstand', x.security_patch ? day(x.security_patch) : null],
-    ['Verwaltung', x.platform === 'android' ? `RIMPERIO Verwaltung ${x.agent_version}` : x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
+    ['Verwaltung', x.platform === 'android' ? `RIMPERIO-MDM ${x.agent_version}` : x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
 })
 const security = computed(() => {
   const s = d.value.security
