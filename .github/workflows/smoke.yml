@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.01.30.00
+# Version:      2026.12.28.09.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -24,7 +24,8 @@
 #               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
 #               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao,
 #               Sicherung samt Inhalten aus OpenBao und Zurückspielen,
-#               Backup-Schlüssel auslesen (docs/backup/rimperio-keys.py),
+#               Backup-Schlüssel der Installation gilt ab dem ersten Start
+#               und lässt sich auslesen (docs/backup/rimperio-keys.py),
 #               Schlüssel verschlüsselt, Wiederherstellungsschlüssel 2 von 3:
 #               1 Teil reicht nicht, 2 entsperren und binden neu; Teile
 #               ablegen per rclone/selbst, Entsperr-Seite bei versiegeltem
@@ -60,6 +61,8 @@ jobs:
       # jemand ein eigenes setzt - der Test tut das gleich zu Beginn.
       START_PW: Smoke-Start-Passwort-41
       ADMIN_PW: Smoke-Admin-Passwort-42
+      # Backup-Schlüssel, wie ihn install.sh und ISO einmal anzeigen.
+      BACKUP_KEY: Smoke-Backup-Schluessel-43-0123456789
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -75,6 +78,7 @@ jobs:
           # deren altes Wartungsskript den Helfer noch nicht kennt.
           echo "RIMPERIO_INSTALL_DIR=$PWD" >> .env
           echo "RIMPERIO_ADMIN_INITIAL_PASSWORD=$START_PW" >> .env
+          echo "RIMPERIO_BACKUP_KEY_INITIAL=$BACKUP_KEY" >> .env
           # Der Test spricht nur HTTP (Port 80). Port 443 ist auf den Runnern
           # gelegentlich schon belegt - dann startete Caddy nicht.
           echo "HTTPS_PORT=18443" >> .env
@@ -92,6 +96,9 @@ jobs:
           # Das Standardpasswort darf keinen Moment lang gelten.
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost/api/auth/login -d 'username=admin&password=admin')
           [ "$code" = 401 ] || { echo "::error title=Smoke::admin/admin wird angenommen (HTTP $code)"; exit 1; }
+          # Der angezeigte Backup-Schlüssel gilt ab dem ersten Start, ohne Neustart.
+          docker compose exec -T -u 10020:10020 backend python - < docs/backup/rimperio-keys.py | grep -qxF "RIMPERIO · Backup-Schlüssel: $BACKUP_KEY" \
+            || { echo "::error title=Smoke::Backup-Schlüssel aus der Installation nicht übernommen"; exit 1; }
           # Der Autopilot (erster Lauf 90 s nach dem Start) richtet sonst über den
           # Host-Helfer apt/needrestart auf dem Runner ein und zieht Images - das
           # startet mitten im Test Dienste neu. Hier also aus.
@@ -285,7 +292,7 @@ jobs:
           check "Kein Geheimnis im Klartext in der Sicherung" '! docker compose exec -T backend cat "/backups/$BKN" | grep -aq "Smoke-Zugang-Geheim\|Smoke-SMTP-Geheim"'
           # Die Schlüssel zum Offline-Ablegen, wie in docs/backup/restore.md - hier mit
           # OpenBao und kurzlebigem Datenbank-Konto. Nur prüfen, nicht ausgeben.
-          check "Backup-Schlüssel auslesbar (rimperio-keys.py)" 'as_app python - < docs/backup/rimperio-keys.py 2>/tmp/keys.err | grep -Eq "^RIMPERIO · Backup-Schlüssel: .{20,}" || { tail -n 3 /tmp/keys.err; false; }'
+          check "Backup-Schlüssel auslesbar (rimperio-keys.py)" 'as_app python - < docs/backup/rimperio-keys.py 2>/tmp/keys.err | grep -qxF "RIMPERIO · Backup-Schlüssel: $BACKUP_KEY" || { tail -n 3 /tmp/keys.err; false; }'
           check "Einträge in OpenBao gelöscht (neuer Server)" 'as_app python -c "import asyncio
           from app import bao
           async def m():

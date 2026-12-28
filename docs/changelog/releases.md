@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.86.1 (2026-12-28) – Der angezeigte Backup-Schlüssel gilt sofort
+
+- **Fix:** Der bei der Installation angezeigte Backup-Schlüssel gilt jetzt ab dem ersten Start. Bisher übernahm RIMPERIO ihn erst nach
+  einem Neustart. Entstand vorher eine Sicherung, galt still ein anderer Schlüssel, und der notierte öffnete sie nicht.
+- **Vorhandene Server behalten ihren Schlüssel**, damit alte Sicherungen lesbar bleiben. Ohne OpenBao installiert? Dann bitte einmal
+  [den gültigen Schlüssel anzeigen](../backup/restore.md#zuerst-was-brauche-ich) und offline ablegen.
+
 ## v0.86.0 (2026-12-28) – Handy komplett sichern, Umzug auf ein neues Handy
 
 - **Alles sichern, was Android hergibt:** Zu Apps und Bildern kommen Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen und

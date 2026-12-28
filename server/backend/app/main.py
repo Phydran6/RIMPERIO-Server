@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.28.09.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -339,32 +339,6 @@ async def replace_default_admin_password():
     except Exception as exc:                                        # DB noch nicht bereit
         logging.getLogger("rimperio.startup").error(
             "Prüfung des Startpassworts übersprungen: %s", exc)
-
-
-@app.on_event("startup")
-async def adopt_initial_backup_key():
-    """Uebernimmt den Backup-Schluessel aus der Installation.
-
-    install.sh (und damit das ISO) erzeugt RIMPERIO_BACKUP_KEY_INITIAL und
-    zeigt ihn genau einmal an - mit dem Startpasswort zusammen. Gibt es noch
-    keinen Backup-Schluessel, wird dieser Wert zum Schluessel des Servers:
-    alle Sicherungen sind damit verschluesselt, und eine Wiederherstellung auf
-    einem neu installierten Server geht nur mit ihm. Ein vorhandener Schluessel
-    (z. B. im Cluster vom Partner gespiegelt) bleibt unberuehrt.
-    """
-    logger = logging.getLogger("rimperio.startup")
-    initial = os.getenv("RIMPERIO_BACKUP_KEY_INITIAL", "").strip()
-    if len(initial) < 20:
-        return
-    try:
-        from . import backupjobs
-        async with async_session() as session:
-            if await backupjobs.default_key(session, create=False):
-                return
-            await backupjobs.default_key(session, create=True, password=initial)
-            logger.warning("Backup-Schlüssel aus der Installation übernommen.")
-    except Exception as exc:                                        # DB/Tresor noch nicht bereit
-        logger.warning("Backup-Schlüssel aus der Installation nicht übernommen: %s", exc)
 
 
 @app.on_event("startup")
@@ -1234,6 +1208,34 @@ async def start_background_tasks():
     background.spawn(cluster.leader_watch(_start_background_tasks_now))
 
 
+async def adopt_initial_backup_key():
+    """Uebernimmt den Backup-Schluessel aus der Installation.
+
+    install.sh (und damit das ISO) erzeugt RIMPERIO_BACKUP_KEY_INITIAL und
+    zeigt ihn genau einmal an - mit dem Startpasswort zusammen. Gibt es noch
+    keinen Backup-Schluessel, wird dieser Wert zum Schluessel des Servers:
+    alle Sicherungen sind damit verschluesselt, und eine Wiederherstellung auf
+    einem neu installierten Server geht nur mit ihm. Ein vorhandener Schluessel
+    (z. B. im Cluster vom Partner gespiegelt) bleibt unberuehrt.
+
+    Kein eigener Startschritt: Die Tabelle stored_secrets legt erst
+    backupjobs.ensure_schema an. Bis 0.86.0 lief das hier davor und scheiterte
+    beim allerersten Start. Klappt es trotzdem nicht, nimmt default_key()
+    denselben Wert, sobald der Schluessel zum ersten Mal gebraucht wird.
+    """
+    logger = logging.getLogger("rimperio.startup")
+    if not backupjobs.initial_key():
+        return
+    try:
+        async with async_session() as session:
+            if await backupjobs.default_key(session, create=False):
+                return
+            await backupjobs.default_key(session)
+            logger.warning("Backup-Schlüssel aus der Installation übernommen.")
+    except Exception as exc:                                        # DB/Tresor noch nicht bereit
+        logger.warning("Backup-Schlüssel aus der Installation nicht übernommen: %s", exc)
+
+
 async def _start_background_tasks_now():
     # RMM: Tabellen/Spalten anlegen, dann Offline-Waechter starten (app/rmm.py).
     await rmm.ensure_schema()
@@ -1272,6 +1274,7 @@ async def _start_background_tasks_now():
     # und der Backup-Bereich mit Zeitplan (app/nas.py, app/backupjobs.py).
     await nas.ensure_schema()
     await backupjobs.ensure_schema()
+    await adopt_initial_backup_key()
     # Mobilgeraete (app/mdm): Tabellen vor dem Umschluesseln der Geheimnisse.
     from . import mdm
     await mdm.ensure_schema()

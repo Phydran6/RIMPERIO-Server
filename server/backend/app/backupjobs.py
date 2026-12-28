@@ -1090,11 +1090,17 @@ def _transfer_info(t: BackupTarget) -> Optional[dict]:
 # =============================================================================
 # Schluessel
 # =============================================================================
-async def default_key(db: AsyncSession, create: bool = True, password: str = "") -> Optional[int]:
+def initial_key() -> str:
+    """Backup-Schluessel aus der Installation (dort einmal angezeigt), sonst leer."""
+    value = os.getenv("RIMPERIO_BACKUP_KEY_INITIAL", "").strip()
+    return value if len(value) >= 20 else ""
+
+
+async def default_key(db: AsyncSession, create: bool = True) -> Optional[int]:
     """Id des Backup-Schluessels des Servers; legt ihn bei Bedarf an.
 
-    ``password``: vorgegebener Schluessel (RIMPERIO_BACKUP_KEY_INITIAL aus der
-    Installation, dort einmal angezeigt) statt eines zufaelligen.
+    Neu angelegt gilt der Schluessel aus der Installation - den hat sich jemand
+    notiert. Zufaellig ist er nur, wenn es keinen gibt.
     """
     row = (await db.execute(select(Setting).where(Setting.key == DEFAULT_KEY_SETTING))).scalar_one_or_none()
     sid = (row.value or {}).get("secret_id") if row and isinstance(row.value, dict) else None
@@ -1102,7 +1108,7 @@ async def default_key(db: AsyncSession, create: bool = True, password: str = "")
         return sid
     if not create:
         return None
-    pw = password or secrets.token_urlsafe(32)
+    pw = initial_key() or secrets.token_urlsafe(32)
     secret = await vault.put(db, secret_id=None, kind="backup_key", name="Backup-Schlüssel", username="rimperio-backup",
                              password=pw, notes="Passwort für alle verschlüsselten RIMPERIO-Sicherungen (Format RIMPBAK1). "
                                                 "Ohne dieses Passwort lassen sich die Sicherungen nicht zurückholen – "
