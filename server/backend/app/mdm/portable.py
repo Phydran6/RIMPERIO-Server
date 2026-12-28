@@ -2,13 +2,16 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
-# Beschreibung: RIMPERIO - Gesicherte Kontakte und Termine als vCard und iCalendar: So liest sie jedes Handy, auch ohne RIMPERIO
+# Version:     2026.12.28.20.22.00
+# Beschreibung: RIMPERIO - Gesicherte Kontakte, Termine und SMS in gängigen Formaten (vCard, iCalendar, XML): lesbar auch ohne RIMPERIO
 # ==============================================================================
 """
 Die Handys sichern Kontakte und Kalender in eigenem JSON (``android-agent/…/Records.kt``), damit beim Zurückholen nichts
 verloren geht. Für den Notfall ohne Server liegen in der Datei an den Backup-Orten (``export``) dieselben Angaben noch
-einmal als ``kontakte.vcf`` und je Kalender als ``….ics``. Zurückgelesen werden diese beiden nie.
+einmal als ``kontakte.vcf``, je Kalender als ``….ics`` und als ``sms.xml``. Zurückgelesen werden sie hier nie.
+
+Für SMS gibt es keine Norm. ``sms.xml`` ist so aufgebaut, wie es die verbreitete App „SMS Backup & Restore“ liest:
+https://synctech.com.au/sms-backup-restore/fields-in-xml-backup-files/
 """
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Tuple
+from xml.sax.saxutils import quoteattr
 from zoneinfo import ZoneInfo
 
 ITEM = "vnd.android.cursor.item/"
@@ -26,7 +30,7 @@ _PLACES = {"1": "HOME", "2": "WORK"}
 
 
 def load(raw: bytes, name: str) -> List[Dict[str, Any]]:
-    """Liste ``name`` aus einem gesicherten Stand: ``contacts``, ``calendars`` oder ``events`` (nennt seinen ``calendar``)."""
+    """Liste ``name`` aus einem gesicherten Stand: ``contacts``, ``messages``, ``calendars`` oder ``events`` (nennt seinen ``calendar``)."""
     data = json.loads(gzip.decompress(raw))
     return [row for row in data.get(name) or [] if isinstance(row, dict)]
 
@@ -150,3 +154,21 @@ def calendars(raw: bytes) -> List[Tuple[str, bytes]]:
             lines += _event(event, uids, "19700101T000000Z")
         out[name] = _fold([*lines, "END:VCALENDAR"]).encode("utf-8")
     return list(out.items())
+
+
+# =============================================================================
+# SMS
+# =============================================================================
+_NOT_XML = re.compile("[^\\t\\n\\r\\x20-\\uD7FF\\uE000-\\uFFFD\\U00010000-\\U0010FFFF]")
+
+
+def smses(raw: bytes) -> bytes:
+    rows = [row for row in load(raw, "messages") if type(row.get("at")) is int]
+    out = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', f'<smses count="{len(rows)}">']
+    for row in rows:
+        at = (datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=row["at"])).astimezone(ZoneInfo("Europe/Berlin"))
+        fields = {"protocol": 0, "address": row.get("number") or "", "date": row["at"], "type": row.get("type"), "subject": "null", "body": row.get("text") or "",
+                  "toa": "null", "sc_toa": "null", "service_center": "null", "read": 0 if row.get("unread") else 1, "status": -1, "locked": 0,
+                  "date_sent": row.get("sent") or 0, "readable_date": f"{at:%d.%m.%Y %H:%M:%S}"}
+        out.append("  <sms " + " ".join(f"{key}={quoteattr(_NOT_XML.sub('', str(value)))}" for key, value in fields.items()) + " />")
+    return "\n".join([*out, "</smses>", ""]).encode("utf-8")

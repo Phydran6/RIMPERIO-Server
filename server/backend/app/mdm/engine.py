@@ -712,8 +712,7 @@ async def _evaluate_all(db: AsyncSession) -> None:
 
 
 async def _android_agent(db: AsyncSession) -> None:
-    """Neue Fassung der Verwaltungs-App? Die Geräte aktualisieren sich dann selbst."""
-    from . import agentapk
+    """Neue Fassung der Verwaltungs-App oder ihrer Zusatz-App? Die Geräte aktualisieren sich dann selbst."""
     enrolled = select(MdmDevice.id).where(MdmDevice.platform == "android", MdmDevice.status == "enrolled")
     # Auch wer erst eingeladen ist, soll die neueste Fassung laden - gerade dann, wenn die alte nicht durchkam.
     invited = select(MdmEnrollment.id).where(
@@ -722,15 +721,25 @@ async def _android_agent(db: AsyncSession) -> None:
         or_(MdmEnrollment.max_uses == 0, MdmEnrollment.uses < MdmEnrollment.max_uses))
     for query in (enrolled, invited):
         if (await db.execute(query.limit(1).execution_options(**ALL))).first() is not None:
-            break
-    else:
-        return
-    before = (await agentapk.info(db)).get("sha256")
+            return await _fetch_agent(db)
+
+
+async def fetch_addon() -> None:
+    """Gerade wurden SMS eingeschaltet und die Zusatz-App fehlt noch: gleich holen statt erst beim nächsten Takt."""
+    tenancy.set_scope(None)
+    async with async_session() as db:
+        await _fetch_agent(db)
+
+
+async def _fetch_agent(db: AsyncSession) -> None:
+    from . import agentapk
+    before = await agentapk.public(db)
     try:
-        after = (await agentapk.refresh(db)).get("sha256")
+        await agentapk.refresh(db)
     except agentapk.AgentError:
         return
-    if after != before:
+    after = await agentapk.public(db)
+    if (after.get("sha256"), after["sms"].get("sha256")) != (before.get("sha256"), before["sms"].get("sha256")):
         touch(d.id for d in await _enrolled(db, MdmDevice.platform == "android"))
 
 

@@ -234,8 +234,9 @@ Web in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 
 > **Ab 2027: Entwicklerprüfung.** Google verlangt dann weltweit, dass jede App von einem registrierten Entwickler stammt, auch wenn sie
 > nicht aus Google Play kommt ([Erklärung von Google](https://developer.android.com/developer-verification)). Das betrifft *RIMPERIO
-> Verwaltung* und die RIMPERIO-App als APK. Registrieren muss sie, wer sie herausgibt; wer RIMPERIO nur benutzt, hat nichts zu tun. Ohne
-> Registrierung lassen sie sich nur noch mit einer Freischaltung am Handy (ein Tag Wartezeit) oder per ADB installieren und aktualisieren.
+> Verwaltung*, ihre Zusatz-App *RIMPERIO SMS* und die RIMPERIO-App als APK. Registrieren muss sie, wer sie herausgibt; wer RIMPERIO nur
+> benutzt, hat nichts zu tun. Ohne Registrierung lassen sie sich nur noch mit einer Freischaltung am Handy (ein Tag Wartezeit) oder per
+> ADB installieren und aktualisieren.
 
 **USB-Kabel (adb):** Für ein Handy, auf dem RIMPERIO noch nicht ist – sonst geht es [am Handy selbst](#volle-verwaltung-ohne-zurücksetzen).
 Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** und kein Arbeitsprofil eingerichtet ist. Konten
@@ -417,7 +418,7 @@ oben rechts auf derselben Seite, im Web unter *Einrichtung → Sicherungen*.
 1. **Sie** schalten in RIMPERIO ein, was gesichert werden soll.
 2. **Die Person am Handy** erlaubt es: *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*, alles auf einmal oder einzeln.
    Bis dahin erinnert sie eine Benachrichtigung.
-3. **Android** fragt für Kontakte, Kalender, Anrufliste und Dateien noch einmal selbst.
+3. **Android** fragt für Kontakte, Kalender, Anrufliste, SMS und Dateien noch einmal selbst.
 
 Was fehlt, steht in RIMPERIO beim Handy. Die Person kann am Handy jeden dieser Punkte wieder ausschalten und dabei löschen lassen, was
 davon auf dem Server liegt. Auf dem Handy eines Kindes entscheiden die Eltern: Ausschalten geht dort nur in RIMPERIO.
@@ -435,21 +436,46 @@ und die Einstellungen.
 | Kontakte | Namen, Nummern, Adressen, Geburtstage, Notizen und Bilder. Was WhatsApp, Telegram und andere selbst dazutun, legen sie nach der Anmeldung wieder an |
 | Kalender | Termine und Erinnerungen aus allen Kalendern, in die sich am Handy etwas eintragen lässt |
 | Anrufliste | wer wann angerufen hat, keine Gespräche |
+| SMS | Textnachrichten aus Eingang und Gesendet, über eine [Zusatz-App](#sms-mit-der-zusatz-app). Bilder in Nachrichten (MMS) und Chats über RCS sind nicht dabei |
 | Hintergrundbild | Start- und Sperrbildschirm |
 | Einstellungen | alles, was sich [aus der Ferne einstellen](#einstellungen-steuern-android) lässt |
 
 **Nicht dabei**, weil Android es keiner anderen App herausgibt: Chats, Spielstände und Anmeldungen **in** den Apps, dazu WLAN-Kennwörter,
-Wecker und die Anordnung auf dem Startbildschirm. **SMS fehlen ebenfalls:** Google Play Protect sperrt in vielen Ländern Apps, die sie lesen
-wollen und nicht aus einem App-Store kommen ([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)).
-Für SMS und einen Teil des Übrigen gibt es die Sicherung von Google; RIMPERIO lässt sie zu, einschalten muss die Person sie selbst.
+Wecker und die Anordnung auf dem Startbildschirm. Für einen Teil davon gibt es die Sicherung von Google; RIMPERIO lässt sie zu, einschalten
+muss die Person sie selbst.
 
 **iPhone und iPad:** Apple erlaubt einer Verwaltung nichts davon. Dort hilft nur die iCloud-Sicherung.
+
+### SMS mit der Zusatz-App
+
+SMS liest nicht die Verwaltungs-App, sondern eine eigene kleine: „RIMPERIO SMS“. Der Grund: Google Play Protect sperrt in manchen Ländern
+Apps, die SMS lesen wollen und nicht aus einem App-Store kommen
+([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)). Trifft es die Zusatz-App, fehlen nur die
+SMS. Die Verwaltung läuft weiter.
+
+- **Einrichten:** SMS wie oben einschalten. Stimmt die Person am Handy zu, lädt „RIMPERIO Verwaltung“ die Zusatz-App vom RIMPERIO-Server.
+  Android fragt, ob sie installiert werden und ob sie SMS lesen darf. Beim ersten Mal öffnet es vorher eine Seite, auf der „RIMPERIO
+  Verwaltung“ das Installieren erlaubt wird: Schalter einschalten, die Frage nach der Installation kommt dann von selbst.
+- **Was sie kann:** SMS lesen und beim Zurückholen eintragen. Sie hat keinen Zugang zum Internet, verschickt nichts und gibt die SMS nur
+  der Verwaltungs-App.
+- **Zurückholen** geht nur mit der Person am Handy: Eintragen darf Android zufolge allein die SMS-App des Handys. Darum wird „RIMPERIO
+  SMS“ dafür kurz selbst zur SMS-App und trägt ein, was fehlt. Android fragt vorher: „RIMPERIO SMS“ antippen und bestätigen. Zurück
+  geht es von selbst. Android setzt dabei die SMS-App ein, die ab Werk dafür da ist. Nutzt die Person eine andere, erinnert „RIMPERIO
+  Verwaltung“ sie danach daran, mit einem Knopf zu den Einstellungen.
+- **Gerade wird ein wichtiger Code per SMS erwartet?** Dann erst den abwarten. SMS, die während des Zurückholens kommen, landen im
+  Eingang. Nur in den Sekunden, in denen Android die SMS-App wechselt, kann eine verloren gehen: Im Dauertest mit einer SMS alle zwei Sekunden
+  fehlten danach 2 von 42.
+- **Play Protect sperrt die Installation?** Dann bleibt für SMS die Sicherung von Google: am Handy *Einstellungen → Google → Alle Dienste →
+  Sicherung & Wiederherstellung → Sicherung* ([Anleitung](https://support.google.com/android/answer/2819582?hl=de)). Zurück geht sie nur beim
+  Einrichten eines Handys.
+- **Wieder loswerden:** SMS ausschalten, dann in „RIMPERIO Verwaltung“ auf *Zusatz-App entfernen* tippen.
 
 ### Zurückholen
 
 | Was | So geht es |
 |---|---|
 | Kontakte, Termine, Anrufliste, Hintergrundbild, Einstellungen | beim Handy unter *Sicherungen* den Stand wählen, *Zurückholen*. Dazu kommt, was am Handy fehlt. Überschrieben oder gelöscht wird dabei nichts, nur Hintergrundbild und Einstellungen werden ersetzt |
+| SMS | ebenso; weiter geht es dann [am Handy](#sms-mit-der-zusatz-app) |
 | Gelöschte Bilder und Dateien | *Sicherungen → Bilder und Dateien → Am Gerät gelöscht*, einzeln oder mehrere. Sie kommen an ihren alten Platz. Liegt dort inzwischen etwas anderes, bleibt es, und das Alte bekommt den Zusatz „(RIMPERIO)“ |
 | Eine App | *Sicherungen → Apps → Wiederherstellen*: die App, ihre Rechte oder nur ihre Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben |
 
@@ -465,10 +491,11 @@ Das alte ist kaputt, verloren oder zurückgesetzt? So kommt alles auf das neue:
 
 1. Das neue Handy mit dem gewohnten Google-Konto einrichten und [mit RIMPERIO verbinden](#android-registrieren).
 2. *Sicherungen → Auf ein anderes Handy übertragen*: altes und neues Handy wählen und was mitkommen soll.
-3. Am neuen Handy auf den Hinweis tippen, dann auf *Jetzt zurückholen*. Android fragt bei jeder App einmal nach.
+3. Am neuen Handy auf den Hinweis tippen, dann auf *Jetzt zurückholen*. Der Hinweis kommt spätestens nach etwa 15 Minuten, sofort beim
+   Öffnen von *RIMPERIO Verwaltung*. Android fragt bei jeder App einmal nach.
 4. Die Apps erst öffnen, wenn dort „Fertig“ steht. WhatsApp bietet seine Chats an, sobald man sich mit derselben Nummer anmeldet.
 
-- Kontakte, Termine und Anrufe gehen nur auf ein Handy **derselben Person** (dasselbe Kind, sonst dieselbe E-Mail-Adresse oder derselbe Name).
+- Kontakte, Termine, Anrufe und SMS gehen nur auf ein Handy **derselben Person** (dasselbe Kind, sonst dieselbe E-Mail-Adresse oder derselbe Name).
 - Fehlt auf dem neuen Handy das Konto zu einem Kalender, legt RIMPERIO ihn als „… (gesichert)“ an.
 - Das alte Handy in RIMPERIO erst löschen, wenn alles angekommen ist. Mit ihm verschwinden seine Sicherungen.
 
@@ -488,14 +515,15 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 - Jede Sicherung enthält **alles**. Darum sind wöchentlich und zwei Stände vorgeschlagen.
 - **Zurück:** *Backup → Verlauf*, beim Lauf *Zurückholen*. Danach steht alles wieder beim Handy unter *Sicherungen*, auch für ein neues.
 - Das Paket ist ein ZIP und lässt sich mit dem Backup-Schlüssel auch ohne RIMPERIO öffnen. Kontakte (`.vcf`) und Kalender (`.ics`)
-  liegen dafür zusätzlich in einer Form darin, die jedes Handy versteht.
+  liegen dafür zusätzlich in einer Form darin, die jedes Handy versteht, SMS (`sms.xml`) in der von
+  [SMS Backup & Restore](https://synctech.com.au/sms-backup-restore/fields-in-xml-backup-files/).
 
 ### Gut zu wissen
 
-- **Wer sieht was?** Von Kontakten, Kalender und Anrufliste zeigt RIMPERIO nur die Anzahl, auch Administratoren. Sie liegen verschlüsselt
+- **Wer sieht was?** Von Kontakten, Kalender, Anrufliste und SMS zeigt RIMPERIO nur die Anzahl, auch Administratoren. Sie liegen verschlüsselt
   auf dem Server. **Bilder und Dateien können Administratoren ansehen**, und sie liegen wie die Apps **unverschlüsselt** im
   Datenverzeichnis (`mdm/backups`). Das steht auch am Handy und auf der Seite der Einladung. Trotzdem: vorher darüber reden.
-- **Wer den Backup-Schlüssel hat**, kann in einer zweiten Kopie auch Kontakte und Kalender lesen.
+- **Wer den Backup-Schlüssel hat**, kann in einer zweiten Kopie auch Kontakte, Kalender, Anrufliste und SMS lesen.
 - **Wie lange?** Kontakte, Kalender und Co.: eine Woche jeden Tag, einen Monat jede Woche, ein Jahr jeden Monat. Am Handy gelöschte Bilder und
   Dateien: 90 Tage. Apps: drei Fassungen.
 - **Wie viel Platz?** Je Handy höchstens 100 GB für Bilder und Dateien und 20 GB für Apps, Dateien einer App bis 2 GB. Ist der Platz voll,
@@ -505,13 +533,13 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 - Die erste Sicherung vieler Bilder kann mehrere Tage brauchen.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
 - Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
-- Braucht „RIMPERIO Verwaltung“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0. Sie aktualisiert sich selbst.
+- Braucht „RIMPERIO Verwaltung“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0, für SMS ab 1.11.0. Sie aktualisiert sich selbst.
 
 ## Datenschutz
 
 Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. **Ohne Arbeitsprofil** gibt es diese Trennung nicht.
-Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Kontakte, Kalender, Anrufliste und
-Dateien verlassen ein Handy nur, wenn es [dreimal erlaubt](#dreimal-ja-vorher-passiert-nichts) ist. Bei privat registrierten
+Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Kontakte, Kalender, Anrufliste, SMS
+und Dateien verlassen ein Handy nur, wenn es [dreimal erlaubt](#dreimal-ja-vorher-passiert-nichts) ist. Bei privat registrierten
 iPhones bekommt der Server weder Seriennummer noch Standort. In Firmen gehört die Einführung vorher zu Betriebsrat und
 Datenschutz.
 
@@ -548,7 +576,11 @@ Datenschutz.
 | Gelöschtes Bild oder gelöschte Datei steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
 | „Am Handy noch nicht erlaubt“ | *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
 | „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
-| Kontakte oder Anrufliste lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
+| „RIMPERIO SMS“ lässt sich nicht installieren | Play Protect sperrt die App – dann hilft für SMS nur die Sicherung von Google, siehe [SMS mit der Zusatz-App](#sms-mit-der-zusatz-app) |
+| „Die Zusatz-App liegt noch nicht auf dem Server“ | der Server holt sie von GitHub. Der Stand steht im Web unter *Einrichtung → Android*, dort geht es auch sofort oder von Hand |
+| Nach dem Zurückholen von SMS ist eine andere SMS-App eingestellt | Android setzt danach die SMS-App ab Werk ein – am Handy unter *Standard-Apps → SMS-App* die gewohnte wählen; in *RIMPERIO Verwaltung* führt ein Knopf dorthin |
+| Kontakte, Anrufliste oder SMS lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
+| Android meldet sich gar nicht mehr | jemand hat die App mit *Beenden erzwingen* gestoppt – am Handy einmal *RIMPERIO Verwaltung* öffnen, dann meldet und sichert es wieder von selbst (vor Fassung 1.11.0 erst nach einem Neustart) |
 | Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |

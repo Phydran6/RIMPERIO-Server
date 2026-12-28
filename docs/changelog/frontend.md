@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.87.0 — Module RMM, MDM und LogM
+## 0.88.0 — Module RMM, MDM und LogM
 
 ### Added
 - `ModuleSettings.vue` unter *Einstellungen → Module*, `moduleStore.js`. `navigation.js`: Bereiche und Einträge tragen `modules`; Menü und Seitenwächter richten sich danach.
@@ -11,6 +11,20 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Changed
 - `RmmAlerts.vue`: ohne RMM nur Alarme und Erinnerung.
+
+## 0.87.1 — Handbuch richtig dargestellt
+
+### Fixed
+- `utils/markdown.js`: Links mit Code im Text waren leer (rund 30 Stellen). Hervorhebungen und Links gehen jetzt auch über Zeilen, Folgezeilen eines Listenpunkts bleiben im selben Absatz, Code-Blöcke in Listen stehen ohne überzählige Einrückung.
+
+### Tests
+- `tests/markdown.test.js` (`npm test`, ohne Pakete): Darstellung und ein Durchlauf über alle Kapitel. Läuft in `check.sh frontend` und in der CI.
+
+## 0.87.0 — SMS sichern
+
+### Changed
+- `MdmBackups.vue`: SMS und die Zusatz-App „RIMPERIO SMS“ erklärt. `MdmTransfer.vue`: nennt den Grund, wenn etwas nicht mitkann.
+- `MdmAndroid.vue`: Stand der Zusatz-App; *Datei hochladen* nimmt beide Apps an.
 
 ## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
 

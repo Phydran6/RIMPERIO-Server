@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -13,6 +13,7 @@ from base import BASE, MdmCase, sim  # noqa: F401
 from simandroid import SimAndroid, apk
 
 ALL = [{"target": "all"}]
+ADDON = apk("de.phytech.rimperio.sms", "1.0.0", 10000, "RIMPERIO SMS", "Phytech")
 
 
 class AndroidCase(MdmCase):
@@ -307,6 +308,56 @@ class TestEnroll(AndroidCase):
         self.assertEqual((out["name"], out["display_name"]), ("Annas Handy", "Annas Handy"))
         await self.api("PUT", f"/devices/{device_id}", {"name": ""})                 # leer: Name bleibt
         self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["name"], "Annas Handy")
+
+    async def test_addon_for_sms(self):
+        """Die Zusatz-App: aus demselben Release oder von Hand, aber nur mit derselben Unterschrift wie die Verwaltungs-App."""
+        self.assertIn("zuerst die Verwaltungs-App", (await self.api("POST", "/android-agent/upload", raw=ADDON, status=400))["detail"])
+        await self.ready()
+        self.assertEqual((await self.api("GET", "/android-agent"))["sms"], {})
+        self.assertIn("anders unterschrieben", (await self.api("POST", "/android-agent/upload", raw=apk("de.phytech.rimperio.sms"), status=400))["detail"])
+        out = await self.api("POST", "/android-agent/upload", raw=ADDON)
+        self.assertEqual((out["version"], out["sms"]["version"]), ("1.0.0", "1.0.0"))
+        await self.api("POST", "/android-agent/upload", raw=apk("de.phytech.rimperio.mdm", "1.1.0", 110, "RIMPERIO", "Phytech"))
+        out = await self.api("GET", "/android-agent")
+        self.assertEqual((out["version"], out["sms"]["version"]), ("1.1.0", "1.0.0"))           # Die eine räumt die andere nicht weg.
+        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).content, ADDON)
+        for raw in (ADDON, apk("de.phytech.rimperio.mdm", signer="Phytech")):                   # keine Firmen-Apps
+            self.assertIn("verteilt RIMPERIO selbst", (await self.api("POST", "/apps/upload", raw=raw, params={"filename": "x.apk"}, status=400))["detail"])
+
+    async def test_both_apps_from_github(self):
+        import hashlib
+        from unittest import mock
+        import httpx
+        from app.mdm import agentapk, engine
+        files = {"rimperio-mdm-1.2.0.apk": apk("de.phytech.rimperio.mdm", "1.2.0", 120, "RIMPERIO", "Phytech"), "RIMPERIO-1.0.apk": b"egal"}
+        client = httpx.AsyncClient
+
+        def answer(request):
+            name = request.url.path.rsplit("/", 1)[-1]
+            if name in files:
+                return httpx.Response(200, content=files[name])
+            assets = [{"name": n, "digest": "sha256:" + hashlib.sha256(raw).hexdigest(), "browser_download_url": f"https://example.com/{n}"} for n, raw in files.items()]
+            return httpx.Response(200, json=[{"draft": True, "assets": [{"name": "rimperio-mdm-9.9.9.apk"}]}, {"assets": assets}])
+
+        def patched(**more):
+            return client(transport=httpx.MockTransport(answer), **more)
+
+        await self.api("PUT", "/org", {"name": "Beispiel GmbH", "server_url": BASE, "settings": {"mode": "company"}})
+        with mock.patch.object(agentapk.httpx, "AsyncClient", patched), mock.patch.object(engine, "touch") as touch:
+            out = await self.api("POST", "/android-agent/refresh")
+            self.assertEqual((out["version"], out["error"]), ("1.2.0", ""))                     # älteres Release ohne Zusatz-App
+            self.assertIn("noch keine", out["sms"]["error"])
+            await self.api("POST", "/enrollments", {"platform": "android", "channel": "owner", "max_uses": 1})
+            files["rimperio-sms-1.0.0.apk"] = apk("de.phytech.rimperio.sms", "1.0.0", 10000, "RIMPERIO SMS", "Fremd")
+            for times in (0, 1, 1):
+                async with self.session() as db:
+                    await engine._android_agent(db)
+                self.assertEqual(touch.call_count, times)
+                if not times:
+                    self.assertIn("anders unterschrieben", (await self.api("GET", "/android-agent"))["sms"]["error"])
+                files["rimperio-sms-1.0.0.apk"] = ADDON
+            out = await self.api("GET", "/android-agent")
+            self.assertEqual((out["version"], out["sms"]["version"], out["sms"]["error"]), ("1.2.0", "1.0.0", ""))
 
     async def test_new_agent_also_for_invited_devices(self):
         from unittest import mock

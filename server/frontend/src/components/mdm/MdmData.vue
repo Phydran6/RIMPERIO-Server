@@ -1,9 +1,9 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.06.40.00
+     Version:     2026.12.28.20.22.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Mobilgeraete: Kontakte, Kalender, Anrufliste, Hintergrundbild und Einstellungen eines Handys zurueckholen oder vom Server loeschen.
+     Beschreibung: RIMPERIO - Mobilgeraete: Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen eines Handys zurueckholen oder vom Server loeschen.
      ============================================================================== -->
 <template>
   <section v-if="data" class="card">

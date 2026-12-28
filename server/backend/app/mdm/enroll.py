@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.01.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -377,6 +377,8 @@ def _saved(options: Dict[str, Any], cannot: List[str]) -> List[str]:
                    "Sie das am Handy erlauben - zu sehen ist nur die Anzahl")
     if "calls" in data:
         cannot[0] = cannot[0].replace("Anrufe, ", "")
+    if "sms" in data:
+        cannot[0] = cannot[0].replace("Nachrichten, ", "Chats, ")
     if "settings" in data:
         out.append("die Einstellungen des Handys sichern und zurückstellen")
     return out

@@ -1,14 +1,14 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.06.40.00
+     Version:     2026.12.28.20.22.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Sicherungen: je Handy, was gesichert ist und was noch fehlt; alles auf einmal einschalten (nur Family).
      ============================================================================== -->
 <template>
   <div class="page">
     <div class="page-header"><div><h1 class="page-title">Sicherungen</h1>
-      <p class="page-subtitle">Alles, was Android von einem Handy herausgibt: Apps, Bilder und Dateien, Kontakte, Kalender, Anrufliste, Einstellungen. Ist etwas gelöscht, kaputt oder das Handy neu, kommt es von hier zurück.</p></div></div>
+      <p class="page-subtitle">Alles, was Android von einem Handy herausgibt: Apps, Bilder und Dateien, Kontakte, Kalender, Anrufliste, SMS, Einstellungen. Ist etwas gelöscht, kaputt oder das Handy neu, kommt es von hier zurück.</p></div></div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p><p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
     <template v-if="data">
       <p v-if="data.mode !== 'home'" class="rmm-note is-info">Sicherungen der Handys gibt es nur im Family-Betrieb. Umstellen unter <router-link to="/mdm/setup">Einrichtung</router-link>.</p>
@@ -32,10 +32,11 @@
           <li><strong>Apps</strong> in genau der installierten Fassung, mit ihren Rechten. Sie lassen sich auch dann zurückspielen, wenn es sie im Play Store nicht mehr gibt.</li>
           <li><strong>Dateien, die eine App ablegt</strong> – etwa die eigene Sicherung von WhatsApp. Meldet man sich auf dem neuen Handy mit derselben Nummer an, bietet WhatsApp sie an.</li>
           <li><strong>Bilder, Videos und alle übrigen Dateien.</strong> Was am Handy gelöscht wird, bleibt hier noch eine Zeit lang und lässt sich beim Gerät unter <em>Sicherungen</em> zurückholen.</li>
-          <li><strong>Kontakte, Kalender, Anrufliste, Hintergrundbild und Einstellungen.</strong> Der Inhalt liegt verschlüsselt auf dem Server; auch Administratoren sehen nur, wie viel es ist.</li>
+          <li><strong>Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen.</strong> Der Inhalt liegt verschlüsselt auf dem Server; auch Administratoren sehen nur, wie viel es ist.</li>
+          <li><strong>SMS</strong> liest eine eigene kleine App, „RIMPERIO SMS“. Sie kommt erst auf das Handy, wenn die Person dort zustimmt, und hat keinen Zugang zum Internet. Bilder in Nachrichten (MMS) und Chats über RCS sind nicht dabei.</li>
           <li><strong>Neues Handy:</strong> Alles zusammen geht beim Gerät unter <em>Sicherungen → Auf ein anderes Handy übertragen</em>.</li>
           <li><strong>An weitere Orte</strong> (NAS, HiDrive, S3 …) kommt das ganze Handy mit einem <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag</router-link>.</li>
-          <li><strong>Nicht dabei: das Innenleben einer App</strong>, zum Beispiel Chats, Anmeldungen und Spielstände. Android gibt es keiner anderen App heraus. Auch SMS, WLAN-Kennwörter, Wecker und die Anordnung auf dem Startbildschirm bleiben außen vor.</li>
+          <li><strong>Nicht dabei: das Innenleben einer App</strong>, zum Beispiel Chats, Anmeldungen und Spielstände. Android gibt es keiner anderen App heraus. Auch WLAN-Kennwörter, Wecker und die Anordnung auf dem Startbildschirm bleiben außen vor.</li>
           <li><strong>iPhone und iPad:</strong> Apple erlaubt einer Verwaltung keine solche Sicherung. Dort hilft nur die iCloud-Sicherung.</li></ul></section>
     </template>
   </div>

@@ -2,8 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
-# Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, Hintergrundbild und Einstellungen der Familiengeräte sichern
+# Version:     2026.12.28.20.22.00
+# Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen der Familiengeräte sichern
 # ==============================================================================
 """
 Was ein Handy neben Apps (``appbackup``) und Dateien (``mediabackup``) noch enthält.
@@ -12,11 +12,14 @@ Bevor etwas davon hier landet, müssen drei zustimmen: Die Verwaltung schaltet d
 erlaubt sie am Handy, und Android fragt sie dafür noch einmal selbst. Was davon fehlt, meldet das Handy (``saves``).
 
 Der Inhalt liegt verschlüsselt auf der Platte und kommt nur auf ein Handy zurück. Oberfläche und Protokoll kennen bloß
-die Anzahl. Kontakte, Termine und Anrufe gehen nur auf ein Handy derselben Person.
+die Anzahl. Kontakte, Termine, Anrufe und SMS gehen nur auf ein Handy derselben Person.
 
 Ablauf: Das Handy meldet seinen Stand an (``declare``). Hat sich nichts geändert, war es das; sonst lädt es ihn hoch.
 Alte Stände werden dünner, je älter sie sind: eine Woche täglich, einen Monat wöchentlich, ein Jahr monatlich.
 Die Einstellungen stellt der Server selbst zusammen (``settings``) - er kennt sie schon aus ``controls``.
+
+SMS liest am Handy eine eigene kleine App (``agentapk.SMS``). Eintragen lässt Android sie nur, wenn die Person dort
+zustimmt - darum gehen sie über die Seite „Daten zurückholen“ (``transfer``) statt über einen Befehl.
 """
 from __future__ import annotations
 
@@ -42,7 +45,7 @@ from .appbackup import BackupError
 
 ALL = tenancy.ALL_TENANTS
 logger = logging.getLogger("rimperio.mdm.databackup")
-AGENT = "1.10.0"                                # ab dieser Verwaltungs-App
+AGENT = "1.10.0"                                # ab dieser Verwaltungs-App (je Art: ``Kind.agent``)
 MAX_SIZE = 2 * 1024 ** 3
 FORMAT = "rimperio-einstellungen"
 ITERATIONS = 1000                               # Der Schlüssel ist zufällig; mehr Runden schützen nur ausgedachte Kennwörter.
@@ -60,12 +63,16 @@ class Kind:
     about: str                                  # was dazugehört, für die Oberflächen
     phone: bool = True                          # liest das Handy - sonst stellt der Server es zusammen
     private: bool = True                        # nur auf ein Handy derselben Person
+    agent: str = AGENT                          # ab dieser Verwaltungs-App
+    attended: bool = False                      # zurück nur, wenn die Person am Handy mitmacht
 
 
 KINDS: Dict[str, Kind] = {k.key: k for k in (
     Kind("contacts", "Kontakte", "ein Kontakt", "{} Kontakte", "kontakte.json.gz", "Namen, Nummern, Adressen, Geburtstage, Notizen und Bilder"),
     Kind("calendar", "Kalender", "ein Termin", "{} Termine", "kalender.json.gz", "Termine und Erinnerungen"),
     Kind("calls", "Anrufliste", "ein Anruf", "{} Anrufe", "anrufliste.json.gz", "Wer wann angerufen hat, keine Gespräche"),
+    Kind("sms", "SMS", "eine SMS", "{} SMS", "sms.json.gz", "Textnachrichten aus Eingang und Gesendet, ohne Bilder. Dafür kommt am Handy "
+         "die kleine Zusatz-App „RIMPERIO SMS“ dazu", agent="1.11.0", attended=True),
     Kind("wallpaper", "Hintergrundbild", "ein Bild", "{} Bilder", "hintergrundbild.zip", "Start- und Sperrbildschirm"),
     Kind("settings", "Einstellungen", "eine Einstellung", "{} Einstellungen", "einstellungen.json",
          "Helligkeit, Töne, Internet und alles andere, was sich aus der Ferne einstellen lässt", phone=False, private=False),
@@ -96,8 +103,14 @@ def clean_kinds(value: Any) -> List[str]:
 # =============================================================================
 # Wer, was?
 # =============================================================================
-def ready(device: MdmDevice) -> bool:
-    return appbackup.supported(device) and catalog.version_tuple(device.agent_version or "") >= catalog.version_tuple(AGENT)
+def ready(device: MdmDevice, kind: str = "") -> bool:
+    """Ist die Verwaltungs-App neu genug? Ohne ``kind``: für irgendetwas davon."""
+    least = KINDS[kind].agent if kind else AGENT
+    return appbackup.supported(device) and catalog.version_tuple(device.agent_version or "") >= catalog.version_tuple(least)
+
+
+def too_old(kind: str = "") -> str:
+    return f"Braucht „RIMPERIO Verwaltung“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
 
 
 def wanted(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
@@ -107,7 +120,7 @@ def wanted(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
 
 def for_phone(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
     """Teil des Soll-Zustands: was das Handy selbst lesen soll."""
-    return [k for k in wanted(device, org) if KINDS[k].phone] if ready(device) else []
+    return [k for k in wanted(device, org) if KINDS[k].phone and ready(device, k)]
 
 
 async def same_person(db: AsyncSession, one: MdmDevice, other: MdmDevice) -> bool:
@@ -312,9 +325,12 @@ async def order(db: AsyncSession, row: MdmDataBackup, target: MdmDevice, org: Md
     await check(db, row, target)
     if row.kind == "settings":
         return await put_settings(db, row, target, org, user)
-    if not ready(target):
-        raise BackupError(f"Das Handy braucht „RIMPERIO Verwaltung“ ab {AGENT}. Es aktualisiert sich von selbst.")
+    if not ready(target, row.kind):
+        raise BackupError(f"{KINDS[row.kind].label}: {too_old(row.kind)}")
     kind, state = KINDS[row.kind], ((target.state or {}).get("saves") or {}).get(row.kind)
+    if kind.attended:                           # Die Person entscheidet auf der Seite am Handy, eine Erlaubnis im Voraus braucht es nicht.
+        from . import transfer
+        return await transfer.place(db, await _source(db, row, target), target, user, data=[row.id])
     if row.kind not in for_phone(target, org):
         raise BackupError(f"{kind.label}: Bitte zuerst unter Einrichtung → Sicherungen einschalten. Sonst darf das Handy nicht daran.")
     if state in STATES:
@@ -429,19 +445,20 @@ async def overview(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) -
     found, kinds = await listing(db, device), []
     for kind in KINDS.values():
         versions, have = [r for r in found if r["kind"] == kind.key], saves.get(kind.key) if kind.phone else "ok"
+        told = last.get(kind.key) or {}
         if kind.key not in on:
             status, text = "disabled", ""
-        elif not ready(device):
-            status, text = "waiting", f"Braucht „RIMPERIO Verwaltung“ ab {AGENT}. Das Handy aktualisiert sich von selbst."
+        elif not ready(device, kind.key):
+            status, text = "waiting", too_old(kind.key)
         elif have in STATES:
             status, text = have, STATES[have]
-        elif (last.get(kind.key) or {}).get("error"):
-            status, text = "error", last[kind.key]["error"]
+        elif told.get("error") and told["count"] != 0:
+            status, text = "error", told["error"]
         elif versions:
             status, text = "ok", ""
-        elif (last.get(kind.key) or {}).get("count") == 0:
-            status, text = "empty", "Auf dem Handy gibt es davon nichts."
+        elif told.get("count") == 0:            # mit Grund: Das Gerät kann es nicht, etwa ein Tablet ohne SMS
+            status, text = "empty", told["error"] or "Auf dem Handy gibt es davon nichts."
         else:
             status, text = "waiting", "Kommt mit der nächsten Sicherung."
-        kinds.append({"key": kind.key, "label": kind.label, "private": kind.private, "state": status, "error": text, "versions": versions})
+        kinds.append({"key": kind.key, "label": kind.label, "private": kind.private, "attended": kind.attended, "state": status, "error": text, "versions": versions})
     return {"active": appbackup.active(device, org), "on": bool(on), "ready": ready(device), "used": await used(db, device.id), "kinds": kinds}

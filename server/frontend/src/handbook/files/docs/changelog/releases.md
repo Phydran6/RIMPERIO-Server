@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.87.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
+## v0.88.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
 
 - **Du wählst, was läuft:** RMM (Rechner und Netz), MDM (Handys, Tablets, Kindersicherung) und LogM (Logs) – eines, zwei oder alle.
   Gefragt wird im Setup-Assistenten, im Installer (`--modules rmm,logm`) und in der Appliance aus dem ISO, im Browser wie auf der
@@ -19,8 +19,29 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Später änderbar** unter *Einstellungen → Module* oder mit `install.sh update --modules …`.
 - **Aus heißt aus:** Menü, Seiten, App und Hintergrundaufgaben des Moduls ruhen, sein Container läuft nicht. Gelöscht wird nichts.
 - **Vorhandene Server behalten alle drei Module.** MDM ausschalten? Handys und PCs behalten dann ihre letzten Regeln – vorher aufheben.
-- Die App ab 0.49.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
+- Die App ab 0.50.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
   [Einzelheiten](../install/modules.md)
+
+## v0.87.1 (2026-12-28) – Handbuch richtig dargestellt
+
+- **Fix:** Im Handbuch fehlte bei gut 30 Links der Text, etwa bei Dateinamen. Hervorhebungen über zwei Zeilen zeigten Sternchen, und
+  Listenpunkte brachen mitten im Satz um.
+
+## v0.87.0 (2026-12-28) – SMS sichern
+
+- **SMS gehören jetzt zur Sicherung der Familien-Handys.** Einschalten wie bisher unter *Mobilgeräte → Sicherungen*, in der App wie im Web.
+  Wer schon „Alles sichern“ gewählt hat, tippt noch einmal darauf.
+- **Eigene kleine App dafür:** SMS liest „RIMPERIO SMS“, nicht die Verwaltungs-App. Sie kommt erst aufs Handy, wenn die Person dort
+  zustimmt, hat keinen Zugang zum Internet und verschickt nichts. Sperrt Google Play Protect sie, läuft alles andere weiter.
+- **Zurückholen** bestätigt die Person am Handy. Dazu kommt, was fehlt; gelöscht oder doppelt eingetragen wird nichts. Das geht auch beim
+  Umzug auf ein neues Handy.
+- **Zweite Kopie:** SMS liegen dort zusätzlich als `sms.xml` im Format von SMS Backup & Restore.
+- **Klarer:** Kann ein Gerät etwas nicht, etwa ein Tablet ohne SMS, ist das kein Fehler mehr, sondern steht als Grund dabei.
+- **Nicht dabei:** Bilder in Nachrichten (MMS) und Chats über RCS.
+- **Zuverlässiger:** Wurde „RIMPERIO Verwaltung“ am Handy mit *Beenden erzwingen* gestoppt, meldet und sichert sich das Handy wieder, sobald
+  jemand die App öffnet. Bisher brauchte es einen Neustart.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.11.0 (kommt von selbst) und für die App deren Version 0.49.0.
+  [Einzelheiten](../mdm/README.md#sms-mit-der-zusatz-app)
 
 ## v0.86.1 (2026-12-28) – Der angezeigte Backup-Schlüssel gilt sofort
 

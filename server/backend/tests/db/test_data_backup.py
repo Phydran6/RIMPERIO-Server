@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.28.20.22.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Einstellungen ... sichern, alle Dateien, Umzug auf ein anderes Handy
 # ==============================================================================
 import gzip
@@ -11,18 +11,24 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta
 
+from test_android import ADDON
 from test_app_backup import APP, WA, sha
 from test_controls import NOTHING
 from test_media_backup import CAT, MediaCase, WholeDevice
 
-ALL = ["contacts", "calendar", "calls", "wallpaper", "settings"]
-OK = {"contacts": "ok", "calendar": "ok", "calls": "ok", "wallpaper": "ok", "media": "ok"}
+ALL = ["contacts", "calendar", "calls", "sms", "wallpaper", "settings"]
+OK = {"contacts": "ok", "calendar": "ok", "calls": "ok", "sms": "ok", "wallpaper": "ok", "media": "ok"}
 
 
 def contacts(*names):
     rows = [{"account": "", "groups": ["Familie"], "rows": [{"kind": "vnd.android.cursor.item/name", "data1": n},
                                                             {"kind": "vnd.android.cursor.item/phone_v2", "data1": "0170 1", "data2": "2"}]} for n in names]
     return gzip.compress(json.dumps({"format": "rimperio-kontakte", "version": 1, "contacts": rows}).encode(), mtime=0)
+
+
+def messages(*texts):
+    rows = [{"at": 1_780_000_000_000 + n, "number": "0170 1", "type": 1, "text": t} for n, t in enumerate(texts)]
+    return gzip.compress(json.dumps({"format": "rimperio-sms", "version": 1, "messages": rows}).encode(), mtime=0)
 
 
 class DataCase(MediaCase):
@@ -50,7 +56,7 @@ class TestData(DataCase):
         self.assertNotIn("data", phone.policy["app_backup"])
         self.assertIn("nicht gesichert", (await phone.keep("contacts", contacts("Oma"), status=409))["error"])
         self.assertEqual((await self.kind(device_id, "contacts"))["state"], "disabled")
-        await self.api("PUT", "/org", {"settings": {"backup_data": ["sms"]}}, status=400)
+        await self.api("PUT", "/org", {"settings": {"backup_data": ["mms"]}}, status=400)
 
     async def test_company_and_old_agents_stay_out(self):
         await self.ready(mode="company", backup_data=ALL)
@@ -164,7 +170,7 @@ class TestData(DataCase):
         self.assertEqual(self.files(), set())
         await phone.call("PUT", f"data/{out['id']}/content", content=b"echt!")
         await phone.call("PUT", f"data/{out['id']}/content", 409, content=b"echt!")      # schon fertig
-        for bad in ({"kind": "settings"}, {"kind": "sms"}, {"kind": "contacts", "size": 0}, {"kind": "contacts", "sha256": "x"}):
+        for bad in ({"kind": "settings"}, {"kind": "mms"}, {"kind": "contacts", "size": 0}, {"kind": "contacts", "sha256": "x"}):
             await phone.call("POST", "data", 409, json={"size": 5, "sha256": sha(b"echt!"), "count": 1, **bad})
 
     async def test_person_may_delete(self):
@@ -184,7 +190,7 @@ class TestData(DataCase):
         self.assertEqual((await self.media(device_id, deleted=False))["total"], 0)
         self.assertEqual(len(self.files()), 1)                                  # die Anrufliste
         self.assertIn("Bilder und Dateien: am Handy alles auf dem Server gelöscht.", await self.history(device_id))
-        for bad in ("settings", "sms", ""):
+        for bad in ("settings", "mms", ""):
             await phone.call("POST", "data/forget", 409, json={"kind": bad})
         # Kinder räumen nicht weg, was ihre Eltern sichern
         from app.models import FamilyDevice
@@ -199,7 +205,7 @@ class TestData(DataCase):
         out = await self.api("PUT", "/org", {"settings": {"mode": "company"}}, status=409)
         self.assertIn("Kontakte", out["detail"])
         self.assertTrue((await self.api("GET", f"/devices/{device_id}"))["app_backup"])
-        await self.api("DELETE", f"/devices/{device_id}/data", params={"kind": "sms"}, status=404)
+        await self.api("DELETE", f"/devices/{device_id}/data", params={"kind": "mms"}, status=404)
         await self.api("DELETE", f"/devices/{device_id}/data", params={"kind": "contacts"})
         self.assertEqual(self.files(), set())
         await self.api("PUT", "/org", {"settings": {"mode": "company"}})
@@ -208,15 +214,15 @@ class TestData(DataCase):
         phone, device_id = await self.mum(backup_media=True)
         await phone.keep("contacts", contacts("Oma"))
         await phone.raw("POST", "/report", json={"saved": 0, "failed": [], "error": "", "data": {
-            "contacts": {"count": 1, "error": ""}, "calls": {"count": None, "error": "Kein Zugriff"}, "sms": {"count": 3}}})
+            "contacts": {"count": 1, "error": ""}, "calls": {"count": None, "error": "Kein Zugriff"}, "mms": {"count": 3}}})
         found = await self.kind(device_id, "calls")
         self.assertEqual((found["state"], found["error"]), ("error", "Kein Zugriff"))
         out = await self.api("GET", "/backups")
         self.assertEqual([k["key"] for k in out["kinds"]], ALL)
         row = out["devices"][0]
         self.assertEqual([(d["key"], d["state"], d["text"]) for d in row["data"]],
-                         [("contacts", "ok", "ein Kontakt"), ("calendar", "waiting", ""), ("calls", "error", ""), ("wallpaper", "waiting", ""),
-                          ("settings", "waiting", "")])
+                         [("contacts", "ok", "ein Kontakt"), ("calendar", "waiting", ""), ("calls", "error", ""), ("sms", "waiting", ""),
+                          ("wallpaper", "waiting", ""), ("settings", "waiting", "")])
         self.assertEqual((row["media"]["active"], row["media"]["all"], row["transfer"]), (True, False, None))
 
         # Gleich nach der Erlaubnis kommt nur dieser Teil. Was der letzte volle Lauf gemeldet hat, bleibt stehen.
@@ -227,6 +233,99 @@ class TestData(DataCase):
         self.assertEqual((await self.kind(device_id, "calls"))["state"], "waiting")
         last = (await self.api("GET", "/backups"))["devices"][0]["last"]
         self.assertEqual((last["saved"], len(last["failed"]), last["access"]), (3, 1, True))
+
+
+class TestSms(DataCase):
+    """SMS liest eine eigene kleine App. Zurück gehen sie nur, wenn die Person am Handy mitmacht."""
+
+    async def mum(self, *, addon=True, version="1.11.0", saves=OK, **settings):
+        await self.ready(mode="home", **{"backup_data": ["sms"], **settings})
+        if addon:
+            await self.api("POST", "/android-agent/upload", raw=ADDON)
+        return await self.phone(saves=saves, version=version)
+
+    async def test_the_phone_gets_the_addon(self):
+        phone, device_id = await self.mum()
+        self.assertEqual(phone.policy["app_backup"]["data"], ["sms"])
+        offer = phone.policy["sms"]
+        self.assertEqual((offer["version"], offer["version_code"], offer["sha256"], offer["size"]), ("1.0.0", 10000, sha(ADDON), len(ADDON)))
+        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).content, ADDON)
+        await phone.keep("sms", messages("Hallo", "Bis gleich"), count=2)
+        found = await self.kind(device_id, "sms")
+        self.assertEqual(([v["text"] for v in found["versions"]], found["attended"]), (["2 SMS"], True))
+        await self.api("PUT", "/org", {"settings": {"backup_data": []}})
+        await phone.checkin()
+        self.assertNotIn("sms", phone.policy)
+
+    async def test_older_agents_wait(self):
+        phone, device_id = await self.mum(version="1.10.0")
+        self.assertNotIn("data", phone.policy["app_backup"])
+        self.assertNotIn("sms", phone.policy)
+        found = await self.kind(device_id, "sms")
+        self.assertEqual(found["state"], "waiting")
+        self.assertIn("ab 1.11.0", found["error"])
+        await phone.keep("sms", messages("Hallo"), status=409)
+
+    async def test_tablets_have_none(self):
+        phone, device_id = await self.mum(saves={})
+        await phone.raw("POST", "/report", json={"saved": 0, "failed": [], "error": "", "data": {"sms": {"count": 0, "error": "Dieses Gerät hat keine SMS"}}})
+        found = await self.kind(device_id, "sms")
+        self.assertEqual((found["state"], found["error"]), ("empty", "Dieses Gerät hat keine SMS"))
+
+    async def test_server_without_the_addon(self):
+        phone, _ = await self.mum(addon=False)
+        self.assertEqual(phone.policy["app_backup"]["data"], ["sms"])
+        self.assertNotIn("sms", phone.policy)
+        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).status_code, 404)
+        self.assertEqual(self.fetch_addon.call_count, 1)                        # Der Server holt sie gleich.
+        await self.api("PUT", "/org", {"settings": {"backup_keep": 3}})
+        await self.api("POST", "/android-agent/upload", raw=ADDON)
+        await self.api("PUT", "/org", {"settings": {"backup_data": ["sms"]}})
+        self.assertEqual(self.fetch_addon.call_count, 1)
+        await phone.checkin()
+        self.assertIn("sms", phone.policy)
+
+    async def test_back_only_with_the_person(self):
+        phone, device_id = await self.mum()
+        await phone.keep("sms", messages("Alt"))
+        await phone.keep("sms", messages("Alt", "Neu"), count=2)
+        old = (await self.kind(device_id, "sms"))["versions"][1]
+        self.assertEqual(old["text"], "eine SMS")
+        phone.saves = {"sms": "off"}                                            # Die Person will gerade nicht sichern, zurück geht es trotzdem.
+        await phone.checkin()
+        out = await self.api("POST", f"/data/{old['id']}/restore", {})
+        self.assertIn("Jetzt zurückholen", out["text"])
+        self.assertIn("schon ein Stand geholt", (await self.api("POST", f"/data/{old['id']}/restore", {}, status=409))["detail"])
+        self.assertEqual([c["kind"] for c in await phone.checkin()], [])        # kein Befehl, sondern die Seite am Handy
+        plan = (await phone.call("GET", "transfer")).json()
+        self.assertEqual((phone.policy["transfer"]["uuid"], [d["id"] for d in plan["data"]], plan["apps"], plan["files"]["count"]),
+                         (plan["uuid"], [old["id"]], [], 0))
+        self.assertEqual((await phone.call("GET", f"data/{old['id']}/content")).content, messages("Alt"))
+        await self.api("PUT", "/org", {"settings": {"backup_data": []}})
+        await phone.checkin()
+        self.assertIn("sms", phone.policy)                                      # zum Zurückholen braucht es die Zusatz-App weiter
+        await phone.call("POST", "transfer", json={"state": "done", "text": "SMS: 1 neu"})
+        await phone.checkin()
+        self.assertNotIn("sms", phone.policy)
+        self.assertIn("SMS: 1 neu", " ".join(await self.history(device_id)))
+
+    async def test_new_phone(self):
+        old, old_id = await self.mum()
+        await old.keep("sms", messages("Hallo"))
+        version = (await self.kind(old_id, "sms"))["versions"][0]["id"]
+        behind, behind_id = await self.phone(version="1.10.0")
+        found = (await self.api("GET", f"/devices/{old_id}/transfer", params={"to": behind_id}))["data"][0]
+        self.assertEqual((found["kind"], found["possible"]), ("sms", False))
+        self.assertIn("ab 1.11.0", found["reason"])
+        self.assertIn("SMS: Braucht", (await self.api("POST", f"/devices/{old_id}/transfer", {"device_id": behind_id, "data": ["sms"]}, status=409))["detail"])
+        self.assertIn("SMS: Braucht", (await self.api("POST", f"/data/{version}/restore", {"device_id": behind_id}, status=409))["detail"])
+        ben, ben_id = await self.phone(version="1.11.0", invite={"user_name": "Ben"})
+        self.assertIn("derselben Person", (await self.api("GET", f"/devices/{old_id}/transfer", params={"to": ben_id}))["data"][0]["reason"])
+        await self.api("POST", f"/data/{version}/restore", {"device_id": ben_id}, status=409)
+        new, new_id = await self.phone(version="1.11.0")
+        self.assertEqual((await self.api("GET", f"/devices/{old_id}/transfer", params={"to": new_id}))["data"][0]["reason"], "")
+        await self.api("POST", f"/devices/{old_id}/transfer", {"device_id": new_id, "data": ["sms"]})
+        self.assertEqual([d["label"] for d in (await new.call("GET", "transfer")).json()["data"]], ["SMS"])
 
 
 class TestSettings(DataCase):
@@ -397,17 +496,22 @@ class TestExport(DataCase, WholeDevice):
         await phone.save(WA, APP)
         await phone.keep("contacts", raw := contacts("Oma"), count=1)
         await phone.keep("calls", b"Anrufe")
+        phone.info["agent_version"] = "1.11.0"
+        await phone.checkin()
+        await phone.keep("sms", messages("Bis <gleich>"))
         detail, log = await self.pack(device_id)
-        self.assertEqual((detail["data"], detail["lost"]), (1, 0))
+        self.assertEqual((detail["data"], detail["lost"]), (2, 0))
         self.assertIn("Nicht dabei: Kalender – davon gibt es noch keinen Stand.", log)
         with zipfile.ZipFile(self.zip) as archive:
-            self.assertEqual({n for n in archive.namelist() if n.startswith("daten/")}, {"daten/kontakte.json.gz", "daten/kontakte.vcf"})
+            self.assertEqual({n for n in archive.namelist() if n.startswith("daten/")},
+                             {"daten/kontakte.json.gz", "daten/kontakte.vcf", "daten/sms.json.gz", "daten/sms.xml"})
+            self.assertIn(b'body="Bis &lt;gleich&gt;"', archive.read("daten/sms.xml"))
             self.assertEqual(archive.read("daten/kontakte.json.gz"), raw)
             self.assertIn(b"FN:Oma\r\nTEL;TYPE=CELL:0170 1", archive.read("daten/kontakte.vcf"))
         old = (await self.kind(device_id, "contacts"))["versions"][0]["created_at"]
         fresh, new_id = await self.phone()
         await fresh.keep("contacts", contacts("Neu"))
-        for text in ("0 Bilder und Dateien, Kontakte.", "0 Bilder und Dateien. Das"):          # zweimal schadet nicht
+        for text in ("0 Bilder und Dateien, Kontakte, SMS.", "0 Bilder und Dateien. Das"):     # zweimal schadet nicht
             async with self.session() as db:
                 self.assertIn(text, await export.bring_back(db, await db.get(MdmDevice, new_id), self.zip))
         versions = (await self.kind(new_id, "contacts"))["versions"]

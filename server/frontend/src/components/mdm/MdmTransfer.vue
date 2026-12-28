@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.06.40.00
+     Version:     2026.12.28.20.22.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: alles Gesicherte eines Handys auf ein anderes holen (neues Handy, altes kaputt oder zurueckgesetzt).
      ============================================================================== -->
@@ -23,7 +23,7 @@
         <form v-else class="space-y-3" @submit.prevent="start">
           <p v-if="offer.apps.count"><label><input v-model="form.apps" type="checkbox" /> {{ offer.apps.count === 1 ? 'eine App' : `${offer.apps.count} Apps` }} ({{ kb(offer.apps.size) }})</label><template v-if="offer.manual"><br /><span class="rmm-muted">Android fragt am neuen Handy bei jeder App einmal nach.</span></template></p>
           <p v-for="k in offer.data" :key="k.kind"><label><input v-model="form.data" type="checkbox" :value="k.kind" :disabled="!k.possible" /> {{ k.label }} ({{ k.text }}, {{ fmtAgo(k.seen_at) }})</label>
-            <template v-if="!k.possible"><br /><span class="rmm-muted">Nur auf ein Handy derselben Person. Beim Zielgerät unter Übersicht → Zuordnung dieselbe Person eintragen, dann klappt es.</span></template></p>
+            <template v-if="!k.possible"><br /><span class="rmm-muted">{{ k.reason }}</span></template></p>
           <p v-if="offer.files.count"><label><input v-model="form.files" type="checkbox" /> {{ offer.files.count === 1 ? 'eine Datei' : `${offer.files.count.toLocaleString('de')} Bilder und Dateien` }} ({{ kb(offer.files.size) }})</label><br /><span class="rmm-muted">Was schon da ist, wird übersprungen.</span></p>
           <button class="btn btn-primary btn-sm" :disabled="busy || !(form.apps || form.files || form.data.length)">{{ from === to ? 'Zurückholen' : 'Übertragen' }}</button></form>
       </template>
