@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.87.2 — Volle Verwaltung, ohne Konten abzumelden
+
+### Changed
+- `MdmUnlockHelp.vue`: Konten bleiben angemeldet, die App pausiert nur kurz deren Apps.
+
 ## 0.87.1 — Handbuch richtig dargestellt
 
 ### Fixed
