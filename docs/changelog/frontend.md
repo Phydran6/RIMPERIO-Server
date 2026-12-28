@@ -2,6 +2,14 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.87.1 — Handbuch richtig dargestellt
+
+### Fixed
+- `utils/markdown.js`: Links mit Code im Text waren leer (rund 30 Stellen). Hervorhebungen und Links gehen jetzt auch über Zeilen, Folgezeilen eines Listenpunkts bleiben im selben Absatz, Code-Blöcke in Listen stehen ohne überzählige Einrückung.
+
+### Tests
+- `tests/markdown.test.js` (`npm test`, ohne Pakete): Darstellung und ein Durchlauf über alle Kapitel. Läuft in `check.sh frontend` und in der CI.
+
 ## 0.87.0 — SMS sichern
 
 ### Changed

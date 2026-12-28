@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.01.30.00
+# Version:      2026.12.28.18.00.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -20,7 +20,8 @@
 #               msi (Windows): dazu eine Ordner-Sicherung mit tar.exe packen und
 #               nach docs/backup/restore.md zurückholen.
 #               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
-#               aktuell ist (scripts/handbook.sh check).
+#               aktuell ist (scripts/handbook.sh check) und richtig
+#               dargestellt wird (npm test).
 #               security: Compose-Regeln (keine Sonderrechte, kein
 #               Docker-Socket ausser beim Proxy), Aktionsliste des Host-Helfers,
 #               Regeln des Socket Proxys, Einrichtung von OpenBao durch den
@@ -400,6 +401,9 @@ jobs:
           node-version: '22'
       - name: Handbuch aktuell (Kopie von docs/)
         run: bash scripts/handbook.sh check
+      - name: Tests (Darstellung des Handbuchs)
+        working-directory: server/frontend
+        run: npm test
       - name: Install + Build
         working-directory: server/frontend
         run: |
