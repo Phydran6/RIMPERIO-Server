@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Grundlage der Tests gegen eine echte Datenbank
 # ==============================================================================
 """
@@ -17,7 +17,6 @@ Ohne die Variable werden sie übersprungen. Der Name der Datenbank muss auf
 import os
 import tempfile
 import unittest
-from unittest import mock
 
 URL = os.getenv("RIMPERIO_TEST_DATABASE_URL", "")
 READY = bool(URL) and URL.split("?")[0].endswith("_test")
@@ -42,13 +41,9 @@ class MdmCase(unittest.IsolatedAsyncioTestCase):
         from sqlalchemy import text
         from app import agentwake, auth, main, tenancy
         from app.database import Base, async_session, engine
-        from app.mdm import apns, engine as mdm_engine
+        from app.mdm import apns
         from app.models import Tenant, User
         global _created
-        self.fetch_addon = mock.AsyncMock()                     # kein Test fragt nebenher bei GitHub an
-        patched = mock.patch.object(mdm_engine, "fetch_addon", self.fetch_addon)
-        patched.start()
-        self.addCleanup(patched.stop)
         await engine.dispose()
         async with engine.begin() as conn:
             if not _created:

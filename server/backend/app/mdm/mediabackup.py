@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.21.05.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Bilder und andere Dateien der Familiengeräte sichern, Gelöschtes zurückholen (nur Family)
 # ==============================================================================
 """
@@ -20,7 +20,6 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
-import shutil
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional
@@ -147,9 +146,9 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
         row = MdmMedia(device_id=device.id, path=path, sha256=part["sha256"], size=part["size"], status="uploading")
         db.add(row)
     if not here:
-        appbackup.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(appbackup.DATA_DIR).free - part["size"] < appbackup.RESERVE:
-            raise Full("Auf dem Server ist zu wenig Speicher frei.")
+        # Bilder sind einzeln klein und zusammen groß: Für sie gilt immer die volle Reserve.
+        if reason := appbackup.full(max(part["size"], appbackup.SMALL + 1)):
+            raise Full(reason)
     row.modified = modified
     if here:
         _done(found, row)

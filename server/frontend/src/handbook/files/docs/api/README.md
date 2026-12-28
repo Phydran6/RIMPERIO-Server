@@ -295,7 +295,7 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
 | `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |
-| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android, unter `sms` ihre Zusatz-App für SMS (nur Betreiber) |
+| `GET /api/mdm/android-agent`, `POST …/refresh`, `POST …/upload` | Verwaltungs-App für Android (nur Betreiber) |
 
 Die Wege `/api/mdm/enroll`, `/api/mdm/apple`, `/api/mdm/android` und `/api/mdm/scep` benutzen nur die Geräte selbst.
 

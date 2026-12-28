@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.92.0 — SMS ohne zweite App
+
+### Changed
+- `databackup`: SMS ab „RIMPERIO-MDM“ 1.14.0, die sie selbst liest (`Kind.agent`).
+- `appbackup.full`: eine Stelle für „passt das noch auf den Server?“. Dateien bis 50 MB lassen 0,5 GB frei statt 5 GB (`SMALL`, `SMALL_RESERVE`); für Bilder und Apps bleiben 5 GB. Die Meldung nennt den freien Platz.
+
+### Removed
+- `agentapk`: Zusatz-App `de.phytech.rimperio.sms` samt `/api/mdm/android/sms.apk`, `sms` im Soll-Zustand und in `GET /api/mdm/android-agent`, `engine.fetch_addon`.
+
 ## 0.91.0 — Eingang für gefundene Sicherungen
 
 ### Added

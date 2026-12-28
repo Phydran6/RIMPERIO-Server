@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.22.05.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Einstellungen ... sichern, alle Dateien, Umzug auf ein anderes Handy
 # ==============================================================================
 import gzip
@@ -11,7 +11,6 @@ import unittest
 import zipfile
 from datetime import datetime, timedelta
 
-from test_android import ADDON
 from test_app_backup import APP, WA, sha
 from test_controls import NOTHING
 from test_media_backup import CAT, MediaCase, WholeDevice
@@ -236,34 +235,42 @@ class TestData(DataCase):
 
 
 class TestSms(DataCase):
-    """SMS liest eine eigene kleine App. Zurück gehen sie nur, wenn die Person am Handy mitmacht."""
+    """SMS liest die Verwaltungs-App selbst. Zurück gehen sie nur, wenn die Person am Handy mitmacht."""
 
-    async def mum(self, *, addon=True, version="1.11.0", saves=OK, **settings):
+    async def mum(self, *, version="1.14.0", saves=OK, **settings):
         await self.ready(mode="home", **{"backup_data": ["sms"], **settings})
-        if addon:
-            await self.api("POST", "/android-agent/upload", raw=ADDON)
         return await self.phone(saves=saves, version=version)
 
-    async def test_the_phone_gets_the_addon(self):
+    async def test_no_second_app(self):
         phone, device_id = await self.mum()
         self.assertEqual(phone.policy["app_backup"]["data"], ["sms"])
-        offer = phone.policy["sms"]
-        self.assertEqual((offer["version"], offer["version_code"], offer["sha256"], offer["size"]), ("1.0.0", 10000, sha(ADDON), len(ADDON)))
-        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).content, ADDON)
+        self.assertNotIn("sms", phone.policy)                                   # Bis 0.87 stand hier eine zweite App zum Installieren.
+        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).status_code, 404)
+        self.assertNotIn("sms", await self.api("GET", "/android-agent"))
         await phone.keep("sms", messages("Hallo", "Bis gleich"), count=2)
         found = await self.kind(device_id, "sms")
         self.assertEqual(([v["text"] for v in found["versions"]], found["attended"]), (["2 SMS"], True))
-        await self.api("PUT", "/org", {"settings": {"backup_data": []}})
-        await phone.checkin()
-        self.assertNotIn("sms", phone.policy)
+
+    async def test_little_things_fit_on_a_full_server(self):
+        """Für Apps ist kein Platz mehr, SMS und Kontakte passen noch lange."""
+        import shutil
+        from unittest import mock
+        from app.mdm import appbackup
+        phone, device_id = await self.mum()
+        usage = shutil.disk_usage("/")
+        with mock.patch.object(appbackup.shutil, "disk_usage", return_value=usage._replace(free=3 * 1024 ** 3)):
+            self.assertIn("noch 3,0 GB, davon bleiben 5,0 GB", appbackup.full(60 * 1024 ** 2))
+            await phone.keep("sms", messages("Hallo"))
+            self.assertEqual(len((await self.kind(device_id, "sms"))["versions"]), 1)
+        with mock.patch.object(appbackup.shutil, "disk_usage", return_value=usage._replace(free=200 * 1024 ** 2)):
+            await phone.keep("sms", messages("Hallo", "Neu"), status=409)
 
     async def test_older_agents_wait(self):
-        phone, device_id = await self.mum(version="1.10.0")
+        phone, device_id = await self.mum(version="1.11.0")          # Diese Fassung las SMS noch über eine zweite App.
         self.assertNotIn("data", phone.policy["app_backup"])
-        self.assertNotIn("sms", phone.policy)
         found = await self.kind(device_id, "sms")
         self.assertEqual(found["state"], "waiting")
-        self.assertIn("ab 1.11.0", found["error"])
+        self.assertIn("ab 1.14.0", found["error"])
         await phone.keep("sms", messages("Hallo"), status=409)
 
     async def test_tablets_have_none(self):
@@ -271,19 +278,6 @@ class TestSms(DataCase):
         await phone.raw("POST", "/report", json={"saved": 0, "failed": [], "error": "", "data": {"sms": {"count": 0, "error": "Dieses Gerät hat keine SMS"}}})
         found = await self.kind(device_id, "sms")
         self.assertEqual((found["state"], found["error"]), ("empty", "Dieses Gerät hat keine SMS"))
-
-    async def test_server_without_the_addon(self):
-        phone, _ = await self.mum(addon=False)
-        self.assertEqual(phone.policy["app_backup"]["data"], ["sms"])
-        self.assertNotIn("sms", phone.policy)
-        self.assertEqual((await self.http.get("/api/mdm/android/sms.apk")).status_code, 404)
-        self.assertEqual(self.fetch_addon.call_count, 1)                        # Der Server holt sie gleich.
-        await self.api("PUT", "/org", {"settings": {"backup_keep": 3}})
-        await self.api("POST", "/android-agent/upload", raw=ADDON)
-        await self.api("PUT", "/org", {"settings": {"backup_data": ["sms"]}})
-        self.assertEqual(self.fetch_addon.call_count, 1)
-        await phone.checkin()
-        self.assertIn("sms", phone.policy)
 
     async def test_back_only_with_the_person(self):
         phone, device_id = await self.mum()
@@ -301,12 +295,7 @@ class TestSms(DataCase):
         self.assertEqual((phone.policy["transfer"]["uuid"], [d["id"] for d in plan["data"]], plan["apps"], plan["files"]["count"]),
                          (plan["uuid"], [old["id"]], [], 0))
         self.assertEqual((await phone.call("GET", f"data/{old['id']}/content")).content, messages("Alt"))
-        await self.api("PUT", "/org", {"settings": {"backup_data": []}})
-        await phone.checkin()
-        self.assertIn("sms", phone.policy)                                      # zum Zurückholen braucht es die Zusatz-App weiter
         await phone.call("POST", "transfer", json={"state": "done", "text": "SMS: 1 neu"})
-        await phone.checkin()
-        self.assertNotIn("sms", phone.policy)
         self.assertIn("SMS: 1 neu", " ".join(await self.history(device_id)))
 
     async def test_new_phone(self):
@@ -316,13 +305,13 @@ class TestSms(DataCase):
         behind, behind_id = await self.phone(version="1.10.0")
         found = (await self.api("GET", f"/devices/{old_id}/transfer", params={"to": behind_id}))["data"][0]
         self.assertEqual((found["kind"], found["possible"]), ("sms", False))
-        self.assertIn("ab 1.11.0", found["reason"])
+        self.assertIn("ab 1.14.0", found["reason"])
         self.assertIn("SMS: Braucht", (await self.api("POST", f"/devices/{old_id}/transfer", {"device_id": behind_id, "data": ["sms"]}, status=409))["detail"])
         self.assertIn("SMS: Braucht", (await self.api("POST", f"/data/{version}/restore", {"device_id": behind_id}, status=409))["detail"])
-        ben, ben_id = await self.phone(version="1.11.0", invite={"user_name": "Ben"})
+        ben, ben_id = await self.phone(version="1.14.0", invite={"user_name": "Ben"})
         self.assertIn("derselben Person", (await self.api("GET", f"/devices/{old_id}/transfer", params={"to": ben_id}))["data"][0]["reason"])
         await self.api("POST", f"/data/{version}/restore", {"device_id": ben_id}, status=409)
-        new, new_id = await self.phone(version="1.11.0")
+        new, new_id = await self.phone(version="1.14.0")
         self.assertEqual((await self.api("GET", f"/devices/{old_id}/transfer", params={"to": new_id}))["data"][0]["reason"], "")
         await self.api("POST", f"/devices/{old_id}/transfer", {"device_id": new_id, "data": ["sms"]})
         self.assertEqual([d["label"] for d in (await new.call("GET", "transfer")).json()["data"]], ["SMS"])
@@ -496,7 +485,7 @@ class TestExport(DataCase, WholeDevice):
         await phone.save(WA, APP)
         await phone.keep("contacts", raw := contacts("Oma"), count=1)
         await phone.keep("calls", b"Anrufe")
-        phone.info["agent_version"] = "1.11.0"
+        phone.info["agent_version"] = "1.14.0"
         await phone.checkin()
         await phone.keep("sms", messages("Bis <gleich>"))
         detail, log = await self.pack(device_id)

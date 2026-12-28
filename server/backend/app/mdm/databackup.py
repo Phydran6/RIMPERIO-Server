@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.21.05.00
+# Version:     2026.12.28.22.30.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen der Familiengeräte sichern
 # ==============================================================================
 """
@@ -18,8 +18,7 @@ Ablauf: Das Handy meldet seinen Stand an (``declare``). Hat sich nichts geänder
 Alte Stände werden dünner, je älter sie sind: eine Woche täglich, einen Monat wöchentlich, ein Jahr monatlich.
 Die Einstellungen stellt der Server selbst zusammen (``settings``) - er kennt sie schon aus ``controls``.
 
-SMS liest am Handy eine eigene kleine App (``agentapk.SMS``). Eintragen lässt Android sie nur, wenn die Person dort
-zustimmt - darum gehen sie über die Seite „Daten zurückholen“ (``transfer``) statt über einen Befehl.
+SMS lässt Android nur eintragen, wenn die Person am Handy zustimmt - darum gehen sie über die Seite „Daten zurückholen“ (``transfer``) statt über einen Befehl.
 """
 from __future__ import annotations
 
@@ -28,7 +27,6 @@ import hashlib
 import json
 import logging
 import secrets
-import shutil
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -71,8 +69,8 @@ KINDS: Dict[str, Kind] = {k.key: k for k in (
     Kind("contacts", "Kontakte", "ein Kontakt", "{} Kontakte", "kontakte.json.gz", "Namen, Nummern, Adressen, Geburtstage, Notizen und Bilder"),
     Kind("calendar", "Kalender", "ein Termin", "{} Termine", "kalender.json.gz", "Termine und Erinnerungen"),
     Kind("calls", "Anrufliste", "ein Anruf", "{} Anrufe", "anrufliste.json.gz", "Wer wann angerufen hat, keine Gespräche"),
-    Kind("sms", "SMS", "eine SMS", "{} SMS", "sms.json.gz", "Textnachrichten aus Eingang und Gesendet, ohne Bilder. Dafür kommt am Handy "
-         "die kleine Zusatz-App „RIMPERIO SMS“ dazu", agent="1.11.0", attended=True),
+    Kind("sms", "SMS", "eine SMS", "{} SMS", "sms.json.gz", "Textnachrichten aus Eingang und Gesendet, ohne Bilder", agent="1.14.0",
+         attended=True),
     Kind("wallpaper", "Hintergrundbild", "ein Bild", "{} Bilder", "hintergrundbild.zip", "Start- und Sperrbildschirm"),
     Kind("settings", "Einstellungen", "eine Einstellung", "{} Einstellungen", "einstellungen.json",
          "Helligkeit, Töne, Internet und alles andere, was sich aus der Ferne einstellen lässt", phone=False, private=False),
@@ -214,9 +212,8 @@ async def _declare(db: AsyncSession, device: MdmDevice, kind: str, sha256: str, 
     if last is not None and last.sha256 == sha256 and complete(last, device.tenant_id):
         last.seen_at, last.note = now, note
         return {"id": last.id, "missing": False}
-    appbackup.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if shutil.disk_usage(appbackup.DATA_DIR).free - size < appbackup.RESERVE:
-        raise BackupError("Auf dem Server ist zu wenig Speicher frei.")
+    if reason := appbackup.full(size):
+        raise BackupError(reason)
     for old in found:                           # ein abgebrochener Versuch
         if old.status == "uploading":
             await db.delete(old)

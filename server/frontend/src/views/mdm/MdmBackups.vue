@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.20.22.00
+     Version:     2026.12.28.22.45.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Sicherungen: je Handy, was gesichert ist und was noch fehlt; alles auf einmal einschalten (nur Family).
      ============================================================================== -->
@@ -33,7 +33,7 @@
           <li><strong>Dateien, die eine App ablegt</strong> – etwa die eigene Sicherung von WhatsApp. Meldet man sich auf dem neuen Handy mit derselben Nummer an, bietet WhatsApp sie an.</li>
           <li><strong>Bilder, Videos und alle übrigen Dateien.</strong> Was am Handy gelöscht wird, bleibt hier noch eine Zeit lang und lässt sich beim Gerät unter <em>Sicherungen</em> zurückholen.</li>
           <li><strong>Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen.</strong> Der Inhalt liegt verschlüsselt auf dem Server; auch Administratoren sehen nur, wie viel es ist.</li>
-          <li><strong>SMS</strong> liest eine eigene kleine App, „RIMPERIO SMS“. Sie kommt erst auf das Handy, wenn die Person dort zustimmt, und hat keinen Zugang zum Internet. Bilder in Nachrichten (MMS) und Chats über RCS sind nicht dabei.</li>
+          <li><strong>SMS</strong> sichert „RIMPERIO-MDM“, sobald die Person am Handy zustimmt. Verschickt wird nichts. Bilder in Nachrichten (MMS) und Chats über RCS sind nicht dabei.</li>
           <li><strong>Neues Handy:</strong> Alles zusammen geht beim Gerät unter <em>Sicherungen → Auf ein anderes Handy übertragen</em>.</li>
           <li><strong>An weitere Orte</strong> (NAS, HiDrive, S3 …) kommt das ganze Handy mit einem <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag</router-link>.</li>
           <li><strong>Nicht dabei: das Innenleben einer App</strong>, zum Beispiel Chats, Anmeldungen und Spielstände. Android gibt es keiner anderen App heraus. Auch WLAN-Kennwörter, Wecker und die Anordnung auf dem Startbildschirm bleiben außen vor.</li>
