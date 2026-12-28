@@ -2,7 +2,7 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.88.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
+## 0.89.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
 
 ### Added
 - `backupintake.py`: der eine Weg nach `/backups`, für Upload und *Zurückspielen …*. `take` erkennt ZIP und RIMPBAK1 am Inhalt, prüft den Kopf (nur `content = rimperio-backup`), öffnet mit dem angegebenen Passwort oder den Schlüsseln dieses Servers und versiegelt offenen Inhalt (`payload.zip` → `payload.bin`). Stückweise, Zwischendateien mit 0600, auch im Fehlerfall gelöscht und beim Start aufgeräumt.
@@ -16,6 +16,21 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 
 ### Tests
 - `tests/db/test_backup_intake.py`. Smoke: Auftrag, `.rimpbak`, Hochladen, Zurückspielen.
+
+## 0.88.0 — Module RMM, MDM und LogM
+
+### Added
+- `modules.py`: welche Module laufen (`RIMPERIO_MODULES`, Einstellung `modules`; ein geänderter Wert in der `.env` gewinnt). `ModuleGateMiddleware` sperrt die Wege ausgeschalteter Module: 403 mit `code: module_disabled` für die Oberfläche, 503 mit `Retry-After` für Geräte. Der Check-in der Agents bleibt immer offen.
+- `GET/PUT /api/modules` (Ändern nur Betreiber-Administratoren). Container für Syslog und Fernzugriff stellt der Host-Helfer um.
+- `GET /api/app/bootstrap`: `server.modules`, Fähigkeit `modules`; Fähigkeiten ausgeschalteter Module fehlen.
+- `docker-compose.yml`: `RIMPERIO_SYSLOG_REPLICAS`, `RIMPERIO_GUACD_REPLICAS`. `install.sh`, `setup.sh`, `preflight.sh`: `--modules`. Appliance: Antwort `modules`.
+
+### Changed
+- Hintergrundaufgaben warten, solange ihr Modul aus ist. Aufbewahrung, Archivierung und Backup laufen weiter.
+- Dienste-Status, Diagnose und Wächter melden ausgeschaltete Teile nicht als Fehler.
+
+### Tests
+- `test_modules.py`: alle Kombinationen, jede Regel trifft einen Weg, `install.sh` schreibt dieselben Werte wie die Oberfläche. `test_iso.py`: Frage, Prüfung, Formular und Firewall. `hostd_test.go`: erlaubte Werte.
 
 ## 0.87.0 — SMS sichern
 

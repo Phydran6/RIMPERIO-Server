@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.28.21.00.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
@@ -238,6 +238,28 @@ ask_server_dir() {
     SERVER_DIR="${SERVER_DIR%/}"
 }
 
+# Setzt MODULE_LIST (für install.sh --modules).
+ask_modules() {
+    echo ""
+    echo "  Welche Module sollen laufen? Eines, zwei oder alle:"
+    echo "    1) RMM    Rechner und Netz: Agents, Alarme, Updates, Fernzugriff,"
+    echo "              SNMP, Proxmox, NAS, FRITZ!Box"
+    echo "    2) MDM    Handys und Tablets, Kindersicherung"
+    echo "    3) LogM   Logmanagement: Syslog-Empfang, Logs der Rechner"
+    echo "  Z.B. '2' oder '1 3'. Später unter Einstellungen -> Module änderbar."
+    local answer="" picked=()
+    while true; do
+        ask answer "Auswahl" "1 2 3"
+        picked=()
+        [[ "$answer" == *1* || "${answer,,}" == *rmm* ]] && picked+=("rmm")
+        [[ "$answer" == *2* || "${answer,,}" == *mdm* ]] && picked+=("mdm")
+        [[ "$answer" == *3* || "${answer,,}" == *log* ]] && picked+=("logm")
+        [[ ${#picked[@]} -gt 0 ]] && break
+        log_warn "Bitte mindestens ein Modul wählen."
+    done
+    MODULE_LIST="$(IFS=,; echo "${picked[*]}")"
+}
+
 # Setzt ADDON_LIST (komma-getrennt, leer = keine)
 ask_addons() {
     echo ""
@@ -330,6 +352,7 @@ server_install() {
         log_info "Für eine Neuinstallation vorher 'Deinstallieren' oder 'Komplett entfernen' wählen."
         exit 0
     fi
+    ask_modules
     ask_addons
     ask_https
     ask_multitenant
@@ -343,7 +366,7 @@ server_install() {
 
     local args=(install)
     [[ -n "$INSTANCE" ]] && args+=(--instance "$INSTANCE")
-    args+=(--dir "$SERVER_DIR")
+    args+=(--dir "$SERVER_DIR" --modules "$MODULE_LIST")
     [[ -n "$ADDON_LIST" ]] && args+=(--with "$ADDON_LIST") || args+=(--no-addons)
     [[ "$MULTITENANT" == "true" ]] && args+=(--multi-tenant)
     [[ -n "$DOMAIN" ]] && args+=(--domain "$DOMAIN" --tls "$TLS_MODE")
@@ -395,6 +418,10 @@ server_update() {
 
     local args=(update --dir "$SERVER_DIR")
     echo ""
+    if yes_no "Module (RMM, MDM, LogM) neu festlegen? (Nein = bleiben, wie sie sind)" "n"; then
+        ask_modules
+        args+=(--modules "$MODULE_LIST")
+    fi
     if yes_no "Zusatzdienste neu festlegen? (Nein = bleiben, wie sie sind)" "n"; then
         ask_addons
         [[ -n "$ADDON_LIST" ]] && args+=(--with "$ADDON_LIST") || args+=(--no-addons)
@@ -598,9 +625,11 @@ agent_purge() {
 
 preflight_only() {
     heading "Systemprüfung - reicht dieser Rechner?"
+    ask_modules
     ask_addons
-    local args=()
-    [[ -n "$ADDON_LIST" ]] && args=(${ADDON_LIST//,/ })
+    local args=(--modules "$MODULE_LIST")
+    # shellcheck disable=SC2206
+    [[ -n "$ADDON_LIST" ]] && args+=(${ADDON_LIST//,/ })
     run_step "server/install/preflight.sh" "${args[*]}" "${args[@]}"
 }
 

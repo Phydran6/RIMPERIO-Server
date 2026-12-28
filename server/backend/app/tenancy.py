@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.19.01.00
+# Version:     2026.12.28.21.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -215,6 +215,7 @@ TENANT_PATHS = [
     r"/api/app(/.*)?",
     r"/api/branding(/.*)?",
     r"/api/about",                          # Herkunft, Lizenz (statisch)
+    r"/api/modules",                        # welche Module laufen (Menue); aendern: Betreiber
     r"/api/log-handling/explain/\d+",       # Klartext zu einer (eigenen) Logzeile
     r"/api/nas(/.*)?",                       # eigene NAS (anlegen: Betreiber)
     r"/api/fritzbox(/.*)?",                  # eigene FRITZ!Boxen (ueber den Agent am Standort)

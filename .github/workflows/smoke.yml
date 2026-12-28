@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.20.00.00
+# Version:      2026.12.28.22.10.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -313,7 +313,7 @@ jobs:
           check "Zugang nach dem Zurückspielen wieder lesbar" '[ "$got" = Smoke-Zugang-Geheim ]'
           check "Mail-Passwort wieder da, nur Verweis in der DB" 'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true" && [ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
 
-          # Der ganze Weg einer geplanten Sicherung (ab 0.88): Auftrag mit „Verschlüsseln“, Datei vom Ort
+          # Der ganze Weg einer geplanten Sicherung (ab 0.89): Auftrag mit „Verschlüsseln“, Datei vom Ort
           # holen, im Browser hochladen, zurückspielen. Der Ort ist hier ein Ordner im Volume.
           docker compose exec -T -u 10020:10020 backend python - > /tmp/job.txt 2>/tmp/job.err <<'PY'
           import asyncio
@@ -922,6 +922,36 @@ jobs:
           check "Syslog: Rauschen gezählt" 'wait_for noise_counted 30'
 
           check "Frontend ausgeliefert" 'curl -fsS "$B/" | grep -qi "<div id=\"app\""'
+          exit $fail
+
+      - name: Module - nur MDM, dann wieder alle (über Oberfläche und Host-Helfer)
+        run: |
+          set -u
+          B=http://localhost
+          fail=0
+          check() { if eval "$2"; then echo "ok   $1"; else echo "::error title=Module::$1"; fail=1; fi; }
+          wait_for() { local i; for i in $(seq 1 "$2"); do eval "$1" && return 0; sleep 1; done; return 1; }
+          TOKEN=$(curl -fsS -X POST $B/api/auth/login --data-urlencode username=admin --data-urlencode "password=$ADMIN_PW" | jq -r .access_token)
+          api() { curl -sS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+          code() { api -o /dev/null -w '%{http_code}' "$B$1"; }
+          runs() { [ -n "$(docker compose ps -q --status running "$1")" ]; }
+          choose() { api -X PUT $B/api/modules -d "{\"enabled\":$1}"; echo; }
+
+          choose '["mdm"]'
+          check "nur MDM: Mobilgeräte erreichbar"     '[ "$(code /api/mdm/overview)" = 200 ]'
+          check "nur MDM: RMM und LogM gesperrt"      '[ "$(code /api/rmm/summary)$(code /api/logs/stats)" = 403403 ]'
+          check "nur MDM: Syslog-Container weg"       'wait_for "! runs syslog" 120'
+          check "nur MDM: guacd-Container weg"        'wait_for "! runs guacd" 60'
+          check "nur MDM: steht in der .env"          'sudo grep -qx RIMPERIO_MODULES=mdm .env'
+          check "nur MDM: up -d lässt sie weg"        'docker compose up -d >/dev/null 2>&1; ! runs syslog && ! runs guacd'
+          wait_for 'curl -fsS $B/api/health >/dev/null 2>&1' 120
+          check "nur MDM: gilt nach dem Neustart"     'wait_for "[ \"\$(code /api/rmm/summary)\" = 403 ]" 60'
+
+          choose '["rmm","mdm","logs"]'
+          check "alle: Syslog-Container läuft"        'wait_for "runs syslog" 120'
+          check "alle: guacd-Container läuft"         'wait_for "runs guacd" 60'
+          check "alle: RMM und LogM erreichbar"       '[ "$(code /api/rmm/summary)$(code /api/logs/stats)" = 200200 ]'
+          api $B/api/modules; echo
           exit $fail
 
       - name: userns-remap - Umstellung mit Datenübernahme (aus und wieder an)

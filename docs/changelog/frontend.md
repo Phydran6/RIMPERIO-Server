@@ -2,7 +2,7 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.88.0 — `.rimpbak` hochladen
+## 0.89.0 — `.rimpbak` hochladen
 
 ### Added
 - `Backup.vue`: nimmt `.zip` und `.rimpbak`, mit Feld für den Backup-Schlüssel des anderen Servers; passt er nicht, bleibt die Datei gewählt. *Nicht verschlüsselt* und *Jetzt verschlüsseln* für offenen Altbestand.
@@ -10,6 +10,16 @@ Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
 ### Fixed
 - `Backup.vue`: *Zurückspielen* blieb gesperrt, wenn das Passwortfeld bei Sicherungen mit dem Backup-Schlüssel leer war.
+
+## 0.88.0 — Module RMM, MDM und LogM
+
+### Added
+- `ModuleSettings.vue` unter *Einstellungen → Module*, `moduleStore.js`. `navigation.js`: Bereiche und Einträge tragen `modules`; Menü und Seitenwächter richten sich danach.
+- `AgentInstall.vue`: Installationsbefehl unter *Zugangsschlüssel*, wenn RMM aus ist.
+- `Dashboard.vue`: Kachel *Mobilgeräte*; Kacheln und Listen nur für eingeschaltete Module.
+
+### Changed
+- `RmmAlerts.vue`: ohne RMM nur Alarme und Erinnerung.
 
 ## 0.87.2 — Volle Verwaltung, ohne Konten abzumelden
 

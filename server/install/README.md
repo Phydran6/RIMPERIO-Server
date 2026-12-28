@@ -17,6 +17,12 @@ Mit Zusatzdiensten:
 sudo bash server/install/preflight.sh portainer n8n
 ```
 
+Nur einzelne Module (ohne LogM wird Port 514 nicht gebraucht):
+
+```bash
+sudo bash server/install/preflight.sh --modules rmm,mdm
+```
+
 Alles:
 
 ```bash

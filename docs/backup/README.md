@@ -128,7 +128,7 @@ Immer: mit dem Passwort, das du angibst, sonst mit dem Backup-Schlüssel des Ser
   diesem Server darf das Passwortfeld leer bleiben.
 - **Hochgeladene und bereitgelegte Sicherungen** legt RIMPERIO nur verschlüsselt ab. Ist der Inhalt offen (das
   Innere einer `.rimpbak`, sehr alte ZIP-Dateien), verschlüsselt es ihn vorher mit dem Backup-Schlüssel dieses Servers.
-  Was aus der Zeit vor 0.88 noch offen im Volume liegt, trägt in der Liste *Nicht verschlüsselt* und den Knopf
+  Was aus der Zeit vor 0.89 noch offen im Volume liegt, trägt in der Liste *Nicht verschlüsselt* und den Knopf
   **Jetzt verschlüsseln**.
 - **Backup-Aufträge** (*RIMPERIO-Server*) mit sensiblen Bereichen nur mit „Verschlüsseln“ (RIMPBAK1).
 

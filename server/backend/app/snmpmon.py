@@ -609,9 +609,11 @@ async def cleanup() -> None:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(20)
     last_cleanup = datetime.min
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
             if datetime.utcnow() - last_cleanup > timedelta(hours=6):

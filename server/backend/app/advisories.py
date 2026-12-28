@@ -511,8 +511,10 @@ async def refresh_due(force: bool = False) -> int:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(45)
     while True:
+        await modules.wait_active("rmm")
         try:
             added = await refresh_due()
             if added:

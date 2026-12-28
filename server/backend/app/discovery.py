@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.13.32.11
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Netzwerksuche: findet Systeme im Netz und sagt, ob sie
 #               schon Logs liefern und wie man sie einbindet.
@@ -1429,10 +1429,12 @@ async def forget_missing(session: AsyncSession, older_than_days: int) -> int:
 # =============================================================================
 async def watch_task() -> None:
     """Sucht von selbst: einmal kurz nach dem ersten Start, danach im eingestellten Takt."""
+    from . import modules
     from .database import async_session
 
     await asyncio.sleep(STARTUP_DELAY)
     while True:
+        await modules.wait_active("rmm")
         try:
             async with async_session() as session:
                 cfg = await load_config(session)

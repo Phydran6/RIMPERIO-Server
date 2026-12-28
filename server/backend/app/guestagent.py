@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.26.12.00.00
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - QEMU-Gastagent (qemu-guest-agent) auf Linux-VMs unter
 #               Proxmox VE über den RIMPERIO-Agent installieren, automatisch
@@ -392,8 +392,10 @@ async def tick() -> int:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(150)
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
         except Exception as exc:                                    # defensiv

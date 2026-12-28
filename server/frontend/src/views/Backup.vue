@@ -7,7 +7,7 @@
                    Meldet nach dem Zurueckspielen fehlende Schluessel und Verweise ins Leere (OpenBao).
                    Ab 0.61: auch den ganzen Tresor zurueck (Teile des Wiederherstellungsschluessels),
                    danach den neuen Schluessel einmal zeigen und ablegen.
-                   Ab 0.88: auch .rimpbak der Backup-Auftraege hochladen; offener Altbestand laesst sich verschluesseln.
+                   Ab 0.89: auch .rimpbak der Backup-Auftraege hochladen; offener Altbestand laesst sich verschluesseln.
      ============================================================================== -->
 
 <template>

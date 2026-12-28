@@ -798,8 +798,10 @@ async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(120)
     while True:
+        await modules.wait_active("rmm")
         await scan_all()
         await asyncio.sleep(LOOP_SECONDS)
 

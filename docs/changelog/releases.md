@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.88.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
+## v0.89.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
 
 - **`.rimpbak` im Browser hochladen:** Ein neuer Server nimmt die Sicherungen der Backup-Aufträge direkt an. Datei wählen,
   Backup-Schlüssel des alten Servers eingeben, zurückspielen. Entschlüsseln von Hand ist nicht mehr nötig.
@@ -23,10 +23,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Fix:** *Zurückspielen* ging bei Sicherungen mit dem Backup-Schlüssel nur, wenn man ihn eintippte. Leer lassen reicht wieder.
 - **Fix:** Zweimal dieselbe Sicherung hochgeladen? Löschen und Herunterladen trafen dann die falsche.
 
+## v0.88.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
+
+- **Du wählst, was läuft:** RMM (Rechner und Netz), MDM (Handys, Tablets, Kindersicherung) und LogM (Logs) – eines, zwei oder alle.
+  Gefragt wird im Setup-Assistenten, im Installer (`--modules rmm,logm`) und in der Appliance aus dem ISO, im Browser wie auf der
+  Konsole.
+- **Später änderbar** unter *Einstellungen → Module* oder mit `install.sh update --modules …`.
+- **Aus heißt aus:** Menü, Seiten, App und Hintergrundaufgaben des Moduls ruhen, sein Container läuft nicht. Gelöscht wird nichts.
+- **Vorhandene Server behalten alle drei Module.** MDM ausschalten? Handys und PCs behalten dann ihre letzten Regeln – vorher aufheben.
+- Die App ab 0.50.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
+  [Einzelheiten](../install/modules.md)
+
 ## v0.87.2 (2026-12-28) – Volle Verwaltung, ohne Konten abzumelden
 
 - **Konten bleiben am Handy.** Für die volle Verwaltung eines Android-Handys muss niemand mehr Google, WhatsApp und Co. abmelden: Ab
-  Verwaltungs-App 1.11.0 pausiert RIMPERIO die betroffenen Apps kurz und weckt sie wieder. Hilfe und Handbuch sind angepasst.
+  Verwaltungs-App 1.12.0 pausiert RIMPERIO die betroffenen Apps kurz und weckt sie wieder. Hilfe und Handbuch sind angepasst.
 - **Weiterhin nötig:** Arbeitsprofil, „Sicherer Ordner“ und weitere Benutzer müssen vorher weg. Das verlangt Android.
 
 ## v0.87.1 (2026-12-28) – Handbuch richtig dargestellt

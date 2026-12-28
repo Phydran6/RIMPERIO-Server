@@ -150,6 +150,7 @@ export default {
     console: 'Console',
     maintenance: 'Reboot',
     general: 'General',
+    modules: 'Modules (RMM, MDM, LogM)',
     https: 'HTTPS & address',
     dns: 'DNS',
     mail: 'Mail delivery (Postfix, SMTP, M365)',

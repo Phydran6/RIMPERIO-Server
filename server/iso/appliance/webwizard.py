@@ -2,7 +2,7 @@
 # Datei:        server/iso/appliance/webwizard.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.20.17.57
+# Version:      2026.12.28.21.00.00
 # Beschreibung: Web-Assistent der RIMPERIO-Appliance (Port 8443).
 #
 #   Nur Python-Standardbibliothek - auf dem frisch installierten System ist
@@ -12,7 +12,7 @@
 #
 #   Erste Frage ist die Betriebsart: Einzelserver (Standalone), Knoten 1
 #   eines neuen Clusters oder Knoten 2 (Beitritt). Erst danach kommen
-#   Hostname, Zeit, Passwort usw.
+#   Hostname, Zeit, Passwort, die Module (RMM, MDM, LogM) usw.
 #
 #   Schutz:
 #     * HTTPS mit selbst signiertem Zertifikat (beim Erststart erzeugt).
@@ -65,6 +65,14 @@ BETRIEB = {
     "none": "Einzelserver (Standalone)",
     "create": "Cluster – Knoten 1 (neuen Cluster anlegen)",
     "join": "Cluster – Knoten 2 (einem Cluster beitreten)",
+}
+
+
+# Module: mindestens eines. Beim Beitritt gilt die Auswahl von Knoten 1.
+MODULE = {
+    "rmm": "RMM – Rechner und Netz: Agents, Alarme, Updates, Fernzugriff, SNMP, Proxmox, NAS, FRITZ!Box",
+    "mdm": "MDM – Handys und Tablets, Kindersicherung",
+    "logs": "LogM – Logmanagement: Syslog-Empfang, Logs der Rechner",
 }
 
 
@@ -161,6 +169,11 @@ def validate(form):
     if cluster not in BETRIEB:
         errors.append("Bitte zuerst die Betriebsart wählen: Einzelserver oder Cluster.")
     answers.update(fqdn=fqdn, timezone=tz, ntp=ntp, os_password=pw, ufw=ufw, cluster=cluster)
+    if cluster != "join":
+        chosen = form.get("modules") or []
+        if not chosen or any(m not in MODULE for m in chosen):
+            errors.append("Module: mindestens eines wählen (RMM, MDM, LogM).")
+        answers["modules"] = ",".join(m for m in MODULE if m in chosen)
     if _mode() == "restore":
         src = one("restore_source", "upload")
         if src not in ("usb", "smb", "nfs", "upload"):
@@ -198,6 +211,7 @@ body{{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0
 main{{max-width:42rem;margin:2rem auto;padding:1.5rem;background:#1e293b;border-radius:.75rem}}
 h1{{font-size:1.4rem;margin-top:0}} label{{display:block;margin:.8rem 0 .2rem;color:#94a3b8}}
 input,select{{width:100%;padding:.5rem;border-radius:.4rem;border:1px solid #334155;background:#0f172a;color:#e2e8f0;box-sizing:border-box}}
+.mod{{display:flex;gap:.6rem;align-items:flex-start;color:#e2e8f0;margin:.4rem 0}} .mod input{{width:auto;margin-top:.25rem}}
 button{{margin-top:1.2rem;padding:.6rem 1.2rem;border:0;border-radius:.4rem;background:#2563eb;color:#fff;font-size:1rem}}
 .err{{background:#7f1d1d;padding:.6rem;border-radius:.4rem}} .hint{{color:#94a3b8;font-size:.85rem}}
 pre{{background:#0f172a;padding:.8rem;border-radius:.4rem;white-space:pre-wrap;font-size:.8rem}}
@@ -329,6 +343,13 @@ von Knoten 1. Ein Einzelserver lässt sich später noch zum Cluster erweitern.</
                     f'Eingaben prüfen und erneut „Einrichten“ - Protokoll:</p><pre>{esc(tail)}</pre>')
         if betrieb not in BETRIEB:
             return self._betrieb_page(err)
+        if betrieb == "join":
+            module = '<p class="hint">Module (RMM, MDM, LogM): wie auf Knoten 1.</p>'
+        else:
+            on = values["modules"].split(",") if "modules" in values else list(MODULE)
+            module = "<label>Module – eines, zwei oder alle (später unter Einstellungen → Module änderbar)</label>" + "".join(
+                f'<label class="mod"><input type="checkbox" name="modules" value="{key}"'
+                f'{" checked" if key in on else ""}><span>{esc(text)}</span></label>' for key, text in MODULE.items())
         restore = ""
         if _mode() == "restore":
             restore = f"""<label>Sicherung holen von</label><select name="restore_source">
@@ -342,6 +363,7 @@ von Knoten 1. Ein Einzelserver lässt sich später noch zum Cluster erweitern.</
 <input type="hidden" name="csrf" value="{esc(csrf)}">
 <input type="hidden" name="cluster" value="{esc(betrieb)}">
 <p><strong>Betriebsart:</strong> {esc(BETRIEB[betrieb])} – <a href="/">ändern</a></p>
+{module}
 <label>Hostname (vollständig, z. B. rimperio-n1.firma.local)</label>
 <input name="fqdn" required value="{esc(values.get('fqdn', ''))}">
 <label>Zeitzone</label><input name="timezone" value="{esc(values.get('timezone', 'Europe/Berlin'))}">
@@ -352,7 +374,7 @@ von Knoten 1. Ein Einzelserver lässt sich später noch zum Cluster erweitern.</
 <label>Passwort wiederholen</label>
 <input name="os_password2" type="password" autocomplete="new-password" required>
 <label>Firewall (UFW)</label><select name="ufw"><option value="off">aus (Standard)</option>
-<option value="on">an (SSH, HTTP/HTTPS, Syslog, Cluster)</option></select>
+<option value="on">an (SSH, HTTP/HTTPS, Cluster, mit LogM auch Syslog)</option></select>
 {cluster_hint}
 {restore}
 <p class="hint">Benachrichtigungen (E-Mail, Teams, Telegram …) richtest du danach in RIMPERIO ein.</p>

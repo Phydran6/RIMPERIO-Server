@@ -109,6 +109,11 @@ services:
   # EIGEN: Syslog-Empfaenger. Aus ./server/syslog gebaut.
   # ============================================================================
   syslog:
+    # Gehoert zum Modul LogM. Ohne LogM steht in der .env
+    # RIMPERIO_SYSLOG_REPLICAS=0 (install.sh --modules bzw. Einstellungen ->
+    # Module): dann laeuft der Dienst nicht, und Port 514 bleibt frei.
+    deploy:
+      replicas: ${RIMPERIO_SYSLOG_REPLICAS:-1}
     build: ./server/syslog
     image: rimperio/syslog:local
     container_name: ${RIMPERIO_NAME:-rimperio}-app-syslog
@@ -171,6 +176,9 @@ services:
   #   Docker-Netz). guacd verbindet sich seinerseits nur mit dem Backend, das
   #   die Verbindung durch den Tunnel des Agents zum Rechner fuehrt.
   guacd:
+    # Gehoert zum Modul RMM (Fernzugriff). Ohne RMM: RIMPERIO_GUACD_REPLICAS=0.
+    deploy:
+      replicas: ${RIMPERIO_GUACD_REPLICAS:-1}
     # Mitlaufender Tag: Sicherheitskorrekturen kommen ueber den Autopiloten
     # (RIMPERIO-Server -> Updates) von selbst - kein Versionspflegen von Hand.
     # Festhalten geht ueber GUACD_VERSION in der .env.
@@ -338,6 +346,9 @@ services:
       # Mandantenfaehigkeit beim ersten Start (install.sh --multi-tenant).
       # Danach gilt der Schalter in der Oberflaeche (Benutzer -> Mandanten).
       RIMPERIO_MULTITENANT: ${RIMPERIO_MULTITENANT:-false}
+      # Module: rmm, mdm, logs - eines, zwei oder alle (leer = alle). Danach
+      # aenderbar unter Einstellungen -> Module (app/modules.py).
+      RIMPERIO_MODULES: ${RIMPERIO_MODULES:-}
       # Name dieser Instanz (install.sh --instance) - Vorsilbe der Container.
       RIMPERIO_NAME: ${RIMPERIO_NAME:-rimperio}
       # Fernzugriff (RDP und Live-Sitzung im Browser): guacd zeichnet die

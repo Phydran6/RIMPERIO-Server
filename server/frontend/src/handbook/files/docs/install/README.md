@@ -23,17 +23,24 @@ Der Installer läuft in dieser Reihenfolge:
 
 1. **5 Sekunden Countdown.** Eine Taste drücken → Rückfragen werden gestellt.
    Nichts drücken → alles läuft mit Standardwerten durch.
-2. **Auswahl:** RIMPERIO allein oder mit Zusatzdiensten.
-3. **HTTPS:** Domain und Zertifikat (leer = erst mal nur HTTP).
-4. **Mandanten:** soll die Instanz mehrere Kunden getrennt verwalten? (Standard: nein)
-5. **Systemprüfung** gegen genau diese Auswahl.
-6. **Docker** wird geholt, falls er fehlt.
-7. **Bauen und starten.**
+2. **Module:** RMM, MDM und LogM – eines, zwei oder alle (Standard: alle) – [mehr](modules.md).
+3. **Auswahl:** RIMPERIO allein oder mit Zusatzdiensten.
+4. **HTTPS:** Domain und Zertifikat (leer = erst mal nur HTTP).
+5. **Mandanten:** soll die Instanz mehrere Kunden getrennt verwalten? (Standard: nein)
+6. **Systemprüfung** gegen genau diese Auswahl.
+7. **Docker** wird geholt, falls er fehlt.
+8. **Bauen und starten.**
 
 Ohne jede Rückfrage:
 
 ```bash
 curl -sSL … /install.sh | sudo bash -s -- --yes
+```
+
+Nur ein Teil von RIMPERIO, hier RMM und LogM ohne MDM ([Module](modules.md)):
+
+```bash
+curl -sSL … /install.sh | sudo bash -s -- --modules rmm,logm --yes
 ```
 
 Mit Zusatzdiensten, unbeaufsichtigt:
@@ -232,7 +239,7 @@ Installieren sieht, ist zwei Wochen später verloren.
 Was genau bleibt und was weg ist, dazu die Reste danach:
 [Deinstallieren](../../README.md#uninstall).
 
-**Optionen:** `--dir` · `--repo` · `--branch` · `--ref` · `--with` · `--no-addons` ·
+**Optionen:** `--dir` · `--repo` · `--branch` · `--ref` · `--modules` · `--with` · `--no-addons` ·
 `--multi-tenant` · `--single-tenant` · `--instance` · `--http-port` · `--https-port` ·
 `--syslog-port` · `--db-port` · `--skip-preflight` · `--no-build` · `--no-userns` · `--terminal-user` · `--yes` · `--timeout`
 (alle auch als `RIMPERIO_*`-Umgebungsvariable).
@@ -260,6 +267,8 @@ Mit Zusatzdiensten:
 ```bash
 sudo docker compose -f docker-compose.yml -f server/deploy/optional.yml --profile portainer up -d
 ```
+
+Nur einzelne Module (RMM, MDM, LogM): drei Zeilen in der `.env`, siehe [Module](modules.md#auswählen).
 
 Damit man das nicht jedes Mal tippt, in die `.env`:
 
