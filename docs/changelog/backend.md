@@ -2,6 +2,12 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.83.0 — Wiederherstellen dokumentiert
+
+### Added
+- `docs/backup/restore.md` und `docs/backup/rimperio-keys.py` (Backup-Schlüssel und FRITZ!Box-Kennwörter im Backend-Container ausgeben).
+- `tests/test_restore_docs.py`: jede Art aus `KINDS` hat einen Abschnitt; Ordner-Sicherung mit dem echten Agent-Skript packen und nach der Anleitung zurückholen. CI (Windows): dasselbe mit `tar.exe`. Smoke: `rimperio-keys.py` mit OpenBao.
+
 ## 0.82.0 — Android ohne Arbeitsprofil
 
 ### Added

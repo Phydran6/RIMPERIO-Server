@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.83.0 — Wiederherstellen dokumentiert
+
+### Added
+- `BackupRuns.vue`: Link auf das Handbuch-Kapitel `backup/restore`; das Kapitel steht in `ORDER`.
+
 ## 0.82.0 — Android ohne Arbeitsprofil
 
 ### Added

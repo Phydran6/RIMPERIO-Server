@@ -105,9 +105,20 @@ versiegelt (TPM getauscht, VM umgezogen), steht das in `/etc/issue`; entsperren 
 2. Im Assistenten zusätzlich die Quelle wählen: USB-Datenträger, SMB-Freigabe, NFS-Export oder
    „später im Browser hochladen“. Gefundene `rimperio-backup-*.zip` landen im
    Sicherungsverzeichnis.
-3. In RIMPERIO **System → Sicherung** die Sicherung mit dem **Backup-Schlüssel** zurückspielen.
+3. In RIMPERIO **System → Sicherung** die Sicherung mit dem **Backup-Schlüssel des alten Servers** zurückspielen.
    Ab 0.61 auf Wunsch auch den **ganzen Tresor** – dafür braucht es die Teile des
    Wiederherstellungsschlüssels, der beim Sichern galt; danach gibt es einen neuen.
+
+> **Sicherungen aus Backup-Aufträgen** (`….zip.rimpbak`) findet der Assistent noch nicht. Dann als Quelle „später im
+> Browser hochladen“ wählen und dieser Anleitung folgen:
+> [Wiederherstellen → Auf einem neuen Server](../backup/restore.md#auf-einem-neuen-server).
+
+**Gebraucht wird vom alten Server:**
+
+- sein **Backup-Schlüssel**. Der neue Server zeigt am Ende der Einrichtung einen eigenen an; der öffnet alte Sicherungen nicht.
+- sein **`secret_key`** (`/opt/rimperio/secrets/secret_key`). Er steckt absichtlich in keiner Sicherung. Fehlt er, sind Zugänge,
+  die RIMPERIO selbst verschlüsselt hat, nicht lesbar („Schlüssel fehlt, bitte hinterlegen“).
+  [So trägst du ihn ein](../backup/restore.md#auf-einem-neuen-server).
 
 Regeln: Sicherungen sind immer verschlüsselt; zurückgespielt wird nur innerhalb **derselben
 Hauptversion** und nie auf einen älteren Stand (2.1 → 2.4 ja, 2.4 → 2.1 nein, 1.x → 2.x nein).

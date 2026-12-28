@@ -4,7 +4,7 @@
 und was dabei herauskam (Verlauf & Wiederherstellen). Die Sicherung von RIMPERIO selbst vor
 Eingriffen steht weiter unter [Sicherung](README.md) und ist dort mit dabei.
 
-← [Sicherung](README.md) · [Alle Dokumente](../README.md)
+← [Sicherung](README.md) · [Wiederherstellen](restore.md) · [Alle Dokumente](../README.md)
 
 ---
 
@@ -44,7 +44,8 @@ Teilen** an den Ort (Vorgabe 256 MB je Teil, `<datei>.part001`, `.part002` …):
 * Solange ein Lauf noch übertragen wird, startet derselbe Auftrag nicht neu. Scheitert die Übertragung
   in drei Fenstern nacheinander ohne jeden Fortschritt, ist der Lauf fehlgeschlagen.
 * Beim Zurückholen setzt RIMPERIO die Teile wieder zusammen und prüft die Prüfsumme. Von Hand:
-  `cat datei.rimpbak.part* > datei.rimpbak` (Linux) bzw. `copy /b datei.rimpbak.part001+datei.rimpbak.part002 datei.rimpbak` (Windows).
+  `ls -v datei.rimpbak.part* | xargs -d '\n' cat > datei.rimpbak` (Linux; ein einfaches `cat datei.rimpbak.part*`
+  vertauscht ab 1.000 Teilen die Reihenfolge) bzw. `copy /b datei.rimpbak.part001+datei.rimpbak.part002 datei.rimpbak` (Windows).
 
 **Synology als Ort:** *Systemsteuerung → Freigegebener Ordner* → z. B. `Backup` anlegen, einen eigenen
 Benutzer mit Lese-/Schreibrecht nur auf diesen Ordner, SMB (*Dateidienste*) an. In RIMPERIO:
@@ -52,15 +53,15 @@ Art SMB, Server = IP des NAS, Freigabe `Backup`, Unterordner `rimperio`.
 
 ## Aufträge – was und wann
 
-| Art | Was passiert | Verschlüsselt |
-|---|---|:-:|
-| **RIMPERIO-Server** | Sicherung der gewählten Bereiche (wie unter *Sicherung*) | ✓ |
-| **Ordner auf einem Rechner** | Linux, Windows, **Raspberry Pi**: der Agent packt die Ordner als `tar.gz` und schickt sie per HTTPS an RIMPERIO; verschlüsselt wird beim Empfang | ✓ |
-| **NAS-Konfiguration** | DSM-Konfiguration als `.dss` (Benutzer, Freigaben, Einstellungen) – klein, ideal vor Updates | ✓ |
-| **FRITZ!Box-Konfiguration** | Konfiguration der Box als `.export` (wie *System → Sicherung*), über die Sonde; läuft automatisch vor einem FRITZ!OS-Update aus RIMPERIO. Kennwort der Datei im Tresor, siehe [FRITZ!Box](../rmm/fritzbox.md#konfigurationssicherung) | ✓ |
-| **Mobilgerät** | ganzes Handy oder Tablet aus *Mobilgeräte*: Gerätedaten, dazu bei Family auf Android Apps, abgelegte Dateien und Bilder – siehe [Mobilgeräte](../mdm/README.md#ganzes-gerät-an-mehrere-orte) | ✓ |
-| **Hyper Backup auf dem NAS** | Aufgabe auf dem NAS anstoßen und das Ergebnis abwarten; Ziel und Versionen regelt Hyper Backup | (Hyper Backup) |
-| **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS – **mit Ort** weiter an STRATO HiDrive, S3, NAS …, siehe [unten](#proxmox-vms-in-die-cloud-sichern) | ohne Ort: (Proxmox), mit Ort: ✓ |
+| Art | Was passiert | Verschlüsselt | Zurückholen |
+|---|---|:-:|---|
+| **RIMPERIO-Server** | Sicherung der gewählten Bereiche (wie unter *Sicherung*) | ✓ | [Anleitung](restore.md#rimperio-selbst) |
+| **Ordner auf einem Rechner** | Linux, Windows, **Raspberry Pi**: der Agent packt die Ordner als `tar.gz` und schickt sie per HTTPS an RIMPERIO; verschlüsselt wird beim Empfang | ✓ | [Anleitung](restore.md#ordner-von-einem-rechner) |
+| **NAS-Konfiguration** | DSM-Konfiguration als `.dss` (Benutzer, Freigaben, Einstellungen) – klein, ideal vor Updates | ✓ | [Anleitung](restore.md#synology-konfiguration-dss) |
+| **FRITZ!Box-Konfiguration** | Konfiguration der Box als `.export` (wie *System → Sicherung*), über die Sonde; läuft automatisch vor einem FRITZ!OS-Update aus RIMPERIO. Kennwort der Datei im Tresor, siehe [FRITZ!Box](../rmm/fritzbox.md#konfigurationssicherung) | ✓ | [Anleitung](restore.md#fritzbox) |
+| **Mobilgerät** | ganzes Handy oder Tablet aus *Mobilgeräte*: Gerätedaten, dazu bei Family auf Android Apps, abgelegte Dateien und Bilder – siehe [Mobilgeräte](../mdm/README.md#ganzes-gerät-an-mehrere-orte) | ✓ | [Anleitung](restore.md#mobilgerät) |
+| **Hyper Backup auf dem NAS** | Aufgabe auf dem NAS anstoßen und das Ergebnis abwarten; Ziel und Versionen regelt Hyper Backup | (Hyper Backup) | [Anleitung](restore.md#hyper-backup) |
+| **Proxmox-VM/-Container** | `vzdump` (Snapshot-Modus, zstd) auf einen Proxmox-Speicher oder PBS – **mit Ort** weiter an STRATO HiDrive, S3, NAS …, siehe [unten](#proxmox-vms-in-die-cloud-sichern) | ohne Ort: (Proxmox), mit Ort: ✓ | [Anleitung](restore.md#proxmox-vm-oder--container) |
 
 **Ein Auftrag je System:** Ein Auftrag sichert ein System (die FRITZ!Box, das NAS, einen Rechner,
 RIMPERIO selbst …) an **einen oder mehrere Orte** – siehe [unten](#ein-system-auf-mehrere-orte-sichern).
@@ -227,7 +228,7 @@ eigener Schlüssel. **Diesen Eintrag nie löschen** – ohne ihn sind die Sicher
 ### Ohne RIMPERIO entschlüsseln
 
 ```bash
-pip install cryptography
+sudo apt install python3-cryptography      # sonst: pip install cryptography
 python3 rimperio-decrypt.py RIMPERIO-taeglich-20261126-023000.zip.rimpbak
 # Passwort: aus Vaultwarden, „RIMPERIO · Backup-Schlüssel“
 python3 rimperio-decrypt.py DATEI.rimpbak --info     # nur den Kopf zeigen, ohne Passwort
@@ -237,11 +238,13 @@ Das Skript liegt unter [`docs/backup/rimperio-decrypt.py`](rimperio-decrypt.py) 
 
 ## Verlauf & Wiederherstellen
 
+Schritt für Schritt je Sicherungsart: [Wiederherstellen](restore.md).
+
 Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüfsumme und Protokoll.
 
 | Knopf | |
 |---|---|
-| **Herunterladen** | holt die Datei vom Ort, prüft die Prüfsumme, entschlüsselt – im Browser kommt das Original (`.zip`, `.tar.gz`, `.dss`) |
+| **Herunterladen** | holt die Datei vom Ort, prüft die Prüfsumme, entschlüsselt – im Browser kommt das Original (`.zip`, `.tar.gz`, `.dss`, `.export`, bei Proxmox die Datei von `vzdump`) |
 | **.rimpbak** | die Datei so, wie sie am Ort liegt |
 | **Prüfen** | Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln, Archiv lesen (Einträge zählen) – ersetzt nichts |
 | **Zurückspielen …** | nur RIMPERIO-Sicherungen: entschlüsselt unter *Sicherung* bereitlegen, dort Bereiche wählen und zurückspielen |

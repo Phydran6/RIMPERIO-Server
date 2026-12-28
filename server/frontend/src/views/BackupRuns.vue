@@ -7,6 +7,7 @@
                    Teil-Uebertragungen (HiDrive, Nachtfenster); je Ort eines Auftrags ein Lauf
                    (Ort steht dabei). Herunterladen (entschluesselt
                    oder wie gespeichert), Probe-Wiederherstellung, RIMPERIO zurueckspielen.
+                   Verweis auf die Anleitung im Handbuch.
      ============================================================================== -->
 <template>
   <div class="page">
@@ -14,8 +15,8 @@
       <div>
         <h1 class="page-title">Backup – Verlauf & Wiederherstellen</h1>
         <p class="page-subtitle">„Prüfen“ holt eine Sicherung vom Ort, vergleicht die Prüfsumme und entschlüsselt sie zur Probe –
-          ohne etwas zu ersetzen. Ohne RIMPERIO entschlüsseln: <span class="rmm-code">docs/backup/rimperio-decrypt.py</span> mit dem
-          Passwort aus Vaultwarden.</p>
+          ohne etwas zu ersetzen. Wie du jede Sicherungsart zurückholst, auch ohne RIMPERIO:
+          <router-link to="/help/docs/backup/restore" class="link">Wiederherstellen: Schritt für Schritt</router-link></p>
       </div>
       <div class="rmm-actions">
         <select v-model="jobFilter" class="select" @change="load">

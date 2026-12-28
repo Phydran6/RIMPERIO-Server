@@ -139,7 +139,7 @@ Teile herunterladen (HiDrive-Weboberfläche, WebDAV-Laufwerk oder `rclone`), zus
 entschlüsseln:
 
 ```bash
-cat Server-taeglich-20261214-213000.zip.rimpbak.part* > Server-taeglich-20261214-213000.zip.rimpbak
+ls -v Server-taeglich-20261214-213000.zip.rimpbak.part* | xargs -d '\n' cat > Server-taeglich-20261214-213000.zip.rimpbak
 python3 rimperio-decrypt.py Server-taeglich-20261214-213000.zip.rimpbak
 ```
 

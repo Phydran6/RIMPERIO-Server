@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/ci.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.27.16.30.00
+# Version:      2026.12.28.01.30.00
 # Beschreibung: Baut bei jedem PR und jedem Push auf main die drei Teile —
 #               Backend, Agent, Frontend — damit Fehler früh auffallen.
 #               Dazu die Cluster-Skripte (Syntax, shellcheck, Tests der
@@ -17,6 +17,8 @@
 #               echten sshd im Container (test-ssh-harden.sh) und mit
 #               guest-agent unter apt und dnf (test-guest-agent.sh) und das
 #               Pi-hole-Update über Agent und sudo (test-pihole.sh).
+#               msi (Windows): dazu eine Ordner-Sicherung mit tar.exe packen und
+#               nach docs/backup/restore.md zurückholen.
 #               Frontend: vorher prüfen, ob das Handbuch (Kopie von docs/)
 #               aktuell ist (scripts/handbook.sh check).
 #               security: Compose-Regeln (keine Sonderrechte, kein
@@ -210,6 +212,42 @@ jobs:
       - name: Ereignisprotokoll lesen
         working-directory: agent
         run: go test ./internal/core -count=1 -v -run "Win|Noise|Journal"
+      # Packen wie der Agent (backupjobs._agent_script), zurück wie in
+      # docs/backup/restore.md: Was legt tar.exe wirklich ins Archiv?
+      - name: Ordner-Sicherung packen und zurückholen (tar.exe)
+        shell: powershell
+        run: |
+          # Wie beim Agent das tar.exe von Windows, nicht das von Git.
+          $env:PATH = "$env:SystemRoot\System32;$env:PATH"
+          $lab = 'C:\rimperio-probe'
+          New-Item -ItemType Directory -Force "$lab\Unter Ordner", C:\rimperio-x\rimperio-probe, C:\restore | Out-Null
+          $umlaut = "gr$([char]0xFC)n.txt"
+          Set-Content "$lab\a.txt" 'von C'
+          Set-Content "$lab\Unter Ordner\$umlaut" 'inhalt'
+          Set-Content C:\rimperio-x\rimperio-probe\a.txt 'von X'
+          # Zweites Laufwerk mit gleichnamigem Ordner, eigene Berechtigung (Gäste).
+          subst X: C:\rimperio-x
+          icacls X:\rimperio-probe\a.txt /grant '*S-1-5-32-546:(R)' | Out-Null
+          $tgz = "$env:RUNNER_TEMP\ordner.tar.gz"
+          & tar.exe -czf $tgz 'C:\rimperio-probe' 'X:\rimperio-probe'
+          $rc = $LASTEXITCODE
+          $names = @(& tar.exe -tzf $tgz)
+          & tar.exe -xzf $tgz -C C:\restore
+          $rx = $LASTEXITCODE
+          $got = 'C:\restore\rimperio-probe'
+          $script:fail = 0
+          function Check($name, $ok) {
+            if ($ok) { Write-Host "ok   $name" } else { Write-Host "::error title=Ordner-Sicherung::$name"; $script:fail = 1 }
+          }
+          Write-Host "Archiv: $($names -join ' | ')"
+          Check "Packen ($rc) und Entpacken ($rx)"          ($rc -le 1 -and $rx -eq 0)
+          Check "Kein Laufwerksbuchstabe im Archiv"         (@($names | Where-Object { $_ -match ':' -or $_ -match '^[\\/]' }).Count -eq 0)
+          Check "Zwei Laufwerke, derselbe Name im Archiv"   (@($names | Where-Object { $_ -eq 'rimperio-probe/a.txt' }).Count -eq 2)
+          Check "Das zweite Laufwerk überschreibt das erste" ((Get-Content "$got\a.txt") -eq 'von X')
+          Check "Umlaute und Leerzeichen im Namen"          ((Get-Content "$got\Unter Ordner\$umlaut" -ErrorAction SilentlyContinue) -eq 'inhalt')
+          Check "Eigene Berechtigung ist nicht dabei"       ((Get-Acl X:\rimperio-probe\a.txt).Sddl -match ';;;BG\)' -and (Get-Acl "$got\a.txt").Sddl -notmatch ';;;BG\)')
+          subst X: /D
+          if ($script:fail) { exit 1 }
       # v4 wie im Release (siehe agent-release.yml: ab v7 OSMF-EULA).
       - name: WiX installieren
         run: dotnet tool install --global wix --version 4.0.6

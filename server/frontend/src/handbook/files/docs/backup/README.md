@@ -9,6 +9,8 @@
 > verschlüsselt, auch von Rechnern, Raspberry Pis, NAS-Konfigurationen, Hyper Backup und Proxmox-VMs –
 > siehe [Backup-Bereich: Aufträge, Orte, Verlauf](jobs.md). Diese Seite beschreibt die Sicherung von
 > RIMPERIO selbst vor Eingriffen.
+>
+> **Etwas zurückholen?** [Wiederherstellen: Schritt für Schritt](restore.md) – für jede Sicherungsart.
 
 ---
 
@@ -116,15 +118,12 @@ Datensätze auf einmal in den Speicher zu holen.
 
 ## Verschlüsselung
 
-Mit Passwort – **Pflicht**, sobald ein sensibler Bereich (Benutzer & Anmeldung, Geräte & Agent-Token,
-Webhooks, Patchmanagement, SNMP, NAS/Backup & Zugangsdaten) dabei ist. Ohne Passwort lehnt der Server
-die Sicherung ab.
+Immer: mit dem Passwort, das du angibst, sonst mit dem Backup-Schlüssel des Servers.
 
 - **AES-256-GCM** für den Inhalt
 - **PBKDF2-HMAC-SHA256**, 600 000 Runden (OWASP 2023), zufälliges Salz. Ältere Sicherungen tragen ihre
   Rundenzahl im Manifest und bleiben lesbar.
-- **Sicherung vor einem Eingriff** (Update, Rückfall, Zurückspielen …) ohne eigenes Passwort, z. B. aus der
-  App: Sensible Bereiche werden dann mit dem **Backup-Schlüssel des Servers** verschlüsselt („RIMPERIO ·
+- **Ohne eigenes Passwort** wird mit dem **Backup-Schlüssel des Servers** verschlüsselt („RIMPERIO ·
   Backup-Schlüssel“ in Vaultwarden). Das Manifest vermerkt `key_hint: backup_key`; beim Zurückspielen auf
   diesem Server darf das Passwortfeld leer bleiben.
 - **Backup-Aufträge** (*RIMPERIO-Server*) mit sensiblen Bereichen nur mit „Verschlüsseln“ (RIMPBAK1).
@@ -183,25 +182,28 @@ verglichen:
 | gleiche Version | **ok** | läuft |
 | Sicherung **älter** | *Hinweis* | läuft — das ist der Normalfall, dafür gibt es Sicherungen |
 | Version unlesbar | *Warnung* | läuft, aber ungeprüft |
-| Sicherung **neuer** als der Server | **blockiert** | Abbruch |
+| Sicherung **neuer** als der Server | **gesperrt** | erst den Server aktualisieren |
+| **andere Hauptversion** (1.x ↔ 2.x) | **gesperrt** | geht nur innerhalb derselben Hauptversion |
 
-Der letzte Fall ist der gefährliche: Der Server ist dann älter als die Daten,
-die er bekommen soll, und kann Spalten enthalten, die er nicht kennt. Richtig
-wäre, erst den Server zu aktualisieren. Wer es trotzdem will, setzt in der
-Oberfläche ausdrücklich das Häkchen — eine bewusste Entscheidung, kein
-Durchklicken.
+**Gesperrt heißt gesperrt**, erzwingen lässt es sich nicht: Eine neuere Sicherung
+kann Daten enthalten, die der ältere Server nicht kennt. Sicherungen aus der Zeit
+der Zeitstempel-Versionen gelten als älter und laufen.
 
-Dasselbe gilt für die Formatversion der Datei selbst.
+Ist die Formatversion der Datei neuer, als der Server lesen kann, bricht er ebenfalls ab.
 
 ---
 
 ## Auf einen anderen Server umziehen
 
+> Ausführlich, auch mit einer Sicherung aus einem Backup-Auftrag und mit allen Schlüsseln:
+> [Wiederherstellen → Auf einem neuen Server](restore.md#auf-einem-neuen-server).
+
 1. Auf dem alten Server: Sicherung anlegen, Bereiche wählen, **herunterladen**.
 2. Auf dem neuen Server: **hochladen** — sie wird geprüft, aber noch nicht
    eingespielt.
 3. Nachsehen, was drinsteckt und ob die Version passt.
-4. Zurückspielen.
+4. Zurückspielen. Ohne eigenes Passwort gemacht? Dann den Backup-Schlüssel des **alten** Servers eingeben, und
+   den alten `secrets/secret_key` bereithalten.
 
 Beim Hochladen gilt eine Obergrenze von 1,5 GB. Größere Bestände gehen besser
 über die [Archivierung](../operate/README.md#aufbewahrung-und-archivierung) oder
