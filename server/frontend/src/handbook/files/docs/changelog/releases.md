@@ -48,7 +48,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Später änderbar** unter *Einstellungen → Module* oder mit `install.sh update --modules …`.
 - **Aus heißt aus:** Menü, Seiten, App und Hintergrundaufgaben des Moduls ruhen, sein Container läuft nicht. Gelöscht wird nichts.
 - **Vorhandene Server behalten alle drei Module.** MDM ausschalten? Handys und PCs behalten dann ihre letzten Regeln – vorher aufheben.
-- Die App ab 0.50.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
+- Die App ab 0.52.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
   [Einzelheiten](../install/modules.md)
 
 ## v0.87.2 (2026-12-28) – Volle Verwaltung, ohne Konten abzumelden
