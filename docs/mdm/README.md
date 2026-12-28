@@ -189,7 +189,7 @@ Einladungen aus der Zeit vor dem Wechsel zu Family. Solange weder Family noch En
 | Kiosk, Verloren-Modus, Systemupdates | ja | nein | nein |
 | Alles löschen | ja | nein, nur das Arbeitsprofil | nein |
 
-RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO-MDM*, Quelltext im Repository der App; bis 1.11 hieß
+RIMPERIO bringt eine eigene Verwaltungs-App mit (*RIMPERIO-MDM*, Quelltext im Repository der App; früher hieß
 sie *RIMPERIO Verwaltung*). Der Server holt die neueste Version aus den Releases, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
 
 **Warum eine zweite App?** Android gibt Verwaltungsrechte nur einer App, die auf dem verwalteten Gerät selbst sitzt und das
@@ -308,9 +308,12 @@ beim Handy unter *Einstellungen → So schalte ich alles frei*.
 Für Kinder-Handys und Geräte, die ihr ganz verwaltet. Im selben Ablauf *Volle Verwaltung gleich mit einrichten* ankreuzen, oder
 später *Volle Verwaltung einrichten*. Android macht dabei zwei Vorgaben, solange das Handy umgestellt wird:
 
-- **Kein Konto angemeldet**, auch nicht Google, Samsung oder WhatsApp. Die App zeigt, welche es sind. Vorher prüfen, ob die
-  Passwörter bekannt sind; danach meldet man sich einfach wieder an.
-- **Kein zweiter Bereich**: kein Arbeitsprofil, kein „Sicherer Ordner“, kein weiterer Benutzer. Mit ihm gehen dessen Daten verloren.
+- **Kein aktives Konto.** Abmelden muss man trotzdem nichts: Ab Verwaltungs-App 1.11.0 pausiert RIMPERIO nach Rückfrage die Apps, zu
+  denen Konten gehören (Google, Samsung, WhatsApp …), für höchstens drei Minuten und weckt sie wieder. Die Konten bleiben
+  gespeichert. Danach können Symbole auf dem Startbildschirm fehlen, und einzelne Apps fragen neu nach Rechten, etwa als
+  Standard-App. Nur wenn ein Handy das nicht zulässt, nennt die App die Konten, die kurz entfernt werden müssen.
+- **Kein zweiter Bereich**: kein Arbeitsprofil, kein „Sicherer Ordner“, kein weiterer Benutzer. Das lässt sich nicht umgehen. Mit ihm gehen dessen Daten verloren.
+  Die App nennt den Bereich und den Weg, ihn zu entfernen.
 
 Apps, Fotos und Einstellungen bleiben. Beenden lässt sich die volle Verwaltung in RIMPERIO (*Verwaltung beenden*), ohne das
 Handy zurückzusetzen.
@@ -561,7 +564,7 @@ Datenschutz.
 | Richtlinie „passt nicht“ | Baustein braucht ein betreutes Gerät oder ein neueres iOS – der Grund steht beim Gerät |
 | App „wartet auf die Person“ | keine Lizenz aus Apple Business oder App aus Google Play; die Person muss zustimmen |
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
-| `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
+| `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto oder ein zweiter Bereich – [am Handy selbst einrichten](#volle-verwaltung-ohne-zurücksetzen), dann bleiben die Konten |
 | Einstellung „Fehlt am Handy“ | in *RIMPERIO-MDM* unter *Freigaben* einschalten oder [alles freischalten](#alle-einstellungen-freischalten); die Änderung kommt dann von selbst an |
 | Freischalten: keine Benachrichtigung für den Code | Bildschirm teilen (oben die Einstellungen, unten RIMPERIO) und den Code dort eintragen; im Gäste-WLAN klappt die Suche oft nicht |
 | Freischalten: „verweigert“ (Xiaomi, Redmi, POCO) | in den Entwickleroptionen zusätzlich „USB-Debugging (Sicherheitseinstellungen)“ einschalten |
