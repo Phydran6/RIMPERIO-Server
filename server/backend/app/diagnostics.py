@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.13.54.01
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -47,7 +47,7 @@ from . import archiving as archiving_module
 from . import diskguard
 from . import dockerapi, hostd, hostexec
 from . import proxy_detect, schema
-from . import ldap_auth, loghandling
+from . import ldap_auth, loghandling, modules
 from . import updater
 
 logger = logging.getLogger("rimperio.diagnostics")
@@ -450,6 +450,9 @@ async def check_caddy() -> Check:
 
 
 async def check_syslog() -> Check:
+    if not modules.active("logs"):
+        return _skip("syslog", "Syslog-Empfaenger", "Dienste", "Modul LogM ist ausgeschaltet",
+                     "Einschalten: Einstellungen -> Module.")
     error = await _tcp_reachable("syslog", 514, timeout=4.0)
     if error is None:
         return _ok("syslog", "Syslog-Empfaenger", "Dienste", "Nimmt Verbindungen an",
@@ -649,6 +652,9 @@ async def check_database_tls() -> Check:
 # Betrieb
 # =============================================================================
 async def check_log_flow() -> Check:
+    if not modules.active("logs"):
+        return _skip("log_flow", "Logeingang", "Betrieb", "Modul LogM ist ausgeschaltet",
+                     "Es werden keine Logs angenommen. Einschalten: Einstellungen -> Module.")
     try:
         async with async_session() as session:
             newest = await loghandling.last_log_at(session)
@@ -679,6 +685,8 @@ async def check_log_flow() -> Check:
 
 
 async def check_agents() -> Check:
+    if not modules.active("rmm", "logs"):
+        return _skip("agents", "Geraete", "Betrieb", "Module RMM und LogM sind ausgeschaltet")
     try:
         async with async_session() as session:
             total = (await session.execute(select(func.count(Agent.id)))).scalar() or 0

@@ -244,7 +244,7 @@ function badgeOf(status) {
   return { ok: 'badge-success', warn: 'badge-warning', fail: 'badge-danger' }[status] || 'badge-neutral'
 }
 function statusLabel(status) {
-  return { ok: 'online', warn: 'Hinweis', fail: 'gestört', skip: 'nicht prüfbar' }[status] || status
+  return { ok: 'online', warn: 'Hinweis', fail: 'gestört', skip: 'nicht geprüft' }[status] || status
 }
 function fmtMs(ms) {
   return ms < 1 ? '< 1 ms' : `${Math.round(ms)} ms`

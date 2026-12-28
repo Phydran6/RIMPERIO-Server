@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.12.27.14.30.00
+ * Version:        2026.12.28.21.00.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -24,7 +24,8 @@
 
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { tenantMayOpen } from '../navigation'
+import { useModuleStore } from '../stores/moduleStore'
+import { moduleMayOpen, tenantMayOpen } from '../navigation'
 
 // =============================================================================
 // Route-Definitionen
@@ -388,6 +389,11 @@ router.beforeEach(async (to, from, next) => {
   // Instanz-Einstellungen (der Server sperrt sie ohnehin).
   if (!auth.isProvider && !tenantMayOpen(to)) return next('/')
   if (to.meta.provider && !auth.isProvider) return next('/')
+  // Seiten ausgeschalteter Module (RMM, MDM, LogM) gibt es nicht.
+  const modules = useModuleStore()
+  // Vor dem eigenen Passwort antwortet der Server noch nicht.
+  if (!modules.loaded && to.name !== 'ChangePassword') await modules.load()
+  if (!moduleMayOpen(to, modules.enabled)) return next('/')
 
   next()
 })

@@ -46,7 +46,7 @@ const GROUPS = [
 ]
 
 // Reihenfolge innerhalb eines Bereichs: README (Ueberblick) zuerst, dann nach Titel
-const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'security/terminal', 'security/openbao', 'rmm', 'agent', 'dbserver',
+const ORDER = ['', 'uebersicht', 'install', 'install/iso', 'install/modules', 'tenants', 'cluster', 'operate', 'updates', 'security/hostd', 'security/userns', 'security/terminal', 'security/openbao', 'rmm', 'agent', 'dbserver',
   'backup', 'backup/jobs', 'backup/restore', 'backup/hidrive', 'backup/cloud', 'integrations', 'api', 'license', 'licensing', 'changelog', 'changelog/releases']
 
 function titleOf(text, slug) {

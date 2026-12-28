@@ -2545,9 +2545,11 @@ async def cleanup_snapshots(db: AsyncSession, now: datetime) -> None:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(30)
     automatch_at = datetime.min
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
             if datetime.utcnow() - automatch_at > timedelta(hours=1):

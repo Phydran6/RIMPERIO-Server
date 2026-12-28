@@ -28,7 +28,7 @@ from typing import Iterable, Optional
 from sqlalchemy import DateTime, Integer, String, bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import fritzbox, loghandling, logquery, noisefilter
+from . import fritzbox, loghandling, logquery, modules, noisefilter
 from .models import Agent
 
 # Eine Lieferung ist EINE immer gleiche Anweisung: je Spalte ein Array statt je
@@ -103,6 +103,9 @@ async def store_events(db: AsyncSession, agent: Agent, hostname: str, device_ip:
     Gespeichert heisst: committet - samt allem, was der Aufrufer in dieser
     Sitzung schon geaendert hat (Geraet, Schluessel).
     """
+    if not modules.active("logs"):          # LogM ausgeschaltet: nichts speichern
+        await db.commit()
+        return 0
     is_fritzbox = (device_type or "").lower() == "fritzbox"
     now = datetime.utcnow()
     unique_rows = {}   # dedup_key -> Zeile, entfernt Doppelte schon innerhalb einer Lieferung

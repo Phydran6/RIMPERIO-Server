@@ -2,10 +2,11 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.20.12.00.00
+# Version:      2026.12.28.21.00.00
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
 #               und Code-Sperre des Web-Assistenten (webwizard.py),
+#               Auswahl der Module (RMM, MDM, LogM),
 #               daemon.json aus user-data (userns-remap ab Werk).
 #
 #   python3 -m unittest discover -s server/iso/tests
@@ -15,6 +16,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -102,7 +104,7 @@ class WizardTest(unittest.TestCase):
     def form(self, **kw):
         base = {"fqdn": "rimperio-n1.firma.local", "timezone": "Europe/Berlin", "ntp": "ntp.ubuntu.com",
                 "os_password": "Abcdefghij1234567890xy", "os_password2": "Abcdefghij1234567890xy",
-                "ufw": "off", "cluster": "none"}
+                "ufw": "off", "cluster": "none", "modules": "rmm"}
         base.update(kw)
         return {k: [v] for k, v in base.items()}
 
@@ -118,6 +120,31 @@ class WizardTest(unittest.TestCase):
                    {"fqdn": "rimperio.firma.local\nufw=on"}, {"cluster": "join\nfqdn=x"}):
             _, errors = webwizard.validate(self.form(**kw))
             self.assertTrue(errors, kw)
+
+    def test_module(self):
+        """Eines, zwei oder alle - aber nie keines."""
+        for chosen, want in ((["mdm"], "mdm"), (["logs", "rmm"], "rmm,logs"),
+                             (["rmm", "mdm", "logs"], "rmm,mdm,logs")):
+            answers, errors = webwizard.validate({**self.form(), "modules": chosen})
+            self.assertEqual(errors, [])
+            self.assertEqual(answers["modules"], want)
+        for chosen in ([], ["crm"], ["rmm", "mdm\nufw=on"]):
+            _, errors = webwizard.validate({**self.form(), "modules": chosen})
+            self.assertTrue(any("Module" in e for e in errors), chosen)
+        # Knoten 2 uebernimmt die Auswahl von Knoten 1.
+        answers, errors = webwizard.validate({**self.form(cluster="join"), "modules": []})
+        self.assertEqual(errors, [])
+        self.assertNotIn("modules", answers)
+
+    def test_module_im_formular(self):
+        handler = webwizard.Handler.__new__(webwizard.Handler)
+        page = handler._main_page("csrf", values={"cluster": "none"}).decode()
+        self.assertEqual(page.count('name="modules"'), 3)
+        self.assertEqual(page.count(" checked"), 3)
+        # Nach einem Eingabefehler bleibt die Auswahl stehen.
+        page = handler._main_page("csrf", ["x"], {"cluster": "none", "modules": "mdm"}).decode()
+        self.assertEqual(page.count(" checked"), 1)
+        self.assertNotIn('name="modules"', handler._main_page("csrf", values={"cluster": "join"}).decode())
 
     def test_betriebsart_ist_pflicht(self):
         # Einzelserver und beide Cluster-Rollen sind gueltig ...
@@ -159,6 +186,45 @@ class WizardTest(unittest.TestCase):
         ok, msg = webwizard.check_code("ABCD-2345")
         self.assertFalse(ok)
         self.assertIn("abgelaufen", msg)
+
+
+class ApplianceModulesTest(unittest.TestCase):
+    """rimperio-appliance.sh: Module fragen, pruefen, Firewall danach oeffnen."""
+
+    def run_sh(self, script, stdin=""):
+        path = os.path.join(HERE, "..", "appliance", "rimperio-appliance.sh")
+        with open(path, encoding="utf-8") as fh:
+            source = fh.read().split('case "${1:-}" in\n    firstboot)')[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = os.path.join(tmp, "lib.sh")
+            with open(lib, "w", encoding="utf-8") as fh:
+                fh.write(source)
+            return subprocess.run(
+                ["bash", "-c", f'source "$0"; STATE="{tmp}"; LOG="{tmp}/log"; touch "$STATE/os-password-set"; {script}', lib],
+                input=stdin, capture_output=True, text=True, timeout=30)
+
+    ANSWERS = 'A[fqdn]=n1.firma.local; A[timezone]=UTC; A[ntp]=ntp.ubuntu.com; '
+
+    def test_frage(self):
+        for typed, want in (("\n", "rmm,mdm,logs"), ("2\n", "mdm"), ("1 3\n", "rmm,logs"), ("x\n3\n", "logs")):
+            self.assertEqual(self.run_sh("ask_modules", typed).stdout, want)
+
+    @unittest.skipUnless(os.path.exists("/usr/share/zoneinfo/UTC"), "braucht tzdata")
+    def test_pruefung(self):
+        for value, want in (("", "rmm,mdm,logs"), ("mdm", "mdm"), ("rmm,logs", "rmm,logs")):
+            done = self.run_sh(self.ANSWERS + f'A[modules]="{value}"; validate_answers && echo "${{A[modules]}}"')
+            self.assertEqual(done.stdout.strip(), want, done.stderr)
+        for value in ("crm", "rmm;reboot", "rmm,", "$(id)"):
+            done = self.run_sh(self.ANSWERS + f"A[modules]='{value}'; validate_answers")
+            self.assertNotEqual(done.returncode, 0, value)
+
+    def test_firewall(self):
+        stub = 'ufw() { echo "ufw $*" >> "$STATE/ufw"; }; A[ufw]=on; '
+        show = '; apply_firewall >/dev/null; cat "$STATE/ufw"'
+        self.assertIn("allow 514/udp", self.run_sh(stub + "A[modules]=rmm,logs" + show).stdout)
+        without = self.run_sh(stub + "A[modules]=rmm,mdm" + show).stdout
+        self.assertIn("allow 443/tcp", without)
+        self.assertNotIn("514", without)
 
 
 class DockerDaemonConfigTest(unittest.TestCase):

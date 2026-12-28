@@ -475,8 +475,10 @@ async def tick(now: Optional[datetime] = None) -> None:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(45)
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
         except Exception as exc:                                    # defensiv

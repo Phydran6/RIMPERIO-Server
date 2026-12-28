@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -84,8 +84,9 @@ from .routes.mdm_backup import router as mdm_backup_router
 from .routes.mdm_data import router as mdm_data_router
 from .routes.mdm_device import router as mdm_device_router, wellknown as mdm_wellknown_router
 from .routes.guests import invite_router as guest_invite_router, router as guests_router
+from .routes.modules import router as modules_router
 from .routes.tenants import router as tenants_router
-from . import tenancy
+from . import modules, tenancy
 from . import advisories, backupjobs, dbmigrate, fritzprobe, licensing, hypervisor, linecheck, loghandling, nas, patchmgmt, pvepatch, snmpmon, vulns, vulnfix
 
 # =============================================================================
@@ -185,6 +186,9 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # Zu große Anfragen abweisen, bevor sie im Speicher liegen (app/bodylimit.py).
 app.add_middleware(BodyLimitMiddleware)
 
+# Ausgeschaltete Module (RMM, MDM, LogM) sind auch ueber die API zu (app/modules.py).
+app.add_middleware(modules.ModuleGateMiddleware)
+
 # GZip für alle Responses > 1 KB. Stufe 5 statt 9: bei Log-Listen ein Sechstel
 # der Rechenzeit für gut ein Zehntel mehr Daten.
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
@@ -272,6 +276,7 @@ app.include_router(mdm_data_router)
 app.include_router(mdm_router)
 app.include_router(family_router)
 app.include_router(tenants_router)
+app.include_router(modules_router)
 app.include_router(guests_router)
 app.include_router(guest_invite_router)
 app.include_router(caddy_router.router)
@@ -1205,6 +1210,7 @@ async def start_background_tasks():
     if not cluster.ENABLED:
         await _start_background_tasks_now()
         return
+    background.spawn(modules.follow_loop())
     background.spawn(cluster.leader_watch(_start_background_tasks_now))
 
 
@@ -1237,6 +1243,15 @@ async def adopt_initial_backup_key():
 
 
 async def _start_background_tasks_now():
+    # Zuerst: welche Module laufen? Danach richten sich API und Aufgaben. Die
+    # Tabellen aller Module werden trotzdem angelegt - Einschalten geht damit
+    # jederzeit ohne Neustart.
+    try:
+        async with async_session() as db:
+            logging.getLogger("rimperio.startup").info(
+                "Module: %s", modules.env_text(await modules.load_state(db)))
+    except Exception as exc:                                        # defensiv
+        logging.getLogger("rimperio.startup").warning("Module nicht geladen: %s", exc)
     # RMM: Tabellen/Spalten anlegen, dann Offline-Waechter starten (app/rmm.py).
     await rmm.ensure_schema()
     background.spawn(rmm.sweep_loop())

@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.47.27
+# Version:     2026.12.28.21.00.00
 # Beschreibung: RIMPERIO - Settings API Endpoints (allgemeine Einstellungen;
 #              Nicht-Admins sehen nur die allgemeinen Werte)
 # ==============================================================================
@@ -31,7 +31,7 @@ PROTECTED_KEYS = frozenset({
     "ai_config", "alert_config", "archiving", "archiving_history", "archiving_state",
     "discovery_config", "discovery_state", "ldap", "mail_config",
     "rmm_thresholds", "sso_config", "update_channel", "dns_config",
-    "caddy_caddyfile", "caddy_config", "caddy_settings",
+    "caddy_caddyfile", "caddy_config", "caddy_settings", "modules",
 })
 
 # Feldnamen, die nach Geheimnis aussehen - auch in Einstellungen, die (noch)

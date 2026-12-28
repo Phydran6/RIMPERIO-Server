@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import guests, loghandling, logparse, logquery, public_url, tenancy
+from .. import guests, loghandling, logparse, logquery, modules, public_url, tenancy
 from ..auth import get_current_admin, get_current_user
 from ..branding import load_config as load_branding
 from ..config import settings
@@ -52,6 +52,7 @@ router = APIRouter(prefix="/api/app", tags=["Mobile App"])
 # ablesen, was dieser Server kann, statt es auszuprobieren.
 API_LEVEL = 4
 CAPABILITIES = [
+    "modules",           # ab 0.88.0: server.modules in /bootstrap - welche von rmm, mdm, logs laufen
     "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy (Gaeste ab 0.80.0:
                          # is_provider=false, "tenants" = wohin sie umschalten koennen)
     "notifications",     # /api/app/notifications - Eingang (Freigaben, Fehlschlaege)
@@ -251,7 +252,9 @@ async def bootstrap(db: AsyncSession = Depends(get_db), user=Depends(get_current
             "name": branding.company_name or "RIMPERIO",
             "version": settings.app_version,
             "api_level": API_LEVEL,
-            "capabilities": CAPABILITIES,
+            # Ohne die Faehigkeiten ausgeschalteter Module (app/modules.py).
+            "capabilities": modules.filter_capabilities(CAPABILITIES),
+            "modules": modules.ordered(modules.enabled()),
             "site_url": public_url.site_url() or None,
         },
         "user": {

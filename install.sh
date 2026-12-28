@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.28.20.22.00
+# Version:      2026.12.28.21.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -33,6 +33,8 @@
 #   sudo bash install.sh update|uninstall|uninstall-purge
 #   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- update -y
 #   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- update -y --ref v2026.09.10
+#   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- --modules mdm -y       # nur MDM
+#   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- --modules rmm,logm -y  # RMM und LogM
 #   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- --multi-tenant -y      # mit Mandanten
 #   curl -sSL <RAW-URL>/install.sh | sudo bash -s -- --instance kunde1 -y   # 2. Instanz
 #
@@ -51,7 +53,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.87.2"
+RIMPERIO_VERSION="0.88.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -73,6 +75,9 @@ SKIP_PREFLIGHT="${RIMPERIO_SKIP_PREFLIGHT:-false}"
 # Welche Zusatzdienste sollen mit? Komma-getrennt, z.B. "portainer,n8n".
 # Leer = nur RIMPERIO. Im manuellen Modus wird gefragt.
 ADDONS="${RIMPERIO_ADDONS:-}"
+# Welche Module laufen: rmm, mdm, logm - eines, zwei oder alle ("all").
+# Leer = im manuellen Modus fragen, sonst alle; beim Update: wie bisher.
+MODULES="${RIMPERIO_MODULES:-}"
 # HTTPS gleich bei der Installation (leer = erst mal HTTP, später im Web-UI)
 DOMAIN="${RIMPERIO_DOMAIN:-}"
 TLS_MODE="${RIMPERIO_TLS:-}"          # letsencrypt | internal
@@ -188,6 +193,9 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
   --branch <name>    Branch                     (RIMPERIO_BRANCH) [${REPO_BRANCH}]
   --ref <punkt>      Release, Tag oder Commit statt des Branch-Kopfes
                      (RIMPERIO_REF) - z.B. --ref v2026.09.10
+  --modules <liste>  Was laufen soll, komma-getrennt (RIMPERIO_MODULES): rmm, mdm, logm
+                     Beispiele: --modules mdm   --modules rmm,logm   Standard: all
+                     Auch bei update; später unter Einstellungen -> Module.
   --with <liste>     Zusatzdienste, komma-getrennt (RIMPERIO_ADDONS)
                      Möglich: ${ALL_ADDONS// /, }
                      Beispiel: --with portainer,n8n
@@ -220,6 +228,12 @@ Optionen (auch als Umgebungsvariable RIMPERIO_*):
   --yes, -y          Keine Rückfragen (unattended)
   --timeout <sek>    Wartezeit des Start-Gates  (RIMPERIO_TIMEOUT) [${PROMPT_TIMEOUT}]
   --help, -h         Diese Hilfe
+
+Module (eines, zwei oder alle):
+  rmm          Rechner und Netz verwalten: Agents, Alarme, Updates, Fernzugriff,
+               SNMP, Proxmox, NAS, FRITZ!Box
+  mdm          Handys und Tablets verwalten, Kindersicherung
+  logm         Logmanagement: Syslog-Empfang (Port 514), Logs der Rechner
 
 Zusatzdienste (alles fremde Images, laufen als rimperio-ext-*):
   portainer    Container-Oberfläche im Browser
@@ -254,6 +268,8 @@ parse_args() {
             --ref=*)                REF="${1#*=}" ;;
             --timeout)              PROMPT_TIMEOUT="${2:-5}"; shift ;;
             --timeout=*)            PROMPT_TIMEOUT="${1#*=}" ;;
+            --modules|--module)     MODULES="${2:-}"; [[ -n "$MODULES" ]] || fail "--modules braucht eine Liste, z.B. --modules rmm,logm"; shift ;;
+            --modules=*|--module=*) MODULES="${1#*=}"; [[ -n "$MODULES" ]] || fail "--modules braucht eine Liste, z.B. --modules rmm,logm" ;;
             --with)                 ADDONS="${2:-}"; shift ;;
             --with=*)               ADDONS="${1#*=}" ;;
             --no-addons)            ADDONS="none" ;;
@@ -287,6 +303,92 @@ parse_args() {
         esac
         shift || true
     done
+}
+
+# ==============================================================================
+# Module auswählen: RMM, MDM, LogM
+# ==============================================================================
+
+# Bringt die Liste in die feste Schreibweise für die .env (rmm,mdm,logs).
+# Anders als bei Zusatzdiensten ist ein Tippfehler ein Abbruch: sonst liefe
+# etwas anderes als bestellt.
+normalize_modules() {
+    local input="${1,,}" word rmm="" mdm="" logs="" out=()
+    input="${input//[,;+]/ }"
+    for word in $input; do
+        case "$word" in
+            all|alle)              rmm=1; mdm=1; logs=1 ;;
+            rmm)                   rmm=1 ;;
+            mdm)                   mdm=1 ;;
+            logm|logs|log|syslog)  logs=1 ;;
+            *) fail "Unbekanntes Modul '$word' (möglich: rmm, mdm, logm oder all)." ;;
+        esac
+    done
+    [[ -n "$rmm" ]]  && out+=("rmm")
+    [[ -n "$mdm" ]]  && out+=("mdm")
+    [[ -n "$logs" ]] && out+=("logs")
+    [[ ${#out[@]} -gt 0 ]] || fail "Mindestens ein Modul angeben (rmm, mdm, logm oder all)."
+    MODULES="$(IFS=,; echo "${out[*]}")"
+}
+
+has_module() { [[ ",$MODULES," == *",$1,"* ]]; }
+
+# Für Menschen: "RMM + LogM"
+module_names() {
+    local out="${1//,/ + }"
+    out="${out/rmm/RMM}"; out="${out/mdm/MDM}"; out="${out/logs/LogM}"
+    echo "$out"
+}
+
+# Fragt im manuellen Modus; automatisch und ohne Angabe laufen alle drei. Steht
+# schon eine Auswahl in der .env (erneute Installation), gilt sie weiter.
+choose_modules() {
+    if [[ -z "$MODULES" ]]; then
+        local before
+        before="$(grep -E '^RIMPERIO_MODULES=' "$INSTALL_DIR/.env" 2>/dev/null | head -n1 | cut -d= -f2-)"
+        MODULES="${before:-all}"
+        if [[ "$MANUAL" == "true" ]]; then
+            echo ""
+            echo "=============================================="
+            echo "  Welche Module?"
+            echo "=============================================="
+            echo ""
+            echo "    1) RMM    Rechner und Netz: Agents, Alarme, Updates, Fernzugriff,"
+            echo "              SNMP, Proxmox, NAS, FRITZ!Box"
+            echo "    2) MDM    Handys und Tablets, Kindersicherung"
+            echo "    3) LogM   Logmanagement: Syslog-Empfang, Logs der Rechner"
+            echo ""
+            echo "  Eines, zwei oder alle: z.B. '2', '1 3' oder '123'."
+            echo "  Später jederzeit unter Einstellungen -> Module änderbar."
+            echo ""
+            local answer="" picked=""
+            normalize_modules "$MODULES"
+            read -r -p "  Auswahl [leer = $(module_names "$MODULES")]: " answer </dev/tty || true
+            echo ""
+            if [[ "$answer" =~ [1-3] ]]; then
+                [[ "$answer" == *1* ]] && picked+=" rmm"
+                [[ "$answer" == *2* ]] && picked+=" mdm"
+                [[ "$answer" == *3* ]] && picked+=" logm"
+                MODULES="$picked"
+            elif [[ -n "${answer// /}" ]]; then
+                MODULES="$answer"
+            fi
+        fi
+    fi
+    normalize_modules "$MODULES"
+    log_info "Module: $(module_names "$MODULES")"
+}
+
+# Schreibt die Auswahl in die .env. Syslog und guacd (Fernzugriff) bekommen nur
+# mit ihrem Modul einen Container (docker-compose.yml: deploy.replicas).
+apply_module_config() {
+    local env_file="$INSTALL_DIR/.env" syslog=0 guacd=0
+    [[ -f "$env_file" && -n "$MODULES" ]] || return 0
+    has_module logs && syslog=1
+    has_module rmm && guacd=1
+    set_env_value "$env_file" "RIMPERIO_MODULES" "$MODULES"
+    set_env_value "$env_file" "RIMPERIO_SYSLOG_REPLICAS" "$syslog"
+    set_env_value "$env_file" "RIMPERIO_GUACD_REPLICAS" "$guacd"
 }
 
 # ==============================================================================
@@ -329,13 +431,13 @@ choose_addons() {
     fi
 
     if [[ "$MANUAL" != "true" ]]; then
-        log_info "Ohne Rückfrage: nur RIMPERIO (Zusatzdienste später unter System -> Zusatzdienste)."
+        log_info "Ohne Rückfrage: keine Zusatzdienste (später unter System -> Zusatzdienste)."
         return 0
     fi
 
     echo ""
     echo "=============================================="
-    echo "  Was soll installiert werden?"
+    echo "  Zusatzdienste"
     echo "=============================================="
     echo ""
     echo "  RIMPERIO selbst ist gesetzt. Zusätzlich möglich:"
@@ -436,7 +538,9 @@ choose_instance_ports() {
         local answer=""
         read -r -p "    HTTP   [$HTTP_PORT]: " answer </dev/tty || true;   [[ -n "$answer" ]] && HTTP_PORT="$answer"
         read -r -p "    HTTPS  [$HTTPS_PORT]: " answer </dev/tty || true;  [[ -n "$answer" ]] && HTTPS_PORT="$answer"
-        read -r -p "    Syslog [$SYSLOG_PORT]: " answer </dev/tty || true; [[ -n "$answer" ]] && SYSLOG_PORT="$answer"
+        if [[ -z "$MODULES" ]] || has_module logs; then
+            read -r -p "    Syslog [$SYSLOG_PORT]: " answer </dev/tty || true; [[ -n "$answer" ]] && SYSLOG_PORT="$answer"
+        fi
     fi
     for var in HTTP_PORT HTTPS_PORT SYSLOG_PORT DB_HOST_PORT OPENBAO_HOST_PORT; do
         valid_port "${!var}" || fail "Ungültiger Port für $var: ${!var}"
@@ -478,6 +582,7 @@ apply_instance_config() {
     [[ -f "$env_file" ]] || return 0
     # Ausdruecklich gesetzt (auch beim Update): uebernehmen. Sonst bleibt,
     # was schon drinsteht.
+    apply_module_config
     if [[ -n "$MULTITENANT" ]]; then
         set_env_value "$env_file" "RIMPERIO_MULTITENANT" "$MULTITENANT"
     fi
@@ -577,7 +682,7 @@ run_preflight() {
     fi
 
     local rc=0
-    bash "$script" "${SELECTED_ADDONS[@]:-}" || rc=$?
+    bash "$script" --modules "${MODULES:-all}" "${SELECTED_ADDONS[@]:-}" || rc=$?
 
     case "$rc" in
         0)  return 0 ;;
@@ -1151,13 +1256,14 @@ print_summary() {
     local_ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
     [[ -z "$local_ip" ]] && local_ip="<server-ip>"
     # Ports dieser Instanz (aus der .env; Standard 80/443/514/5432)
-    local env_file="$INSTALL_DIR/.env" hp sp syp dbp name mt
+    local env_file="$INSTALL_DIR/.env" hp sp syp dbp name mt mods
     hp="$(grep -E '^HTTP_PORT=' "$env_file" 2>/dev/null | cut -d= -f2)"; hp="${hp:-80}"
     sp="$(grep -E '^HTTPS_PORT=' "$env_file" 2>/dev/null | cut -d= -f2)"; sp="${sp:-443}"
     syp="$(grep -E '^SYSLOG_PORT=' "$env_file" 2>/dev/null | cut -d= -f2)"; syp="${syp:-514}"
     dbp="$(grep -E '^DB_HOST_PORT=' "$env_file" 2>/dev/null | cut -d= -f2)"; dbp="${dbp:-5432}"
     name="$(grep -E '^RIMPERIO_NAME=' "$env_file" 2>/dev/null | cut -d= -f2)"; name="${name:-rimperio}"
     mt="$(grep -E '^RIMPERIO_MULTITENANT=' "$env_file" 2>/dev/null | cut -d= -f2)"
+    mods="$(grep -E '^RIMPERIO_MODULES=' "$env_file" 2>/dev/null | head -n1 | cut -d= -f2-)"
     local http_url="http://${local_ip}" https_suffix=""
     [[ "$hp" != "80" ]] && http_url="${http_url}:${hp}"
     [[ "$sp" != "443" ]] && https_suffix=":${sp}"
@@ -1201,12 +1307,15 @@ print_summary() {
     if [[ "$name" != "rimperio" ]]; then
         echo "Instanz:         ${name} (Container ${name}-*, Verzeichnis ${INSTALL_DIR})"
     fi
+    echo "Module:          $(module_names "${mods:-rmm,mdm,logs}") - änderbar unter Einstellungen -> Module"
     if [[ "$mt" == "true" ]]; then
         echo "Mandanten:       eingeschaltet - Kunden anlegen unter Benutzer -> Mandanten"
     else
         echo "Mandanten:       aus - jederzeit einschaltbar unter Benutzer -> Mandanten"
     fi
-    echo "Syslog-Empfang:  Port ${syp} (UDP/TCP)"
+    if [[ -z "$mods" || ",$mods," == *",logs,"* ]]; then
+        echo "Syslog-Empfang:  Port ${syp} (UDP/TCP)"
+    fi
     echo "API-Doku:        in der Oberfläche unter Über RIMPERIO (nur Administratoren)"
     echo "PostgreSQL:      127.0.0.1:${dbp}, nur vom Server selbst (Zugangsdaten in $INSTALL_DIR/.env)"
     echo ""
@@ -1284,6 +1393,10 @@ main() {
             # Beim Update nur uebernehmen, was ausdruecklich verlangt wurde -
             # sonst schaltete ein Update stillschweigend Dienste zu oder ab.
             [[ -n "$ADDONS" ]] && normalize_addons "$ADDONS"
+            if [[ -n "$MODULES" ]]; then
+                normalize_modules "$MODULES"
+                log_info "Module: $(module_names "$MODULES")"
+            fi
             update_rimperio
             build_and_start
             print_summary
@@ -1293,6 +1406,7 @@ main() {
             # Erst die Auswahl, dann dagegen pruefen: die Anforderungen haengen
             # davon ab, was mitinstalliert werden soll.
             prepare_instance
+            choose_modules
             choose_addons
             ask_https
             ask_multitenant

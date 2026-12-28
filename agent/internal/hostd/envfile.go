@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.23.40.00
+// Version:      2026.12.28.21.00.00
 //
 // Beschreibung: Die .env der Installation lesen und ändern - aber nur die
 //               Schlüssel, die die Oberfläche wirklich braucht. Über die .env
@@ -46,6 +46,17 @@ var secretKeys = map[string]bool{
 	"OPENWEBUI_SECRET_KEY":     true,
 }
 
+// Module (Einstellungen → Module): welche Teile laufen und ob Syslog bzw. guacd
+// einen Container bekommen. Nur genau diese Werte sind möglich.
+const ModulesKey = "RIMPERIO_MODULES"
+
+var knownModules = map[string]bool{"rmm": true, "mdm": true, "logs": true}
+
+var replicaKeys = map[string]bool{
+	"RIMPERIO_SYSLOG_REPLICAS": true,
+	"RIMPERIO_GUACD_REPLICAS":  true,
+}
+
 var (
 	rePortKey   = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,40}_PORT$`)
 	reSecretVal = regexp.MustCompile(`^[A-Za-z0-9._~+/=:@%!,^*()\[\]{}#?-]{12,200}$`)
@@ -54,7 +65,8 @@ var (
 
 // readableKey: darf das Backend diesen Wert sehen?
 func readableKey(key string) bool {
-	return key == "COMPOSE_FILE" || key == "COMPOSE_PROFILES" || secretKeys[key] || rePortKey.MatchString(key)
+	return key == "COMPOSE_FILE" || key == "COMPOSE_PROFILES" || key == ModulesKey || replicaKeys[key] ||
+		secretKeys[key] || rePortKey.MatchString(key)
 }
 
 // ParseEnv liest eine .env in eine Zuordnung (ohne Anführungszeichen).
@@ -111,6 +123,20 @@ func ValidateEnvUpdate(current map[string]string, updates map[string]string) err
 		case key == "COMPOSE_FILE":
 			if err := validateComposeFileList(current["COMPOSE_FILE"], value); err != nil {
 				return err
+			}
+		case key == ModulesKey:
+			names := splitList(value, ",")
+			if len(names) == 0 {
+				return fmt.Errorf("%s: mindestens ein Modul angeben", key)
+			}
+			for _, m := range names {
+				if !knownModules[m] {
+					return fmt.Errorf("Modul %q gibt es nicht", m)
+				}
+			}
+		case replicaKeys[key]:
+			if value != "0" && value != "1" {
+				return fmt.Errorf("Wert für %s: nur 0 oder 1", key)
 			}
 		case secretKeys[key]:
 			if !reSecretVal.MatchString(value) {
