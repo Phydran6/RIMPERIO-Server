@@ -168,7 +168,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
     if (res.status === 403 && res.headers.get('X-MFA-Setup-Required') === '1'
         && window.location.pathname !== '/mfa-setup') window.location.href = '/mfa-setup'
-    if (!res.ok) throw new Error(await parseError(res) || `HTTP ${res.status}`)
+    if (!res.ok) throw Object.assign(new Error(await parseError(res) || `HTTP ${res.status}`), { status: res.status })
     if (res.status === 204) return null
     return res.json()
   }

@@ -302,7 +302,11 @@ def compare_versions(backup_version: str, server_version: str) -> dict:
 KDF_ITERATIONS = 600_000
 
 
-def _derive_key(passphrase: str, salt: bytes, iterations: int = KDF_ITERATIONS) -> bytes:
+class WrongPassphrase(ValueError):
+    pass
+
+
+def derive_key(passphrase: str, salt: bytes, iterations: int = KDF_ITERATIONS) -> bytes:
     return hashlib.pbkdf2_hmac("sha256", passphrase.encode("utf-8"), salt, iterations, dklen=32)
 
 
@@ -312,9 +316,14 @@ def encrypt_bytes(plain: bytes, passphrase: str) -> Tuple[bytes, dict]:
 
     salt = secrets.token_bytes(16)
     nonce = secrets.token_bytes(12)
-    key = _derive_key(passphrase, salt)
+    key = derive_key(passphrase, salt)
     cipher = AESGCM(key).encrypt(nonce, plain, None)
-    return cipher, {
+    return cipher, encryption_params(salt, nonce)
+
+
+def encryption_params(salt: bytes, nonce: bytes) -> dict:
+    """Angaben fuers Manifest, mit denen ``decrypt_bytes`` den Inhalt wieder oeffnet."""
+    return {
         "algorithm": "AES-256-GCM",
         "kdf": "PBKDF2-HMAC-SHA256",
         "iterations": KDF_ITERATIONS,
@@ -335,11 +344,11 @@ def decrypt_bytes(cipher: bytes, passphrase: str, params: dict) -> bytes:
     except Exception as exc:                                        # defensiv
         raise ValueError(f"Verschlüsselungsangaben unlesbar: {exc}") from exc
 
-    key = _derive_key(passphrase, salt, iterations)
+    key = derive_key(passphrase, salt, iterations)
     try:
         return AESGCM(key).decrypt(nonce, cipher, None)
     except InvalidTag as exc:
-        raise ValueError("Falsches Passwort oder beschädigte Sicherungsdatei.") from exc
+        raise WrongPassphrase("Falsches Passwort oder beschädigte Sicherungsdatei.") from exc
 
 
 # =============================================================================
@@ -580,7 +589,7 @@ async def create_backup(
     if passphrase and len(passphrase) < MIN_PASSPHRASE:
         raise ValueError(f"Das Passwort für die Sicherung braucht mindestens {MIN_PASSPHRASE} Zeichen.")
     if not passphrase and not outer_encrypted:
-        passphrase = await _server_backup_key(session, create=True)
+        passphrase = await server_key(session, create=True)
         if not passphrase:
             raise ValueError(SENSITIVE_NEEDS_PASSPHRASE)
         key_hint = "backup_key"
@@ -713,8 +722,13 @@ def read_manifest(path: Path) -> dict:
         if "manifest.json" not in container.namelist():
             raise ValueError("Das ist keine RIMPERIO-Sicherung (manifest.json fehlt).")
         manifest = json.loads(container.read("manifest.json").decode("utf-8"))
+        is_open = "payload.zip" in container.namelist()
     if not isinstance(manifest, dict):
         raise ValueError("Manifest hat ein unerwartetes Format.")
+    # Der Dateiname zaehlt: unter ihm wird heruntergeladen, zurueckgespielt und geloescht.
+    manifest["name"] = path.name
+    # Inhalt offen lesbar (Altbestand bis 0.87) - backupintake.seal() verschluesselt ihn.
+    manifest["open"] = is_open
     manifest["size_bytes"] = path.stat().st_size
     return manifest
 
@@ -753,39 +767,6 @@ def backup_path(name: str) -> Path:
     if not path.is_file():
         raise FileNotFoundError(f"Sicherung '{name}' gibt es nicht.")
     return path
-
-
-def store_uploaded(content: bytes, original_name: str = "") -> dict:
-    """Legt eine hochgeladene Sicherung ab und gibt ihr Manifest zurueck."""
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    try:
-        manifest = read_manifest_from_bytes(content)
-    except Exception as exc:
-        raise ValueError(f"Die Datei ist keine gültige RIMPERIO-Sicherung: {exc}") from exc
-
-    name = manifest.get("name") or ""
-    if not NAME_PATTERN.match(name):
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-        name = f"rimperio-backup-{stamp}-{secrets.token_hex(3)}.zip"
-    target = BACKUP_DIR / name
-    if target.exists():
-        stem = target.stem
-        target = BACKUP_DIR / f"{stem[:-7] if len(stem) > 7 else stem}-{secrets.token_hex(3)}.zip"
-    target.write_bytes(content)
-
-    result = read_manifest(target)
-    result["uploaded_from"] = original_name
-    result["compatibility"] = compare_versions(result.get("server_version", ""),
-                                               settings.app_version)
-    logger.warning("Sicherung hochgeladen: %s (%s)", target.name, original_name or "ohne Namen")
-    return result
-
-
-def read_manifest_from_bytes(content: bytes) -> dict:
-    with zipfile.ZipFile(io.BytesIO(content)) as container:
-        if "manifest.json" not in container.namelist():
-            raise ValueError("manifest.json fehlt")
-        return json.loads(container.read("manifest.json").decode("utf-8"))
 
 
 def inspect(name: str) -> dict:
@@ -890,14 +871,15 @@ async def restore_backup(
     with zipfile.ZipFile(path) as container:
         names = container.namelist()
         if manifest.get("encrypted"):
-            if not passphrase and manifest.get("key_hint") == "backup_key":
-                passphrase = await _server_backup_key(session)
-            if not passphrase:
+            keys = [passphrase] if passphrase else []
+            if not keys and manifest.get("key_hint") == "backup_key":
+                keys = await own_keys(session)
+            if not keys:
                 raise ValueError("Diese Sicherung ist verschlüsselt — Passwort erforderlich.")
             if "payload.bin" not in names:
                 raise ValueError("Verschlüsselte Sicherung ohne payload.bin.")
             payload_bytes = await asyncio.to_thread(
-                lambda: decrypt_bytes(container.read("payload.bin"), passphrase, manifest.get("encryption") or {}))
+                _open_payload, container.read("payload.bin"), keys, manifest.get("encryption") or {}, bool(passphrase))
         else:
             if "payload.zip" not in names:
                 raise ValueError("Sicherung ohne payload.zip.")
@@ -1019,7 +1001,29 @@ async def restore_backup(
     return result
 
 
-async def _server_backup_key(session: AsyncSession, create: bool = False) -> str:
+def _open_payload(cipher: bytes, keys: List[str], params: dict, asked: bool) -> bytes:
+    """Mit dem ersten passenden Schluessel oeffnen. ``asked``: der Schluessel wurde eingegeben."""
+    for i, key in enumerate(keys, 1):
+        try:
+            return decrypt_bytes(cipher, key, params)
+        except WrongPassphrase:
+            if i == len(keys):
+                if asked:
+                    raise
+                raise ValueError("Der Backup-Schlüssel dieses Servers passt nicht zu dieser Sicherung. Bitte den "
+                                 "des Servers eingeben, der sie gemacht hat.") from None
+    raise ValueError("Diese Sicherung ist verschlüsselt — Passwort erforderlich.")
+
+
+async def own_keys(session: AsyncSession) -> List[str]:
+    """Schluessel, die dieser Server von selbst probieren darf: sein Backup-Schluessel und der aus der
+    Installation - nach dem Zurueckspielen eines anderen Servers gilt dessen Schluessel, was vorher
+    entstand (etwa die Sicherung vor dem Eingriff), braucht aber noch den ersten."""
+    from . import backupjobs
+    return list(dict.fromkeys(k for k in (await server_key(session), backupjobs.initial_key()) if k))
+
+
+async def server_key(session: AsyncSession, create: bool = False) -> str:
     """Backup-Schluessel des Servers (liegt in Vaultwarden bzw. lokal verschluesselt)."""
     from . import backupjobs, vault
     try:

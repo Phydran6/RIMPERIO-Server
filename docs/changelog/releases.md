@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.88.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
+
+- **`.rimpbak` im Browser hochladen:** Ein neuer Server nimmt die Sicherungen der Backup-Aufträge direkt an. Datei wählen,
+  Backup-Schlüssel des alten Servers eingeben, zurückspielen. Entschlüsseln von Hand ist nicht mehr nötig.
+- **Falsche Datei erwischt?** RIMPERIO sagt, was darin steckt, etwa eine Sicherung der FRITZ!Box.
+- **Sicherheit:** *Zurückspielen …* im Verlauf legte die Sicherung bisher im Klartext auf den Server, mit Zugangsdaten und Agent-Token.
+  Jetzt liegt dort alles verschlüsselt.
+- **Bitte einmal nachsehen:** Unter *Backup → RIMPERIO selbst sichern* tragen offene Sicherungen aus der Zeit davor *Nicht
+  verschlüsselt*. Ein Klick auf **Jetzt verschlüsseln** genügt. Von selbst ändert oder löscht RIMPERIO dort nichts.
+- **Fix:** *Zurückspielen* ging bei Sicherungen mit dem Backup-Schlüssel nur, wenn man ihn eintippte. Leer lassen reicht wieder.
+- **Fix:** Zweimal dieselbe Sicherung hochgeladen? Löschen und Herunterladen trafen dann die falsche.
+
 ## v0.87.2 (2026-12-28) – Volle Verwaltung, ohne Konten abzumelden
 
 - **Konten bleiben am Handy.** Für die volle Verwaltung eines Android-Handys muss niemand mehr Google, WhatsApp und Co. abmelden: Ab

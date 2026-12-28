@@ -126,6 +126,10 @@ Immer: mit dem Passwort, das du angibst, sonst mit dem Backup-Schlüssel des Ser
 - **Ohne eigenes Passwort** wird mit dem **Backup-Schlüssel des Servers** verschlüsselt („RIMPERIO ·
   Backup-Schlüssel“ in Vaultwarden). Das Manifest vermerkt `key_hint: backup_key`; beim Zurückspielen auf
   diesem Server darf das Passwortfeld leer bleiben.
+- **Hochgeladene und bereitgelegte Sicherungen** legt RIMPERIO nur verschlüsselt ab. Ist der Inhalt offen (das
+  Innere einer `.rimpbak`, sehr alte ZIP-Dateien), verschlüsselt es ihn vorher mit dem Backup-Schlüssel dieses Servers.
+  Was aus der Zeit vor 0.88 noch offen im Volume liegt, trägt in der Liste *Nicht verschlüsselt* und den Knopf
+  **Jetzt verschlüsseln**.
 - **Backup-Aufträge** (*RIMPERIO-Server*) mit sensiblen Bereichen nur mit „Verschlüsseln“ (RIMPBAK1).
 
 > **Der Schlüssel für lokal verschlüsselte Zugangsdaten ist nicht in der Sicherung.** `secret.key` /
@@ -200,12 +204,12 @@ Ist die Formatversion der Datei neuer, als der Server lesen kann, bricht er eben
 
 1. Auf dem alten Server: Sicherung anlegen, Bereiche wählen, **herunterladen**.
 2. Auf dem neuen Server: **hochladen** — sie wird geprüft, aber noch nicht
-   eingespielt.
+   eingespielt. Auch `.rimpbak` aus einem Backup-Auftrag geht, dazu den Backup-Schlüssel des alten Servers eingeben.
 3. Nachsehen, was drinsteckt und ob die Version passt.
 4. Zurückspielen. Ohne eigenes Passwort gemacht? Dann den Backup-Schlüssel des **alten** Servers eingeben, und
    den alten `secrets/secret_key` bereithalten.
 
-Beim Hochladen gilt eine Obergrenze von 1,5 GB. Größere Bestände gehen besser
+Beim Hochladen gilt eine Obergrenze von 1,5 GB, auch für den entschlüsselten Inhalt. Größere Bestände gehen besser
 über die [Archivierung](../operate/README.md#aufbewahrung-und-archivierung) oder
 einen `pg_dump`.
 

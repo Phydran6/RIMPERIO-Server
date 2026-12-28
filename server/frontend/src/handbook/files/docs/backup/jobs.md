@@ -247,7 +247,7 @@ Jeder Lauf mit Zeitpunkt, Dauer, Ort, Größe (verschlüsselt und Inhalt), Prüf
 | **Herunterladen** | holt die Datei vom Ort, prüft die Prüfsumme, entschlüsselt – im Browser kommt das Original (`.zip`, `.tar.gz`, `.dss`, `.export`, bei Proxmox die Datei von `vzdump`) |
 | **.rimpbak** | die Datei so, wie sie am Ort liegt |
 | **Prüfen** | Probe-Wiederherstellung: holen, Prüfsumme, entschlüsseln, Archiv lesen (Einträge zählen) – ersetzt nichts |
-| **Zurückspielen …** | nur RIMPERIO-Sicherungen: entschlüsselt unter *Sicherung* bereitlegen, dort Bereiche wählen und zurückspielen |
+| **Zurückspielen …** | nur RIMPERIO-Sicherungen: unter *Sicherung* bereitlegen (mit dem Backup-Schlüssel des Servers verschlüsselt), dort Bereiche wählen und zurückspielen |
 | **Löschen** | Datei am Ort löschen |
 | **Abbrechen** | nur pausierte Läufe: Übertragung abbrechen, schon übertragene Teile am Ort und die bereitgelegte Datei löschen |
 

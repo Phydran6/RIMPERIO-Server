@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/smoke.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.09.00.00
+# Version:      2026.12.28.20.00.00
 # Beschreibung: Startet den kompletten Stack (docker compose) und spielt einmal
 #               alles Wesentliche durch: Startpasswort (admin/admin gilt
 #               nie), Anmeldung, Zugangsschlüssel, echter
@@ -24,6 +24,7 @@
 #               mTLS zum Host-Helfer mit Zertifikaten aus OpenBao - danach
 #               gilt das Token nicht mehr -, SSH-CA des Terminals in OpenBao,
 #               Sicherung samt Inhalten aus OpenBao und Zurückspielen,
+#               Auftrag -> .rimpbak -> Hochladen -> Zurückspielen ohne Klartext,
 #               Backup-Schlüssel der Installation gilt ab dem ersten Start
 #               und lässt sich auslesen (docs/backup/rimperio-keys.py),
 #               Schlüssel verschlüsselt, Wiederherstellungsschlüssel 2 von 3:
@@ -311,6 +312,43 @@ jobs:
           asyncio.run(m())" | tail -n1)"
           check "Zugang nach dem Zurückspielen wieder lesbar" '[ "$got" = Smoke-Zugang-Geheim ]'
           check "Mail-Passwort wieder da, nur Verweis in der DB" 'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true" && [ "$(psql "select value->>'"'"'smtp_password'"'"' from settings where key = '"'"'mail_config'"'"'")" = "@openbao" ]'
+
+          # Der ganze Weg einer geplanten Sicherung (ab 0.88): Auftrag mit „Verschlüsseln“, Datei vom Ort
+          # holen, im Browser hochladen, zurückspielen. Der Ort ist hier ein Ordner im Volume.
+          docker compose exec -T -u 10020:10020 backend python - > /tmp/job.txt 2>/tmp/job.err <<'PY'
+          import asyncio
+          from app import backupjobs as bj
+          from app.database import async_session
+          from app.models import BackupJob, BackupRun, BackupTarget
+          bj._usable = lambda target: target          # Ordner am Server: sonst nur noch lesbar
+          async def m():
+              async with async_session() as db:
+                  t = BackupTarget(name="Smoke", kind="local", path="/backups/smoke-ort", enabled=True)
+                  db.add(t); await db.flush()
+                  j = BackupJob(name="Server täglich", kind="rimperio", source={"scopes": ["settings"]}, target_id=t.id,
+                                target_ids=[t.id], encrypt=True, schedule={"type": "manual"}, enabled=True)
+                  db.add(j); await db.commit(); jid = j.id
+              rid = await bj.start(jid, "smoke")
+              await bj._active[jid]
+              async with async_session() as db:
+                  r = await db.get(BackupRun, rid)
+                  assert r.status == "done", r.error
+                  print("/backups/smoke-ort/" + r.detail["sub"] + "/" + r.file_name)
+          asyncio.run(m())
+          PY
+          RB="$(tail -n1 /tmp/job.txt)"
+          check "Auftrag legt .zip.rimpbak ab"        'echo "$RB" | grep -q "\.zip\.rimpbak$" || { tail -n 5 /tmp/job.err; false; }'
+          docker compose exec -T backend cat "$RB" > /tmp/smoke.zip.rimpbak
+          up() { curl -sS -o /tmp/up.json -w '%{http_code}' -H "Authorization: Bearer $T" "$@" http://localhost/api/backup/upload; }
+          check "Hochladen: falsches Passwort"        '[ "$(up -F file=@/tmp/smoke.zip.rimpbak -F passphrase=falsch-falsch)" = 409 ]'
+          check "Hochladen: .rimpbak angenommen"      '[ "$(up -F file=@/tmp/smoke.zip.rimpbak)" = 200 ] || { cat /tmp/up.json; false; }'
+          UPN="$(jq -r .name /tmp/up.json)"
+          check "Nichts im Klartext in /backups"      'docker compose exec -T backend python -c "
+          import pathlib, zipfile
+          bad = [str(p) for p in pathlib.Path(\"/backups\").rglob(\"*\") if p.name.startswith(\".\") or (p.suffix == \".zip\" and \"payload.zip\" in zipfile.ZipFile(p).namelist())]
+          assert not bad, bad"'
+          check "Hochgeladene Sicherung zurückgespielt" 'api -X POST http://localhost/api/backup/restore -d "{\"name\":\"$UPN\",\"mode\":\"replace\",\"confirm\":\"RESTORE\",\"backup\":{\"create\":false}}" | jq -e ".restored"'
+          check "Mail-Passwort danach noch da"        'api http://localhost/api/mail/config | jq -e ".config.smtp_password_set == true"'
 
           # Neustart von OpenBao: versiegelt - der nächste Zugriff lässt den Host-Helfer entsperren.
           docker compose restart openbao

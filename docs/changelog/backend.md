@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.88.0 — `.rimpbak` annehmen, nichts im Klartext ablegen
+
+### Added
+- `backupintake.py`: der eine Weg nach `/backups`, für Upload und *Zurückspielen …*. `take` erkennt ZIP und RIMPBAK1 am Inhalt, prüft den Kopf (nur `content = rimperio-backup`), öffnet mit dem angegebenen Passwort oder den Schlüsseln dieses Servers und versiegelt offenen Inhalt (`payload.zip` → `payload.bin`). Stückweise, Zwischendateien mit 0600, auch im Fehlerfall gelöscht und beim Start aufgeräumt.
+- `POST /api/backup/upload`: Feld `passphrase`. `409` = Schlüssel fehlt oder passt nicht, `413` = zu groß (auch der entschlüsselte Inhalt).
+- `POST /api/backup/{name}/seal` und `open` in der Liste: Altbestand mit offenem Inhalt verschlüsseln.
+- `backup.own_keys`: Beim Zurückspielen ohne Passwort probiert der Server auch den Schlüssel aus der Installation. So gehen Sicherungen von vor einem Umzug weiter auf.
+
+### Changed
+- `backupjobs.read_header`, Grenzen für Kopf, Blöcke und Rundenzahl beim Lesen von RIMPBAK1; `WrongPassword`. Das Format bleibt gleich.
+- `backup.store_uploaded` entfällt. `backup.read_manifest`: `name` ist immer der Dateiname.
+
+### Tests
+- `tests/db/test_backup_intake.py`. Smoke: Auftrag, `.rimpbak`, Hochladen, Zurückspielen.
+
 ## 0.87.0 — SMS sichern
 
 ### Added
