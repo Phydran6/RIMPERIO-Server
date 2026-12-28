@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -32,18 +32,19 @@ import json
 import logging
 import secrets
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from cryptography import x509
 from cryptography.hazmat.primitives import serialization
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import agentwake, tenancy
 from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
-from . import agentapk, androidpolicy, appbackup, appcontrol, apps, catalog, commands, devicelogs, groups, inventory, links, pki, profiles, store
+from . import (agentapk, androidpolicy, appbackup, appcontrol, apps, catalog, commands, controls, devicelogs, groups, inventory, links, pki,
+               profiles, store)
 from . import org as orgs
 
 ALL = tenancy.ALL_TENANTS
@@ -79,6 +80,15 @@ def _number(value: Any) -> Optional[float]:
 def wait_id(device_id: int) -> int:
     """agentwake kennt Rechner (positive Nummern); Handys bekommen den negativen Bereich."""
     return -device_id
+
+
+_asked: Set[int] = set()        # sollen sich auch ohne Auftrag melden; wie agentwake nur im Arbeitsspeicher
+
+
+def ask(device: MdmDevice) -> bool:
+    """Das Handy soll jetzt sagen, was gerade gilt. False = es hält gerade keine Verbindung."""
+    _asked.add(device.id)
+    return wake(device)[0]
 
 
 def wake(device: MdmDevice) -> Tuple[bool, str]:
@@ -129,18 +139,21 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
     if wanted == "owner" and channel != "owner":
         raise Refused(403, "Diese Einladung verlangt ein vollständig verwaltetes Gerät. Es muss dafür beim ersten "
                            "Einschalten eingerichtet werden.")
-    if wanted == "app" and channel != "app" and not anyway:
+    if wanted == "app" and channel == "work":
         raise Refused(403, "Diese Einladung ist für die Verwaltung ohne Arbeitsprofil. Bitte das Arbeitsprofil entfernen und den "
                            "Link im privaten Bereich öffnen.")
+    if wanted == "app" and channel == "owner" and not anyway and enroll.ownership(org, row) == "personal":
+        raise Refused(403, "Diese Einladung ist für ein Handy, das der Person selbst gehört. Vollständig verwaltet darf es dafür nicht sein.")
     if wanted == "work" and channel != "work" and not anyway:
         raise Refused(403, "Diese Einladung ist für ein Arbeitsprofil auf einem eigenen Gerät.")
     info, now = data.get("info") or {}, datetime.utcnow()
     serial, ident = _text(info.get("serial"), 64), _text(data.get("ident"), 128)
     if not ident:
         raise Refused(400, "Die Kennung des Geräts fehlt")
+    # Dasselbe Handy behält seinen Eintrag, auch wenn es inzwischen vollständig verwaltet ist oder es nicht mehr ist.
     query = select(MdmDevice).where(groups.of_tenant(MdmDevice, row.tenant_id), MdmDevice.platform == "android",
-                                    MdmDevice.channel == channel)
-    query = query.where(MdmDevice.serial == serial) if serial else query.where(MdmDevice.udid == ident)
+                                    MdmDevice.channel == "work" if channel == "work" else MdmDevice.channel.in_(("app", "owner")),
+                                    or_(MdmDevice.udid == ident, MdmDevice.serial == serial) if serial else MdmDevice.udid == ident)
     device = (await db.execute(query.order_by(MdmDevice.id.desc()).limit(1).execution_options(**ALL))).scalar_one_or_none()
     if device is None:
         device = MdmDevice(tenant_id=row.tenant_id, platform="android", channel=channel, state={})
@@ -151,6 +164,8 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
                                        .execution_options(**ALL))).scalars():
             await db.delete(known)
         await _release_token(db, device, org)
+        await controls.renew(db, device)
+        device.channel = channel
     token = secrets.token_urlsafe(40)
     device.udid, device.serial, device.token_hash = ident, serial, pki.digest(token)
     device.ownership = "personal" if channel == "work" else enroll.ownership(org, row)
@@ -338,6 +353,8 @@ async def _build(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: gro
                 builder.add(key, section["type"], values, section["id"])
             except (ValueError, KeyError, pki.PkiError) as exc:
                 errors[key] = str(exc)[:300] or type(exc).__name__
+    for kind, values in (await controls.sections(db, device)).items():      # Schalter nur für dieses Gerät
+        builder.add(f"controls/{kind}", kind, values, "controls")
     return builder, errors
 
 
@@ -390,14 +407,18 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     saving = await appbackup.for_android(db, device, org)
     if saving is not None:
         policy["app_backup"] = saving
-        # Googles eigene Sicherung ist auf verwalteten Geräten ab Werk aus. Sie allein kennt das Innere der Apps.
-        if device.channel == "owner" and "backup_service" not in (policy.get("restrictions") or []) + (policy.get("off") or []):
-            policy["backup"] = True
+    # Googles eigene Sicherung ist auf verwalteten Geräten ab Werk aus. In der Familie bleibt sie an: Sie allein kennt das Innere der Apps.
+    if device.channel == "owner" and settings["mode"] == "home" and "backup_service" not in (policy.get("off") or []):
+        policy["backup"] = True
     policy["report"] = {"apps": "all" if child is not None or saving is not None or inventory.personal_apps_allowed(device, org) else "managed",
                         "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES,
                         **devicelogs.wanted(device, settings)}
-    if device.channel == "app":                 # soll die App nach dem Standort fragen?
+    if device.channel == "app":                 # soll die App nach dem Standort fragen, volle Verwaltung anbieten?
         policy["report"]["locate"] = settings["location"] == "always" and device.ownership != "personal"
+        policy["report"]["full"] = device.ownership != "personal"
+    steering = await controls.for_android(db, device)
+    if steering is not None:
+        policy["controls"] = steering
     if device.channel == "work" and settings["mode"] == "home":
         policy["obsolete"] = True               # Arbeitsprofil von früher: Die App bietet an, es zu entfernen
     agent = await agentapk.info(db)
@@ -496,7 +517,7 @@ def pending(device: MdmDevice) -> bool:
 
 async def has_work(db: AsyncSession, device: MdmDevice) -> bool:
     """Lohnt es sich für das Gerät, sich jetzt zu melden?"""
-    if pending(device):
+    if device.id in _asked or pending(device):
         return True
     return any(c.status != "sent" or _again(c) for c in await commands.open_commands(db, device.id))
 
@@ -514,6 +535,7 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     from . import engine
     now, before = datetime.utcnow(), device.os_version
     device.last_seen_at, device.push_error = now, ""
+    _asked.discard(device.id)
     for result in (data.get("results") or [])[:100]:
         if isinstance(result, dict):
             await _result(db, org, device, result)
@@ -527,6 +549,9 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
         return {"commands": []}
     if isinstance(data.get("info"), dict):
         await _apply_info(db, device, org, data["info"])
+    if data.get("mode") == "owner" and device.channel == "app" and device.ownership != "personal":
+        _promote(db, device, data.get("info") or {})
+    await controls.from_android(db, device, data.get("controls"))
     if isinstance(data.get("apps"), list):
         await _apply_apps(db, device, org, data["apps"])
     if isinstance(data.get("details"), list):
@@ -563,6 +588,16 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     effects.mdm.discard(device.id)              # bekommt den neuen Stand mit dieser Antwort
     effects.fire()
     return out
+
+
+def _promote(db: AsyncSession, device: MdmDevice, info: Dict[str, Any]) -> None:
+    """Volle Verwaltung ohne Zurücksetzen: Die Person hat sie am Handy eingerichtet und bestätigt. Der Eintrag bleibt derselbe."""
+    from .. import journal
+    device.channel, device.supervised = "owner", True
+    device.serial = device.serial or _text(info.get("serial"), 64)
+    commands.event(db, device, "owner", "Jetzt vollständig verwaltet. Eingerichtet und bestätigt am Handy.")
+    journal.fire(category="mdm", event="device.owner", actor=device.user_name or "Gerät",
+                 message=f"{device.name} ist jetzt vollständig verwaltet.")
 
 
 async def _next(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> List[Dict[str, Any]]:

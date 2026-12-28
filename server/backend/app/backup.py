@@ -179,7 +179,7 @@ SCOPES: Dict[str, dict] = {
                 "die Logs der Geräte und die Dateien der App- und Bildersicherungen sind nicht enthalten. Dazu die Kindersicherung: Kinder, Regeln, Nutzungszeiten.",
         "tables": ["mdm_orgs", "mdm_secrets", "mdm_devices", "mdm_groups", "mdm_group_members", "mdm_profiles",
                    "mdm_apps", "mdm_assignments", "mdm_device_profiles", "mdm_device_apps", "mdm_commands",
-                   "mdm_events", "mdm_device_details", "mdm_app_backups", "mdm_media", "mdm_enrollments", "mdm_certificates", "mdm_challenges", "mdm_push_certs",
+                   "mdm_events", "mdm_device_details", "mdm_device_controls", "mdm_app_backups", "mdm_media", "mdm_enrollments", "mdm_certificates", "mdm_challenges", "mdm_push_certs",
                    "mdm_compliance", "mdm_update_plans", "mdm_connections", "mdm_ade_profiles", "mdm_ade_devices",
                    "family_children", "family_devices", "family_usage", "family_events"],
         "order": 59,

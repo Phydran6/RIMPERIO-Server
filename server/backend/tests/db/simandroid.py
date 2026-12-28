@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.29.15
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - Nachgebautes Android-Gerät und kleine Test-Pakete (.apk)
 # ==============================================================================
 """Spricht dieselbe Schnittstelle wie android-agent/ in RIMPERIO-App. Wer dort etwas ändert, zieht es hier nach."""
@@ -92,6 +92,7 @@ class SimAndroid:
         self.token, self.policy, self.results, self.seen = "", {}, [], []
         self.fail, self.apps, self.states, self.location = {}, {}, {}, {"lat": 52.5, "lon": 13.4, "accuracy": 12.0}
         self.released, self.family = False, None                    # family: Meldung zur Kindersicherung (ab 1.1.0)
+        self.controls, self.done = None, {}                         # Einstellungen des Handys (ab 1.9.0)
 
     async def post(self, path, body=None, status=200):
         response = await self.http.post(f"/api/mdm/android/{path}", json=body if body is not None else {},
@@ -116,7 +117,7 @@ class SimAndroid:
         return out + [k for k in ("passcode", "frp", "dns", "vpn", "proxy", "app_rules", "chrome", "kiosk", "updates", "backup") if k in policy]
 
     async def checkin(self, *, apps=False):
-        body = {"info": self.info, "results": self.results, "app_states": self.states}
+        body = {"mode": self.mode, "info": self.info, "results": self.results, "app_states": self.states}
         if self.policy:
             body.update(policy=self.policy["token"], applied=self.policy.get("again") or "",
                         report={k: self.fail.get(k, "") for k in self.keys()})
@@ -124,6 +125,9 @@ class SimAndroid:
             body["apps"] = [{"package": p, **a} for p, a in self.apps.items()]
         if self.family is not None:
             body["family"] = self.family
+        if self.controls is not None:
+            self.steer()
+            body["controls"] = {**self.controls, "done": self.done}
         self.results = []
         response = await self.post("checkin", body, None)
         if response.status_code == 410:
@@ -150,6 +154,25 @@ class SimAndroid:
         if fresh or done or "apps" in (out.get("want") or []):
             done += await self.checkin(apps="apps" in (out.get("want") or []) or fresh)
         return done
+
+    def steer(self):
+        """Einstellungen umstellen wie Controls.kt: einmal je Stempel, „hold“ jedes Mal."""
+        mine, access = self.controls, self.controls["access"]
+        steps = (self.policy.get("controls") or {}).get("set") or []
+        self.done = {k: v for k, v in self.done.items() if k in {s["key"] for s in steps}}
+        for step in steps:
+            before = self.done.get(step["key"]) or {}
+            if before.get("stamp") == step["stamp"] and not before["error"] and not step["hold"]:
+                continue
+            error = self.fail.get(f"control:{step['key']}", "")
+            for where, name, value in step.get("write") or []:
+                need = "write" if where == "system" else "secure"
+                error = error or ("" if access[need] or self.mode == "owner" else f"need:{need}")
+                if not error:
+                    mine["raw"][f"{where}/{name}"] = value
+            if "value" in step and not error:
+                mine["own"][step["key"]] = step["value"]
+            self.done[step["key"]] = {"stamp": step["stamp"], "error": error}
 
     async def raw(self, method, path, status=200, **more):
         response = await self.http.request(method, f"/api/mdm/android/backup{path}", headers={"Authorization": f"Bearer {self.token}"}, **more)

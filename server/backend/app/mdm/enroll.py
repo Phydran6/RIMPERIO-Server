@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -340,6 +340,8 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
         can.append("das Gerät sperren und zurücksetzen (alles löschen)")
         if options["company_apps"]:
             can.append("welche Apps installiert sind (nicht, was darin passiert)")
+        if platform == "android" and channel == "owner":
+            can.append("Einstellungen des Handys ändern und einzelne Funktionen sperren")
         if platform == "android" and options["details"]:
             can.append("alle technischen Daten, die Android herausgibt (Netz, SIM, Sensoren, Einstellungen, Rechte der Apps)")
         if platform == "android" and channel == "owner" and options["device_logs"]:
@@ -365,8 +367,13 @@ def _privacy_app(options: Dict[str, Any], personal: bool) -> Dict[str, List[str]
     can = ["Modell, Betriebssystem, freier Speicher, Akkustand, ob ein Code gesetzt ist",
            "Apps vorschlagen, aktualisieren und entfernen - Android fragt Sie dabei am Gerät",
            "Nachrichten schicken und einen Ton abspielen", "den Bildschirm sperren, wenn Sie das in der App einschalten"]
-    cannot = ["Fotos, Nachrichten, E-Mails, Anrufe, Browserverlauf", "Passwörter und Inhalte von Apps",
-              "das Gerät löschen, Einstellungen ändern oder Apps sperren"]
+    cannot = ["Fotos, Nachrichten, E-Mails, Anrufe, Browserverlauf", "Passwörter und Inhalte von Apps"]
+    if personal:
+        cannot.append("das Gerät löschen, Einstellungen ändern oder Apps sperren")
+    else:
+        can.append("Einstellungen des Handys ändern, zum Beispiel Helligkeit und Töne - die übrigen erst, wenn Sie das in der App "
+                   "freigeben")
+        cannot.append("das Gerät löschen oder Apps sperren, solange Sie die volle Verwaltung nicht selbst in der App einschalten")
     if not personal and options["company_apps"] or personal and options["personal_apps"]:
         can.append("welche Apps installiert sind (nicht, was darin passiert)")
     else:

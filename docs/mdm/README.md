@@ -185,6 +185,7 @@ Einladungen aus der Zeit vor dem Wechsel zu Family. Solange weder Family noch En
 | Apps installieren, aktualisieren, entfernen | ohne Rückfrage | ohne Rückfrage, im Arbeitsprofil | die Person bestätigt |
 | Apps sperren, Kindersicherung | ja | nur im Arbeitsprofil, keine Kindersicherung | nein |
 | Bildschirm sperren, Standort | ja | nur sperren | nach Freigabe am Gerät |
+| [Einstellungen des Handys](#einstellungen-steuern-android) | alle, dazu Verbote | nein | einfache sofort, die übrigen nach einmaliger Freischaltung am Handy |
 | Kiosk, Verloren-Modus, Systemupdates | ja | nein | nein |
 | Alles löschen | ja | nein, nur das Arbeitsprofil | nein |
 
@@ -203,13 +204,14 @@ wird* wählen, in Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, Ap
 ändert sich nichts, es entsteht kein zweiter Bereich.
 
 - Die App ist hier eine gewöhnliche App. Android gibt ihr nur, was die Person unter *Freigaben* einschaltet: Benachrichtigungen,
-  Apps installieren, Bildschirm sperren, Standort, Dateizugriff.
+  Systemeinstellungen, „Bitte nicht stören“, Apps installieren, Bildschirm sperren, Standort, Dateizugriff.
 - **Jede Installation und jedes Entfernen bestätigt die Person.** Updates für Apps, die RIMPERIO installiert hat, laufen ab
   Android 12 meist ohne Rückfrage.
 - Den Standort gibt es nur, wenn das Gerät laut *Übersicht → Zuordnung* nicht der Person gehört.
-- Das Gerät meldet sich etwa alle 15 Minuten und beim Öffnen der App.
-- Die Person kann die App jederzeit löschen. Wer mehr braucht, muss das Gerät **vollständig verwalten**: per QR-Code nach dem
-  Zurücksetzen oder per USB-Kabel ohne Zurücksetzen.
+- Das Gerät hält die Verbindung offen, sobald unter *Freigaben* „Im Hintergrund melden“ an ist. Sonst meldet es sich etwa alle
+  15 Minuten und beim Öffnen der App.
+- Die Person kann die App jederzeit löschen. Wer mehr braucht, muss das Gerät **vollständig verwalten**: am Handy selbst
+  [ohne Zurücksetzen](#volle-verwaltung-ohne-zurücksetzen), per USB-Kabel oder per QR-Code nach dem Zurücksetzen.
 
 **Altes Arbeitsprofil loswerden** (Family): Steckt ein Handy noch in einem Arbeitsprofil von früher, gibt es zwei Wege. Private
 Apps und Daten bleiben bei beiden unberührt, gelöscht wird nur das Arbeitsprofil.
@@ -230,7 +232,8 @@ Web in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 > ([Erklärung von Google](https://support.google.com/work/android/answer/16694822)). Bis RIMPERIO freigegeben ist, können Geräte
 > mit Google-Diensten den QR-Code ablehnen. Dann hilft das USB-Kabel.
 
-**USB-Kabel (adb):** Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** und kein Arbeitsprofil eingerichtet ist. Konten
+**USB-Kabel (adb):** Für ein Handy, auf dem RIMPERIO noch nicht ist – sonst geht es [am Handy selbst](#volle-verwaltung-ohne-zurücksetzen).
+Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** und kein Arbeitsprofil eingerichtet ist. Konten
 lassen sich dafür in den Einstellungen entfernen und danach wieder anlegen. Die Einladung zeigt die drei
 fertigen Befehle:
 
@@ -245,6 +248,75 @@ QR-Code und Link. Die App nimmt dann genau dieses Zertifikat an und kein anderes
 
 **Erreichbarkeit:** Mit der Vorgabe *Verbindung offen halten* kommen Befehle in Sekunden an. Schläft das Gerät tief, bündelt
 Android den Netzverkehr – dann kann es bis zu einigen Minuten dauern. Ohne die Vorgabe meldet sich das Gerät etwa alle 15 Minuten.
+
+## Einstellungen steuern (Android)
+
+*Geräte → Gerät → Einstellungen*, in der App wie im Web (Server ab 0.85.0, App ab 0.47.0, „RIMPERIO Verwaltung“ ab 1.9.0): sehen,
+was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen in Sekunden an.
+
+| Bereich | Beispiele |
+|---|---|
+| Anzeige | Helligkeit, Bildschirm aus nach, Schriftgröße, dunkles Design, Nachtlicht |
+| Töne | Klingelmodus, „Bitte nicht stören“, jede Lautstärke, Klingelton, Vibration |
+| Internet | Filter fürs ganze Handy (Privates DNS: Jugendschutz, Werbung, eigener Server), WLAN, Bluetooth |
+| Sicherheit | Standort, Sperrbildschirm, Gerätecode, USB-Debugging, Entwickleroptionen |
+| Akku, Zeit, Eingabe | Energiesparen, Uhr, Name des Handys, Tastatur |
+| Bedienungshilfen | Fettschrift, Kontrast, Farbkorrektur, Vergrößern |
+| Erlauben und verbieten | Kamera, Installieren, Werksreset, Konten, Tethering und rund 50 weitere |
+| Weitere Werte | alles Übrige aus Androids Tabellen, auch vom Hersteller – für alle, die den Namen des Werts kennen |
+
+- **Einmal umstellen oder festhalten:** Ohne *Festhalten* stellt RIMPERIO einmal um, danach darf die Person es wieder ändern.
+  Mit *Festhalten* kommt der Wert nach wenigen Sekunden zurück. Verbote gelten immer, bis sie jemand aufhebt.
+- **Auf andere Handys übertragen:** alle Vorgaben eines Handys auf einmal. Was dort nicht geht, steht danach dabei.
+- **Vorgabe aufheben** ändert am Handy nichts. Sie gibt den Punkt nur wieder frei.
+- Gibt eine [Richtlinie](#richtlinien) etwas vor, steht das am Punkt. Ändern lässt es sich dann nur dort.
+- Am Handy zeigt *RIMPERIO Verwaltung* unter *Einstellungen*, was gerade vorgegeben ist.
+
+### Was geht wann?
+
+| Stufe | Was geht | Was dafür nötig ist |
+|---|---|---|
+| einfache Einstellungen | Helligkeit, Schriftgröße, Töne, Lautstärke, Klingelmodus | *Freigaben* in der App einschalten |
+| alle Einstellungen | dazu Nachtlicht, Internet-Filter, Standort, Energiesparen, Bedienungshilfen, weitere Werte | einmal am Handy [freischalten](#alle-einstellungen-freischalten) |
+| volle Verwaltung | dazu Verbote, Gerätecode, WLAN, Bluetooth, Richtlinien, Kindersicherung, Zurücksetzen | [volle Verwaltung](#volle-verwaltung-ohne-zurücksetzen) |
+
+### Alle Einstellungen freischalten
+
+Einmal am Handy, ab Android 12 ohne Computer. Nichts wird gelöscht, es ist kein Root und kein Eingriff ins System. Android verlangt
+diesen Schritt von Hand, damit keine App ihn heimlich gehen kann. Er dauert etwa zwei Minuten:
+
+1. Am Handy *RIMPERIO Verwaltung* öffnen, *Alle Einstellungen freischalten* antippen, lesen und zustimmen.
+2. Die App führt durch den Rest: mit einem WLAN verbinden, *Entwickleroptionen* einschalten (siebenmal auf „Build-Nummer“ tippen)
+   und darin *Debugging über WLAN*.
+3. Dort *Gerät über einen Kopplungscode koppeln* wählen und die sechs Ziffern in die Benachrichtigung von RIMPERIO eintragen.
+
+Danach schaltet die App das Debugging und die Entwickleroptionen wieder aus, falls sie vorher aus waren. Die Freischaltung
+übersteht Neustarts und Updates. Stilllegen geht jederzeit in der App; ganz weg ist sie, sobald die App entfernt wird.
+
+**Android 11 und älter** kann das nur mit einem Computer: *USB-Debugging* einschalten, anschließen und
+`adb shell pm grant de.phytech.rimperio.mdm android.permission.WRITE_SECURE_SETTINGS` ausführen. Der Befehl steht auch in RIMPERIO
+beim Handy unter *Einstellungen → So schalte ich alles frei*.
+
+### Volle Verwaltung ohne Zurücksetzen
+
+Für Kinder-Handys und Geräte, die ihr ganz verwaltet. Im selben Ablauf *Volle Verwaltung gleich mit einrichten* ankreuzen, oder
+später *Volle Verwaltung einrichten*. Android macht dabei zwei Vorgaben, solange das Handy umgestellt wird:
+
+- **Kein Konto angemeldet**, auch nicht Google, Samsung oder WhatsApp. Die App zeigt, welche es sind. Vorher prüfen, ob die
+  Passwörter bekannt sind; danach meldet man sich einfach wieder an.
+- **Kein zweiter Bereich**: kein Arbeitsprofil, kein „Sicherer Ordner“, kein weiterer Benutzer. Mit ihm gehen dessen Daten verloren.
+
+Apps, Fotos und Einstellungen bleiben. Beenden lässt sich die volle Verwaltung in RIMPERIO (*Verwaltung beenden*), ohne das
+Handy zurückzusetzen.
+
+### Was Android nicht freigibt
+
+- Flugmodus, mobile Daten und Hotspot lassen sich nicht fernsteuern, bei voller Verwaltung aber verbieten.
+- WLAN und Bluetooth schaltet nur die volle Verwaltung.
+- Eigene Schalter der Hersteller (z. B. „Augenkomfort“ bei Samsung) gehen nur, soweit sie unter *Weitere Werte* stehen.
+- Bedienungshilfen-Dienste, Zugriff auf Benachrichtigungen, Assistent und Passwort-Manager stellt nur die Person selbst ein.
+  Damit ließe sich mitlesen, darum lehnt RIMPERIO sie ab.
+- Einstellungen in den Apps selbst (WhatsApp, Instagram …) gehören den Apps.
 
 ## Richtlinien
 
@@ -424,6 +496,10 @@ Datenschutz.
 | App „wartet auf die Person“ | keine Lizenz aus Apple Business oder App aus Google Play; die Person muss zustimmen |
 | Android lehnt die Verwaltungs-App beim QR-Code ab | Freigabe durch Google fehlt – über das USB-Kabel einrichten |
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
+| Einstellung „Fehlt am Handy“ | in *RIMPERIO Verwaltung* unter *Freigaben* einschalten oder [alles freischalten](#alle-einstellungen-freischalten); die Änderung kommt dann von selbst an |
+| Freischalten: keine Benachrichtigung für den Code | Bildschirm teilen (oben die Einstellungen, unten RIMPERIO) und den Code dort eintragen; im Gäste-WLAN klappt die Suche oft nicht |
+| Freischalten: „verweigert“ (Xiaomi, Redmi, POCO) | in den Entwickleroptionen zusätzlich „USB-Debugging (Sicherheitseinstellungen)“ einschalten |
+| Banking-App startet nicht mehr | *Einstellungen → Standort und Sicherheit*: USB-Debugging und Entwickleroptionen ausschalten |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
 | „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
 | „Die Verwaltungs-App auf dem Gerät ist zu alt“ | App über den Link der Einladung neu laden und darüber installieren |

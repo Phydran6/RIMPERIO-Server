@@ -77,6 +77,8 @@ CAPABILITIES = [
     "mdm-invite",        # ab 0.84.0: Family nie mit Arbeitsprofil; GET /api/mdm/enrollments/options (was es zur Auswahl gibt),
                          # POST .../{id}/resend (neuer Link, auf Wunsch per E-Mail), `replaces` (Arbeitsprofil umstellen),
                          # Geraet umbenennen (`name` in PUT /api/mdm/devices/{id})
+    "mdm-controls",      # ab 0.85.0: Einstellungen eines Android-Handys: GET/PUT /api/mdm/devices/{id}/controls,
+                         # GET .../controls/raw (alle Werte), POST .../controls/copy (auf andere Handys uebertragen)
     "mdm-areas",         # ab 0.70.0: Enterprise oder Family (org.settings.mode), `child` je Geraet
     "mdm-app-backup",    # ab 0.70.0: App-Sicherungen - /api/mdm/backups, /api/mdm/devices/{id}/backups
     "mdm",               # ab 0.65.0: Mobilgeraete - /api/mdm (Uebersicht, Geraete, Befehle, Freigaben)

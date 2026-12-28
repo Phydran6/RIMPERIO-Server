@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.20.00.00
+     Version:     2026.12.28.19.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: eine App auf einem Android-Geraet sperren, freigeben, anbieten oder entfernen.
      ============================================================================== -->
@@ -33,6 +33,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../../stores/auth'
+import AppIcon from '../AppIcon.vue'
 
 const GIVEN = { required: 'installiert halten', available: 'anbieten', remove: 'entfernen' }
 const props = defineProps({ app: { type: Object, required: true }, base: { type: String, required: true } })
