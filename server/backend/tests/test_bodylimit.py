@@ -48,7 +48,8 @@ class BodyLimit(unittest.TestCase):
 
     def test_large_uploads_keep_their_own_limit(self):
         for path in ("/api/backup-upload/7", "/api/mdm/apps/upload", "/api/mdm/android-agent/upload",
-                     "/api/mdm/android/backup/files/" + "a" * 64, "/api/mdm/android/media/files/" + "a" * 64):
+                     "/api/mdm/android/backup/files/" + "a" * 64, "/api/mdm/android/media/files/" + "a" * 64,
+                     "/api/mdm/android/data/7/content"):
             self.assertIsNone(bodylimit.limit_for(path), path)
         self.assertGreater(bodylimit.limit_for("/api/backup/upload"), backup.MAX_UPLOAD_BYTES)
         self.assertEqual(bodylimit.limit_for("/api/backup-upload/7/x"), bodylimit.DEFAULT_LIMIT)

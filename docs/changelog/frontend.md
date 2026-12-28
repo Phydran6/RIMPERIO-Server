@@ -2,6 +2,19 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
+
+### Added
+- `MdmData.vue`: Kontakte, Kalender, Anrufliste, Hintergrundbild und Einstellungen je Handy – Zustand, Stände, zurückholen, löschen. `MdmTransfer.vue`: alles auf ein anderes Handy, mit Verlauf und Abbrechen.
+- `MdmBackups.vue`: *Alles sichern*, was am Handy noch nicht erlaubt ist, laufende Übertragungen.
+- `MdmSetup.vue`: Formular *Sicherungen* mit allen Dateien und den persönlichen Arten. `MdmMedia.vue`: Filter für Bilder oder andere Dateien.
+
+### Changed
+- „App-Sicherungen“ heißen jetzt „Sicherungen“. `BackupJobs.vue`, `BackupRuns.vue`, `MdmDeviceJobs.vue`: nennen, was ein Auftrag für ein Handy enthält.
+
+### Fixed
+- `BackupRuns.vue`: *Zurückholen* bot nur vollständig verwaltete Handys an.
+
 ## 0.85.0 — Handy-Einstellungen aus der Ferne
 
 ### Added

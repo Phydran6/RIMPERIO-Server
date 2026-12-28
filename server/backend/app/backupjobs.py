@@ -78,7 +78,7 @@ import struct
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Dict, List, Optional, Tuple
+from typing import Any, AsyncIterator, BinaryIO, Dict, Iterator, List, Optional, Tuple
 
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -181,18 +181,19 @@ def _derive(passphrase: str, salt: bytes, iterations: int) -> bytes:
 
 
 class Encryptor:
-    """Schreibt das RIMPBAK1-Format in eine Datei, Block fuer Block."""
+    """Schreibt das RIMPBAK1-Format in eine Datei, Block fuer Block. ``iterations``: Weniger genuegen nur, wenn
+    ``passphrase`` kein ausgedachtes Kennwort ist, sondern ein zufaelliger Schluessel."""
 
-    def __init__(self, out: BinaryIO, passphrase: str, meta: dict) -> None:
+    def __init__(self, out: BinaryIO, passphrase: str, meta: dict, iterations: int = KDF_ITER) -> None:
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         salt = secrets.token_bytes(16)
         self.base_nonce = secrets.token_bytes(8)
-        header = {"v": 1, "alg": "AES-256-GCM", "kdf": "PBKDF2-HMAC-SHA256", "iter": KDF_ITER,
+        header = {"v": 1, "alg": "AES-256-GCM", "kdf": "PBKDF2-HMAC-SHA256", "iter": iterations,
                   "salt": base64.b64encode(salt).decode(), "nonce": base64.b64encode(self.base_nonce).decode(),
                   "chunk": CHUNK, **meta}
         self.header = json.dumps(header, sort_keys=True).encode("utf-8")
         self.hh = hashlib.sha256(self.header).digest()[:16]
-        self.aes = AESGCM(_derive(passphrase, salt, KDF_ITER))
+        self.aes = AESGCM(_derive(passphrase, salt, iterations))
         self.out = out
         self.buf = b""
         self.n = 0
@@ -218,14 +219,29 @@ class Encryptor:
         self.buf = b""
 
 
-def decrypt_stream(src: BinaryIO, dst: BinaryIO, passphrase: str) -> dict:
-    """Entschluesselt RIMPBAK1. Wirft BackupError bei falschem Passwort/Beschaedigung."""
-    from cryptography.exceptions import InvalidTag
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+def _header(src: BinaryIO) -> bytes:
     if src.read(8) != MAGIC:
         raise BackupError("Keine RIMPERIO-Sicherungsdatei (RIMPBAK1).")
     (hlen,) = struct.unpack(">I", src.read(4))
-    raw = src.read(hlen)
+    return src.read(hlen)
+
+
+def decrypt_stream(src: BinaryIO, dst: BinaryIO, passphrase: str) -> dict:
+    """Entschluesselt RIMPBAK1. Wirft BackupError bei falschem Passwort/Beschaedigung."""
+    raw = _header(src)
+    for plain in _blocks(src, raw, passphrase):
+        dst.write(plain)
+    return json.loads(raw)
+
+
+def decrypt_blocks(src: BinaryIO, passphrase: str) -> Iterator[bytes]:
+    """Wie ``decrypt_stream``, aber Stueck fuer Stueck - zum Ausliefern ohne Zwischendatei."""
+    yield from _blocks(src, _header(src), passphrase)
+
+
+def _blocks(src: BinaryIO, raw: bytes, passphrase: str) -> Iterator[bytes]:
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     header = json.loads(raw)
     aes = AESGCM(_derive(passphrase, base64.b64decode(header["salt"]), int(header["iter"])))
     base_nonce = base64.b64decode(header["nonce"])
@@ -247,12 +263,12 @@ def decrypt_stream(src: BinaryIO, dst: BinaryIO, passphrase: str) -> dict:
         if plain is None:
             raise BackupError("Falsches Passwort oder beschädigte Datei." if n == 0 else
                               f"Block {n} beschädigt.")
-        dst.write(plain)
+        yield plain
         n += 1
         if final == b"\x01":
             if src.read(1):
                 raise BackupError("Daten hinter dem letzten Block – Datei manipuliert?")
-            return header
+            return
 
 
 # =============================================================================

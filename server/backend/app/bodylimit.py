@@ -28,6 +28,7 @@ STREAMED = re.compile(
     r"/api/backup-upload/[^/]+"
     r"|/api/mdm/android/backup/files/[^/]+"
     r"|/api/mdm/android/media/files/[^/]+"
+    r"|/api/mdm/android/data/[^/]+/content"
     r"|/api/mdm/apps/upload"
     r"|/api/mdm/android-agent/upload")
 

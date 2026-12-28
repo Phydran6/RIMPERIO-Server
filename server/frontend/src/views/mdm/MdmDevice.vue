@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.19.00.00
+     Version:     2026.12.28.19.01.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -77,7 +77,7 @@
           </form></section>
         <section v-if="auth.isAdmin" class="card dv-gap"><div class="card-header"><h2 class="card-title">Eintrag löschen</h2></div>
           <div class="card-body space-y-3">
-            <p class="rmm-muted">{{ d.status === 'enrolled' ? 'Löscht das Gerät aus RIMPERIO und nimmt ihm alle Einstellungen und zugewiesenen Apps. Besser ist meist „Verwaltung beenden“.' : 'Entfernt den Eintrag samt Verlauf. Am Gerät ändert sich nichts.' }}{{ d.app_backup ? ' Die App-Sicherungen dieses Geräts werden mitgelöscht.' : '' }}</p>
+            <p class="rmm-muted">{{ d.status === 'enrolled' ? 'Löscht das Gerät aus RIMPERIO und nimmt ihm alle Einstellungen und zugewiesenen Apps. Besser ist meist „Verwaltung beenden“.' : 'Entfernt den Eintrag samt Verlauf. Am Gerät ändert sich nichts.' }}{{ d.app_backup ? ' Alles, was von diesem Gerät gesichert ist, wird mitgelöscht. Kommt ein neues Handy, vorher dorthin übertragen (unter Sicherungen).' : '' }}</p>
             <div class="rmm-actions"><input v-if="d.status === 'enrolled'" v-model="confirm" class="input dv-confirm" :placeholder="`Name: ${d.display_name}`" aria-label="Name zur Bestätigung" />
               <button class="btn btn-danger btn-sm" :disabled="busy || (d.status === 'enrolled' && confirm.trim() !== d.display_name)" @click="remove">Eintrag löschen</button></div></div></section>
       </template>
@@ -108,7 +108,9 @@
             <tr v-if="!shownApps.length"><td colspan="5" class="rmm-muted">{{ apps.length ? 'Keine App passt.' : d.ownership === 'personal' ? 'Auf privaten Geräten zeigt RIMPERIO nur Apps, die es selbst installiert hat.' : 'Noch keine App-Liste empfangen.' }}</td></tr></tbody></table></div>
       </section>
 
-      <template v-if="tab === 'backups'"><MdmDeviceJobs :id="d.id" class="dv-gap" /><template v-if="d.app_backup"><MdmMedia :id="d.id" class="dv-gap" /><MdmAppBackups :id="d.id" /></template></template>
+      <template v-if="tab === 'backups'"><template v-if="d.app_backup"><MdmAppBackups :id="d.id" class="dv-gap" /><MdmData :id="d.id" class="dv-gap" /><MdmMedia :id="d.id" class="dv-gap" /></template>
+        <p v-else-if="phone" class="rmm-note is-info">Von diesem Handy wird nichts gesichert. Einschalten unter <router-link to="/mdm/setup">Einrichtung → Sicherungen</router-link>, für alle Android-Handys der Familie.</p>
+        <MdmTransfer v-if="phone || d.app_backup" :id="d.id" class="dv-gap" /><MdmDeviceJobs :id="d.id" /></template>
       <MdmDetails v-if="tab === 'details'" :base="base" />
       <MdmLogs v-if="tab === 'logs'" :base="base" />
 
@@ -136,10 +138,12 @@ import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
 import MdmAppControl from '../../components/mdm/MdmAppControl.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
 import MdmControls from '../../components/mdm/MdmControls.vue'
+import MdmData from '../../components/mdm/MdmData.vue'
 import MdmDeviceJobs from '../../components/mdm/MdmDeviceJobs.vue'
 import MdmDetails from '../../components/mdm/MdmDetails.vue'
 import MdmLogs from '../../components/mdm/MdmLogs.vue'
 import MdmMedia from '../../components/mdm/MdmMedia.vue'
+import MdmTransfer from '../../components/mdm/MdmTransfer.vue'
 import { fmtAgo, fmtTime } from '../../utils/rmm'
 import { badge, COMMAND, COMPLIANCE, day, DEVICE_STATUS, deviceName, PLATFORM, STATE } from '../../utils/mdm'
 import { every } from '../../utils/poll'
@@ -168,6 +172,7 @@ let timer = null
 
 const base = computed(() => `/api/mdm/devices/${route.params.id}`)
 const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
+const phone = computed(() => d.value.home && d.value.platform === 'android' && ['app', 'owner'].includes(d.value.channel))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
 const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, ...(d.value?.platform === 'android' ? [{ key: 'controls', label: 'Einstellungen' }] : []),
   { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },

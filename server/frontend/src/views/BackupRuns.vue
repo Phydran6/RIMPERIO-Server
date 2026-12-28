@@ -77,7 +77,7 @@
     <div v-if="picked" class="modal-backdrop" @click.self="picked = null"><form class="modal max-w-lg" role="dialog" aria-modal="true" aria-label="Mobilgerät zurückholen" @submit.prevent="toDevice">
       <div class="card-header"><h2 class="card-title">Mobilgerät zurückholen</h2><button type="button" class="btn-icon" aria-label="Schließen" @click="picked = null"><AppIcon name="close" :size="18" /></button></div>
       <div class="card-body space-y-3 text-sm">
-        <p>RIMPERIO holt die Sicherung vom {{ fmtTime(picked.started_at) }} vom Ort und legt Apps und Bilder wieder auf dem Server ab. Danach lassen sie sich beim Gerät unter <em>Sicherungen</em> einzeln wiederherstellen. Am Gerät selbst ändert sich dadurch noch nichts.</p>
+        <p>RIMPERIO holt die Sicherung vom {{ fmtTime(picked.started_at) }} vom Ort und legt alles daraus wieder auf dem Server ab. Danach steht es beim Gerät unter <em>Sicherungen</em> zur Auswahl. Am Gerät selbst ändert sich dadurch noch nichts.</p>
         <label>Für welches Gerät?<select v-model.number="deviceId" class="select" required><option :value="null" disabled>— wählen —</option><option v-for="d in devices" :key="d.id" :value="d.id">{{ d.display_name }}{{ d.id === picked.detail.device_id ? ' (daher stammt die Sicherung)' : '' }}</option></select></label>
         <p v-if="pickError" class="rmm-note is-error">{{ pickError }}</p>
         <div class="rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy || !deviceId">Zurückholen</button><button type="button" class="btn btn-ghost btn-sm" @click="picked = null">Abbrechen</button></div>
@@ -155,7 +155,7 @@ async function toRestore(r) {
 async function pickDevice() {
   pickError.value = ''; deviceId.value = null
   try {
-    devices.value = (await auth.api('/api/mdm/devices?status=enrolled&platform=android')).filter(d => d.channel === 'owner')
+    devices.value = (await auth.api('/api/mdm/devices?status=enrolled&platform=android')).filter(d => ['owner', 'app'].includes(d.channel))
     deviceId.value = devices.value.find(d => d.id === picked.value?.detail?.device_id)?.id ?? null
   } catch (e) { pickError.value = e.message }
 }

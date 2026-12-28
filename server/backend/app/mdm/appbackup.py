@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.21.00.00
+# Version:     2026.12.28.06.40.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -34,13 +34,13 @@ import shutil
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, Dict, List, Optional, Set
+from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, List, Optional, Set
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import tenancy
-from ..models import FamilyDevice, MdmAppBackup, MdmCommand, MdmDevice, MdmMedia, MdmOrg
+from ..models import FamilyDevice, MdmAppBackup, MdmCommand, MdmDataBackup, MdmDevice, MdmMedia, MdmOrg
 from . import catalog, commands
 from . import org as orgs
 
@@ -85,12 +85,13 @@ async def of_child(db: AsyncSession, device_id: int) -> bool:
 
 async def for_android(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> Optional[Dict[str, Any]]:
     """Teil „app_backup“ im Soll-Zustand. Auf Kindergeräten holen nur die Eltern Apps zurück."""
+    from . import databackup, mediabackup
     if not active(device, org):
         return None
-    options = orgs.settings(org)
+    options, media, data = orgs.settings(org), mediabackup.folders(device, org), databackup.for_phone(device, org)
     return {"files": bool(options["backup_files"]), "folders": options["backup_folders"],
             "self": bool(options["backup_self"]) and not await of_child(db, device.id),
-            **({"media": options["backup_media_folders"]} if options["backup_media"] else {})}
+            **({"media": media} if media else {}), **({"data": data} if data else {})}
 
 
 # =============================================================================
@@ -156,7 +157,7 @@ def _text(value: Any, size: int) -> str:
 async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str, Any]) -> Dict[str, Any]:
     """Eintrag anlegen: {id, missing: [Prüfsummen, die noch hochzuladen sind]}."""
     if not active(device, org):
-        raise BackupError("App-Sicherungen sind ausgeschaltet.")
+        raise BackupError("Die Sicherungen sind ausgeschaltet.")
     package = str(data.get("package") or "")
     if not _PACKAGE.fullmatch(package) or len(package) > 255:
         raise BackupError("Der Paketname fehlt.")
@@ -197,19 +198,24 @@ async def wanted(db: AsyncSession, device: MdmDevice, sha256: str) -> int:
     raise BackupError("Diese Datei ist nicht angemeldet.")
 
 
-async def receive(tenant_id: Optional[int], sha256: str, size: int, chunks: AsyncIterator[bytes]) -> None:
-    """Datei ablegen - nur, wenn Länge und Prüfsumme stimmen."""
-    target = _folder(tenant_id) / sha256[:2] / sha256
+async def receive(tenant_id: Optional[int], sha256: str, size: int, chunks: AsyncIterator[bytes], *, name: str = "",
+                  seal: Optional[Callable[[BinaryIO], Any]] = None) -> None:
+    """Datei ablegen - nur, wenn Länge und Prüfsumme stimmen. ``seal`` verschlüsselt sie; dann liegt sie unter ``name``."""
+    name = name or sha256
+    target = _folder(tenant_id) / name[:2] / name
     await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
     temp, digest, count = target.parent / f".upload-{os.urandom(6).hex()}", hashlib.sha256(), 0
     try:
         with temp.open("wb") as handle:
+            out = await asyncio.to_thread(seal, handle) if seal else handle
             async for block in chunks:
                 count += len(block)
                 if count > size:
                     raise BackupError("Die Datei ist länger als angemeldet.")
-                await asyncio.to_thread(handle.write, block)
+                await asyncio.to_thread(out.write, block)
                 digest.update(block)
+            if seal:
+                await asyncio.to_thread(out.close)
         if count != size or digest.hexdigest() != sha256:
             raise BackupError("Die Datei ist unterwegs beschädigt worden.")
         temp.replace(target)
@@ -241,7 +247,9 @@ async def _referenced(db: AsyncSession, tenant_id: Optional[int]) -> Set[str]:
                              .execution_options(**ALL))).scalars()
     media = (await db.execute(select(MdmMedia.sha256).join(MdmDevice, MdmDevice.id == MdmMedia.device_id).where(crit)
                               .distinct().execution_options(**ALL))).scalars()
-    return {p["sha256"] for row in rows for p in parts(row)} | set(media)
+    data = (await db.execute(select(MdmDataBackup.file).join(MdmDevice, MdmDevice.id == MdmDataBackup.device_id).where(crit)
+                             .execution_options(**ALL))).scalars()
+    return {p["sha256"] for row in rows for p in parts(row)} | set(media) | set(data)
 
 
 async def remove(db: AsyncSession, tenant_id: Optional[int], rows: List[MdmAppBackup]) -> None:
@@ -255,7 +263,7 @@ async def remove(db: AsyncSession, tenant_id: Optional[int], rows: List[MdmAppBa
 
 
 async def release(db: AsyncSession, tenant_id: Optional[int], hashes: Set[str]) -> None:
-    """Dateien löschen, auf die nach dem Löschen ihrer Zeilen nichts mehr zeigt - weder App noch Bild."""
+    """Dateien löschen, auf die nach dem Löschen ihrer Zeilen nichts mehr zeigt - weder App noch Bild noch Kontakte."""
     await db.flush()
     for sha256 in hashes - await _referenced(db, tenant_id):
         path = blob(tenant_id, sha256)
@@ -265,7 +273,8 @@ async def release(db: AsyncSession, tenant_id: Optional[int], hashes: Set[str]) 
 
 async def forget(db: AsyncSession, device: MdmDevice) -> None:
     """Vor dem Löschen eines Geräts."""
-    from . import mediabackup
+    from . import databackup, mediabackup
+    await databackup.remove(db, device.tenant_id, await databackup.rows(db, device.id))
     await mediabackup.remove(db, device.tenant_id, await mediabackup.rows(db, device.id))
     await remove(db, device.tenant_id, await _rows(db, device.id))
 
@@ -311,7 +320,7 @@ async def order(db: AsyncSession, row: MdmAppBackup, target: MdmDevice, values: 
     if row.status != "ready" or missing(row, source.tenant_id):
         raise BackupError("Diese Sicherung ist unvollständig - die Dateien fehlen auf dem Server.")
     if target.status != "enrolled" or not supported(target):
-        raise BackupError("Das geht nur auf einem vollständig verwalteten Android-Gerät.")
+        raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
         raise BackupError(f"Das Gerät braucht „RIMPERIO Verwaltung“ ab {AGENT}. Es aktualisiert sich von selbst.")
     chosen = clean_parts(row, values)
@@ -332,8 +341,9 @@ async def allowed(db: AsyncSession, device: MdmDevice, org: MdmOrg, backup_id: i
     if row is not None:
         if row.device_id == device.id and ((await for_android(db, device, org)) or {}).get("self"):
             return row
-        for command in await commands.open_commands(db, device.id, ["app_restore"]):
-            if (command.payload or {}).get("backup_id") == row.id:
+        for command in await commands.open_commands(db, device.id, ["app_restore", "device_restore"]):
+            payload = command.payload or {}
+            if row.id == payload.get("backup_id") or row.id in (payload.get("apps") or []):
                 return row
     raise BackupError("Diese Sicherung gibt es nicht.")
 
@@ -371,14 +381,20 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
 
 
 def note(device: MdmDevice, data: Dict[str, Any]) -> None:
-    """Ergebnis eines Laufs merken (ohne commit)."""
+    """Ergebnis eines Laufs merken (ohne commit). ``partial``: nur Kontakte und Ähnliches, etwa gleich nach der Erlaubnis am Handy."""
+    from . import databackup
+    if data.get("partial") is True:
+        last = (device.state or {}).get("app_backup") or {}
+        device.state = {**(device.state or {}), "app_backup": {**last, "data": databackup.clean_report(data.get("data"))}}
+        return
     failed = [{"package": _text(f.get("package"), 255), "name": _text(f.get("name"), 255), "text": _text(f.get("text"), 300)}
               for f in (data.get("failed") or [])[:100] if isinstance(f, dict)]
     count = data.get("saved")
     device.state = {**(device.state or {}), "app_backup": {
         "at": datetime.utcnow().isoformat() + "Z", "saved": count if isinstance(count, int) else 0, "failed": failed,
         "media": media if isinstance(media := data.get("media"), int) and not isinstance(media, bool) else None,
-        "access": data.get("access") if isinstance(data.get("access"), bool) else None, "error": _text(data.get("error"), 300)}}
+        "access": data.get("access") if isinstance(data.get("access"), bool) else None, "error": _text(data.get("error"), 300),
+        "data": databackup.clean_report(data.get("data"))}}
 
 
 def clean_folder(value: Any) -> str:

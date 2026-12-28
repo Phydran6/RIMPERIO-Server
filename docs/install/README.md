@@ -230,7 +230,7 @@ Installieren sieht, ist zwei Wochen später verloren.
 | `uninstall-purge` | Löscht zusätzlich Volumes, **alle Logs**, die Sicherungs-ZIPs und `/opt/rimperio` |
 
 Was genau bleibt und was weg ist, dazu die Reste danach:
-[Deinstallieren](../../README.md#deinstallieren).
+[Deinstallieren](../../README.md#uninstall).
 
 **Optionen:** `--dir` · `--repo` · `--branch` · `--ref` · `--with` · `--no-addons` ·
 `--multi-tenant` · `--single-tenant` · `--instance` · `--http-port` · `--https-port` ·

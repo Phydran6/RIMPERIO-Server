@@ -257,10 +257,13 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `GET /api/mdm/devices/{id}`, `…/apps`, `…/history` | ein Gerät mit Richtlinien, Apps, Verlauf |
 | `POST /api/mdm/devices/{id}/commands` | Befehl (`kind`, `values`); `wipe` und `unenroll` verlangen den Gerätenamen in `confirm` |
 | `GET /api/mdm/approvals`, `POST …/{id}/approve\|reject` | Freigaben durch eine zweite Person |
-| `GET /api/mdm/backups`, `GET …/devices/{id}/backups`, `POST …/devices/{id}/backups/run` | App-Sicherungen (Family, nur Admins): Übersicht, je Gerät, jetzt sichern |
-| `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
-| `GET /api/mdm/devices/{id}/media[?deleted=&q=&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder und Videos (nur Admins) |
-| `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Bilder zurückholen (`ids`, `device_id`), vom Server löschen |
+| `GET /api/mdm/backups`, `GET …/devices/{id}/backups`, `POST …/devices/{id}/backups/run` | Sicherungen (Family, nur Admins): alle Handys mit Stand und Hinweisen (`kinds`: was sich sichern lässt), Apps eines Handys, jetzt sichern |
+| `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | App zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
+| `GET /api/mdm/devices/{id}/media[?deleted=&q=&what=media\|files&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder, Videos und andere Dateien (nur Admins) |
+| `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Dateien zurückholen (`ids`, `device_id`), vom Server löschen |
+| `GET /api/mdm/devices/{id}/data`, `DELETE …/devices/{id}/data[?kind=]` | Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen: Stände mit Anzahl, nie mit Inhalt; löschen (nur Admins) |
+| `POST /api/mdm/data/{id}/restore`, `DELETE …/data/{id}` | Stand zurückholen (`device_id`, leer = dasselbe Handy), löschen |
+| `GET /api/mdm/devices/{id}/transfer?to=`, `POST …/devices/{id}/transfer` | alles auf ein anderes Handy: was möglich ist; loslegen (`device_id`, `apps`, `data`, `files`). Abbrechen: `DELETE /api/mdm/commands/{id}` |
 | `GET /api/mdm/devices/{id}/controls[?ask=true]` | Einstellungen eines Android-Handys: was gilt, was vorgegeben ist, was am Handy fehlt. `ask` fragt beim Handy nach, wenn der Stand älter ist (`asked`) |
 | `PUT /api/mdm/devices/{id}/controls` | ändern: `set` (`{Punkt: {value, hold}}`), `clear` (Vorgaben aufheben). Beliebige Werte: `raw:system/…`, `raw:secure/…`, `raw:global/…` |
 | `GET …/devices/{id}/controls/raw`, `POST …/devices/{id}/controls/copy` | alle übrigen Werte; Vorgaben auf andere Handys übertragen (`device_ids`) |

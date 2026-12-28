@@ -24,7 +24,7 @@ Jede RIMPERIO-Instanz (und jeder [Mandant](../tenants/README.md) für sich) ist 
 | Gedacht für | Firmen | zu Hause, Familie, Homelab |
 | Bereiche | ein Bereich für alle Geräte | **Familiengeräte** und **Kindersicherung** getrennt |
 | [Kindersicherung](../family/README.md) | nein | ja |
-| [App-Sicherungen](#app-sicherungen-family) | nein – Apps und Daten der Mitarbeiter gehen die Firma nichts an | ja, auf Android |
+| [Sicherungen](#sicherungen-family) des Handys | nein – Apps und Daten der Mitarbeiter gehen die Firma nichts an | ja, auf Android |
 | Vorlagen | Grundschutz, Trennung von Firma und Privat, WLAN mit Zertifikat, Kiosk, Compliance, Update-Frist | Grundschutz, „Unser WLAN“, eigener DNS (Pi-hole, AdGuard Home), Wandtablet mit Dashboard, Zertifikat des Homelabs, Updates nachts |
 | Zurücksetzen und Abmelden | erst nach Freigabe durch einen zweiten Administrator | sofort, nach Eingabe des Gerätenamens |
 | Apple Business | steht in der Einrichtung | ausgeblendet, auf Wunsch da |
@@ -33,11 +33,11 @@ Richtlinien, Apps, Gruppen, Regeln, Updates und Fernbefehle gibt es in beiden; b
 
 **Die zwei Bereiche bei Family:**
 
-- **Familiengeräte** – das ganze Handy verwalten: Apps, WLAN, Updates, Hilfe bei Verlust, App-Sicherungen. Keine Zeiten und Sperren.
+- **Familiengeräte** – das ganze Handy verwalten: Einstellungen, Apps, WLAN, Updates, Hilfe bei Verlust, Sicherungen. Keine Zeiten und Sperren.
 - **Kindersicherung** – Geräte, die einem Kind zugeordnet sind. Für sie gelten zusätzlich dessen Regeln. Wählen lässt sich das
   gleich beim Registrieren („Für wen?“) oder später beim Kind unter *Geräte*.
 
-**Zurück zu Enterprise** geht es erst, wenn keine Kinder und keine App-Sicherungen mehr angelegt sind.
+**Zurück zu Enterprise** geht es erst, wenn keine Kinder und keine Sicherungen von Handys mehr da sind.
 
 ## Einrichten
 
@@ -232,6 +232,11 @@ Web in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 > ([Erklärung von Google](https://support.google.com/work/android/answer/16694822)). Bis RIMPERIO freigegeben ist, können Geräte
 > mit Google-Diensten den QR-Code ablehnen. Dann hilft das USB-Kabel.
 
+> **Ab 2027: Entwicklerprüfung.** Google verlangt dann weltweit, dass jede App von einem registrierten Entwickler stammt, auch wenn sie
+> nicht aus Google Play kommt ([Erklärung von Google](https://developer.android.com/developer-verification)). Das betrifft *RIMPERIO
+> Verwaltung* und die RIMPERIO-App als APK. Registrieren muss sie, wer sie herausgibt; wer RIMPERIO nur benutzt, hat nichts zu tun. Ohne
+> Registrierung lassen sie sich nur noch mit einer Freischaltung am Handy (ein Tag Wartezeit) oder per ADB installieren und aktualisieren.
+
 **USB-Kabel (adb):** Für ein Handy, auf dem RIMPERIO noch nicht ist – sonst geht es [am Handy selbst](#volle-verwaltung-ohne-zurücksetzen).
 Geht ohne Zurücksetzen, solange auf dem Gerät **kein Konto** und kein Arbeitsprofil eingerichtet ist. Konten
 lassen sich dafür in den Einstellungen entfernen und danach wieder anlegen. Die Einladung zeigt die drei
@@ -393,87 +398,120 @@ Administrator da ist – dessen Freigabe unter *Freigaben*. Alles steht im [Syst
   App-Starts, Installationen, USB, WLAN und das Protokoll der Verwaltungs-App; auf Wunsch jede Netzwerkverbindung. Sehen dürfen
   sie nur Admins. Android gibt sie gebündelt heraus, das kann einige Stunden dauern.
 - **Nicht dabei:** Meldungen, die Apps in Androids internes Protokoll (logcat) schreiben – das lässt Android Verwaltungs-Apps
-  nicht dauerhaft lesen. Auch Nachrichten, Passwörter und Inhalte von Apps bleiben außen vor, Fotos ebenso – außer man
-  schaltet bei Family die [Bildersicherung](#bilder-und-videos) ein.
+  nicht dauerhaft lesen. Auch Nachrichten, Passwörter und Inhalte von Apps bleiben außen vor. Bilder, Dateien und Kontakte
+  kommen nur mit den [Sicherungen](#sicherungen-family) auf den Server.
 - Solange es weitere Benutzer oder einen „sicheren Ordner“ (Samsung) gibt, kann Android das Mitschreiben verweigern. Der Grund
   steht dann im Protokoll des Agents.
 - Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.3.0. Logs sind nicht Teil der Sicherung.
 
-## App-Sicherungen (Family)
+## Sicherungen (Family)
 
-Android-Geräte – vollständig verwaltet oder ohne Arbeitsprofil – sichern einmal am Tag ihre Apps auf den Server – im WLAN und am Ladekabel, nur was sich
-geändert hat. Ist eine App kaputt, gelöscht oder nach einem Update unbrauchbar, kommt sie von dort zurück.
+Android-Handys der Familie sichern einmal am Tag auf den RIMPERIO-Server: im WLAN, am Ladekabel und nur, was sich geändert hat.
+Geht etwas verloren oder kommt ein neues Handy, holen Sie es von dort zurück. Ab Werk ist alles **aus**.
 
-| Gesichert | Wie |
+**Einschalten:** *Mobilgeräte → Sicherungen → Alles sichern*, in der RIMPERIO-App wie im Web. Einzeln geht es in der App über das Symbol
+oben rechts auf derselben Seite, im Web unter *Einrichtung → Sicherungen*.
+
+### Dreimal Ja, vorher passiert nichts
+
+1. **Sie** schalten in RIMPERIO ein, was gesichert werden soll.
+2. **Die Person am Handy** erlaubt es: *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*, alles auf einmal oder einzeln.
+   Bis dahin erinnert sie eine Benachrichtigung.
+3. **Android** fragt für Kontakte, Kalender, Anrufliste und Dateien noch einmal selbst.
+
+Was fehlt, steht in RIMPERIO beim Handy. Die Person kann am Handy jeden dieser Punkte wieder ausschalten und dabei löschen lassen, was
+davon auf dem Server liegt. Auf dem Handy eines Kindes entscheiden die Eltern: Ausschalten geht dort nur in RIMPERIO.
+Ohne eigene Rückfrage sichert RIMPERIO, was es ohnehin schon weiß oder was keine persönlichen Inhalte hat: die Apps mit ihren Rechten
+und die Einstellungen.
+
+### Was gesichert wird
+
+| Was | Einzelheiten |
 |---|---|
-| Die App selbst, in genau der installierten Fassung | immer |
-| Ihre Rechte (Kamera, Kontakte …) | immer |
-| Dateien, die sie im gemeinsamen Speicher ablegt, z. B. die Chat-Sicherung von WhatsApp | ab Android 11; am Gerät einmal den **Dateizugriff** einschalten – die App führt hin |
-| Weitere Ordner, z. B. die Sicherung von Signal | unter *Einrichtung → App-Sicherungen* eintragen: `Paketname = Ordner` |
-| **Nicht:** das Innenleben einer App – Anmeldungen, Einstellungen, Spielstände | Android gibt es an keine Verwaltung heraus. RIMPERIO schaltet dafür die **Google-Sicherung** des Geräts frei; einschalten muss die Person sie selbst |
-| Bilder und Videos | auf Wunsch, siehe [unten](#bilder-und-videos) |
-| **Nicht:** Apps, die das Gerät mitbringt | – |
+| Apps | in genau der installierten Fassung, mit ihren Rechten. Ohne sie geht das Übrige nicht. Apps, die das Handy mitbringt, sind nicht dabei |
+| Dateien der Apps | was eine App offen ablegt, z. B. die Chat-Sicherung von WhatsApp. Weitere Ordner, etwa die Sicherung von Signal, im Web unter *Einrichtung → Sicherungen*: `Paketname = Ordner` |
+| Bilder und Videos | `DCIM`, `Pictures` und `Movies` |
+| Alle Dateien | der ganze freigegebene Speicher: Downloads, Dokumente, Musik, Medien aus Messengern |
+| Kontakte | Namen, Nummern, Adressen, Geburtstage, Notizen und Bilder. Was WhatsApp, Telegram und andere selbst dazutun, legen sie nach der Anmeldung wieder an |
+| Kalender | Termine und Erinnerungen aus allen Kalendern, in die sich am Handy etwas eintragen lässt |
+| Anrufliste | wer wann angerufen hat, keine Gespräche |
+| Hintergrundbild | Start- und Sperrbildschirm |
+| Einstellungen | alles, was sich [aus der Ferne einstellen](#einstellungen-steuern-android) lässt |
 
-**Wiederherstellen**
+**Nicht dabei**, weil Android es keiner anderen App herausgibt: Chats, Spielstände und Anmeldungen **in** den Apps, dazu WLAN-Kennwörter,
+Wecker und die Anordnung auf dem Startbildschirm. **SMS fehlen ebenfalls:** Google Play Protect sperrt in vielen Ländern Apps, die sie lesen
+wollen und nicht aus einem App-Store kommen ([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)).
+Für SMS und einen Teil des Übrigen gibt es die Sicherung von Google; RIMPERIO lässt sie zu, einschalten muss die Person sie selbst.
 
-- **Selbst am Gerät:** *RIMPERIO Verwaltung → Apps wiederherstellen*, App wählen, fertig. Abschaltbar; auf Kindergeräten geht es nie.
-- **Durch Admins:** beim Gerät unter *Sicherungen* oder in der RIMPERIO-App – auch auf ein anderes Gerät, etwa ein neues Handy.
-- Zurück kommt wahlweise die App, ihre Rechte oder nur die Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben liegen.
-- Auf eine **ältere Fassung** geht Android nur zurück, wenn die neuere vorher entfernt wird. Dabei gehen die Daten in der App
-  verloren – darum fragt RIMPERIO danach eigens.
+**iPhone und iPad:** Apple erlaubt einer Verwaltung nichts davon. Dort hilft nur die iCloud-Sicherung.
 
-**iPhone und iPad:** Apple erlaubt einer Verwaltung weder App- noch Bildersicherung. Dort hilft nur die iCloud-Sicherung.
+### Zurückholen
 
-### Bilder und Videos
+| Was | So geht es |
+|---|---|
+| Kontakte, Termine, Anrufliste, Hintergrundbild, Einstellungen | beim Handy unter *Sicherungen* den Stand wählen, *Zurückholen*. Dazu kommt, was am Handy fehlt. Überschrieben oder gelöscht wird dabei nichts, nur Hintergrundbild und Einstellungen werden ersetzt |
+| Gelöschte Bilder und Dateien | *Sicherungen → Bilder und Dateien → Am Gerät gelöscht*, einzeln oder mehrere. Sie kommen an ihren alten Platz. Liegt dort inzwischen etwas anderes, bleibt es, und das Alte bekommt den Zusatz „(RIMPERIO)“ |
+| Eine App | *Sicherungen → Apps → Wiederherstellen*: die App, ihre Rechte oder nur ihre Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben |
 
-Aus Versehen ein Bild gelöscht? Mit eingeschalteter Bildersicherung holt RIMPERIO es zurück. Ab Werk ist sie **aus**.
-
-1. *Mobilgeräte → Einrichtung → App-Sicherungen → auch Bilder und Videos sichern*.
-2. Am Gerät einmal in *RIMPERIO Verwaltung* den **Dateizugriff** einschalten (ab Android 11), falls noch nicht geschehen.
-3. Das Gerät sichert mit, einmal am Tag im WLAN am Ladekabel. Die erste Sicherung kann mehrere Tage brauchen.
-
-**Zurückholen:** beim Gerät unter *Sicherungen → Bilder und Videos → Am Gerät gelöscht*, einzeln oder mehrere, auch auf ein anderes
-Gerät. Die Person selbst findet es in *RIMPERIO Verwaltung → Gelöschte Bilder zurückholen* (nicht auf Kindergeräten). Die Datei kommt
-an ihren alten Platz. Liegt dort inzwischen eine andere, bleibt sie, und die alte bekommt den Zusatz „(RIMPERIO)“.
-
+- **Selbst am Handy** geht es auch, nur nicht bei den Einstellungen: *RIMPERIO Verwaltung → Sicherung*. Abschaltbar; auf Kindergeräten
+  geht es nie.
+- Auf eine **ältere Fassung** einer App geht Android nur zurück, wenn die neuere vorher entfernt wird. Dabei gehen die Daten in der App
+  verloren, darum fragt RIMPERIO danach eigens.
 - **Gerettet werden kann nur, was schon gesichert war.** Ein Bild, das vor der nächsten Sicherung gelöscht wird, ist weg.
-- Gelöschtes bleibt **90 Tage** auf dem Server, je Gerät sind höchstens **100 GB** belegt. Ist der Platz voll, kommt nichts Neues
-  dazu, und die Oberfläche sagt es. Beides ist einstellbar.
-- Gesichert werden `DCIM`, `Pictures` und `Movies`. Für Bilder aus WhatsApp `Android/media/com.whatsapp/WhatsApp/Media` ergänzen.
-- Administratoren können die Bilder ansehen. Das steht auch auf dem Gerät und auf der Seite der Einladung – trotzdem vorher sagen.
-- Braucht „RIMPERIO Verwaltung“ ab 1.5.0.
 
-### Ganzes Gerät an mehrere Orte
+### Neues Handy
 
-Wie bei der FRITZ!Box: beim Gerät unter *Sicherungen → Backup-Auftrag anlegen* oder unter *Backup → Aufträge*, Art **Mobilgerät**.
-Ein Auftrag, beliebig viele [Orte](../backup/jobs.md#orte--wohin) (NAS, HiDrive, S3 …), immer verschlüsselt.
+Das alte ist kaputt, verloren oder zurückgesetzt? So kommt alles auf das neue:
+
+1. Das neue Handy mit dem gewohnten Google-Konto einrichten und [mit RIMPERIO verbinden](#android-registrieren).
+2. *Sicherungen → Auf ein anderes Handy übertragen*: altes und neues Handy wählen und was mitkommen soll.
+3. Am neuen Handy auf den Hinweis tippen, dann auf *Jetzt zurückholen*. Android fragt bei jeder App einmal nach.
+4. Die Apps erst öffnen, wenn dort „Fertig“ steht. WhatsApp bietet seine Chats an, sobald man sich mit derselben Nummer anmeldet.
+
+- Kontakte, Termine und Anrufe gehen nur auf ein Handy **derselben Person** (dasselbe Kind, sonst dieselbe E-Mail-Adresse oder derselbe Name).
+- Fehlt auf dem neuen Handy das Konto zu einem Kalender, legt RIMPERIO ihn als „… (gesichert)“ an.
+- Das alte Handy in RIMPERIO erst löschen, wenn alles angekommen ist. Mit ihm verschwinden seine Sicherungen.
+
+### Zweite Kopie an anderen Orten
+
+Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an beliebig viele [Orte](../backup/jobs.md#orte--wohin)
+(NAS, HiDrive, S3 …), immer verschlüsselt. In der App: beim Handy unter *Sicherungen → Zweite Kopie*. Im Web: beim Gerät unter
+*Sicherungen → Backup-Auftrag anlegen*.
 
 | Im Paket | Voraussetzung |
 |---|---|
 | Gerätedaten, zugewiesene Richtlinien, Liste der Apps | jedes Gerät, auch iPhone und Enterprise |
-| Apps, Rechte, abgelegte Dateien | Android, Family, vollständig verwaltet oder ohne Arbeitsprofil |
-| Bilder und Videos | dazu die Bildersicherung eingeschaltet |
+| alles aus der Tabelle oben, was eingeschaltet und am Handy erlaubt ist | Android, Family |
 
-- Vor jedem Lauf bittet RIMPERIO das Gerät um den neuesten Stand und wartet höchstens 30 Minuten. Meldet es sich nicht, geht der
+- Vor jedem Lauf bittet RIMPERIO das Handy um den neuesten Stand und wartet höchstens 30 Minuten. Meldet es sich nicht, geht der
   letzte Stand vom Server weg; das steht im Lauf.
 - Jede Sicherung enthält **alles**. Darum sind wöchentlich und zwei Stände vorgeschlagen.
-- **Zurück:** *Backup → Verlauf → Zurückholen* legt Apps und Bilder wieder auf den Server, auch für ein neues Handy. Danach dort
-  einzeln wiederherstellen. Das Paket ist ein ZIP und lässt sich auch ohne RIMPERIO lesen, wenn man es entschlüsselt herunterlädt.
+- **Zurück:** *Backup → Verlauf*, beim Lauf *Zurückholen*. Danach steht alles wieder beim Handy unter *Sicherungen*, auch für ein neues.
+- Das Paket ist ein ZIP und lässt sich mit dem Backup-Schlüssel auch ohne RIMPERIO öffnen. Kontakte (`.vcf`) und Kalender (`.ics`)
+  liegen dafür zusätzlich in einer Form darin, die jedes Handy versteht.
 
-**Gut zu wissen**
+### Gut zu wissen
 
-- Vorgaben: drei Fassungen je App, höchstens 20 GB je Gerät, Dateien einer App bis 2 GB.
-- Die Sicherungen liegen **unverschlüsselt** im Datenverzeichnis des Servers (`mdm/backups`) und sind **nicht** Teil der
-  RIMPERIO-Sicherung. Wer den Server verliert, verliert auch sie – außer ein
-  [Backup-Auftrag](#ganzes-gerät-an-mehrere-orte) bringt sie an weitere Orte.
+- **Wer sieht was?** Von Kontakten, Kalender und Anrufliste zeigt RIMPERIO nur die Anzahl, auch Administratoren. Sie liegen verschlüsselt
+  auf dem Server. **Bilder und Dateien können Administratoren ansehen**, und sie liegen wie die Apps **unverschlüsselt** im
+  Datenverzeichnis (`mdm/backups`). Das steht auch am Handy und auf der Seite der Einladung. Trotzdem: vorher darüber reden.
+- **Wer den Backup-Schlüssel hat**, kann in einer zweiten Kopie auch Kontakte und Kalender lesen.
+- **Wie lange?** Kontakte, Kalender und Co.: eine Woche jeden Tag, einen Monat jede Woche, ein Jahr jeden Monat. Am Handy gelöschte Bilder und
+  Dateien: 90 Tage. Apps: drei Fassungen.
+- **Wie viel Platz?** Je Handy höchstens 100 GB für Bilder und Dateien und 20 GB für Apps, Dateien einer App bis 2 GB. Ist der Platz voll,
+  kommt nichts Neues dazu, und RIMPERIO sagt es. Alles einstellbar.
+- Nichts davon ist Teil der RIMPERIO-Sicherung. Wer den Server verliert, verliert auch die Sicherungen der Handys, außer es gibt eine
+  [zweite Kopie](#zweite-kopie-an-anderen-orten).
+- Die erste Sicherung vieler Bilder kann mehrere Tage brauchen.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
-- **Ohne Arbeitsprofil** bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
-- Wird ein Gerät gelöscht, verschwinden seine Sicherungen mit. Nach einem Wechsel des Handys also erst zurückspielen, dann löschen.
-- Voraussetzung ist „RIMPERIO Verwaltung“ ab 1.4.0.
+- Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
+- Braucht „RIMPERIO Verwaltung“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0. Sie aktualisiert sich selbst.
 
 ## Datenschutz
 
-Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. **Ohne Arbeitsprofil** gibt es diese Trennung nicht. Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Bei privat registrierten
+Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. **Ohne Arbeitsprofil** gibt es diese Trennung nicht.
+Auf Geräten, die der Person gehören, listet RIMPERIO nur die Apps auf, die es selbst installiert hat. Kontakte, Kalender, Anrufliste und
+Dateien verlassen ein Handy nur, wenn es [dreimal erlaubt](#dreimal-ja-vorher-passiert-nichts) ist. Bei privat registrierten
 iPhones bekommt der Server weder Seriennummer noch Standort. In Firmen gehört die Einführung vorher zu Betriebsrat und
 Datenschutz.
 
@@ -483,8 +521,8 @@ Datenschutz.
   Push-Zertifikat. Ohne eigenes gilt das des Betreibers.
 - Ein verwaltetes Gerät zählt als „Mobilgerät“ in [Lizenz & Abrechnung](../license/README.md).
 - Die [Sicherung](../backup/README.md) enthält Geräte, Richtlinien, Schlüssel und Zertifikate. Ohne sie wären nach einem
-  Totalausfall alle Geräte neu zu registrieren. App- und Bildersicherungen sind nicht dabei; dafür gibt es
-  den [Backup-Auftrag je Gerät](#ganzes-gerät-an-mehrere-orte).
+  Totalausfall alle Geräte neu zu registrieren. Was von den Handys gesichert ist, gehört nicht dazu; dafür gibt es
+  die [zweite Kopie](#zweite-kopie-an-anderen-orten).
 
 ## Fehlersuche
 
@@ -507,8 +545,10 @@ Datenschutz.
 | Trotz Family ein Arbeitsprofil auf dem Handy | es stammt von einer Fassung vor 1.8.0 – siehe *Altes Arbeitsprofil loswerden* unter [Android registrieren](#android-registrieren) |
 | Einladung kommt nicht an | Grund steht an der Einladung; Mailversand prüfen (*Einstellungen → E-Mail*), Spam-Ordner ansehen, *Erneut schicken* |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
-| Gelöschtes Bild steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
-| App-Sicherung: „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
+| Gelöschtes Bild oder gelöschte Datei steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
+| „Am Handy noch nicht erlaubt“ | *RIMPERIO Verwaltung → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
+| „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |
+| Kontakte oder Anrufliste lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO Verwaltung* ausschalten |
 | Befehl „Gerät gesperrt – später“ | normal, läuft nach dem Entsperren |

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Einstellungen eines einzelnen Android-Handys lesen und ändern
 # ==============================================================================
 """
@@ -741,20 +741,69 @@ async def change(db: AsyncSession, device: MdmDevice, values: Dict[str, Dict[str
 async def copy(db: AsyncSession, source: MdmDevice, target: MdmDevice, actor: str) -> Tuple[int, List[str]]:
     """Vorgaben eines Handys auf ein anderes übertragen (ohne commit): (übernommen, was dort nicht geht)."""
     row = await db.get(MdmDeviceControl, source.id)
-    there = (await _row(db, target)).seen or {}
+    here, there = ((row.seen if row else None) or {}).get("choices") or {}, (await _row(db, target)).seen or {}
     values, left = {}, []
     for control, want in _wanted(row):
         try:
-            if blocked(control, target, there):
-                raise Refused(control.title)
-            clean(control, _typed(control, want["value"]), there.get("choices") or {})
+            value = _fitting(control, want["value"], label(control, want["value"], here), target, there)
         except Refused:
             left.append(control.title)
             continue
-        values[control.key] = {"value": _typed(control, want["value"]), "hold": want.get("hold")}
+        values[control.key] = {"value": value, "hold": want.get("hold")}
     if values:
         await change(db, target, values, [], actor)
     return len(values), left
+
+
+def _fitting(control: Control, value: str, text: str, target: MdmDevice, there: Dict[str, Any]) -> Any:
+    """Der Wert, wie ihn ``target`` versteht. Wirft Refused, wenn er dort nicht geht."""
+    choices = there.get("choices") or {}
+    if blocked(control, target, there):
+        raise Refused(control.title)
+    if control.phone:                       # Klingeltöne: Dieselbe Nummer ist auf jedem Handy ein anderer Ton, der Name zählt.
+        value = next((str(c[0]) for c in choices.get(control.key) or [] if str(c[1]) == text), "")
+    clean(control, _typed(control, value), choices)
+    return _typed(control, value)
+
+
+# Sagen nur, wie es gerade war: Nachts festgehalten, stünde das Handy nach dem Zurückholen auf „Nicht stören“.
+MOMENTARY = {"brightness", "ringer", "dnd", "night_light", "battery_saver", "wifi", "bluetooth", "usb_debugging", "developer",
+             "time_zone"}
+MUTE = {"volume_ring", "volume_notification"}           # stumm geschaltet zeigt das Handy hier 0
+
+
+def snapshot(seen: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Die Einstellungen eines Handys zum Aufheben: {Punkt: [Wert, Bezeichnung]}. Verbote gehören dem Server und fehlen."""
+    out, choices = {}, seen.get("choices") or {}
+    for control in known().values():
+        value = "" if control.section[0] or control.key in MOMENTARY else current(control, seen)
+        if value and not (control.key in MUTE and value == "0"):
+            out[control.key] = [value, label(control, value, choices)]
+    return out
+
+
+async def put_back(db: AsyncSession, device: MdmDevice, saved: Dict[str, List[str]], actor: str) -> Tuple[int, List[str], List[str]]:
+    """Gegenstück zu ``snapshot`` (ohne commit): (umgestellt, dafür fehlt eine Freigabe, geht hier nicht)."""
+    row = await _row(db, device)
+    there, wanted, values, later, left = row.seen or {}, row.wanted or {}, {}, [], []
+    for control in known().values():
+        if control.key not in saved or (wanted.get(control.key) or {}).get("hold"):      # Festgehaltenes geht vor
+            continue
+        value, text = saved[control.key]
+        try:
+            value = _fitting(control, value, text, device, there)
+        except Refused:
+            left.append(control.title)
+            continue
+        if str(value) == current(control, there):
+            continue
+        if missing(control, device, there.get("access") or {}):
+            later.append(control.title)
+            continue
+        values[control.key] = {"value": value, "hold": False}
+    if values:
+        await change(db, device, values, [], actor)
+    return len(values), later, left
 
 
 def _typed(control: Control, value: str) -> Any:

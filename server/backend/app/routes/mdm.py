@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -35,11 +35,12 @@ from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
-                   controls, devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates, views, vpp)
+                   controls, databackup, devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates,
+                   transfer, views, vpp)
 from ..mdm import org as orgs
-from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmMedia, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
-                      MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
-                      MdmGroupMember, MdmProfile, MdmPushCert, MdmUpdatePlan, User)
+from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmAssignment, MdmCertificate, MdmCommand,
+                      MdmCompliance, MdmConnection, MdmDataBackup, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent,
+                      MdmGroup, MdmGroupMember, MdmMedia, MdmProfile, MdmPushCert, MdmUpdatePlan, User)
 
 router = APIRouter(prefix="/api/mdm", tags=["Mobilgeräte"])
 
@@ -108,7 +109,9 @@ async def _leave_family(db: AsyncSession, org) -> None:
     kids = (await db.execute(select(FamilyChild.id).where(groups.of_tenant(FamilyChild, org.tenant_id)).limit(1))).first()
     saved = (await db.execute(select(MdmAppBackup.id).join(MdmDevice, MdmDevice.id == MdmAppBackup.device_id).where(mine).limit(1))).first()
     media = (await db.execute(select(MdmMedia.id).join(MdmDevice, MdmDevice.id == MdmMedia.device_id).where(mine).limit(1))).first()
-    left = [text for found, text in ((kids, "die Kinder unter Kindersicherung"), (saved, "die App-Sicherungen"), (media, "die gesicherten Bilder")) if found]
+    data = (await db.execute(select(MdmDataBackup.id).join(MdmDevice, MdmDevice.id == MdmDataBackup.device_id).where(mine).limit(1))).first()
+    left = [text for found, text in ((kids, "die Kinder unter Kindersicherung"), (saved, "die gesicherten Apps"),
+                                     (media, "die gesicherten Bilder und Dateien"), (data, "die gesicherten Kontakte und anderen Daten")) if found]
     if left:
         raise HTTPException(status_code=409, detail=f"Vor dem Wechsel zu Enterprise bitte löschen: {', '.join(left)}. "
                                                     "Das gibt es nur im Family-Betrieb.")
@@ -391,7 +394,8 @@ async def get_device(device_id: int, db: AsyncSession = Depends(get_db), user: U
         .where(MdmGroupMember.device_id == device.id).order_by(MdmGroup.name))).scalars()]
     out["child"] = (await views.children(db, [device.id])).get(device.id) if user.role == "admin" else None
     # Auch ausgeschaltet zeigen, solange noch etwas da ist - sonst ließe es sich nicht löschen.
-    out["app_backup"] = appbackup.active(device, await orgs.find(db, device.tenant_id)) or bool(await appbackup.used(db, device.id))
+    out["app_backup"] = appbackup.active(device, await orgs.find(db, device.tenant_id)) \
+        or bool(await appbackup.used(db, device.id) or await databackup.used(db, device.id))
     out["policies"] = await views.device_policies(db, device)
     out["certificates"] = [views.certificate_row(c, device) for c in (await db.execute(
         select(MdmCertificate).where(MdmCertificate.device_id == device.id, MdmCertificate.revoked_at.is_(None))
@@ -708,10 +712,14 @@ async def send_bulk(data: BulkIn, db: AsyncSession = Depends(get_db), admin: Use
 @router.delete("/commands/{command_id}")
 async def cancel_command(command_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     command = await _get(db, MdmCommand, command_id, "Befehl")
-    if command.status not in ("queued", "notnow", commands.APPROVAL):
+    # Der Umzug steht im Soll-Zustand, bis er fertig ist - auch mittendrin lässt er sich zurücknehmen.
+    moving = command.kind == transfer.KIND and command.status in commands.OPEN
+    if command.status not in ("queued", "notnow", commands.APPROVAL) and not moving:
         raise HTTPException(status_code=409, detail="Der Befehl ist schon beim Gerät.")
     commands.finish(command, "canceled", error=f"Abgebrochen von {admin.username}")
     await db.commit()
+    if moving:
+        engine.touch([command.device_id])
     return commands.public(command)
 
 

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.09.01.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -36,7 +36,8 @@ from ..database import async_session
 from ..events import bus
 from ..models import (MdmApp, MdmCertificate, MdmChallenge, MdmCommand, MdmConnection, MdmDevice, MdmDeviceApp, MdmEnrollment,
                       MdmDeviceProfile, MdmEvent, MdmGroup, MdmOrg, MdmProfile, MdmPushCert)
-from . import alerting, apns, appbackup, catalog, commands, compliance, ddm, devicelogs, groups, mediabackup, osupdates, pki, profiles, store
+from . import (alerting, apns, appbackup, catalog, commands, compliance, databackup, ddm, devicelogs, groups, mediabackup, osupdates, pki,
+               profiles, store)
 from . import org as orgs
 
 logger = logging.getLogger("rimperio.mdm.engine")
@@ -681,6 +682,7 @@ async def cleanup(db: AsyncSession) -> None:
                                                  *extra).execution_options(synchronize_session=False, **ALL))
     await devicelogs.cleanup(db)
     await mediabackup.cleanup(db)
+    await databackup.cleanup(db)
     await appbackup.cleanup(db)
     # Bestandsabfragen füllen den Verlauf sonst im Stundentakt.
     await db.execute(delete(MdmCommand).where(

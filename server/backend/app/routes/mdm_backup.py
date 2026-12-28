@@ -2,8 +2,8 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.30.00
-# Beschreibung: RIMPERIO - App-Sicherungen: Adressen für die Verwaltung und für das Gerät selbst
+# Version:     2026.12.28.06.40.00
+# Beschreibung: RIMPERIO - Sicherungen der Handys: Apps, Bilder und Dateien; Adressen für die Verwaltung und für das Gerät selbst
 # ==============================================================================
 """
 Welche Apps jemand hat, ist privat - darum sieht und bedient das nur ein Admin.
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_admin
 from ..database import async_session, get_db
 from ..limiter import limiter
-from ..mdm import alerting, android, appbackup, commands, engine, export, mediabackup
+from ..mdm import alerting, android, appbackup, commands, databackup, engine, export, mediabackup, transfer
 from ..mdm import org as orgs
 from ..models import BackupJob, BackupRun, MdmAppBackup, MdmDevice, MdmMedia, User
 from .mdm import _device, _get, _log
@@ -40,12 +40,16 @@ async def overview(db: AsyncSession = Depends(get_db), admin: User = Depends(get
     """Je Gerät: wie viel ist gesichert, wann zuletzt, was fehlt."""
     org = await orgs.find(db, orgs.current_tenant())
     out = []
-    for device in (await db.execute(select(MdmDevice).where(MdmDevice.platform == "android").order_by(MdmDevice.name, MdmDevice.id))).scalars():
-        row = await appbackup.summary(db, device, await orgs.find(db, device.tenant_id))
-        if row["backups"] or device.status == "enrolled":
+    for device in list((await db.execute(select(MdmDevice).where(MdmDevice.platform == "android").order_by(MdmDevice.name, MdmDevice.id))).scalars()):
+        own = await orgs.find(db, device.tenant_id)
+        row, media = await appbackup.summary(db, device, own), await mediabackup.summary(db, device, own)
+        data, order = await databackup.brief(db, device, own), await transfer.running(db, device)
+        if row["backups"] or media["present"] or data or device.status == "enrolled":
             out.append({**row, "name": alerting.device_name(device), "user_name": device.user_name or "",
-                        "child": await appbackup.of_child(db, device.id)})
-    return {"mode": orgs.settings(org)["mode"], "devices": out}
+                        "child": await appbackup.of_child(db, device.id), "used": row["used"] + media["used"],
+                        "media": {k: v for k, v in media.items() if k not in ("days", "quota_gb")}, "data": data,
+                        "transfer": commands.public(order) if order is not None else None})
+    return {"mode": orgs.settings(org)["mode"], "kinds": databackup.choices(), "devices": out}
 
 
 @router.get("/devices/{device_id}/backups")
@@ -59,7 +63,7 @@ async def run(device_id: int, db: AsyncSession = Depends(get_db), admin: User = 
     device = await _device(db, device_id)
     state = await appbackup.summary(db, device, await orgs.find(db, device.tenant_id))
     if not state["active"] or not state["enrolled"] or not state["ready"]:
-        raise HTTPException(status_code=409, detail=state["problem"] or "App-Sicherungen sind für dieses Gerät ausgeschaltet.")
+        raise HTTPException(status_code=409, detail=state["problem"] or "Von diesem Gerät wird nichts gesichert.")
     command = await commands.enqueue(db, device, "app_backup", origin="user", user=admin.username)
     await engine.wake(db, device)
     await db.commit()
@@ -104,11 +108,11 @@ async def delete(backup_id: int, db: AsyncSession = Depends(get_db), admin: User
 # =============================================================================
 @router.get("/devices/{device_id}/media")
 async def media(device_id: int, deleted: bool = True, q: str = Query(default="", max_length=200),
-                limit: int = Query(default=60, ge=1, le=200), offset: int = Query(default=0, ge=0),
+                what: str = Query(default="", pattern="^(|media|files)$"), limit: int = Query(default=60, ge=1, le=200), offset: int = Query(default=0, ge=0),
                 db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     device = await _device(db, device_id)
     return {**await mediabackup.summary(db, device, await orgs.find(db, device.tenant_id)),
-            **await mediabackup.listing(db, device, deleted=deleted, q=q, limit=limit, offset=offset)}
+            **await mediabackup.listing(db, device, deleted=deleted, q=q, what=what, limit=limit, offset=offset)}
 
 
 async def _media(db: AsyncSession, media_id: int):
@@ -134,7 +138,7 @@ async def media_file(media_id: int, db: AsyncSession = Depends(get_db), admin: U
     path = appbackup.blob(device.tenant_id, row.sha256) if row.status == "ready" else None
     if path is None:
         raise HTTPException(status_code=404, detail="Die Datei liegt nicht auf dem Server.")
-    _log(admin, "media.download", f"{alerting.device_name(device)}: Datei aus der Bildersicherung heruntergeladen")
+    _log(admin, "media.download", f"{alerting.device_name(device)}: gesicherte Datei heruntergeladen")
     return FileResponse(path, filename=row.path.rsplit("/", 1)[-1], media_type="application/octet-stream")
 
 
@@ -161,7 +165,7 @@ async def media_restore(device_id: int, data: MediaIn, db: AsyncSession = Depend
     await engine.wake(db, target)
     await db.commit()
     name = alerting.device_name(target)
-    _log(admin, "media.restore", f"{name}: {len(found)} Dateien aus der Bildersicherung zurückholen", target=name)
+    _log(admin, "media.restore", f"{name}: {len(found)} gesicherte Dateien zurückholen", target=name)
     return commands.public(command)
 
 
@@ -170,7 +174,7 @@ async def media_delete(device_id: int, data: MediaIn, db: AsyncSession = Depends
     device = await _device(db, device_id)
     await mediabackup.remove(db, device.tenant_id, await _chosen(db, device, data.ids))
     await db.commit()
-    _log(admin, "media.deleted", f"{alerting.device_name(device)}: {len(set(data.ids))} Dateien aus der Bildersicherung gelöscht")
+    _log(admin, "media.deleted", f"{alerting.device_name(device)}: {len(set(data.ids))} gesicherte Dateien vom Server gelöscht")
     return {"ok": True}
 
 
@@ -180,7 +184,7 @@ async def media_clear(device_id: int, db: AsyncSession = Depends(get_db), admin:
     device = await _device(db, device_id)
     await mediabackup.remove(db, device.tenant_id, await mediabackup.rows(db, device.id))
     await db.commit()
-    _log(admin, "media.deleted", f"{alerting.device_name(device)}: Bildersicherung vom Server gelöscht", level="warning")
+    _log(admin, "media.deleted", f"{alerting.device_name(device)}: alle gesicherten Bilder und Dateien vom Server gelöscht", level="warning")
     return {"ok": True}
 
 
@@ -270,7 +274,7 @@ async def report(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         await _who(request, db)
         data = await _json(request, SCEP_LIMIT)
-        device, _ = await _who(request, db, lock=True)
+        device, org = await _who(request, db, lock=True)
         if isinstance(data.get("restored"), dict):
             name, error = (appbackup._text(data["restored"].get(k), n) for k, n in (("name", 255), ("error", 300)))
             commands.event(db, device, "app_restore", f"„{name}“ am Gerät wiederhergestellt." if not error else
@@ -278,6 +282,8 @@ async def report(request: Request, db: AsyncSession = Depends(get_db)):
                            level="error" if error else "info", actor=device.user_name or "Gerät")
         else:
             appbackup.note(device, data)
+            await db.commit()
+            await databackup.settings(db, device, org)
         await db.commit()
         return {"ok": True}
     except TROUBLE as exc:

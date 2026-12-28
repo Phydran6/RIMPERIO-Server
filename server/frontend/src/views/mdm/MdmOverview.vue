@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.22.30.00
+     Version:     2026.12.28.06.40.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Uebersicht: Einrichtung, Zustand, Probleme, Verlauf.
      ============================================================================== -->
@@ -45,8 +45,8 @@
 
         <div v-if="home" class="mo-areas">
           <section class="card"><div class="card-body"><h2 class="card-title">Familiengeräte</h2>
-            <p class="rmm-muted">{{ count(data.devices.total - data.devices.children) }} ganz verwaltet: Apps, WLAN, Updates, Hilfe bei Verlust. Android-Geräte sichern ihre Apps.</p>
-            <div class="rmm-actions"><router-link class="btn btn-secondary btn-sm" :to="{ path: '/mdm/devices', query: { area: 'family' } }">Geräte</router-link><router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" to="/mdm/backups">App-Sicherungen</router-link></div></div></section>
+            <p class="rmm-muted">{{ count(data.devices.total - data.devices.children) }} ganz verwaltet: Apps, WLAN, Updates, Hilfe bei Verlust. Android-Handys sichern sich auf diesen Server.</p>
+            <div class="rmm-actions"><router-link class="btn btn-secondary btn-sm" :to="{ path: '/mdm/devices', query: { area: 'family' } }">Geräte</router-link><router-link v-if="auth.isAdmin" class="btn btn-secondary btn-sm" to="/mdm/backups">Sicherungen</router-link></div></div></section>
           <section class="card"><div class="card-body"><h2 class="card-title">Kindersicherung</h2>
             <p class="rmm-muted">{{ count(data.devices.children) }} mit Zeiten, Pausen und App-Regeln der Eltern. Auch PC und Konsole lassen sich verbinden.</p>
             <div class="rmm-actions"><router-link class="btn btn-secondary btn-sm" to="/family">Kinder</router-link><router-link class="btn btn-secondary btn-sm" :to="{ path: '/mdm/devices', query: { area: 'child' } }">Geräte</router-link></div></div></section>

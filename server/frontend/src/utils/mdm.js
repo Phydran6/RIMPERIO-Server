@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.25.23.00.00
+// Version:     2026.12.28.06.40.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - gemeinsame Helfer der Seiten unter "Mobilgeraete"
 // ==============================================================================
@@ -95,6 +95,14 @@ export function sendFile(auth, url, file, onProgress) {
 
 /** Kennung eines Bausteins - andere Bausteine derselben Richtlinie verweisen darauf. */
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('')
+
+/** Sicherungen: alles einschalten, was geht. `kinds` nennt der Server (/api/mdm/backups). */
+export const everything = kinds => ({ app_backup: true, backup_files: true, backup_media: true, backup_all_files: true, backup_data: kinds.map(k => k.key) })
+/** Was davon noch aus ist, in Worten. */
+export const backupGaps = (s, kinds) => [!s.app_backup && 'Apps', !s.backup_files && 'Dateien der Apps', !s.backup_media && !s.backup_all_files && 'Bilder und Videos', !s.backup_all_files && 'alle übrigen Dateien',
+  ...kinds.filter(k => !(s.backup_data || []).includes(k.key)).map(k => k.label)].filter(Boolean)
+/** Dazu fehlt am Handy noch das Ja der Person. `d` ist eine Zeile aus /api/mdm/backups. */
+export const backupConsent = d => [...d.data.filter(k => k.state === 'grant').map(k => k.label), d.media.active && d.media.state === 'grant' && (d.media.all ? 'Bilder und Dateien' : 'Bilder und Videos')].filter(Boolean)
 
 export const kb = n => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round((n || 0) / 1e3)} KB`)
 

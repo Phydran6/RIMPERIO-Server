@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Mobilgeräteverwaltung (MDM) für iPhone, iPad und Android
 # ==============================================================================
 """
@@ -32,7 +32,9 @@ steht kein fremder MDM-Dienst dazwischen. Was wohin gehört:
 ``inventory`` Bestandsdaten einlesen
 ``apps``      Katalog, App Store, eigene App-Dateien
 ``appbackup`` Family: Apps sichern und zurückholen
-``mediabackup`` Family: Bilder und Videos sichern, Gelöschtes zurückholen
+``mediabackup`` Family: Bilder und andere Dateien sichern, Gelöschtes zurückholen
+``databackup`` Family: Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen
+``transfer``  Family: alles Gesicherte auf ein anderes Handy holen
 ``export``    ein ganzes Gerät als Backup-Auftrag und wieder zurück
 ``devicesettings`` Gerätename, Hintergrundbild und andere Schalter (Apple)
 ``controls``  Einstellungen eines einzelnen Android-Handys lesen und ändern

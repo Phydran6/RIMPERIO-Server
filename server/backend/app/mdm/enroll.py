@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -350,9 +350,7 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
                 can.append("welche App sich mit welcher Adresse im Internet verbindet")
         if platform == "android" and channel == "owner" and options["mode"] == "home" and options["app_backup"]:
             can.append("Ihre Apps sichern und zurückholen" + (", dazu Dateien, die Apps offen ablegen" if options["backup_files"] else ""))
-            if options["backup_media"]:
-                can.append("Ihre Bilder und Videos sichern, ansehen und zurückholen")
-                cannot[0] = cannot[0].replace("Fotos, ", "")
+            can += _saved(options, cannot)
         if options["location"] == "always" and platform == "android":
             can.append("den Standort abfragen")
         elif options["location"] == "lost":
@@ -360,6 +358,28 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
         else:
             cannot.append("Ihren Standort")
     return {"can": can, "cannot": cannot}
+
+
+def _saved(options: Dict[str, Any], cannot: List[str]) -> List[str]:
+    """Bilder, Dateien, Kontakte ...: was gesichert wird. Streicht aus ``cannot``, was damit nicht mehr stimmt."""
+    from . import databackup
+    out, data = [], options["backup_data"]
+    if options["backup_all_files"]:
+        out.append("alle Dateien im gemeinsamen Speicher sichern, ansehen und zurückholen (Bilder, Videos, Downloads, Dokumente), "
+                   "wenn Sie das am Handy erlauben")
+    elif options["backup_media"]:
+        out.append("Ihre Bilder und Videos sichern, ansehen und zurückholen, wenn Sie das am Handy erlauben")
+    if out:
+        cannot[0] = cannot[0].replace("Fotos, ", "")
+    named = [databackup.KINDS[k].label for k in data if databackup.KINDS[k].phone]
+    if named:
+        out.append(f"{', '.join(named[:-1])} und {named[-1]}".removeprefix(" und ") + " sichern und auf ein Handy von Ihnen zurückholen, wenn "
+                   "Sie das am Handy erlauben - zu sehen ist nur die Anzahl")
+    if "calls" in data:
+        cannot[0] = cannot[0].replace("Anrufe, ", "")
+    if "settings" in data:
+        out.append("die Einstellungen des Handys sichern und zurückstellen")
+    return out
 
 
 def _privacy_app(options: Dict[str, Any], personal: bool) -> Dict[str, List[str]]:
@@ -383,9 +403,7 @@ def _privacy_app(options: Dict[str, Any], personal: bool) -> Dict[str, List[str]
     if not personal and options["mode"] == "home" and options["app_backup"]:
         can.append("Ihre Apps sichern" + (", dazu Dateien, die Apps offen ablegen, wenn Sie den Dateizugriff einschalten"
                                           if options["backup_files"] else ""))
-        if options["backup_media"]:
-            can.append("Ihre Bilder und Videos sichern, ansehen und zurückholen, wenn Sie den Dateizugriff einschalten")
-            cannot[0] = cannot[0].replace("Fotos, ", "")
+        can += _saved(options, cannot)
     if not personal and options["location"] == "always":
         can.append("den Standort abfragen, wenn Sie das in der App erlauben")
     else:
