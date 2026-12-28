@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.12.20.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Verwaltungs-App für Android: holen, prüfen, bereithalten
 # ==============================================================================
 """
@@ -37,6 +37,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import Setting
 from . import apk
 
+NAME = "RIMPERIO Verwaltung"
 PACKAGE = "de.phytech.rimperio.mdm"
 COMPONENT = f"{PACKAGE}/.Admin"
 SETTING = "mdm_agent_apk"

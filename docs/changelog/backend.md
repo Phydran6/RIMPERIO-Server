@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.84.0 — Einladung per E-Mail, Family nie mit Arbeitsprofil
+
+### Added
+- `mdm/invites.py`: Auswahl für „Gerät hinzufügen“ (`GET /api/mdm/enrollments/options`) und Text der Einladung per E-Mail, je Betriebsart und Gerät. `progress.mailed`.
+- `POST /api/mdm/enrollments/{id}/resend`: neuer Link zur selben Einladung (`enroll.renew`), auf Wunsch per E-Mail. `renewable` in der Liste.
+- `replaces` in `POST /api/mdm/enrollments`: Meldet sich das neue Gerät an, übernimmt es Notiz und Gruppen, der Vorgänger wird abgemeldet (`android._replace`).
+- `POST /api/mdm/android/move`: Ein Arbeitsprofil in Family holt sich selbst die Einladung für den privaten Bereich. `obsolete` im Soll-Zustand, `convert` am Gerät.
+- `name` in `PUT /api/mdm/devices/{id}` (Android). `chosen` in `GET /api/mdm/org`. Fähigkeit `mdm-invite`.
+
+### Changed
+- `enroll.android_channel`: In Family gilt jede Android-Einladung außer `owner` als `app`, auch ältere mit `work`. `work` braucht eine ausdrückliche Wahl von Enterprise (sonst `400`).
+- `POST /api/mdm/android/progress` nennt zusätzlich `mode`. „RIMPERIO Verwaltung“ ab 1.8.0 legt ein Arbeitsprofil nur bei `work` und `company` an.
+- Einladungsseite für vollständig verwaltete Geräte zeigt den QR-Code zum Einrichten (`img-src data:` in der CSP).
+
 ## 0.83.0 — Wiederherstellen dokumentiert
 
 ### Added

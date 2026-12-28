@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -67,6 +67,15 @@ def update_state(device: MdmDevice) -> Dict[str, Any]:
             "failure": failed.get("reason") or "" if isinstance(failed, dict) else ""}
 
 
+def leftover(device: MdmDevice, org: Optional[MdmOrg]) -> str:
+    """Family: Trägt das Handy noch ein Arbeitsprofil von früher? "" = nein."""
+    if device.platform != "android" or device.channel != "work" or device.status != "enrolled" or not orgs.is_home(org):
+        return ""
+    return ("RIMPERIO steckt auf diesem Handy noch in einem Arbeitsprofil und erreicht darum nur, was darin liegt. In der Familie "
+            "braucht es das nicht: Mit einer neuen Einladung meldet sich das Handy im privaten Bereich an, danach entfernt sich "
+            "das Arbeitsprofil von selbst. Private Apps und Daten bleiben unberührt.")
+
+
 def device_detail(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
     info = {k: v for k, v in (device.info or {}).items() if k != "Users"}
     personal = profiles.is_byod(device)
@@ -84,7 +93,7 @@ def device_detail(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
             "pushed_at": iso(device.pushed_at), "inventory_at": iso(device.inventory_at),
             "unenrolled_at": iso(device.unenrolled_at), "created_at": iso(device.created_at),
             "commands": commands.available(device) if device.status == "enrolled" else [],
-            "approval": orgs.settings(org)["approval"]}
+            "convert": leftover(device, org), "approval": orgs.settings(org)["approval"]}
 
 
 async def device_policies(db: AsyncSession, device: MdmDevice) -> List[Dict[str, Any]]:
@@ -201,14 +210,16 @@ def plan_row(row: MdmUpdatePlan) -> Dict[str, Any]:
             "enabled": bool(row.enabled), "deadlines": (row.state or {}).get("deadlines") or {}}
 
 
-def enrollment_row(row: MdmEnrollment) -> Dict[str, Any]:
+def enrollment_row(row: MdmEnrollment, org: Optional[MdmOrg] = None) -> Dict[str, Any]:
     from . import enroll
-    return {"id": row.id, "label": row.label or "", "platform": row.platform, "channel": row.channel,
-            "channel_label": CHANNELS.get(row.channel, row.channel), "ownership": row.ownership,
+    channel = enroll.android_channel(org, row.channel) if row.platform == "android" else row.channel
+    return {"id": row.id, "label": row.label or "", "platform": row.platform, "channel": channel,
+            "channel_label": CHANNELS.get(channel, channel), "ownership": row.ownership,
             "user_name": row.user_name or "", "user_email": row.user_email or "", "group_ids": row.group_ids or [],
             "max_uses": row.max_uses, "uses": row.uses or 0, "expires_at": iso(row.expires_at),
             "last_used_at": iso(row.last_used_at), "created_at": iso(row.created_at), "created_by": row.created_by or "",
-            "blocked": enroll.usable(row), "child_id": (row.options or {}).get("child_id"), "progress": enroll.progress(row)}
+            "blocked": enroll.usable(row), "renewable": not enroll.renewable(row), "child_id": (row.options or {}).get("child_id"),
+            "replaces": (row.options or {}).get("replaces"), "progress": enroll.progress(row)}
 
 
 def connection_row(row: MdmConnection) -> Dict[str, Any]:

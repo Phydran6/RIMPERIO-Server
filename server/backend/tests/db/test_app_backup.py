@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Family und Enterprise: Bereiche, App-Sicherungen, Wiederherstellen
 # ==============================================================================
 import hashlib
@@ -49,13 +49,15 @@ class TestBackup(BackupCase):
         await self.api("POST", f"/devices/{device_id}/backups/run", status=409)
 
     async def test_personal_and_work_stay_out(self):
+        await self.ready(mode="company")
+        work, _ = await self.device(mode="work", agent_version="1.4.0")               # ein Arbeitsprofil von früher
         phone, device_id = await self.father()
         self.assertIn("app_backup", phone.policy)
         self.assertTrue(phone.policy["backup"])                     # Googles Sicherung freigeschaltet
         await self.api("PUT", f"/devices/{device_id}", {"ownership": "personal"})
         await phone.checkin()
         self.assertNotIn("app_backup", phone.policy)
-        work, _ = await self.device(mode="work", agent_version="1.4.0")
+        await work.checkin()
         self.assertNotIn("app_backup", work.policy)
 
     async def test_save_dedupe_and_prune(self):

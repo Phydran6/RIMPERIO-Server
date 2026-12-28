@@ -47,7 +47,7 @@ Die Übersicht führt durch diese Schritte und zeigt, was noch fehlt.
    erreichbar sein und bleiben: Ein registriertes iPhone kann sie nicht mehr wechseln. Nötig ist nur Port 443.
 2. **Push-Zertifikat von Apple** – nur für iPhone und iPad. Damit weckt RIMPERIO die Geräte. Kostenlos, gilt ein Jahr – siehe unten.
 3. **Erste Richtlinie** – am schnellsten mit einer Vorlage.
-4. **Erstes Gerät registrieren** – Einladung anlegen, Link öffnen oder QR-Code lesen.
+4. **Erstes Gerät einladen** – per E-Mail, Link oder QR-Code, siehe [Gerät einladen](#gerät-einladen).
 
 Ausgehend braucht der Server `api.push.apple.com` (443), für die App-Suche `itunes.apple.com`, für die Versionsliste
 `gdmf.apple.com`, mit Apple Business außerdem `mdmenrollment.apple.com` und `vpp.itunes.apple.com`. Für Android braucht er
@@ -133,6 +133,24 @@ Hat der Server ein Zertifikat der eigenen Zertifizierungsstelle, gehört deren S
 Eigene Zertifizierungsstelle*. Es kommt mit ins Registrierungsprofil. Die Einladungsseite selbst öffnet Safari davor nur mit
 einer Warnung; einfacher ist ein Zertifikat von Let’s Encrypt.
 
+## Gerät einladen
+
+In der RIMPERIO-App unter *Mobilgeräte → Gerät hinzufügen*, im Web unter *Mobilgeräte → Registrieren*. Beide zeigen dieselbe
+Auswahl; was es gibt, hängt von [Enterprise oder Family](#enterprise-oder-family) ab.
+
+1. Art des Geräts wählen, Name und **E-Mail** der Person eintragen.
+2. *Einladung schicken*: Die Person bekommt eine Mail mit dem Link und den Schritten für ihr Gerät. Dafür muss der Mailversand
+   eingerichtet sein (*Einstellungen → E-Mail*). Ohne ihn, oder ohne Adresse: QR-Code zeigen, Link kopieren oder in der App per
+   WhatsApp, SMS oder Mail-App teilen.
+3. An der Einladung steht, wie weit das Gerät ist: Mail verschickt, Link geöffnet, App geöffnet, angemeldet – oder woran es hängt.
+
+- **Mail verloren, Adresse vertippt oder abgelaufen?** *Erneut schicken* oder *Neuer Link* an der offenen Einladung. Der alte Link
+  gilt danach nicht mehr. *Zurückziehen* macht die Einladung ungültig.
+- Eine Einladung gilt sieben Tage und für ein Gerät (im Web einstellbar). Link und QR-Code zeigt RIMPERIO nur einmal;
+  gespeichert ist nur ihr Abdruck.
+- Die Seite hinter dem Link sagt der Person in klaren Worten, was die Verwaltung sieht und was nicht.
+- Name, Person und Notiz eines Geräts lassen sich später ändern. Ein iPhone heißt, wie es am Gerät steht (Befehl *Umbenennen*).
+
 ## iPhone und iPad registrieren
 
 | | Profil von Hand | Betreut | Privates iPhone |
@@ -153,12 +171,12 @@ Benutzung muss dafür zurückgesetzt werden.
 - **Apple Configurator** (kostenlos, Mac nötig): Gerät anschließen, „Vorbereiten“ mit „Geräte betreuen“ und als Server den Link
   einer Einladung angeben. Der Weg für Zuhause.
 
-Eine Einladung zeigt Link und QR-Code nur einmal; gespeichert ist nur ihr Abdruck. Die Seite sagt der Person in klaren
-Worten, was die Verwaltung sieht und was nicht.
-
 ## Android registrieren
 
-| | Vollständig verwaltet | Arbeitsprofil (Enterprise) | Ohne Arbeitsprofil |
+**Ein Arbeitsprofil gibt es nur bei Enterprise.** Bei Family läuft die Verwaltung immer im privaten Bereich des Handys, auch mit
+Einladungen aus der Zeit vor dem Wechsel zu Family. Solange weder Family noch Enterprise gewählt ist, fragt RIMPERIO zuerst danach.
+
+| | Vollständig verwaltet | Arbeitsprofil (nur Enterprise) | Ohne Arbeitsprofil |
 |---|---|---|---|
 | Gedacht für | Geräte, die uns gehören: Diensthandy, Kindergerät, Wandtablet | private Geräte mit Firmen-Apps | das eigene Handy, das schon in Benutzung ist |
 | Weg | QR-Code beim ersten Einschalten oder USB-Kabel | Link öffnen, jederzeit | Link öffnen, jederzeit |
@@ -180,9 +198,9 @@ Geräte der anderen und kommt ohne Anmeldung am Server aus.
 **Stand der Anmeldung:** Unter *Registrieren* und *Geräte* steht, wie weit ein eingeladenes Gerät ist und woran es hängt. Dafür
 meldet die App Modell und Android-Version, sobald jemand die Einladung darin öffnet.
 
-**Ohne Arbeitsprofil** (ab Server 0.82.0, „RIMPERIO Verwaltung“ ab 1.6.0): In der Einladung *Android, in Benutzung* wählen, in
-Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, App installieren, *Jetzt anmelden* tippen. Am Handy ändert sich
-nichts, es entsteht kein zweiter Bereich.
+**Ohne Arbeitsprofil** (Server ab 0.84.0, „RIMPERIO Verwaltung“ ab 1.8.0): In der Einladung *Android-Handy, das schon benutzt
+wird* wählen, in Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, App installieren, *Jetzt anmelden* tippen. Am Handy
+ändert sich nichts, es entsteht kein zweiter Bereich.
 
 - Die App ist hier eine gewöhnliche App. Android gibt ihr nur, was die Person unter *Freigaben* einschaltet: Benachrichtigungen,
   Apps installieren, Bildschirm sperren, Standort, Dateizugriff.
@@ -193,8 +211,20 @@ nichts, es entsteht kein zweiter Bereich.
 - Die Person kann die App jederzeit löschen. Wer mehr braucht, muss das Gerät **vollständig verwalten**: per QR-Code nach dem
   Zurücksetzen oder per USB-Kabel ohne Zurücksetzen.
 
+**Altes Arbeitsprofil loswerden** (Family): Steckt ein Handy noch in einem Arbeitsprofil von früher, gibt es zwei Wege. Private
+Apps und Daten bleiben bei beiden unberührt, gelöscht wird nur das Arbeitsprofil.
+
+- **Am Handy:** *RIMPERIO Verwaltung* mit dem kleinen Koffer im Symbol öffnen, *Jetzt umziehen* antippen, im privaten Bereich
+  *Jetzt anmelden*. Danach verschwindet das Arbeitsprofil von selbst.
+- **Aus der Ferne:** beim Gerät *Jetzt umstellen*. Das legt eine neue Einladung an; meldet sich das Handy damit an, übernimmt es
+  Notiz und Gruppen, und das Arbeitsprofil verschwindet.
+
+Liegt ein Arbeitsprofil auf dem Handy, das in RIMPERIO nicht mehr steht, bietet die App im privaten Bereich *Arbeitsprofil
+entfernen* an.
+
 **QR-Code:** Neues oder zurückgesetztes Gerät einschalten, auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen,
-Code scannen. Ein WLAN lässt sich in den Code legen; sein Kennwort speichert RIMPERIO nicht.
+Code scannen. Er steht auch auf der Seite hinter dem Link – die öffnet man dafür auf einem anderen Gerät. Ein WLAN lässt sich im
+Web in den Code legen; sein Kennwort speichert RIMPERIO nicht.
 
 > **Freigabe durch Google.** Beim Einrichten lässt Google Play Protect nur Verwaltungs-Apps zu, die Google geprüft hat
 > ([Erklärung von Google](https://support.google.com/work/android/answer/16694822)). Bis RIMPERIO freigegeben ist, können Geräte
@@ -396,7 +426,10 @@ Datenschutz.
 | `Not allowed to set the device owner` | auf dem Gerät ist noch ein Konto – in den Einstellungen entfernen |
 | „Android lässt kein neues Arbeitsprofil zu“ | es gibt schon eins – oft ein angefangenes aus Fassung 1.1.0 oder älter: Verwaltungs-App über den Link neu laden und darüber installieren, dann geht die Anmeldung weiter. Sonst das alte Arbeitsprofil in den Einstellungen entfernen |
 | „Diese Einladung gibt es nicht“, obwohl sie in RIMPERIO steht | am Handy steckt noch eine ältere, gelöschte Einladung, meist in einem alten Arbeitsprofil. *RIMPERIO Verwaltung* ab 1.6.0 bietet dort *Anderen Link einfügen* und *Arbeitsprofil entfernen* an. Sonst: Arbeitsprofil in den Einstellungen entfernen und den neuen Link öffnen |
-| „Die Verwaltungs-App auf dem Gerät ist zu alt“ | Einladungen ohne Arbeitsprofil brauchen 1.6.0 – App über den Link neu laden |
+| „Die Verwaltungs-App auf dem Gerät ist zu alt“ | App über den Link der Einladung neu laden und darüber installieren |
+| „Der Server braucht erst ein Update“ (am Handy) | der Server ist älter als 0.84.0 und sagt nicht, ob es um die Familie oder eine Firma geht – ohne diese Angabe legt die App kein Arbeitsprofil an |
+| Trotz Family ein Arbeitsprofil auf dem Handy | es stammt von einer Fassung vor 1.8.0 – siehe *Altes Arbeitsprofil loswerden* unter [Android registrieren](#android-registrieren) |
+| Einladung kommt nicht an | Grund steht an der Einladung; Mailversand prüfen (*Einstellungen → E-Mail*), Spam-Ordner ansehen, *Erneut schicken* |
 | Gerät fehlt unter *Geräte* | noch nicht angemeldet – der Stand steht unter *Registrieren* an der Einladung |
 | Gelöschtes Bild steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
 | App-Sicherung: „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO Verwaltung* einschalten – Android lässt das nur von Hand zu |

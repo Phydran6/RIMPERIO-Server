@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.30.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -18,8 +18,6 @@ eingeschaltet, die Freigabe durch eine zweite Person.
 from __future__ import annotations
 
 import asyncio
-import base64
-import io
 import re
 import uuid
 from datetime import datetime
@@ -37,7 +35,7 @@ from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
-                   devicelogs, engine, enroll, groups, osupdates, pki, profiles, store, templates, views, vpp)
+                   devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
 from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmMedia, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
@@ -462,6 +460,7 @@ async def device_logs(device_id: int, q: str = Query(default="", max_length=200)
 
 
 class DeviceIn(BaseModel):
+    name: Optional[str] = Field(default=None, max_length=200)
     user_name: Optional[str] = Field(default=None, max_length=200)
     user_email: Optional[str] = Field(default=None, max_length=200)
     note: Optional[str] = Field(default=None, max_length=8000)
@@ -473,6 +472,12 @@ class DeviceIn(BaseModel):
 async def put_device(device_id: int, data: DeviceIn, db: AsyncSession = Depends(get_db),
                      admin: User = Depends(get_current_admin)):
     device = await _device(db, device_id)
+    name = (data.name or "").strip()
+    if name and name != device.name:
+        if commands.is_apple(device):
+            raise HTTPException(status_code=400, detail="iPhone und iPad heißen, wie es am Gerät steht. Ändern geht mit dem "
+                                                        "Befehl „Umbenennen“.")
+        device.name = name
     for key in ("user_name", "user_email", "note"):
         value = getattr(data, key)
         if value is not None:
@@ -704,13 +709,21 @@ class EnrollmentIn(BaseModel):
     days: int = Field(default=7, ge=0, le=365)
     options: Dict[str, Any] = Field(default_factory=dict)
     child_id: Optional[int] = None          # Family: gleich unter die Kindersicherung stellen
+    replaces: Optional[int] = None          # Umstellen: dieses Gerät geht, sobald sich das neue angemeldet hat
     send_mail: bool = False
 
 
 @router.get("/enrollments")
 async def list_enrollments(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    return [views.enrollment_row(r) for r in (await db.execute(select(MdmEnrollment)
-                                                               .order_by(desc(MdmEnrollment.id)).limit(500))).scalars()]
+    org = await orgs.find(db, orgs.current_tenant())
+    return [views.enrollment_row(r, org) for r in (await db.execute(select(MdmEnrollment)
+                                                                    .order_by(desc(MdmEnrollment.id)).limit(500))).scalars()]
+
+
+@router.get("/enrollments/options")
+async def enrollment_options(db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
+    """Was sich hinzufügen lässt, für wen, und was dafür noch fehlt."""
+    return await invites.options(db, await _org(db))
 
 
 @router.post("/enrollments")
@@ -735,6 +748,10 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
         crit = FamilyChild.tenant_id.is_(None) if org.tenant_id is None else FamilyChild.tenant_id == org.tenant_id
         if (await db.execute(select(FamilyChild.id).where(FamilyChild.id == data.child_id, crit))).first() is None:
             raise HTTPException(status_code=400, detail="Dieses Kind gibt es nicht.")
+    if data.replaces is not None:
+        before = await _device(db, data.replaces)
+        if commands.is_apple(before) or data.platform != "android":
+            raise HTTPException(status_code=400, detail="Umstellen lässt sich nur ein Android-Gerät.")
     if data.group_ids:
         known = set((await db.execute(select(MdmGroup.id).where(
             MdmGroup.id.in_(data.group_ids), MdmGroup.kind == "static", groups.of_tenant(MdmGroup, org.tenant_id)))).scalars())
@@ -745,42 +762,52 @@ async def create_enrollment(data: EnrollmentIn, db: AsyncSession = Depends(get_d
     except ValueError as exc:
         raise _bad(exc) from exc
     await db.commit()
-    from ..mdm import links
-    url = links.url(org, f"/api/mdm/enroll/{token}")
-    out = {**views.enrollment_row(row), "token": token, "url": url, "qr": _qr(url), "mailed": False}
+    _log(admin, "enrollment.created", f"Einladung „{_invited(row)}“ angelegt")
+    return await _issued(db, org, row, token, agent, data.options, data.send_mail)
+
+
+def _invited(row: MdmEnrollment) -> str:
+    return row.label or row.user_name or row.user_email or f"Nr. {row.id}"
+
+
+async def _issued(db: AsyncSession, org, row: MdmEnrollment, token: str, agent: Optional[Dict[str, Any]], options: Dict[str, Any],
+                  send_mail: bool) -> Dict[str, Any]:
+    """Antwort auf eine neue oder erneuerte Einladung: Link und QR-Codes, auf Wunsch schon verschickt."""
+    url, codes, sent = links.url(org, f"/api/mdm/enroll/{token}"), {}, {"mailed": False}
     if agent and row.channel == "owner":
-        out["provisioning_qr"] = _qr(android.provisioning(org, agent, token, data.options))
-        out["adb"] = android.adb(org, token)
-    if data.send_mail:
-        out["mailed"], out["mail_error"] = await _invite(org, row, url)
-    _log(admin, "enrollment.created", f"Einladung „{row.label or row.user_name or row.id}“ angelegt")
-    return out
+        codes = {"provisioning_qr": links.qr(android.provisioning(org, agent, token, options)), "adb": android.adb(org, token)}
+    if send_mail:
+        sent["mailed"], sent["mail_error"] = await invites.send(org, row, url)
+        await db.commit()
+    return {**views.enrollment_row(row, org), "token": token, "url": url, "qr": links.qr(url), **codes, **sent}
 
 
-def _qr(text: str) -> str:
-    import qrcode
-    buffer = io.BytesIO()
-    # Lange Inhalte (Einrichtung von Android) mit wenig Reserve - sonst werden die Punkte zu klein für die Kamera.
-    level = qrcode.constants.ERROR_CORRECT_L if len(text) > 300 else qrcode.constants.ERROR_CORRECT_M
-    qrcode.make(text, box_size=6, border=2, error_correction=level).save(buffer)
-    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+class ResendIn(BaseModel):
+    user_name: Optional[str] = Field(default=None, max_length=200)
+    user_email: Optional[str] = Field(default=None, max_length=200)
+    days: int = Field(default=7, ge=0, le=365)
+    options: Dict[str, Any] = Field(default_factory=dict)
+    send_mail: bool = False
 
 
-async def _invite(org, row: MdmEnrollment, url: str) -> tuple[bool, str]:
-    from .. import alerts, mail
-    if "@" not in (row.user_email or ""):
-        return False, "Es fehlt eine Mailadresse."
-    config = alerts._current_mail()
-    if not config or config.get("mode") == "off":
-        return False, "Der Mailversand ist nicht eingerichtet."
-    text = (f"Hallo {row.user_name or ''}\n\nbitte melden Sie Ihr Gerät bei {orgs.display_name(org)} an. Öffnen Sie dazu "
-            f"diesen Link auf dem Gerät, das angemeldet werden soll:\n\n{url}\n\nAuf der Seite steht auch, was wir sehen "
-            f"können und was nicht.\n")
+@router.post("/enrollments/{enrollment_id}/resend")
+async def resend_enrollment(enrollment_id: int, data: ResendIn, db: AsyncSession = Depends(get_db),
+                            admin: User = Depends(get_current_admin)):
+    """Neuer Link zur selben Einladung: Mail verloren, Adresse vertippt oder abgelaufen. Der alte Link gilt danach nicht mehr."""
+    org, row = await _org(db), await _get(db, MdmEnrollment, enrollment_id, "Einladung")
+    agent = await agentapk.info(db) if row.platform == "android" else {}
     try:
-        await mail.send(config, [row.user_email], f"Gerät anmelden bei {orgs.display_name(org)}", text)
-        return True, ""
-    except Exception as exc:
-        return False, f"Mail nicht verschickt: {exc}"[:300]
+        token = enroll.renew(row, data.days)
+    except ValueError as exc:
+        raise _bad(exc, 409) from exc
+    for key in ("user_name", "user_email"):
+        value = getattr(data, key)
+        if value is not None:
+            setattr(row, key, value.strip())
+    await db.commit()
+    _log(admin, "enrollment.renewed", f"Neuer Link für die Einladung „{_invited(row)}“")
+    kept = {k: v for k, v in (row.options or {}).items() if k == "system_apps"}         # das WLAN-Kennwort kennt niemand mehr
+    return await _issued(db, org, row, token, agent if agent.get("sha256") else None, {**kept, **data.options}, data.send_mail)
 
 
 @router.delete("/enrollments/{enrollment_id}")
