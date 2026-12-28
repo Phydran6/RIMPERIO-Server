@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.85.0 — Handy-Einstellungen aus der Ferne
+
+### Added
+- `mdm/controls.py` und Tabelle `mdm_device_controls`: Einstellungen eines einzelnen Android-Handys. Der Katalog nennt je Punkt, was er am Handy braucht (`write`, `dnd`, `secure`, `owner`); neue Punkte aus Androids Tabellen brauchen keine neue App. Werte, mit denen sich mitlesen ließe, sind gesperrt (`FORBIDDEN`).
+- `GET/PUT /api/mdm/devices/{id}/controls` (`?ask=true` fragt beim Handy nach), `GET …/controls/raw`, `POST …/controls/copy`. Fähigkeit `mdm-controls`.
+- Soll-Zustand: `controls` (`set`, `read`) und `report.full`. Rückmeldung: `controls` und `mode`.
+- Volle Verwaltung ohne Zurücksetzen: Meldet sich ein Gerät mit `mode: owner`, wird aus dem Eintrag `app` ein vollständig verwalteter (`android._promote`), mit Eintrag im Systemtagebuch.
+
+### Changed
+- `android.enroll_device`: Dasselbe Handy behält seinen Eintrag, auch wenn es zwischen `app` und `owner` wechselt. Eine `app`-Einladung nimmt auch ein vollständig verwaltetes Handy an, außer es gehört der Person.
+- Googles Sicherung (`policy.backup`) bleibt in Family auf vollständig verwalteten Geräten an, auch ohne App-Sicherung.
+- `enroll.privacy`: nennt das Ändern der Einstellungen.
+
 ## 0.84.0 — Einladung per E-Mail, Family nie mit Arbeitsprofil
 
 ### Added

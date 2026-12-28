@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.85.0 — Handy-Einstellungen aus der Ferne
+
+### Added
+- Tabelle `mdm_device_controls` (Vorgaben und letzter Stand je Android-Gerät) mit Zeilenschutz je Mandant, Teil der Sicherung *Mobilgeräte*.
+
 ## 0.81.0 — Bildersicherung
 
 ### Added

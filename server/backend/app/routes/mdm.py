@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - API Mobilgeräte (MDM) für Oberfläche und App
 # ==============================================================================
 """
@@ -35,7 +35,7 @@ from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
-                   devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates, views, vpp)
+                   controls, devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates, views, vpp)
 from ..mdm import org as orgs
 from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmMedia, MdmAssignment, MdmCertificate, MdmCommand, MdmCompliance,
                       MdmConnection, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment, MdmEvent, MdmGroup,
@@ -427,6 +427,73 @@ async def control_app(device_id: int, package: str, data: AppControlIn, db: Asyn
             {"on": "gesperrt", "allow": "erlaubt"}.get(data.lock), "nicht löschbar" if data.keep else None]
     _log(admin, "app.controlled", f"{alerting.device_name(device)}, App „{name}“: {', '.join(w for w in what if w) or 'keine Vorgabe'}")
     return await appcontrol.rows(db, device)
+
+
+class ControlIn(BaseModel):
+    value: Any = None
+    hold: bool = False                      # festhalten: zurückholen, wenn es jemand am Handy verstellt
+
+
+class ControlsIn(BaseModel):
+    set: Dict[str, ControlIn] = Field(default_factory=dict, max_length=300)
+    clear: List[str] = Field(default_factory=list, max_length=300)
+
+
+@router.get("/devices/{device_id}/controls")
+async def device_controls(device_id: int, ask: bool = Query(default=False), db: AsyncSession = Depends(get_db),
+                          user: User = Depends(get_current_user)):
+    """Einstellungen des Handys: was gilt, was vorgegeben ist und was dafür am Handy fehlt. ``ask``: Ist der Stand älter,
+    fragt der Server beim Handy nach (``asked``); kurz darauf liefert derselbe Aufruf den neuen."""
+    device = await _device(db, device_id)
+    out = await controls.overview(db, device, await orgs.find(db, device.tenant_id))
+    return {**out, "asked": ask and controls.old(out) and android.ask(device)}
+
+
+@router.get("/devices/{device_id}/controls/raw")
+async def device_controls_raw(device_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    device = await _device(db, device_id)
+    return await controls.raw(db, device, await orgs.find(db, device.tenant_id))
+
+
+@router.put("/devices/{device_id}/controls")
+async def put_device_controls(device_id: int, data: ControlsIn, db: AsyncSession = Depends(get_db),
+                              admin: User = Depends(get_current_admin)):
+    device = await _device(db, device_id)
+    try:
+        said = await controls.change(db, device, {k: v.model_dump() for k, v in data.set.items()}, data.clear, admin.username)
+    except controls.Refused as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    if said:
+        engine.touch([device.id])
+        _log(admin, "device.controls", f"{alerting.device_name(device)}: {'; '.join(said)}"[:1000])
+    return await controls.overview(db, device, await orgs.find(db, device.tenant_id))
+
+
+class ControlsCopyIn(BaseModel):
+    device_ids: List[int] = Field(min_length=1, max_length=200)
+
+
+@router.post("/devices/{device_id}/controls/copy")
+async def copy_device_controls(device_id: int, data: ControlsCopyIn, db: AsyncSession = Depends(get_db),
+                               admin: User = Depends(get_current_admin)):
+    """Dieselben Vorgaben auf andere Handys übertragen, zum Beispiel auf alle der Familie."""
+    source, out = await _device(db, device_id), []
+    for target_id in dict.fromkeys(data.device_ids):
+        if target_id == source.id:
+            continue
+        target = await _device(db, target_id)
+        row = {"device_id": target.id, "name": alerting.device_name(target), "copied": 0, "left": [], "error": ""}
+        try:
+            row["copied"], row["left"] = await controls.copy(db, source, target, admin.username)
+        except controls.Refused as exc:
+            row["error"] = str(exc)
+        out.append(row)
+    await db.commit()
+    engine.touch([r["device_id"] for r in out if r["copied"]])
+    _log(admin, "device.controls", f"Einstellungen von {alerting.device_name(source)} übertragen auf: "
+                                   f"{', '.join(r['name'] for r in out if r['copied']) or 'kein Gerät'}"[:1000])
+    return out
 
 
 @router.get("/devices/{device_id}/history")

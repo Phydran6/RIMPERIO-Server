@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -132,8 +132,7 @@ class TestEnroll(AndroidCase):
         self.assertIn("zu alt", (await self.api("GET", "/enrollments"))[0]["progress"]["text"])
         new = await self.http.post("/api/mdm/android/progress", json={"code": out["token"], "step": "app", "can": ["app"]})
         self.assertEqual((new.json()["channel"], new.json()["ownership"], new.json()["mode"]), ("app", "company", "home"))
-        for wrong in ("work", "owner"):
-            await SimAndroid(self.http, mode=wrong).enroll(out["token"], 403)
+        await SimAndroid(self.http, mode="work").enroll(out["token"], 403)
         await self.policy([{"type": "android.restrictions", "values": {"allowCamera": False}}])
         phone = SimAndroid(self.http, mode="app", agent_version="1.5.0")
         device_id = (await phone.enroll(out["token"]))["device_id"]

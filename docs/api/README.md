@@ -261,6 +261,9 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `POST /api/mdm/backups/{id}/restore`, `DELETE …/backups/{id}` | zurückspielen (`app`, `permissions`, `files`, `replace`, `device_id`), löschen |
 | `GET /api/mdm/devices/{id}/media[?deleted=&q=&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder und Videos (nur Admins) |
 | `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Bilder zurückholen (`ids`, `device_id`), vom Server löschen |
+| `GET /api/mdm/devices/{id}/controls[?ask=true]` | Einstellungen eines Android-Handys: was gilt, was vorgegeben ist, was am Handy fehlt. `ask` fragt beim Handy nach, wenn der Stand älter ist (`asked`) |
+| `PUT /api/mdm/devices/{id}/controls` | ändern: `set` (`{Punkt: {value, hold}}`), `clear` (Vorgaben aufheben). Beliebige Werte: `raw:system/…`, `raw:secure/…`, `raw:global/…` |
+| `GET …/devices/{id}/controls/raw`, `POST …/devices/{id}/controls/copy` | alle übrigen Werte; Vorgaben auf andere Handys übertragen (`device_ids`) |
 | `GET /api/mdm/devices/{id}/jobs` | Backup-Aufträge des Geräts, letzte Läufe, was dabei ist |
 | `PUT /api/mdm/devices/{id}` | Name (nur Android), Person, E-Mail, Notiz, Besitz, Gruppen |
 | `GET /api/mdm/enrollments`, `GET …/enrollments/options` | Einladungen mit Stand (`progress`); was sich hinzufügen lässt (`kinds`), Kinder, Gruppen, ob Mails gehen |

@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.85.0 (2026-12-28) – Handy-Einstellungen aus der Ferne
+
+- **Alle Einstellungen eines Android-Handys sehen und ändern**, in der App und im Web: Anzeige, Töne, Internet-Filter, Standort,
+  Akku, Bedienungshilfen, über 60 Verbote – und jeder weitere Wert, den Android oder der Hersteller führt. Es dauert Sekunden.
+- **Festhalten:** Was fest ist, kommt von selbst zurück, wenn es jemand am Handy verstellt. Vorgaben lassen sich auf andere Handys
+  übertragen.
+- **Einmal freischalten statt Root:** Die einfachen Einstellungen gehen sofort. Alle übrigen gibt Android erst frei, wenn die Person
+  es am Handy selbst einschaltet. Das dauert zwei Minuten, ab Android 12 ohne Computer. *RIMPERIO Verwaltung* führt hindurch.
+- **Volle Verwaltung ohne Zurücksetzen**, auf demselben Weg: für Kinder-Handys mit Zeiten, Verboten und App-Sperren. Nur die Konten
+  müssen dafür kurz abgemeldet sein.
+- **Google-Sicherung bleibt an:** Auf vollständig verwalteten Familiengeräten schaltet RIMPERIO sie nicht mehr ab.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.9.0 (kommt von selbst) und für die App deren Version 0.47.0.
+  [Einzelheiten](../mdm/README.md#einstellungen-steuern-android)
+
 ## v0.84.0 (2026-12-28) – Einladung per E-Mail, Family nie mit Arbeitsprofil
 
 - **Family legt nie mehr ein Arbeitsprofil an**, auch nicht mit älteren Einladungen oder einer älteren App. Die Verwaltung läuft im

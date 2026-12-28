@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.18.30.00
+# Version:     2026.12.28.19.00.00
 # Beschreibung: RIMPERIO - SQLAlchemy Models
 # ==============================================================================
 
@@ -1641,6 +1641,15 @@ class MdmDeviceDetail(Base):
     updated_at = Column(DateTime, default=datetime.utcnow)
 
 
+class MdmDeviceControl(Base):
+    """Android: Einstellungen des Handys, die RIMPERIO vorgibt, und was das Handy dazu meldet (mdm/controls.py)."""
+    __tablename__ = "mdm_device_controls"
+    device_id = Column(Integer, ForeignKey("mdm_devices.id", ondelete="CASCADE"), primary_key=True, autoincrement=False)
+    wanted = Column(JSON, default=dict)                      # {Punkt: {value, hold, stamp, at, by}}
+    seen = Column(JSON, default=dict)                        # {raw, own, access, choices, done}
+    seen_at = Column(DateTime, nullable=True)
+
+
 class MdmLog(Base):
     """Protokollzeile eines Mobilgeräts. Eigene Tabelle: ``logs`` gehört Agents, Mobilgeräte sind keine."""
     __tablename__ = "mdm_logs"
@@ -1830,7 +1839,7 @@ class MdmAdeDevice(Base):
 MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
               MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
               MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmAppBackup.__table__, MdmMedia.__table__, MdmCommand.__table__, MdmEvent.__table__,
-              MdmDeviceDetail.__table__, MdmLog.__table__,
+              MdmDeviceDetail.__table__, MdmDeviceControl.__table__, MdmLog.__table__,
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,
               MdmCompliance.__table__, MdmUpdatePlan.__table__, MdmConnection.__table__,
               MdmAdeProfile.__table__, MdmAdeDevice.__table__]

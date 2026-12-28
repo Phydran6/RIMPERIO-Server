@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.85.0 — Handy-Einstellungen aus der Ferne
+
+### Added
+- `MdmControls.vue`, `MdmControl.vue`: Reiter *Einstellungen* am Android-Gerät – ändern, festhalten, Vorgabe aufheben, suchen, auf andere Handys übertragen. Beim Öffnen fragt die Seite das Handy nach dem aktuellen Stand.
+- `MdmUnlockHelp.vue`: Anleitung zum Freischalten am Handy und mit einem Computer. `MdmRawValues.vue`: alle übrigen Werte.
+
+### Fixed
+- `MdmAppControl.vue`: Das Symbol zum Schließen fehlte.
+
 ## 0.84.0 — Einladung per E-Mail, Family nie mit Arbeitsprofil
 
 ### Added

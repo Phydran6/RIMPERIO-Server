@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.10.00.00
+     Version:     2026.12.28.19.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -82,6 +82,8 @@
               <button class="btn btn-danger btn-sm" :disabled="busy || (d.status === 'enrolled' && confirm.trim() !== d.display_name)" @click="remove">Eintrag löschen</button></div></div></section>
       </template>
 
+      <MdmControls v-if="tab === 'controls'" :id="d.id" :key="d.id" :name="deviceName(d)" />
+
       <section v-if="tab === 'policies'" class="card"><div class="rmm-table-wrap"><table class="table">
         <thead><tr><th>Richtlinie</th><th>Stand</th><th>Hinweise</th></tr></thead>
         <tbody>
@@ -133,6 +135,7 @@ import { useAuthStore } from '../../stores/auth'
 import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
 import MdmAppControl from '../../components/mdm/MdmAppControl.vue'
 import MdmCommandDialog from '../../components/mdm/MdmCommandDialog.vue'
+import MdmControls from '../../components/mdm/MdmControls.vue'
 import MdmDeviceJobs from '../../components/mdm/MdmDeviceJobs.vue'
 import MdmDetails from '../../components/mdm/MdmDetails.vue'
 import MdmLogs from '../../components/mdm/MdmLogs.vue'
@@ -149,7 +152,7 @@ const d = ref(null)
 const apps = ref([])
 const history = ref({ commands: [], events: [] })
 const groups = ref([])
-const tab = ref(route.query.tab === 'backups' && auth.isAdmin ? 'backups' : 'info')
+const tab = ref(route.query.tab === 'controls' || (route.query.tab === 'backups' && auth.isAdmin) ? route.query.tab : 'info')
 const menu = ref(false)
 const command = ref(null)
 const appControl = ref(null)
@@ -166,7 +169,8 @@ let timer = null
 const base = computed(() => `/api/mdm/devices/${route.params.id}`)
 const quick = computed(() => d.value.commands.filter(c => QUICK.includes(c.key) && !(c.key === 'lost_on' && d.value.lost_mode) && !(c.key === 'lost_off' && !d.value.lost_mode) && !(c.key === 'locate' && c.blocked)))
 const rest = computed(() => d.value.commands.filter(c => !quick.value.includes(c)))
-const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },
+const TABS = computed(() => [{ key: 'info', label: 'Übersicht' }, ...(d.value?.platform === 'android' ? [{ key: 'controls', label: 'Einstellungen' }] : []),
+  { key: 'policies', label: 'Richtlinien' }, { key: 'apps', label: 'Apps' },
   ...(auth.isAdmin ? [{ key: 'backups', label: 'Sicherungen' }] : []),
   ...(d.value?.platform === 'android' ? [{ key: 'details', label: 'Alle Daten' }, ...(auth.isAdmin ? [{ key: 'logs', label: 'Logs' }] : [])] : []),
   { key: 'history', label: 'Verlauf' }])
