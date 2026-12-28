@@ -2,6 +2,20 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.87.0 — SMS sichern
+
+### Added
+- `databackup`: Art `sms`. Je Art steht jetzt dabei, ab welcher „RIMPERIO Verwaltung“ sie geht (`Kind.agent`, SMS ab 1.11.0) und ob die Person beim Zurückholen mitmachen muss (`Kind.attended`). Fähigkeit `mdm-sms-backup`.
+- `agentapk`: hält neben der Verwaltungs-App die Zusatz-App `de.phytech.rimperio.sms` bereit, aus demselben Release oder von Hand. Angenommen wird sie nur mit derselben Unterschrift wie die Verwaltungs-App. `GET /api/mdm/android-agent` nennt sie unter `sms`, Geräte laden sie unter `/api/mdm/android/sms.apk`.
+- Soll-Zustand: `sms` (Version, Prüfsumme, Größe der Zusatz-App), sobald SMS gesichert werden oder zurückkommen. Schaltet jemand SMS ein und die Zusatz-App fehlt noch, holt der Server sie sofort.
+- `portable.smses`: SMS als `sms.xml` im Paket des Backup-Auftrags.
+
+### Changed
+- `POST /api/mdm/data/{id}/restore` mit SMS legt statt eines Befehls einen Auftrag für die Seite am Handy an (`transfer.place`).
+- `GET /api/mdm/devices/{id}/transfer`: Was nicht mitkann, nennt den Grund (`reason`).
+- Kann ein Gerät etwas nicht, etwa ein Tablet ohne SMS, ist der Zustand `empty` mit Begründung statt `error`.
+- Hochladen einer Verwaltungs-App als Firmen-App lehnt auch die Zusatz-App ab.
+
 ## 0.86.1 — Backup-Schlüssel aus der Installation ab dem ersten Start
 
 ### Fixed
