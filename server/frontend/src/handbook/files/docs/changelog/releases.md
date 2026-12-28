@@ -19,6 +19,11 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Eigene Releases:** Ändert sich nur RIMPERIO-MDM, gibt es für RIMPERIO-MGMT kein Update mehr. Der Server holt RIMPERIO-MDM weiter selbst.
   [Einzelheiten](../mdm/README.md)
 
+## v0.87.1 (2026-12-28) – Handbuch richtig dargestellt
+
+- **Fix:** Im Handbuch fehlte bei gut 30 Links der Text, etwa bei Dateinamen. Hervorhebungen über zwei Zeilen zeigten Sternchen, und
+  Listenpunkte brachen mitten im Satz um.
+
 ## v0.87.0 (2026-12-28) – SMS sichern
 
 - **SMS gehören jetzt zur Sicherung der Familien-Handys.** Einschalten wie bisher unter *Mobilgeräte → Sicherungen*, in der App wie im Web.

@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.27.16.30.00
+# Version:      2026.12.28.18.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -37,7 +37,8 @@
 # docker compose) - die laufen nur in der CI.
 #
 # frontend: prüft zuerst, ob das Handbuch in der Oberfläche zu docs/ passt
-# (scripts/handbook.sh check; neu schreiben mit scripts/handbook.sh sync).
+# (scripts/handbook.sh check; neu schreiben mit scripts/handbook.sh sync),
+# dann die Tests (npm test) und der Build.
 #
 # Backend braucht Python 3.12 (wie die CI); unter 3.13 bauen asyncpg und
 # pydantic-core nicht. Das Skript legt dafür eine eigene venv an
@@ -352,6 +353,7 @@ check_frontend() {
     bash scripts/handbook.sh check || return 1
     (
         cd server/frontend &&
+        npm test &&
         npm ci --no-audit --no-fund --silent &&
         npm run build
     )
