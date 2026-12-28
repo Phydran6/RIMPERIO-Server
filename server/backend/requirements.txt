@@ -25,7 +25,7 @@ ldap3==2.9.1
 # Archivierung auf externe Ziele (app/archiving.py): SFTP bzw. SMB-Freigaben.
 # FTP/FTPS und eingebundene Ordner brauchen nichts zusaetzliches.
 paramiko==5.1.0
-smbprotocol==1.17.0
+smbprotocol==1.18.0
 # Windows per WinRM einbinden (app/onboard_win.py): PowerShell Remoting mit NTLM/Negotiate
 pypsrp==0.10.0
 # Passkeys / WebAuthn (app/routes/passkey.py)
@@ -40,4 +40,4 @@ PyYAML>=6.0.5,<7
 # Vaultwarden-Konten mit Argon2id-Schluesselableitung (app/vault.py)
 argon2-cffi==25.1.0
 # Cloud-Speicher (S3: AWS, Hetzner, Wasabi, Backblaze B2, IONOS, Cloudflare R2, MinIO) als Backup-Ort
-boto3==1.45.6
+boto3==1.45.8
