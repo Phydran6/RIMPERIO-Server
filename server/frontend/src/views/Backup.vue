@@ -7,6 +7,7 @@
                    Meldet nach dem Zurueckspielen fehlende Schluessel und Verweise ins Leere (OpenBao).
                    Ab 0.61: auch den ganzen Tresor zurueck (Teile des Wiederherstellungsschluessels),
                    danach den neuen Schluessel einmal zeigen und ablegen.
+                   Ab 0.90: auch .rimpbak der Backup-Auftraege hochladen; offener Altbestand laesst sich verschluesseln.
      ============================================================================== -->
 
 <template>
@@ -87,8 +88,27 @@
         <h2 class="card-title">{{ t('backup.uploadTitle') }}</h2>
       </div>
       <div class="card-body">
-        <p class="hint mb-2">{{ t('backup.uploadHint') }}</p>
-        <input type="file" accept=".zip" class="input" :disabled="uploading" @change="upload">
+        <p class="hint mb-2">{{ t('backup.uploadHint') }}
+          <RouterLink to="/help/docs/backup/restore" class="link">{{ t('backup.uploadHelp') }}</RouterLink></p>
+        <form class="grid gap-3 sm:grid-cols-2" @submit.prevent="upload">
+          <div>
+            <label class="label" for="backup-file">{{ t('backup.uploadFile') }}</label>
+            <input id="backup-file" ref="uploadInput" type="file" accept=".zip,.rimpbak" class="input" :disabled="uploading"
+                   @change="pickUpload">
+          </div>
+          <div>
+            <label class="label" for="backup-file-key">{{ t('backup.uploadKey') }}</label>
+            <input id="backup-file-key" ref="uploadKeyInput" v-model="uploadKey" type="password" class="input" autocomplete="off"
+                   spellcheck="false" :disabled="uploading">
+            <p class="hint mt-1">{{ t('backup.uploadKeyHint') }}</p>
+          </div>
+          <p v-if="uploadError" class="alert alert-danger sm:col-span-2" role="alert">{{ uploadError }}</p>
+          <div>
+            <button type="submit" class="btn btn-primary" :disabled="uploading || !uploadFile">
+              {{ uploading ? t('backup.uploading') : t('backup.uploadStart') }}
+            </button>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -137,6 +157,11 @@
                 <div class="cell-main">{{ formatDate(item.created_at) }}</div>
                 <div v-if="item.note" class="cell-sub">{{ item.note }}</div>
                 <div v-if="item.error" class="cell-sub text-danger">{{ item.error }}</div>
+                <div v-if="item.open" class="open-note">
+                  <span class="badge badge-warning">{{ t('backup.open') }}</span>
+                  <button class="btn btn-secondary btn-sm" :title="t('backup.openHint')" :disabled="sealing === item.name"
+                          @click="sealNow(item)">{{ sealing === item.name ? t('backup.sealing') : t('backup.sealNow') }}</button>
+                </div>
               </td>
               <td>
                 <span class="cell-main">{{ item.server_version || '—' }}</span>
@@ -301,7 +326,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'
@@ -316,6 +341,12 @@ const { t, locale } = useI18n()
 const loading = ref(false)
 const creating = ref(false)
 const uploading = ref(false)
+const uploadInput = ref(null)
+const uploadKeyInput = ref(null)
+const uploadFile = ref(null)
+const uploadKey = ref('')
+const uploadError = ref('')
+const sealing = ref('')
 const restoring = ref(false)
 const error = ref('')
 const message = ref('')
@@ -408,7 +439,8 @@ async function download(name) {
 
 const canRestore = computed(() => {
   if (!restoreTarget.value || !restoreScopes.value.length) return false
-  if (restoreTarget.value.encrypted && !restorePassphrase.value) return false
+  // Mit dem Backup-Schlüssel verschlüsselt: leer lassen, der Server nimmt seinen eigenen.
+  if (restoreTarget.value.encrypted && restoreTarget.value.key_hint !== 'backup_key' && !restorePassphrase.value) return false
   if (restoreTarget.value.compatibility?.level === 'blocking') return false
   if (restoreVault.value && vaultShares.value.some(s => !s.trim())) return false
   return true
@@ -469,22 +501,52 @@ async function create() {
   }
 }
 
-async function upload(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
+function pickUpload(event) {
+  uploadFile.value = event.target.files?.[0] || null
+  uploadError.value = ''
+}
+
+async function upload() {
+  if (!uploadFile.value) return
+  let askKey = false
   uploading.value = true
-  error.value = ''
+  uploadError.value = ''
+  message.value = ''
   try {
     const body = new FormData()
-    body.append('file', file)
+    body.append('file', uploadFile.value)
+    if (uploadKey.value) body.append('passphrase', uploadKey.value)
     const result = await auth.api('/api/backup/upload', { method: 'POST', body })
     message.value = `${result.name} — ${result.compatibility?.message || ''}`
+    uploadKey.value = ''
+    uploadFile.value = null
+    if (uploadInput.value) uploadInput.value.value = ''
+    await load()
+  } catch (err) {
+    uploadError.value = err.message
+    // 409: Schlüssel fehlt oder passt nicht - die Datei bleibt gewählt.
+    askKey = err.status === 409
+  } finally {
+    uploading.value = false
+  }
+  if (askKey) {
+    await nextTick()
+    uploadKeyInput.value?.focus()
+    uploadKeyInput.value?.select()
+  }
+}
+
+async function sealNow(item) {
+  sealing.value = item.name
+  error.value = ''
+  try {
+    await auth.api(`/api/backup/${encodeURIComponent(item.name)}/seal`, { method: 'POST' })
+    message.value = t('backup.sealed', { name: item.name })
     await load()
   } catch (err) {
     error.value = err.message
   } finally {
-    uploading.value = false
-    event.target.value = ''
+    sealing.value = ''
   }
 }
 
@@ -615,6 +677,14 @@ onMounted(load)
   .scope-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.open-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  margin-top: 0.25rem;
 }
 
 .scope-item {

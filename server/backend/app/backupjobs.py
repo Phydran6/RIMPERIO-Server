@@ -91,6 +91,7 @@ logger = logging.getLogger("rimperio.backupjobs")
 
 MAGIC = b"RIMPBAK1"
 CHUNK = 1024 * 1024
+MAX_HEADER, MAX_BLOCK, MAX_KDF_ITER = 64 * 1024, 64 * 2**20, 10_000_000   # Grenzen beim Lesen fremder Dateien
 KDF_ITER = 600_000          # OWASP 2023; alte Dateien tragen ihre Rundenzahl im Kopf
 LOCAL_ROOT = Path(os.getenv("RIMPERIO_BACKUP_DIR", "/backups")) / "jobs"
 WORK_DIR = Path(os.getenv("RIMPERIO_BACKUP_WORK", tempfile.gettempdir())) / "rimperio-backup"
@@ -169,6 +170,10 @@ class BackupError(Exception):
     pass
 
 
+class WrongPassword(BackupError):
+    """Schon der erste Block laesst sich nicht oeffnen."""
+
+
 def _iso(dt: Optional[datetime]) -> Optional[str]:
     return dt.isoformat(timespec="seconds") + "Z" if dt else None
 
@@ -222,8 +227,30 @@ class Encryptor:
 def _header(src: BinaryIO) -> bytes:
     if src.read(8) != MAGIC:
         raise BackupError("Keine RIMPERIO-Sicherungsdatei (RIMPBAK1).")
-    (hlen,) = struct.unpack(">I", src.read(4))
-    return src.read(hlen)
+    length = src.read(4)
+    hlen = struct.unpack(">I", length)[0] if len(length) == 4 else 0
+    raw = src.read(hlen) if 0 < hlen <= MAX_HEADER else b""
+    if not raw or len(raw) < hlen:
+        raise BackupError("Kopf der Sicherungsdatei beschädigt.")
+    return raw
+
+
+def _parse_header(raw: bytes) -> dict:
+    """Der Kopf ist bis zum ersten entschluesselten Block unbestaetigt - also nichts glauben."""
+    try:
+        header = json.loads(raw)
+        iterations = int(header["iter"])
+        base64.b64decode(header["salt"]), base64.b64decode(header["nonce"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise BackupError("Kopf der Sicherungsdatei beschädigt.") from exc
+    if not 1 <= iterations <= MAX_KDF_ITER:
+        raise BackupError("Kopf der Sicherungsdatei beschädigt (Rundenzahl).")
+    return header
+
+
+def read_header(src: BinaryIO) -> dict:
+    """Kopf einer .rimpbak - geht ohne Passwort."""
+    return _parse_header(_header(src))
 
 
 def decrypt_stream(src: BinaryIO, dst: BinaryIO, passphrase: str) -> dict:
@@ -242,7 +269,7 @@ def decrypt_blocks(src: BinaryIO, passphrase: str) -> Iterator[bytes]:
 def _blocks(src: BinaryIO, raw: bytes, passphrase: str) -> Iterator[bytes]:
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    header = json.loads(raw)
+    header = _parse_header(raw)
     aes = AESGCM(_derive(passphrase, base64.b64decode(header["salt"]), int(header["iter"])))
     base_nonce = base64.b64decode(header["nonce"])
     hh = hashlib.sha256(raw).digest()[:16]
@@ -252,6 +279,8 @@ def _blocks(src: BinaryIO, raw: bytes, passphrase: str) -> Iterator[bytes]:
         if len(lb) < 4:
             raise BackupError("Datei abgeschnitten – letzter Block fehlt.")
         (clen,) = struct.unpack(">I", lb)
+        if clen > MAX_BLOCK:
+            raise BackupError(f"Block {n} beschädigt.")
         ct = src.read(clen)
         nonce = base_nonce + struct.pack(">I", n)
         for final in (b"\x00", b"\x01"):
@@ -261,8 +290,9 @@ def _blocks(src: BinaryIO, raw: bytes, passphrase: str) -> Iterator[bytes]:
             except InvalidTag:
                 plain = None
         if plain is None:
-            raise BackupError("Falsches Passwort oder beschädigte Datei." if n == 0 else
-                              f"Block {n} beschädigt.")
+            if n == 0:
+                raise WrongPassword("Falsches Passwort oder beschädigte Datei.")
+            raise BackupError(f"Block {n} beschädigt.")
         yield plain
         n += 1
         if final == b"\x01":
@@ -2634,17 +2664,18 @@ async def verify(db: AsyncSession, run: BackupRun) -> dict:
 
 
 async def to_restore(db: AsyncSession, run: BackupRun) -> str:
-    """RIMPERIO-Sicherung entschluesselt unter *Sicherung* bereitlegen."""
-    from . import backup as backup_module
+    """RIMPERIO-Sicherung unter *Sicherung* bereitlegen - versiegelt, nie im Klartext (backupintake)."""
+    from . import backupintake
     job = await db.get(BackupJob, run.job_id)
     if job.kind != "rimperio":
         raise BackupError("Nur Sicherungen von RIMPERIO selbst lassen sich hier zurückspielen.")
-    path, _ = await fetch(db, run, decrypt=True)
+    path, _ = await fetch(db, run, decrypt=False)
     try:
-        info = await asyncio.to_thread(backup_module.store_uploaded, path.read_bytes(), "")
+        with open(path, "rb") as src:
+            info = await backupintake.take(db, src, passphrase=await passphrase_for(db, job) if run.encrypted else "")
     finally:
         path.unlink(missing_ok=True)
-    return info.get("name", "")
+    return info["name"]
 
 
 # =============================================================================

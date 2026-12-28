@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.90.0 (2026-12-28) – SMS ohne zweite App
+## v0.91.0 (2026-12-28) – SMS ohne zweite App
 
 - **Keine zweite App mehr.** SMS sichert jetzt „RIMPERIO-MDM“ selbst. Auf einem Handy gibt es damit höchstens zwei Apps von RIMPERIO:
   RIMPERIO-MGMT und RIMPERIO-MDM. Die Zusatz-App „RIMPERIO SMS“ aus 0.87 kann weg; „RIMPERIO-MDM“ zeigt dafür einen Knopf.
@@ -21,6 +21,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Zu beachten:** Google Play Protect kann Apps sperren, die SMS lesen dürfen und nicht aus einem App-Store kommen. Das kann das Installieren
   oder Aktualisieren von „RIMPERIO-MDM“ treffen. Ist sie schon da, läuft sie in der bisherigen Fassung weiter.
 - **Wichtig:** Braucht „RIMPERIO-MDM“ 1.14.0 (kommt von selbst). [Einzelheiten](../mdm/README.md#sms)
+
+## v0.90.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
+
+- **`.rimpbak` im Browser hochladen:** Ein neuer Server nimmt die Sicherungen der Backup-Aufträge direkt an. Datei wählen,
+  Backup-Schlüssel des alten Servers eingeben, zurückspielen. Entschlüsseln von Hand ist nicht mehr nötig.
+- **Falsche Datei erwischt?** RIMPERIO sagt, was darin steckt, etwa eine Sicherung der FRITZ!Box.
+- **Sicherheit:** *Zurückspielen …* im Verlauf legte die Sicherung bisher im Klartext auf den Server, mit Zugangsdaten und Agent-Token.
+  Jetzt liegt dort alles verschlüsselt.
+- **Bitte einmal nachsehen:** Unter *Backup → RIMPERIO selbst sichern* tragen offene Sicherungen aus der Zeit davor *Nicht
+  verschlüsselt*. Ein Klick auf **Jetzt verschlüsseln** genügt. Von selbst ändert oder löscht RIMPERIO dort nichts.
+- **Fix:** *Zurückspielen* ging bei Sicherungen mit dem Backup-Schlüssel nur, wenn man ihn eintippte. Leer lassen reicht wieder.
+- **Fix:** Zweimal dieselbe Sicherung hochgeladen? Löschen und Herunterladen trafen dann die falsche.
 
 ## v0.89.0 (2026-12-28) – Zwei Apps, zwei Namen
 

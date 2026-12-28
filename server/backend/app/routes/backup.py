@@ -15,13 +15,13 @@ man vor dem Eingriff, was passiert - und nicht danach.
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import backup as backup_module
-from .. import journal, retention
+from .. import backupintake, journal, retention
 from ..auth import admin_from_token, get_current_admin
 from ..config import settings
 from ..database import get_db
@@ -30,10 +30,6 @@ from ..guard import BackupDecision, ensure_backup_decision
 logger = logging.getLogger("rimperio.routes.backup")
 
 router = APIRouter(prefix="/api/backup", tags=["Backup"])
-
-# Groesstmoegliche hochgeladene Sicherung. Ohne Grenze legt ein einziger
-# Upload den Server lahm.
-MAX_UPLOAD_BYTES = int(1.5 * 1024 * 1024 * 1024)   # 1,5 GB
 
 
 class CreateRequest(BaseModel):
@@ -146,18 +142,38 @@ async def download(name: str,
     return FileResponse(path, media_type="application/zip", filename=name)
 
 
-@router.post("/upload")
-async def upload(file: UploadFile = File(...), _=Depends(get_current_admin)):
-    """Sicherung von einem anderen Server hochladen (noch nicht zurückspielen)."""
-    content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Datei zu groß (max. {MAX_UPLOAD_BYTES // (1024 * 1024)} MB).")
+@router.post("/upload", responses={409: {"description": "Passwort passt nicht (oder fehlt)"},
+                                   413: {"description": "Datei oder entschlüsselter Inhalt zu groß"}})
+async def upload(file: UploadFile = File(..., description="`.zip` oder `.rimpbak`"),
+                 passphrase: str = Form("", max_length=1024, description="Für `.rimpbak`: Backup-Schlüssel des Servers, "
+                                        "der sie gemacht hat; leer = Schlüssel dieses Servers"),
+                 db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
+    """Sicherung von einem anderen Server hochladen (noch nicht zurückspielen).
+
+    Nimmt `.zip` und die Dateien der Backup-Aufträge (`.zip.rimpbak`). Abgelegt wird nur verschlüsselt:
+    Ein offener Inhalt wird vorher mit dem Backup-Schlüssel dieses Servers versiegelt."""
     try:
-        return backup_module.store_uploaded(content, original_name=file.filename or "")
+        return await backupintake.take(db, file.file, original_name=file.filename or "", passphrase=passphrase.strip())
+    except backupintake.NeedsPassword as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except backupintake.TooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{name}/seal")
+async def seal(name: str, db: AsyncSession = Depends(get_db), admin=Depends(get_current_admin)):
+    """Eine Sicherung aus älteren Versionen, deren Inhalt offen liegt (`open`), mit dem Backup-Schlüssel verschlüsseln."""
+    try:
+        result = await backupintake.seal(db, name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    journal.fire(category="backup", event="backup.sealed", actor=admin.username, level="info", ok=True,
+                 message=f"Sicherung {name} nachträglich verschlüsselt.")
+    return result
 
 
 @router.delete("/{name}")

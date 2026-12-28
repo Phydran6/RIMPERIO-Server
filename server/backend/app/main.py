@@ -1290,6 +1290,9 @@ async def _start_background_tasks_now():
     await nas.ensure_schema()
     await backupjobs.ensure_schema()
     await adopt_initial_backup_key()
+    # Zwischendateien einer abgebrochenen Annahme koennen Klartext sein.
+    from . import backupintake
+    await asyncio.to_thread(backupintake.clean_temp)
     # Mobilgeraete (app/mdm): Tabellen vor dem Umschluesseln der Geheimnisse.
     from . import mdm
     await mdm.ensure_schema()

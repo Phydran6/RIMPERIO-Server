@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import bodylimit
 from app.main import app
-from app.routes import backup
+from app import backupintake
 
 LOGIN = "/api/auth/login/mfa"
 JSON = {"content-type": "application/json"}
@@ -51,7 +51,7 @@ class BodyLimit(unittest.TestCase):
                      "/api/mdm/android/backup/files/" + "a" * 64, "/api/mdm/android/media/files/" + "a" * 64,
                      "/api/mdm/android/data/7/content"):
             self.assertIsNone(bodylimit.limit_for(path), path)
-        self.assertGreater(bodylimit.limit_for("/api/backup/upload"), backup.MAX_UPLOAD_BYTES)
+        self.assertGreater(bodylimit.limit_for("/api/backup/upload"), backupintake.MAX_BYTES)
         self.assertEqual(bodylimit.limit_for("/api/backup-upload/7/x"), bodylimit.DEFAULT_LIMIT)
 
 
