@@ -74,7 +74,7 @@ class AlwaysEncryptedTest(unittest.TestCase):
             calls.append(create)
             return ""                      # nicht lesbar -> klare Fehlermeldung
 
-        with mock.patch.object(backup, "_server_backup_key", key):
+        with mock.patch.object(backup, "server_key", key):
             with self.assertRaises(ValueError) as cm:
                 asyncio.run(backup.create_backup(None, scopes=["logs"]))
         self.assertEqual(calls, [True])

@@ -205,6 +205,22 @@ ablesen, was dieser Server kann, statt es auszuprobieren.
 Alles davon ist Administratoren vorbehalten – und zwar Betreiber-Administratoren
 (Konten ohne Mandant).
 
+### Sicherungen hochladen
+
+`POST /api/backup/upload` nimmt als `multipart/form-data` das Feld `file` (`.zip` oder `.rimpbak`, erkannt am Inhalt,
+höchstens 1,5 GB) und für `.rimpbak` das Feld `passphrase`: den Backup-Schlüssel des Servers, der sie gemacht hat. Ohne
+`passphrase` gilt der dieses Servers. Abgelegt wird immer verschlüsselt, zurückgespielt erst mit `POST /api/backup/restore`.
+
+| Antwort | Bedeutung |
+|---|---|
+| `200` | angenommen, mit den Angaben aus dem Manifest |
+| `400` | keine oder eine beschädigte RIMPERIO-Sicherung; bei fremden steht dabei, was darin steckt |
+| `409` | Schlüssel fehlt oder passt nicht: mit `passphrase` noch einmal senden |
+| `413` | Datei oder entschlüsselter Inhalt zu groß |
+
+`GET /api/backup` nennt je Sicherung `open: true`, wenn ihr Inhalt noch offen liegt (Altbestand). `POST
+/api/backup/{name}/seal` verschlüsselt sie an Ort und Stelle.
+
 ### Mandanten
 
 | Weg | Wer | Was |

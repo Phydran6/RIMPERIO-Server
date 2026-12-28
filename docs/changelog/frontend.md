@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.90.0 — `.rimpbak` hochladen
+
+### Added
+- `Backup.vue`: nimmt `.zip` und `.rimpbak`, mit Feld für den Backup-Schlüssel des anderen Servers; passt er nicht, bleibt die Datei gewählt. *Nicht verschlüsselt* und *Jetzt verschlüsseln* für offenen Altbestand.
+- `stores/auth.js`: Fehler aus `api()` tragen den HTTP-Status (`err.status`).
+
+### Fixed
+- `Backup.vue`: *Zurückspielen* blieb gesperrt, wenn das Passwortfeld bei Sicherungen mit dem Backup-Schlüssel leer war.
+
 ## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
 
 ### Changed
