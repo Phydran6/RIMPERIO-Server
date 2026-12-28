@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.14.12.00.00
+// Version:     2026.12.28.18.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Kleiner Markdown-Renderer fuer das Handbuch.
 //
@@ -34,6 +34,11 @@ export function plainText(text) {
     .replace(/\*([^*]+)\*/g, '$1')
 }
 
+const emphasis = s => s
+  .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<strong>$1</strong>')
+  .replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\w)/g, '$1<em>$2</em>')
+  .replace(/~~(.+?)~~/g, '<del>$1</del>')
+
 function inline(text, ctx) {
   const codes = []
   let s = String(text).replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000` })
@@ -44,14 +49,12 @@ function inline(text, ctx) {
     links.push({ label, href }); return `\u0001${links.length - 1}\u0001`
   })
   s = s.replace(/<(https?:\/\/[^>\s]+)>/g, (_, href) => { links.push({ label: href, href }); return `\u0001${links.length - 1}\u0001` })
-  s = escapeHtml(s)
-  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/__(.+?)__/g, '<strong>$1</strong>')
-  s = s.replace(/(^|[^*\w])\*(?!\s)([^*]+?)\*(?!\w)/g, '$1<em>$2</em>')
-  s = s.replace(/~~(.+?)~~/g, '<del>$1</del>')
+  s = emphasis(escapeHtml(s))
   s = s.replace(/\u0001(\d+)\u0001/g, (_, i) => {
     const { label, href } = links[Number(i)]
     const target = ctx.resolveLink ? ctx.resolveLink(href) : (/^https?:/i.test(href) ? { href, external: true } : null)
-    const inner = inline(label, ctx)
+    // Code im Linktext steht hier noch als Platzhalter - den ersetzt der letzte Schritt.
+    const inner = emphasis(escapeHtml(label))
     if (!target || !target.href) return inner
     const attrs = target.external ? ' target="_blank" rel="noopener noreferrer"' : ' data-internal="1"'
     return `<a href="${escapeHtml(target.href)}" class="link"${attrs}>${inner}</a>`
@@ -67,6 +70,9 @@ const RE_LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 const RE_TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
 const indentOf = line => line.match(/^\s*/)[0].replace(/\t/g, '    ').length
+// Folgezeile eines Listenpunkts, die nur seinen Text fortsetzt
+const isText = (line, next) => line.trim() && ![RE_FENCE, RE_HEADING, RE_HR, RE_LIST, /^\s*>/].some(re => re.test(line)) &&
+  !(line.includes('|') && RE_TABLE_SEP.test(next ?? ''))
 const cells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'))
 
 function blocks(lines, ctx) {
@@ -75,7 +81,8 @@ function blocks(lines, ctx) {
   const para = []
   const flush = () => {
     if (!para.length) return
-    out.push(`<p>${para.map(l => inline(l.trim(), ctx)).join(' ')}</p>`)
+    // Erst zusammensetzen: Hervorhebungen und Links gehen auch ueber Zeilen.
+    out.push(`<p>${inline(para.map(l => l.trim()).join(' '), ctx)}</p>`)
     para.length = 0
   }
   while (i < lines.length) {
@@ -86,8 +93,9 @@ function blocks(lines, ctx) {
     if (fence) {
       flush()
       const body = []
+      const inset = new RegExp(`^ {0,${indentOf(line)}}`)
       i++
-      while (i < lines.length && !RE_FENCE.test(lines[i])) body.push(lines[i++])
+      while (i < lines.length && !RE_FENCE.test(lines[i])) body.push(lines[i++].replace(inset, ''))
       i++
       out.push(`<pre class="md-code"><code>${escapeHtml(body.join('\n'))}</code></pre>`)
       continue
@@ -155,7 +163,8 @@ function blocks(lines, ctx) {
       }
       const tag = ordered ? 'ol' : 'ul'
       out.push(`<${tag}>` + items.map(it => {
-        const [first, ...rest] = it
+        let [first, ...rest] = it
+        while (rest.length && isText(rest[0], rest[1])) first += ' ' + rest.shift().trim()
         const nested = rest.some(r => r.trim()) ? blocks(rest, ctx) : ''
         return `<li>${inline(first, ctx)}${nested}</li>`
       }).join('') + `</${tag}>`)
