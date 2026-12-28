@@ -158,7 +158,7 @@ tar.exe -xzf DATEI.tar.gz -C C:\restore
 ```
 
 - Im Archiv fehlt der Laufwerksbuchstabe: Aus `C:\Daten\Büro` wird `Daten/Büro`. Von dort an den alten Platz kopieren.
-- Hat ein Auftrag gleichnamige Ordner auf **zwei Laufwerken** (`C:\Daten` und `D:\Daten`), landen beide im selben Ordner; gleichnamige Dateien überschreiben sich beim Entpacken.
+- Hat ein Auftrag gleichnamige Ordner auf **zwei Laufwerken** (`C:\Daten` und `D:\Daten`), landen beide im selben Ordner; bei gleichnamigen Dateien bleibt nur die vom zuletzt gepackten Laufwerk übrig.
 - Windows-Berechtigungen sind nicht dabei. Die Dateien erben die des Zielordners.
 
 ### Was nicht dabei ist
@@ -167,7 +167,7 @@ tar.exe -xzf DATEI.tar.gz -C C:\restore
 - ACLs und erweiterte Attribute.
 - **Datenbanken im laufenden Betrieb** sind so nicht verlässlich. Dafür regelmäßig einen Dump schreiben und den Dump sichern.
 
-*Geprüft unter Ubuntu 24.04 mit dem echten Skript des Agents: Inhalt, Rechte, Besitzer und Verweise sind gleich. Die CI prüft das bei jeder Änderung. Der Windows-Teil ist noch ungeprüft.*
+*Geprüft unter Ubuntu 24.04 mit dem echten Skript des Agents: Inhalt, Rechte, Besitzer und Verweise sind gleich. Windows: Packen und Entpacken mit `tar.exe` wie beschrieben, auch mit Umlauten und zwei Laufwerken. Die CI prüft beides bei jeder Änderung.*
 
 ---
 
