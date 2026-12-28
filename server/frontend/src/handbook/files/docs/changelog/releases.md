@@ -14,7 +14,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 ## v0.87.2 (2026-12-28) – Volle Verwaltung, ohne Konten abzumelden
 
 - **Konten bleiben am Handy.** Für die volle Verwaltung eines Android-Handys muss niemand mehr Google, WhatsApp und Co. abmelden: Ab
-  Verwaltungs-App 1.11.0 pausiert RIMPERIO die betroffenen Apps kurz und weckt sie wieder. Hilfe und Handbuch sind angepasst.
+  Verwaltungs-App 1.12.0 pausiert RIMPERIO die betroffenen Apps kurz und weckt sie wieder. Hilfe und Handbuch sind angepasst.
 - **Weiterhin nötig:** Arbeitsprofil, „Sicherer Ordner“ und weitere Benutzer müssen vorher weg. Das verlangt Android.
 
 ## v0.87.1 (2026-12-28) – Handbuch richtig dargestellt
