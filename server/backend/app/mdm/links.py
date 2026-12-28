@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.13.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - unterschriebene Adressen für Dateien, die ein Gerät holt
 # ==============================================================================
 """
@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import io
 import json
 import secrets
 import time
@@ -90,3 +91,13 @@ async def read(db: AsyncSession, kind: str, token: str) -> Optional[Tuple[MdmOrg
 
 def url(org: MdmOrg, path: str) -> str:
     return orgs.server_url(org) + path
+
+
+def qr(text: str) -> str:
+    """QR-Code als Bildadresse (data:…) für Oberfläche, App und Einladungsseite."""
+    import qrcode
+    buffer = io.BytesIO()
+    # Lange Inhalte (Einrichtung von Android) mit wenig Reserve - sonst werden die Punkte zu klein für die Kamera.
+    level = qrcode.constants.ERROR_CORRECT_L if len(text) > 300 else qrcode.constants.ERROR_CORRECT_M
+    qrcode.make(text, box_size=6, border=2, error_correction=level).save(buffer)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.30.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -106,6 +106,16 @@ def settings(org: Optional[MdmOrg]) -> Dict[str, Any]:
     return out
 
 
+def is_home(org: Optional[MdmOrg]) -> bool:
+    """Family-Betrieb? Dann gibt es nirgends ein Arbeitsprofil."""
+    return settings(org)["mode"] == "home"
+
+
+def chosen(org: Optional[MdmOrg]) -> bool:
+    """Hat jemand Family oder Enterprise ausdrücklich gewählt? Ohne Wahl gelten die Vorgaben von Enterprise."""
+    return ((org.settings if org else None) or {}).get("mode") in MODES
+
+
 def clean_settings(values: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: v for k, v in current.items() if k in DEFAULTS}
     for key, value in values.items():
@@ -180,4 +190,4 @@ def display_name(org: Optional[MdmOrg]) -> str:
 def public(org: MdmOrg) -> Dict[str, Any]:
     return {"id": org.id, "uuid": org.uuid, "name": org.name or "", "phone": org.phone or "",
             "email": org.email or "", "note": org.note or "", "server_url": org.server_url or "",
-            "effective_url": server_url(org), "settings": settings(org), "ca": bool(org.ca_cert)}
+            "effective_url": server_url(org), "settings": settings(org), "chosen": chosen(org), "ca": bool(org.ca_cert)}

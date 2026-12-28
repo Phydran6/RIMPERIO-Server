@@ -262,7 +262,10 @@ Feldern steht unter *Hilfe → API-Referenz*. Bedienung: [Mobilgeräte](../mdm/R
 | `GET /api/mdm/devices/{id}/media[?deleted=&q=&limit=&offset=]`, `GET …/media/{id}/thumb\|file` | gesicherte Bilder und Videos (nur Admins) |
 | `POST …/devices/{id}/media/restore\|delete`, `DELETE …/devices/{id}/media` | Bilder zurückholen (`ids`, `device_id`), vom Server löschen |
 | `GET /api/mdm/devices/{id}/jobs` | Backup-Aufträge des Geräts, letzte Läufe, was dabei ist |
-| `POST /api/mdm/enrollments` | Einladung (`child_id` ordnet das Gerät gleich einem Kind zu); Link und QR-Code stehen nur in dieser Antwort |
+| `PUT /api/mdm/devices/{id}` | Name (nur Android), Person, E-Mail, Notiz, Besitz, Gruppen |
+| `GET /api/mdm/enrollments`, `GET …/enrollments/options` | Einladungen mit Stand (`progress`); was sich hinzufügen lässt (`kinds`), Kinder, Gruppen, ob Mails gehen |
+| `POST /api/mdm/enrollments` | Einladung (`user_email` und `send_mail` verschicken sie, `child_id` ordnet das Gerät einem Kind zu, `replaces` stellt ein altes Arbeitsprofil um); Link und QR-Code stehen nur in dieser Antwort |
+| `POST /api/mdm/enrollments/{id}/resend`, `DELETE …/enrollments/{id}` | neuer Link, der alte gilt nicht mehr (`send_mail`, `user_email`, `days`); zurückziehen |
 | `/api/mdm/profiles`, `/apps`, `/groups`, `/compliance`, `/updates` | anlegen, ändern, löschen |
 | `PUT /api/mdm/assignments/{art}/{id}` | Zuweisung ersetzen |
 | `GET /api/mdm/catalog?platform=apple\|android` | Einstellungen, die eine Richtlinie enthalten kann |

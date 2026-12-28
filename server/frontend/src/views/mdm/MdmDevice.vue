@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.18.30.00
+     Version:     2026.12.28.10.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -32,6 +32,7 @@
       <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
       <p v-if="d.status !== 'enrolled' && d.status_reason" class="rmm-note is-info">{{ d.status_reason }}</p>
       <p v-if="d.push_error" class="rmm-note is-warning">Das Gerät lässt sich gerade nicht wecken: {{ d.push_error }}</p>
+      <p v-if="d.convert" class="rmm-note is-warning">{{ d.convert }} <router-link v-if="auth.isAdmin" :to="`/mdm/enroll?replaces=${d.id}`">Jetzt umstellen</router-link></p>
 
       <section v-if="menu" class="card dv-gap">
         <ul class="card-body dv-cmds">
@@ -62,8 +63,9 @@
         <section v-if="auth.isAdmin" class="card dv-gap"><div class="card-header"><h2 class="card-title">Zuordnung</h2></div>
           <form class="card-body space-y-3" @submit.prevent="save">
             <div class="rmm-form">
+              <label v-if="d.platform === 'android'">Name des Geräts<input v-model="form.name" class="input" maxlength="200" /></label>
               <label>Person<input v-model="form.user_name" class="input" /></label>
-              <label>Mailadresse<input v-model="form.user_email" class="input" type="email" /></label>
+              <label>E-Mail<input v-model="form.user_email" class="input" type="email" /></label>
               <label v-if="!['user', 'work'].includes(d.channel)">Gehört<select v-model="form.ownership" class="select"><option value="company">der Firma bzw. dem Haushalt</option><option value="personal">der Person</option></select></label>
               <label class="is-wide">Notiz<textarea v-model="form.note" class="input" rows="2" /></label>
             </div>
@@ -158,7 +160,7 @@ const confirm = ref('')
 const bypass = ref('')
 const appq = ref('')
 const managed = ref(false)
-const form = reactive({ user_name: '', user_email: '', ownership: 'company', note: '', group_ids: [] })
+const form = reactive({ name: '', user_name: '', user_email: '', ownership: 'company', note: '', group_ids: [] })
 let timer = null
 
 const base = computed(() => `/api/mdm/devices/${route.params.id}`)
@@ -205,7 +207,7 @@ function updateText(u) {
   return null
 }
 function fill() {
-  Object.assign(form, { user_name: d.value.user_name, user_email: d.value.user_email, ownership: d.value.ownership || 'company', note: d.value.note,
+  Object.assign(form, { name: d.value.name, user_name: d.value.user_name, user_email: d.value.user_email, ownership: d.value.ownership || 'company', note: d.value.note,
     group_ids: d.value.groups.filter(g => g.kind === 'static').map(g => g.id) })
 }
 async function load(first = false) {
@@ -219,7 +221,8 @@ async function load(first = false) {
 }
 async function save() {
   busy.value = true
-  try { d.value = await auth.api(base.value, { method: 'PUT', body: { ...form } }); fill(); notice.value = 'Gespeichert.' } catch (e) { error.value = e.message } finally { busy.value = false }
+  const { name, ...rest } = form
+  try { d.value = await auth.api(base.value, { method: 'PUT', body: d.value.platform === 'android' ? { name, ...rest } : rest }); fill(); notice.value = 'Gespeichert.' } catch (e) { error.value = e.message } finally { busy.value = false }
 }
 async function remove() {
   busy.value = true

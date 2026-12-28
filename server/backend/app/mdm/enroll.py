@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.21.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -10,8 +10,9 @@ Wege in die Verwaltung:
 
 * **Link oder QR-Code** - iPhone: Seite öffnen, Profil laden, in den
   Einstellungen installieren. Android: QR-Code beim ersten Start scannen
-  (vollständig verwaltet) oder Agent installieren - mit Arbeitsprofil oder ohne
-  (``app``: Die App läuft im privaten Bereich und kann nur, was Android jeder App erlaubt).
+  (vollständig verwaltet) oder Agent installieren - ohne Arbeitsprofil (``app``: Die App
+  läuft im privaten Bereich und kann, was Android jeder App erlaubt) oder mit (``work``).
+  Ein Arbeitsprofil gibt es nur bei Enterprise, siehe ``android_channel``.
 * **Apple Business** - das iPhone richtet sich beim ersten Einschalten selbst
   ein (app/mdm/ade.py).
 * **Privates iPhone** - in den Einstellungen mit dem verwalteten Apple-Account
@@ -56,26 +57,49 @@ def normalize(token: str) -> str:
     return "-".join(raw[i:i + 4] for i in range(0, len(raw), 4))
 
 
+def android_channel(org: Optional[MdmOrg], channel: str) -> str:
+    """Wie sich ein Android-Gerät mit so einer Einladung anmeldet: owner | app | work.
+
+    In der Familie entsteht nie ein Arbeitsprofil - auch nicht mit Einladungen aus der Zeit vor dem Wechsel zu
+    Family oder von einer älteren App, die noch eines verlangt.
+    """
+    if channel == "owner":
+        return "owner"
+    return "app" if channel == "app" or orgs.is_home(org) else "work"
+
+
+def ownership(org: Optional[MdmOrg], row: MdmEnrollment) -> str:
+    """Wem gehört das Android-Gerät? Die Handys der Familie gehören zum Haushalt."""
+    return "company" if row.channel != "owner" and orgs.is_home(org) else row.ownership or "company"
+
+
 async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: str) -> Tuple[MdmEnrollment, str]:
     platform = values.get("platform") or "any"
     channel = values.get("channel") or CHANNELS[platform][0]
     if platform not in CHANNELS or channel not in CHANNELS[platform] + (("owner", "work", "app") if platform == "any" else ()):
         raise EnrollError("Diese Art der Registrierung gibt es für das System nicht.")
-    ownership = "personal" if channel in ("user", "work") else (values.get("ownership") or "company")
-    if ownership not in ("company", "personal"):
+    if channel in ("work", "app") and orgs.is_home(org):
+        channel, values = "app", {**values, "ownership": "company"}
+    elif channel == "work" and not orgs.chosen(org):
+        raise EnrollError("Ein Arbeitsprofil gibt es nur bei Enterprise. Bitte zuerst wählen, ob es hier um die Familie oder um eine "
+                          "Firma geht (Mobilgeräte → Einrichtung).")
+    owned = "personal" if channel in ("user", "work") else (values.get("ownership") or "company")
+    if owned not in ("company", "personal"):
         raise EnrollError("Bitte angeben, wem das Gerät gehört.")
     email = str(values.get("user_email") or "").strip()[:200]
     if channel == "user" and "@" not in email:
         raise EnrollError("Für ein privates iPhone braucht es den verwalteten Apple-Account der Person.")
     token, days = new_token(), values.get("days")
-    options = {k: v for k, v in (values.get("options") or {}).items() if k not in ("wifi_password", "child_id")}
+    options = {k: v for k, v in (values.get("options") or {}).items() if k not in ("wifi_password", "child_id", "replaces")}
     if values.get("child_id"):
         if channel in ("user", "work", "app"):
             raise EnrollError("Die Kindersicherung braucht ein vollständig verwaltetes Gerät.")
         options["child_id"] = int(values["child_id"])
+    if values.get("replaces"):                                      # Umstellung: Dieses Gerät geht danach
+        options["replaces"], values = int(values["replaces"]), {**values, "max_uses": 1}
     row = MdmEnrollment(
         tenant_id=org.tenant_id, label=str(values.get("label") or "")[:128], token_hash=pki.digest(token),
-        platform=platform, channel=channel, ownership=ownership,
+        platform=platform, channel=channel, ownership=owned,
         user_name=str(values.get("user_name") or "").strip()[:200], user_email=email,
         group_ids=[int(g) for g in values.get("group_ids") or []][:50],
         # Das WLAN-Kennwort steht nur im QR-Code, nie in der Datenbank.
@@ -85,6 +109,26 @@ async def create(db: AsyncSession, org: MdmOrg, values: Dict[str, Any], user: st
     db.add(row)
     await db.flush()
     return row, token
+
+
+def renewable(row: MdmEnrollment) -> str:
+    """"" = es gibt einen neuen Link dazu, sonst der Grund."""
+    if row.revoked:
+        return "Diese Einladung wurde zurückgezogen."
+    if row.max_uses and (row.uses or 0) >= row.max_uses:
+        return "Diese Einladung ist schon benutzt. Für ein weiteres Gerät bitte eine neue anlegen."
+    return ""
+
+
+def renew(row: MdmEnrollment, days: int) -> str:
+    """Neuer Link zur selben Einladung (ohne commit). Den alten kennt niemand mehr - er gilt danach auch nicht mehr."""
+    reason = renewable(row)
+    if reason:
+        raise EnrollError(reason)
+    token = new_token()
+    row.token_hash, row.progress = pki.digest(token), None
+    row.expires_at = datetime.utcnow() + timedelta(days=days) if days else None
+    return token
 
 
 def usable(row: Optional[MdmEnrollment]) -> str:
@@ -127,16 +171,16 @@ def track(row: MdmEnrollment, step: str, text: str = "", device: str = "") -> No
     if step == "opened" and before.get("step") not in (None, "opened"):
         return
     row.progress = {"step": step, "text": text[:500], "device": device[:120] or before.get("device") or "",
-                    "at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")}
+                    "at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "mailed": before.get("mailed") or ""}
 
 
 def progress(row: MdmEnrollment) -> Dict[str, str]:
     known = row.progress or {}
     if known.get("step") not in STEPS:
-        known = {"step": "done" if row.uses else "waiting"}
+        known = {"step": "done" if row.uses else "waiting", "mailed": known.get("mailed")}
     label, level = STEPS.get(known["step"], ("Link noch nicht geöffnet", "none"))
     return {"step": known["step"], "label": label, "level": level, "text": known.get("text") or "",
-            "device": known.get("device") or "", "at": known.get("at") or ""}
+            "device": known.get("device") or "", "at": known.get("at") or "", "mailed": known.get("mailed") or ""}
 
 
 async def _org(db: AsyncSession, tenant_id: Optional[int]) -> MdmOrg:

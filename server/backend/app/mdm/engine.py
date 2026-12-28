@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.30.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -412,12 +412,13 @@ async def on_unenrolled(db: AsyncSession, device: MdmDevice, reason: str) -> Non
     await alerting.clear_device(db, device, quiet=True)
     await db.execute(delete(MdmDeviceProfile).where(MdmDeviceProfile.device_id == device.id)
                      .execution_options(synchronize_session=False, **ALL))
+    replaced = (device.state or {}).get("replaced")                  # android._replace: umgestellt, nicht verloren
     device.state = {k: v for k, v in (device.state or {}).items() if k in ("mdm", "rts")}
     name = alerting.device_name(device)
     journal.fire(category="mdm", event="device.unenrolled", actor=device.user_name or "Gerät", level="warning",
                  message=f"{name}: {reason}")
     org = await orgs.find(db, device.tenant_id)
-    if device.status == "unenrolled" and orgs.settings(org)["notify_unenroll"]:
+    if device.status == "unenrolled" and not replaced and orgs.settings(org)["notify_unenroll"]:
         await alerting.inform(db, device, f"{name} ist nicht mehr verwaltet", reason, level="warning")
     if commands.is_apple(device):
         background.spawn(_release(device.id))

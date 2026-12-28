@@ -11,6 +11,20 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.84.0 (2026-12-28) – Einladung per E-Mail, Family nie mit Arbeitsprofil
+
+- **Family legt nie mehr ein Arbeitsprofil an**, auch nicht mit älteren Einladungen oder einer älteren App. Die Verwaltung läuft im
+  privaten Bereich des Handys. Ein Arbeitsprofil gibt es nur noch, wenn ausdrücklich Enterprise gewählt ist.
+- **Altes Arbeitsprofil loswerden:** am Handy *Jetzt umziehen* antippen oder in RIMPERIO beim Gerät *Jetzt umstellen*. Danach
+  verschwindet es von selbst, Privates bleibt unberührt.
+- **Gerät per E-Mail einladen, auch aus der App:** Name und Adresse eintragen, fertig. Die Mail beschreibt die Schritte für genau
+  dieses Gerät. Ohne Mailversand lässt sich der Link teilen, etwa per WhatsApp oder SMS.
+- **Offene Einladungen** zeigen, wie weit das Handy ist, und lassen sich erneut schicken oder zurückziehen.
+- **Neues Handy einrichten:** Der QR-Code steht jetzt auch auf der Seite hinter dem Link. Android-Geräte lassen sich umbenennen.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.8.0 (kommt von selbst) und für die App deren Version 0.46.0. „RIMPERIO Verwaltung“ 1.8.0
+  verweigert mit älteren Servern jedes Arbeitsprofil – bitte zuerst den Server aktualisieren.
+  [Einzelheiten](../mdm/README.md#gerät-einladen)
+
 ## v0.83.0 (2026-12-28) – Wiederherstellen: Schritt für Schritt
 
 - **Eine Anleitung für jede Sicherungsart**, auch wenn RIMPERIO weg ist: RIMPERIO selbst, Ordner von Rechnern, Synology, Hyper Backup,

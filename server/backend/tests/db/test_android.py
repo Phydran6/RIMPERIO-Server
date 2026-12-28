@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.20.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Mobilgeräte: ganzer Ablauf mit einem simulierten Android-Gerät
 # ==============================================================================
 import asyncio
@@ -131,7 +131,7 @@ class TestEnroll(AndroidCase):
         self.assertEqual(old.status_code, 403)                      # ältere App: legte sonst ein Arbeitsprofil an
         self.assertIn("zu alt", (await self.api("GET", "/enrollments"))[0]["progress"]["text"])
         new = await self.http.post("/api/mdm/android/progress", json={"code": out["token"], "step": "app", "can": ["app"]})
-        self.assertEqual((new.json()["channel"], new.json()["ownership"]), ("app", "company"))
+        self.assertEqual((new.json()["channel"], new.json()["ownership"], new.json()["mode"]), ("app", "company", "home"))
         for wrong in ("work", "owner"):
             await SimAndroid(self.http, mode=wrong).enroll(out["token"], 403)
         await self.policy([{"type": "android.restrictions", "values": {"allowCamera": False}}])
@@ -158,9 +158,156 @@ class TestEnroll(AndroidCase):
         self.assertEqual({c["kind"] for c in phone.seen}, {"locate", "lock", "lost_sound"})
         await self.api("PUT", f"/devices/{device_id}", {"ownership": "personal"})
         await self.api("POST", f"/devices/{device_id}/commands", {"kind": "locate"}, status=400)
-        work = await self.api("POST", "/enrollments", {**invite, "channel": "work"})
-        await SimAndroid(self.http, mode="app").enroll(work["token"], 403)
         await self.api("POST", "/enrollments", {**invite, "child_id": 1}, status=400)
+
+    async def test_family_never_gets_a_work_profile(self):
+        """Egal, wer danach fragt: eine ältere App, eine alte Einladung oder ein Gerät, das schon eines angelegt hat."""
+        browser = {"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10)"}
+        await self.api("PUT", "/org", {"name": "Familie Muster", "server_url": BASE})
+        await self.api("POST", "/android-agent/upload", raw=apk("de.phytech.rimperio.mdm", "1.0.0", 100, "RIMPERIO", "Phytech"))
+        wanted = {"platform": "android", "channel": "work", "ownership": "personal", "max_uses": 1}
+        out = await self.api("POST", "/enrollments", wanted, status=400)         # noch nichts gewählt: erst fragen
+        self.assertIn("nur bei Enterprise", out["detail"])
+        self.assertNotIn("work", [k["channel"] for k in (await self.api("GET", "/enrollments/options"))["kinds"]])
+
+        await self.api("PUT", "/org", {"settings": {"mode": "company"}})
+        old = await self.api("POST", "/enrollments", wanted)
+        self.assertEqual(old["channel"], "work")
+        self.assertIn("richtet ein Arbeitsprofil ein", (await self.http.get(old["url"], headers=browser)).text)
+        answer = await self.http.post("/api/mdm/android/progress", json={"code": old["token"], "step": "app", "can": ["app"]})
+        self.assertEqual((answer.json()["channel"], answer.json()["mode"]), ("work", "company"))
+
+        await self.api("PUT", "/org", {"settings": {"mode": "home"}})
+        new = await self.api("POST", "/enrollments", wanted)
+        self.assertEqual((new["channel"], new["channel_label"], new["ownership"]), ("app", "Android ohne Arbeitsprofil", "company"))
+        self.assertEqual({r["channel"] for r in await self.api("GET", "/enrollments")}, {"app"})
+        for invite in (old, new):
+            page = (await self.http.get(invite["url"], headers=browser)).text
+            self.assertIn("Es entsteht kein Arbeitsprofil", page)
+            self.assertNotIn("richtet ein Arbeitsprofil ein", page)
+            told = {"code": invite["token"], "step": "app"}
+            self.assertEqual((await self.http.post("/api/mdm/android/progress", json=told)).status_code, 403)
+            answer = await self.http.post("/api/mdm/android/progress", json={**told, "can": ["app"]})
+            self.assertEqual((answer.json()["channel"], answer.json()["mode"], answer.json()["ownership"]), ("app", "home", "company"))
+            await SimAndroid(self.http, mode="work").enroll(invite["token"], 403)
+            phone = SimAndroid(self.http, mode="app")
+            device_id = (await phone.enroll(invite["token"]))["device_id"]
+            await phone.checkin()
+            self.assertIn("app_backup", phone.policy)                            # gehört zum Haushalt, darf also alles
+            self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["ownership"], "company")
+
+    async def test_options_say_what_can_be_added(self):
+        await self.ready()
+        self.assertEqual([k["key"] for k in (await self.api("GET", "/enrollments/options"))["kinds"]],
+                         ["own", "person", "private", "owner", "work", "app"])
+        await self.api("PUT", "/org", {"name": "Familie Muster", "settings": {"mode": "home"}})
+        out = await self.api("GET", "/enrollments/options")
+        self.assertEqual((out["mode"], out["chosen"], out["address"], out["name"], out["mail"]), ("home", True, BASE, "Familie Muster", False))
+        self.assertEqual([(k["key"], k["channel"], k["child"], k["best"]) for k in out["kinds"]],
+                         [("app", "app", False, True), ("owner", "owner", True, False), ("own", "device", True, False)])
+        self.assertEqual([bool(k["blocked"]) for k in out["kinds"]], [False, False, True])     # Apple: noch kein Push-Zertifikat
+        await self.api("GET", "/enrollments/options", user="gast", status=403)
+
+    async def test_invitation_by_mail_and_again(self):
+        from unittest import mock
+        from app import mail
+        from app.mdm import invites
+        await self.ready(mode="home")
+        invite = {"platform": "android", "channel": "app", "user_name": "Anna", "user_email": "anna@example.com", "max_uses": 1, "send_mail": True}
+        out = await self.api("POST", "/enrollments", invite)
+        self.assertEqual((out["mailed"], "noch nicht eingerichtet" in out["mail_error"]), (False, True))
+        with mock.patch.object(invites, "mail_config", return_value={"mode": "relay"}), \
+                mock.patch.object(mail, "send", mock.AsyncMock()) as send:
+            out = await self.api("POST", "/enrollments", invite)
+            self.assertTrue(out["mailed"], out)
+            _, to, subject, text = send.await_args.args
+            self.assertEqual((to, subject), (["anna@example.com"], "Dein Handy bei Beispiel GmbH anmelden"))
+            for part in ("Hallo Anna,", out["url"], "kein Arbeitsprofil", "nur für ein Gerät"):
+                self.assertIn(part, text)
+            self.assertTrue(out["progress"]["mailed"])
+            # Adresse vertippt: neuer Link an die richtige, der alte gilt nicht mehr
+            again = await self.api("POST", f"/enrollments/{out['id']}/resend", {"user_email": "anna@example.org", "send_mail": True})
+            self.assertEqual((again["id"], again["user_email"], again["mailed"]), (out["id"], "anna@example.org", True))
+            self.assertEqual(send.await_args.args[1], ["anna@example.org"])
+            send.side_effect = RuntimeError("Postfach voll")
+            self.assertIn("Postfach voll", (await self.api("POST", f"/enrollments/{out['id']}/resend", {"send_mail": True}))["mail_error"])
+        self.assertEqual((await self.http.get(out["url"])).status_code, 404)
+        last = await self.api("POST", f"/enrollments/{out['id']}/resend", {"days": 1})
+        self.assertFalse(last["mailed"])
+        await self.http.get(last["url"], headers={"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10)"})
+        self.assertEqual((await self.api("GET", "/enrollments"))[0]["progress"]["step"], "opened")
+        await SimAndroid(self.http, mode="app").enroll(last["token"])
+        used = await self.api("POST", f"/enrollments/{out['id']}/resend", {}, status=409)
+        self.assertIn("schon benutzt", used["detail"])
+        self.assertFalse((await self.api("GET", "/enrollments"))[0]["renewable"])
+        for channel, part in (("owner", "sechsmal"), ("work", "Arbeitsprofil")):
+            await self.api("PUT", "/org", {"settings": {"mode": "company" if channel == "work" else "home"}})
+            with mock.patch.object(invites, "mail_config", return_value={"mode": "relay"}), \
+                    mock.patch.object(mail, "send", mock.AsyncMock()) as send:
+                await self.api("POST", "/enrollments", {**invite, "channel": channel})
+                self.assertIn(part, send.await_args.args[3])
+
+    async def test_new_phone_scans_the_code_from_the_page(self):
+        await self.ready(mode="home")
+        out = await self.api("POST", "/enrollments", {"platform": "android", "channel": "owner", "max_uses": 1})
+        for agent in ("Mozilla/5.0 (Windows NT 10.0)", "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)",
+                      "Mozilla/5.0 (Linux; Android 16; Pixel 10)"):
+            page = await self.http.get(out["url"], headers={"User-Agent": agent})
+            self.assertIn('src="data:image/png;base64,', page.text)
+            self.assertIn("img-src data:", page.headers["content-security-policy"])
+
+    async def test_from_work_profile_to_the_private_area(self):
+        """Family: Ein Handy steckt noch in einem Arbeitsprofil. Umstellen, danach räumt sich das Profil selbst weg."""
+        from unittest import mock
+        from app.mdm import alerting
+        await self.ready()
+        old, old_id = await self.device(mode="work", invite={"user_name": "Bo", "user_email": "bo@example.com"})
+        group = await self.api("POST", "/groups", {"name": "Eltern", "kind": "static"})
+        await self.api("PUT", f"/devices/{old_id}", {"note": "Hülle blau", "group_ids": [group["id"]]})
+        self.assertEqual((await self.api("GET", f"/devices/{old_id}"))["convert"], "")
+        self.assertNotIn("obsolete", old.policy)
+        await self.api("PUT", "/org", {"settings": {"mode": "home"}})
+        self.assertIn("Arbeitsprofil", (await self.api("GET", f"/devices/{old_id}"))["convert"])
+        await old.checkin()
+        self.assertTrue(old.policy["obsolete"])
+        out = await self.api("POST", "/enrollments", {"platform": "android", "channel": "app", "user_name": "Bo", "replaces": old_id, "max_uses": 5})
+        self.assertEqual((out["replaces"], out["max_uses"]), (old_id, 1))
+        phone = SimAndroid(self.http, mode="app")
+        new_id = (await phone.enroll(out["token"]))["device_id"]
+        new = await self.api("GET", f"/devices/{new_id}")
+        self.assertEqual((new["note"], [g["name"] for g in new["groups"]], new["convert"]), ("Hülle blau", ["Eltern"], ""))
+        with mock.patch.object(alerting, "inform", mock.AsyncMock()) as inform:
+            await old.checkin()
+            inform.assert_not_awaited()                             # gewollt - also keine Meldung „nicht mehr verwaltet“
+        self.assertEqual([c["kind"] for c in old.seen], ["unenroll"])
+        self.assertEqual((await self.api("GET", f"/devices/{old_id}"))["status"], "unenrolled")
+        await self.api("POST", "/enrollments", {"platform": "android", "channel": "app", "replaces": 999}, status=404)
+
+    async def test_phone_moves_out_of_the_work_profile_by_itself(self):
+        await self.ready()
+        old, old_id = await self.device(mode="work", invite={"user_name": "Bo"})
+        self.assertIn("Firma", (await old.post("move", {}, 403)).json()["error"])            # Enterprise: bleibt
+        await self.api("PUT", "/org", {"settings": {"mode": "home"}})
+        first = (await old.post("move")).json()
+        out = (await old.post("move")).json()
+        self.assertTrue(out["link"].startswith("rimperio-mdm://enroll?s="), out)
+        code = out["url"].rsplit("/", 1)[1]
+        self.assertIn("Es entsteht kein Arbeitsprofil", (await self.http.get(out["url"], headers={"User-Agent": "Android 16"})).text)
+        self.assertEqual((await self.http.get(first["url"])).status_code, 410)               # der frühere Versuch gilt nicht mehr
+        phone = SimAndroid(self.http, mode="app")
+        new = await self.api("GET", f"/devices/{(await phone.enroll(code))['device_id']}")
+        self.assertEqual((new["channel"], new["user_name"], new["ownership"]), ("app", "Bo", "company"))
+        await old.checkin()
+        self.assertEqual((await self.api("GET", f"/devices/{old_id}"))["status"], "unenrolled")
+        await phone.post("move", {}, 403)
+
+    async def test_rename(self):
+        await self.ready(mode="home")
+        _, device_id = await self.device(mode="app")
+        out = await self.api("PUT", f"/devices/{device_id}", {"name": " Annas Handy "})
+        self.assertEqual((out["name"], out["display_name"]), ("Annas Handy", "Annas Handy"))
+        await self.api("PUT", f"/devices/{device_id}", {"name": ""})                 # leer: Name bleibt
+        self.assertEqual((await self.api("GET", f"/devices/{device_id}"))["name"], "Annas Handy")
 
     async def test_new_agent_also_for_invited_devices(self):
         from unittest import mock

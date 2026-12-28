@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.20.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Seiten, die auf dem Handy bei der Registrierung erscheinen
 # ==============================================================================
 """
@@ -10,7 +10,8 @@ Diese Seiten öffnet jemand, der RIMPERIO nicht kennt - auf dem eigenen Handy,
 oft skeptisch. Darum: ein Schritt nach dem anderen, und vor der Zustimmung
 steht schwarz auf weiß, was der Betreiber sehen kann und was nicht.
 
-Ohne JavaScript und ohne fremde Dateien (siehe ``CSP``).
+Ohne JavaScript und ohne fremde Dateien (siehe ``CSP``). Der QR-Code für ein neues
+Android-Gerät steckt als Bild in der Seite selbst.
 """
 from __future__ import annotations
 
@@ -39,9 +40,10 @@ border-radius:12px;border:0;font-size:1.05rem;width:100%;margin:.6rem 0}
 label{display:block;margin:.7rem 0 .25rem}
 input{width:100%;font:inherit;padding:.7rem .8rem;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 code{font-size:.95em;word-break:break-all}
+.qr{display:block;width:100%;max-width:22rem;height:auto;margin:.8rem auto;background:#fff;border-radius:10px;padding:.5rem}
 """
 CSP = ("default-src 'none'; style-src 'sha256-" + base64.b64encode(hashlib.sha256(STYLE.encode()).digest()).decode()
-       + "'; form-action 'self' apple-remotemanagement-user-login:; frame-ancestors 'none'; base-uri 'none'")
+       + "'; img-src data:; form-action 'self' apple-remotemanagement-user-login:; frame-ancestors 'none'; base-uri 'none'")
 
 
 def _shell(title: str, body: str) -> str:
@@ -70,12 +72,13 @@ def _privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> str:
             f"<div class=\"card\"><h2>Das nicht</h2>{_list(known['cannot'])}</div>")
 
 
-def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str) -> str:
-    """Startseite einer Einladung - passend zum Gerät, auf dem sie geöffnet wird."""
+def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str, qr: str = "") -> str:
+    """Startseite einer Einladung - passend zum Gerät, auf dem sie geöffnet wird. ``qr``: zum Einrichten eines neuen Android."""
     name = escape(orgs.display_name(org))
     apple, android = bool(re.search(r"iPhone|iPad|Macintosh", agent)), "Android" in agent
     note = f"<div class=\"card\"><p>{escape(org.note)}</p></div>" if org.note else ""
-    title = f"Dieses Gerät bei {orgs.display_name(org)} anmelden"
+    owner = row.platform == "android" and row.channel == "owner"      # den QR-Code zeigt auch ein iPhone oder Mac
+    title = f"{'Neues Handy' if owner else 'Dieses Gerät'} bei {orgs.display_name(org)} anmelden"
     head = f"<h1>{escape(title)}</h1>{note}"
     if row.channel == "user":
         steps = (f"<div class=\"card\"><h2>So geht es</h2><ol><li>Einstellungen öffnen</li><li>Allgemein → VPN und "
@@ -85,10 +88,10 @@ def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str) -> str:
         return _shell(title, head + steps + _privacy(org, "user", "personal", "apple") + _contact(org))
     if android and row.platform == "apple":
         return message("Falsches Gerät", "Diese Einladung ist für ein iPhone oder iPad.")
-    if apple and row.platform == "android":
+    if apple and row.platform == "android" and not owner:
         return message("Falsches Gerät", "Diese Einladung ist für ein Android-Gerät.")
     if row.platform == "android" or (android and row.platform == "any"):
-        return _android(org, row, token, title, head, android)
+        return _android(org, row, token, title, head, android, qr)
     if not apple:
         return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link "
                       "auf dem iPhone oder iPad, das angemeldet werden soll - in Safari.</p></div>" + _contact(org))
@@ -100,17 +103,21 @@ def invitation(org: MdmOrg, row: MdmEnrollment, token: str, agent: str) -> str:
     return _shell(title, head + _privacy(org, "device", row.ownership or "company", "apple") + go + _contact(org))
 
 
-def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str, here: bool) -> str:
+def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str, here: bool, qr: str) -> str:
     from . import android
-    name, contact = escape(orgs.display_name(org)), _contact(org)
-    if row.channel == "owner":
-        return _shell(title, head + "<div class=\"card\"><h2>Dieses Gerät wird vollständig verwaltet</h2><p>Das geht nur beim "
-                      "ersten Einschalten: Auf dem Begrüßungsbildschirm sechsmal auf dieselbe Stelle tippen und den QR-Code "
-                      "scannen, den die Verwaltung angelegt hat. Ein Gerät in Benutzung muss dafür zurückgesetzt werden.</p>"
-                      "</div>" + _privacy(org, "owner", row.ownership or "company", "android") + contact)
-    if row.channel == "app" and here:
-        return _shell(title, head + _android_app(row, android.link(org, token)) + _privacy(org, "app", row.ownership or "company", "android")
-                      + contact)
+    name, contact, channel = escape(orgs.display_name(org)), _contact(org), enroll.android_channel(org, row.channel)
+    if channel == "owner":
+        code = f"<img class=\"qr\" src=\"{escape(qr, quote=True)}\" alt=\"QR-Code zum Einrichten des neuen Handys\">" if qr else ""
+        where = " von dieser Seite" if qr else ", den die Verwaltung angelegt hat,"
+        return _shell(title, head + "<div class=\"card\"><h2>Ein neues Handy einrichten</h2><p>Das Handy wird vollständig verwaltet. "
+                      "Das geht beim ersten Einschalten - ein Handy in Benutzung muss dafür zurückgesetzt werden.</p><ol>"
+                      + ("<li>Diese Seite auf einem anderen Gerät öffnen, zum Beispiel am Computer.</li>" if qr else "")
+                      + "<li>Das neue Handy einschalten und auf dem ersten Bild sechsmal auf dieselbe Stelle tippen.</li>"
+                      f"<li>Mit dem neuen Handy den QR-Code{where} scannen und den Schritten folgen.</li></ol>{code}</div>"
+                      + _privacy(org, "owner", row.ownership or "company", "android") + contact)
+    if channel == "app" and here:
+        return _shell(title, head + _android_app(row, android.link(org, token))
+                      + _privacy(org, "app", enroll.ownership(org, row), "android") + contact)
     if not here:
         return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link auf dem "
                       "Android-Gerät, das angemeldet werden soll.</p></div>" + contact)
@@ -130,12 +137,12 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
 def _android_app(row: MdmEnrollment, link: str) -> str:
     return (f"<div class=\"card\"><h2>1. App laden und installieren</h2><p>Android fragt, ob der Browser Apps installieren darf. "
             f"Bitte zustimmen.</p><a class=\"go\" href=\"/api/mdm/android/agent.apk\">App laden</a>"
-            f"<h2>2. Anmelden</h2><p>Die App läuft ganz normal im privaten Bereich. Es entsteht kein Arbeitsprofil, und Ihre Apps "
+            f"<h2>2. Anmelden</h2><p>Die App läuft ganz normal im privaten Bereich. Es entsteht kein Arbeitsprofil, und alle Apps "
             f"und Daten bleiben, wie sie sind.</p><a class=\"go\" href=\"{escape(link, quote=True)}\">Jetzt anmelden</a>"
-            f"<h2>3. Freigaben</h2><p>Die App zeigt danach, was sie noch braucht - zum Beispiel, um Apps zu installieren. Sie "
-            f"entscheiden bei jedem Punkt.</p></div>"
+            f"<h2>3. Freigaben</h2><p>Die App zeigt danach, was sie noch braucht - zum Beispiel, um Apps zu installieren. Jeder "
+            f"Punkt lässt sich einzeln annehmen oder ablehnen.</p></div>"
             f"<div class=\"card\"><h2>Schon ein Arbeitsprofil von einem früheren Versuch?</h2><p>Das braucht es nicht mehr. "
-            f"Entfernen: in den Einstellungen des Geräts nach „Arbeitsprofil“ suchen. Gelöscht wird nur, was darin liegt.</p></div>")
+            f"Die App erkennt es und hilft beim Entfernen. Gelöscht wird nur, was darin liegt.</p></div>")
 
 
 def sign_in(org: MdmOrg, account: str, error: str = "") -> str:

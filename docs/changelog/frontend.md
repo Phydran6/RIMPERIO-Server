@@ -2,6 +2,15 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.84.0 — Einladung per E-Mail, Family nie mit Arbeitsprofil
+
+### Added
+- `MdmEnroll.vue`: *Erneut schicken* / *Neuer Link* an offenen Einladungen, Frage „Familie oder Enterprise?“, solange nichts gewählt ist; Umstellen über `?replaces=`.
+- `MdmDevice.vue`: Name des Geräts (Android), Hinweis *Jetzt umstellen* bei einem Arbeitsprofil in Family. `MdmProgress.vue`: wann die E-Mail hinausging.
+
+### Changed
+- `MdmEnroll.vue`: Die Auswahl der Geräte kommt vom Server (`/api/mdm/enrollments/options`), dieselbe wie in der App.
+
 ## 0.83.0 — Wiederherstellen dokumentiert
 
 ### Added

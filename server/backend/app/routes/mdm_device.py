@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.21.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Adressen, die Mobilgeräte selbst aufrufen (ohne Anmeldung am Portal)
 # ==============================================================================
 """
@@ -276,8 +276,12 @@ async def enroll_page(request: Request, token: str, db: AsyncSession = Depends(g
     if reason:
         return _page(pages.message("Einladung gilt nicht", reason), 404 if row is None else 410)
     org = await orgs.ensure(db, row.tenant_id)
-    agent = request.headers.get("user-agent") or ""
-    page = pages.invitation(org, row, enroll.normalize(token), agent)
+    agent, code, qr = request.headers.get("user-agent") or "", enroll.normalize(token), ""
+    if row.platform == "android" and row.channel == "owner":
+        app = await agentapk.info(db)                       # ohne WLAN: Danach fragt das neue Handy selbst
+        qr = links.qr(android.provisioning(org, app, code, {"system_apps": (row.options or {}).get("system_apps", True)})) \
+            if app.get("sha256") else ""
+    page = pages.invitation(org, row, code, agent, qr)
     if re.search(r"iPhone|iPad|Android", agent):            # nicht die Vorschau eines Mailprogramms
         enroll.track(row, "opened")
         await db.commit()
@@ -530,6 +534,18 @@ async def android_wait(request: Request):
         agentwake.mark_waiting(key)
         return {"work": work}
     except android.Refused as exc:
+        return _refused(exc)
+
+
+@router.post("/android/move", include_in_schema=False)
+@limiter.limit("10/minute")
+async def android_move(request: Request, db: AsyncSession = Depends(get_db)):
+    """Family: Ein Handy will aus dem alten Arbeitsprofil in den privaten Bereich umziehen."""
+    try:
+        device, org = await android.identify(db, request.headers.get("authorization") or "", lock=True)
+        return await android.move(db, device, org)
+    except android.Refused as exc:
+        await db.rollback()
         return _refused(exc)
 
 

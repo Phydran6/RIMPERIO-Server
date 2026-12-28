@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.21.00.00
+# Version:     2026.12.28.09.00.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -53,6 +53,7 @@ RESEND_LONG = timedelta(hours=2)                 # laufen im Hintergrund, das Er
 LONG = ("app_backup", "app_restore", "file_restore")
 MAX_ATTEMPTS = 6
 CHECKIN_MINUTES = 15
+MOVING = "Gerät (Umzug)"                         # legt Einladungen für den Umzug aus einem Arbeitsprofil an
 NO_PROFILE = "geht ohne Arbeitsprofil nicht - Android erlaubt das nur bei vollständiger Verwaltung"
 
 
@@ -122,16 +123,18 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         raise Refused(403, reason)
     if row.platform == "apple" or row.channel in ("user", "device") and row.platform != "any":
         raise Refused(403, "Diese Einladung ist für ein iPhone oder iPad.")
-    channel = data.get("mode") if data.get("mode") in ("owner", "app") else "work"
-    if row.channel == "owner" and channel != "owner":
+    org = await orgs.ensure(db, row.tenant_id)
+    channel, wanted = data.get("mode") if data.get("mode") in ("owner", "app") else "work", enroll.android_channel(org, row.channel)
+    anyway = channel == "owner" and row.channel == "device"         # Einladung für alle Systeme: auch vollständig verwaltet
+    if wanted == "owner" and channel != "owner":
         raise Refused(403, "Diese Einladung verlangt ein vollständig verwaltetes Gerät. Es muss dafür beim ersten "
                            "Einschalten eingerichtet werden.")
-    if row.channel == "app" and channel != "app":
+    if wanted == "app" and channel != "app" and not anyway:
         raise Refused(403, "Diese Einladung ist für die Verwaltung ohne Arbeitsprofil. Bitte das Arbeitsprofil entfernen und den "
                            "Link im privaten Bereich öffnen.")
-    if row.channel != "app" and channel == "app" or row.channel == "work" and channel == "owner":
+    if wanted == "work" and channel != "work" and not anyway:
         raise Refused(403, "Diese Einladung ist für ein Arbeitsprofil auf einem eigenen Gerät.")
-    org, info, now = await orgs.ensure(db, row.tenant_id), data.get("info") or {}, datetime.utcnow()
+    info, now = data.get("info") or {}, datetime.utcnow()
     serial, ident = _text(info.get("serial"), 64), _text(data.get("ident"), 128)
     if not ident:
         raise Refused(400, "Die Kennung des Geräts fehlt")
@@ -150,7 +153,7 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         await _release_token(db, device, org)
     token = secrets.token_urlsafe(40)
     device.udid, device.serial, device.token_hash = ident, serial, pki.digest(token)
-    device.ownership = "personal" if channel == "work" else row.ownership or "company"
+    device.ownership = "personal" if channel == "work" else enroll.ownership(org, row)
     device.supervised, device.enrollment_id = channel == "owner", row.id
     device.user_name, device.user_email = row.user_name or device.user_name or "", row.user_email or device.user_email or ""
     device.status, device.status_reason, device.enrolled_at, device.unenrolled_at = "enrolled", "", now, None
@@ -168,6 +171,7 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
         if (await db.execute(select(MdmGroupMember.id).where(MdmGroupMember.group_id == int(group_id),
                                                              MdmGroupMember.device_id == device.id))).first() is None:
             db.add(MdmGroupMember(group_id=int(group_id), device_id=device.id))
+    before = await _replace(db, device, org, (row.options or {}).get("replaces"))
     effects = await family.join(db, device, (row.options or {}).get("child_id"))
     enroll.track(row, "done", device=device.name)
     commands.event(db, device, "enroll", "Registrierung abgeschlossen.")
@@ -175,10 +179,66 @@ async def enroll_device(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any
     await db.commit()
     effects.mdm.discard(device.id)
     effects.fire()
+    if before is not None:
+        wake(before)
     who = f" ({device.user_name})" if device.user_name else ""
     journal.fire(category="mdm", event="device.enrolled", actor=device.user_name or "Gerät",
                  message=f"{device.name}{who} ist jetzt verwaltet.")
     return {"device_id": device.id, "token": token, "org": orgs.display_name(org), "ownership": device.ownership}
+
+
+async def _replace(db: AsyncSession, device: MdmDevice, org: MdmOrg, known: Any) -> Optional[MdmDevice]:
+    """Umstellung: Das neue Gerät übernimmt Notiz und Gruppen, der Vorgänger geht (ohne commit).
+
+    Ein Arbeitsprofil bekommt dafür „Verwaltung beenden“ und löscht sich selbst - nur sich, nichts Privates.
+    """
+    from . import apple
+    from ..models import MdmGroup, MdmGroupMember
+    if not isinstance(known, int) or known == device.id:
+        return None
+    before = (await db.execute(select(MdmDevice).where(MdmDevice.id == known, groups.of_tenant(MdmDevice, device.tenant_id),
+                                                       MdmDevice.platform == "android").with_for_update()
+                               .execution_options(**ALL))).scalar_one_or_none()
+    if before is None:
+        return None
+    device.note = device.note or before.note
+    await db.flush()
+    mine = select(MdmGroupMember.group_id).where(MdmGroupMember.device_id == device.id)
+    for group_id in (await db.execute(select(MdmGroupMember.group_id).join(MdmGroup, MdmGroup.id == MdmGroupMember.group_id).where(
+            MdmGroupMember.device_id == before.id, MdmGroup.kind == "static", MdmGroupMember.group_id.not_in(mine))
+            .execution_options(**ALL))).scalars().all():
+        db.add(MdmGroupMember(group_id=group_id, device_id=device.id))
+    if before.status != "enrolled":
+        return None
+    before.state = {**(before.state or {}), "replaced": device.id}    # das ist gewollt - dafür kein Alarm
+    commands.event(db, before, "replaced", f"Umgestellt: Das Handy ist jetzt als „{device.name}“ angemeldet.")
+    if before.channel == "work":
+        await commands.enqueue(db, before, "unenroll")
+        return before
+    await apple.unenrolled(db, before, f"Ersetzt durch „{device.name}“.")
+    await _release_token(db, before, org)
+    return None
+
+
+async def move(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> Dict[str, Any]:
+    """Umzug auf Knopfdruck am Gerät: Das alte Arbeitsprofil holt sich selbst die Einladung für den privaten Bereich.
+
+    Nur in der Familie. Die Einladung gilt einen Tag und genau einmal; meldet sich das Handy damit an, geht das Arbeitsprofil.
+    """
+    from . import enroll
+    if device.channel != "work" or not orgs.is_home(org):
+        raise Refused(403, "Dieses Arbeitsprofil gehört zu einer Firma und bleibt.")
+    for row in (await db.execute(select(MdmEnrollment).where(
+            groups.of_tenant(MdmEnrollment, device.tenant_id), MdmEnrollment.created_by == MOVING, MdmEnrollment.uses == 0,
+            MdmEnrollment.revoked.is_(False)).execution_options(**ALL))).scalars():
+        if (row.options or {}).get("replaces") == device.id:         # ein früherer Versuch
+            row.revoked = True
+    row, token = await enroll.create(db, org, {
+        "platform": "android", "channel": "app", "label": "Umzug in den privaten Bereich", "user_name": device.user_name,
+        "user_email": device.user_email, "days": 1, "replaces": device.id}, MOVING)
+    commands.event(db, device, "move", "Umzug in den privaten Bereich begonnen.")
+    await db.commit()
+    return {"link": link(org, token), "url": links.url(org, f"/api/mdm/enroll/{token}")}
 
 
 async def note_failure(db: AsyncSession, code: str, text: str, info: Any = None) -> None:
@@ -198,7 +258,11 @@ def _named(info: Any) -> str:
 
 
 async def progress(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any]:
-    """Die Verwaltungs-App meldet, wie weit sie ist - lange bevor es ein Gerät gibt. Ausweis ist der Einladungscode."""
+    """Die Verwaltungs-App meldet, wie weit sie ist - lange bevor es ein Gerät gibt. Ausweis ist der Einladungscode.
+
+    Die Antwort sagt ihr, wie es weitergeht. Ein Arbeitsprofil legt sie nur an, wenn hier beides steht: ``channel``
+    work und ``mode`` company.
+    """
     from . import enroll
     row = await enroll.find(db, str(data.get("code") or ""))
     reason = enroll.usable(row)
@@ -207,16 +271,18 @@ async def progress(db: AsyncSession, data: Dict[str, Any]) -> Dict[str, Any]:
     step = str(data.get("step") or "")
     if step not in enroll.FROM_APP:
         raise Refused(400, "Unbekannter Schritt")
-    if row.channel == "app" and "app" not in (data.get("can") or []):
+    org = await orgs.ensure(db, row.tenant_id)
+    channel = enroll.android_channel(org, row.channel)
+    if channel == "app" and "app" not in (data.get("can") or []):
         # Ältere Fassungen legten trotzdem ein Arbeitsprofil an.
         text = "Die Verwaltungs-App auf dem Gerät ist zu alt. Bitte auf der Seite der Einladung neu laden und darüber installieren."
         enroll.track(row, "failed", text, _named(data.get("info")))
         await db.commit()
         raise Refused(403, text)
     enroll.track(row, step, _text(data.get("text"), 500), _named(data.get("info")))
-    org = await orgs.ensure(db, row.tenant_id)
     await db.commit()
-    return {"org": orgs.display_name(org), "channel": row.channel, "ownership": row.ownership or "company"}
+    return {"org": orgs.display_name(org), "channel": channel, "ownership": enroll.ownership(org, row),
+            "mode": orgs.settings(org)["mode"]}
 
 
 async def _release_token(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> None:
@@ -332,6 +398,8 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
                         **devicelogs.wanted(device, settings)}
     if device.channel == "app":                 # soll die App nach dem Standort fragen?
         policy["report"]["locate"] = settings["location"] == "always" and device.ownership != "personal"
+    if device.channel == "work" and settings["mode"] == "home":
+        policy["obsolete"] = True               # Arbeitsprofil von früher: Die App bietet an, es zu entfernen
     agent = await agentapk.info(db)
     if agent.get("sha256"):
         policy["agent"] = {k: agent[k] for k in ("version", "version_code", "sha256", "size")}
