@@ -40,8 +40,9 @@ sudo docker compose exec -T -u 10020:10020 backend python - < docs/backup/rimper
 sudo cat secrets/secret_key
 ```
 
-> **Verlass dich auf diese Ausgabe, nicht auf den Zettel von der Installation.** Der bei der Installation angezeigte
-> Schlüssel gilt nicht immer: Auf Servern ohne OpenBao kann RIMPERIO stattdessen einen anderen erzeugt haben.
+> **Verlass dich auf diese Ausgabe, nicht auf den Zettel von der Installation.** Wurde der Server mit einer Version vor
+> 0.86.1 und ohne OpenBao installiert, kann er einen anderen Schlüssel benutzen als den angezeigten. Daran ändert auch ein
+> Update nichts, denn vorhandene Sicherungen brauchen den alten. Nach einem Umzug gilt der Schlüssel des früheren Servers.
 > Probe: eine echte Sicherung [von Hand entschlüsseln](#ohne-rimperio).
 
 Leg [rimperio-decrypt.py](rimperio-decrypt.py) gleich mit dazu.

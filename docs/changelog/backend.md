@@ -2,6 +2,15 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.86.1 — Backup-Schlüssel aus der Installation ab dem ersten Start
+
+### Fixed
+- `main.adopt_initial_backup_key` läuft nach `backupjobs.ensure_schema` statt als früher Startschritt. Auf einer frischen Datenbank fehlte dort noch `stored_secrets`, die Übernahme scheiterte bis zum nächsten Neustart. Im Cluster läuft sie damit nur noch auf dem Leader.
+- `backupjobs.default_key` legt einen fehlenden Schlüssel aus `RIMPERIO_BACKUP_KEY_INITIAL` an und nur ohne diesen Wert zufällig (`initial_key`). Der Parameter `password` entfällt.
+
+### Tests
+- `tests/db/test_backup_key.py`: erster Start ohne die Tabelle, erster Gebrauch, vorhandener Schlüssel bleibt. Smoke: Der Schlüssel aus der `.env` gilt ohne Neustart und nach dem Umzug nach OpenBao.
+
 ## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
 
 ### Added
