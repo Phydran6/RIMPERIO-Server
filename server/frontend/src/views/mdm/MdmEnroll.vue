@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.10.00.00
+     Version:     2026.12.28.10.01.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Registrieren: Einladung mit Link, QR-Code und E-Mail.
      ============================================================================== -->
@@ -12,7 +12,7 @@
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
 
     <section v-if="options && !options.chosen" class="card en-gap"><div class="card-header"><h2 class="card-title">Familie oder Enterprise?</h2></div>
-      <div class="card-body space-y-3 text-sm"><p>Davon hängt ab, was es hier gibt. <strong>Family</strong> legt nie ein Arbeitsprofil an und bringt Kindersicherung und App-Sicherungen mit. <strong>Enterprise</strong> trennt auf privaten Android-Geräten Firma und Privates auf Wunsch mit einem Arbeitsprofil.</p>
+      <div class="card-body space-y-3 text-sm"><p>Davon hängt ab, was es hier gibt. <strong>Family</strong> legt nie ein Arbeitsprofil an und bringt Kindersicherung und Sicherungen der Handys mit. <strong>Enterprise</strong> trennt auf privaten Android-Geräten Firma und Privates auf Wunsch mit einem Arbeitsprofil.</p>
         <div class="rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy" @click="choose('home')">Familie</button><button class="btn btn-secondary btn-sm" :disabled="busy" @click="choose('company')">Enterprise</button></div></div></section>
 
     <form v-if="auth.isAdmin && options" class="card en-gap" @submit.prevent="create">
@@ -112,7 +112,7 @@ const ANDROID_MATRIX = [
   ['WLAN, Zertifikate, Code-Vorgaben', 'ja', 'ja', 'nein'],
   ['Apps installieren und entfernen', 'eigene von selbst', 'eigene von selbst, nur im Arbeitsprofil', 'ja, die Person bestätigt am Gerät'],
   ['Apps sperren, Kindersicherung', 'ja', 'nur Apps im Arbeitsprofil', 'nein'],
-  ['App-Sicherungen (Family)', 'ja', 'nein', 'ja'],
+  ['Sicherungen (Family)', 'ja', 'nein', 'ja'],
   ['Bildschirm sperren, Ton, Standort', 'ja', 'nur sperren', 'nach Freigabe am Gerät'],
   ['Kiosk, Verloren-Modus, Systemupdates', 'ja', 'nein', 'nein'],
   ['Private Apps und Daten sichtbar', 'Liste der Apps, wenn eingeschaltet', 'nie', 'Liste der Apps, wenn eingeschaltet'],

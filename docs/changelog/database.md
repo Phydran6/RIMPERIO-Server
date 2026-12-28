@@ -3,6 +3,11 @@
 Datenbank-Image & Deploy-Konfiguration (`docker-compose.yml`, `db/`, `install.sh`).
 Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.86.0 — Handy komplett sichern
+
+### Added
+- Tabelle `mdm_data_backups` mit Zeilenschutz je Mandant, Teil der Sicherung *Mobilgeräte*. Der Inhalt liegt verschlüsselt im Datenverzeichnis des Backends (`mdm/backups`) und gehört nicht dazu.
+
 ## 0.85.0 — Handy-Einstellungen aus der Ferne
 
 ### Added

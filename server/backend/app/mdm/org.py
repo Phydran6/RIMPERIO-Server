@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.09.01.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -28,7 +28,7 @@ from .. import public_url, tenancy
 from ..models import MdmOrg, Tenant
 
 DEFAULTS: Dict[str, Any] = {
-    # company = Enterprise, home = Family. Family hat Kindersicherung und App-Sicherungen, Enterprise nicht.
+    # company = Enterprise, home = Family. Family hat Kindersicherung und Sicherungen der Handys, Enterprise nicht.
     "mode": "company",
     "approval": False,               # Zurücksetzen und Abmelden erst nach Freigabe durch eine zweite Person
     "inventory_hours": 12,           # so oft wird der Bestand neu abgefragt
@@ -54,6 +54,8 @@ DEFAULTS: Dict[str, Any] = {
     "backup_media_folders": ["DCIM", "Pictures", "Movies"],
     "backup_media_days": 90,         # so lange bleibt am Gerät Gelöschtes auf dem Server
     "backup_media_gb": 100,          # Platz je Gerät, eigene Grenze neben backup_quota_gb
+    "backup_all_files": False,       # statt der Ordner: alle Dateien im gemeinsamen Speicher
+    "backup_data": [],               # Family: Kontakte, Kalender, Anrufliste ... (app/mdm/databackup.py)
     "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
     "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
 }
@@ -147,6 +149,9 @@ def clean_settings(values: Dict[str, Any], current: Dict[str, Any]) -> Dict[str,
         elif key == "backup_media_folders":
             from . import mediabackup
             out[key] = mediabackup.clean_folders(value)
+        elif key == "backup_data":
+            from . import databackup
+            out[key] = databackup.clean_kinds(value)
     return out
 
 

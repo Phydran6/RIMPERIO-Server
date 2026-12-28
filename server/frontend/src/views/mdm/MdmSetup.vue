@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.18.30.00
+     Version:     2026.12.28.06.40.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Einrichtung: Enterprise oder Family, Adresse, Push, Apple Business, Vorgaben.
      ============================================================================== -->
@@ -13,22 +13,26 @@
       <section class="card ms-gap"><div class="card-header"><h2 class="card-title">Enterprise oder Family?</h2></div>
         <div class="card-body space-y-3 text-sm"><div class="ms-modes" role="radiogroup" aria-label="Betriebsart">
           <button v-for="m in MODES" :key="m.key" type="button" role="radio" :aria-checked="chosen && s.mode === m.key" class="ms-mode" :class="{ 'is-on': chosen && s.mode === m.key }" :disabled="!auth.isAdmin || busy" @click="setMode(m.key)"><strong>{{ m.title }}</strong><span class="rmm-muted">{{ m.text }}</span></button></div>
-          <p class="rmm-muted">Gilt für diese RIMPERIO-Instanz{{ auth.isProvider ? '; jeder Mandant wählt für sich' : '' }}. Richtlinien, Apps, Updates und Fernbefehle gibt es in beiden. Zurück zu Enterprise geht es erst, wenn weder Kinder noch Sicherungen von Apps und Bildern angelegt sind.</p>
+          <p class="rmm-muted">Gilt für diese RIMPERIO-Instanz{{ auth.isProvider ? '; jeder Mandant wählt für sich' : '' }}. Richtlinien, Apps, Updates und Fernbefehle gibt es in beiden. Zurück zu Enterprise geht es erst, wenn weder Kinder noch Sicherungen von Handys da sind.</p>
           <p v-if="s.mode === 'home'" class="rmm-actions"><router-link class="btn btn-secondary btn-sm" to="/mdm/enroll">Familiengerät hinzufügen</router-link><router-link class="btn btn-secondary btn-sm" to="/family">Kindersicherung einrichten</router-link></p></div></section>
 
-      <form v-if="s.mode === 'home'" class="card ms-gap" @submit.prevent="save"><div class="card-header"><h2 class="card-title">App-Sicherungen</h2></div>
+      <form v-if="s.mode === 'home'" class="card ms-gap" @submit.prevent="save"><div class="card-header"><h2 class="card-title">Sicherungen</h2>
+          <button v-if="auth.isAdmin && gaps.length" type="button" class="btn btn-primary btn-sm" :disabled="busy" @click="all">Alles sichern</button></div>
         <fieldset :disabled="!auth.isAdmin" class="card-body space-y-3 text-sm">
-          <p><label><input v-model="s.app_backup" type="checkbox" /> Apps der Familiengeräte täglich sichern (vollständig verwaltete Android-Geräte)</label><br /><span class="rmm-muted">Nur im WLAN und am Ladekabel. Es wird nur übertragen, was sich geändert hat.</span></p>
+          <p><label><input v-model="s.app_backup" type="checkbox" /> Android-Handys der Familie täglich sichern: alle Apps mit ihren Rechten</label><br /><span class="rmm-muted">Nur im WLAN und am Ladekabel. Es wird nur übertragen, was sich geändert hat. Was hier neu dazukommt, muss die Person am Handy erst erlauben.</span></p>
           <template v-if="s.app_backup">
-            <p><label><input v-model="s.backup_files" type="checkbox" /> auch die Dateien der Apps sichern</label><br /><span class="rmm-muted">Etwa die eigene Sicherung von WhatsApp. Am Gerät einmal den Dateizugriff einschalten – das verlangt Android. Fotos und Videos aus WhatsApp bleiben außen vor.</span></p>
-            <p><label><input v-model="s.backup_self" type="checkbox" /> jeder darf auf dem eigenen Gerät selbst wiederherstellen</label><br /><span class="rmm-muted">In „RIMPERIO Verwaltung“ unter „Apps wiederherstellen“ und „Gelöschte Bilder zurückholen“. Auf Kindergeräten geht das nie.</span></p>
-            <div class="rmm-form"><label>Fassungen je App<input v-model.number="s.backup_keep" class="input" type="number" min="1" max="20" /></label><label>Höchstens … GB je Gerät<input v-model.number="s.backup_quota_gb" class="input" type="number" min="1" max="500" /></label>
-              <label v-if="s.backup_files" class="is-wide">Weitere Ordner (je Zeile: Paketname = Ordner)<textarea v-model="folders" class="input rmm-code" rows="3" placeholder="org.thoughtcrime.securesms = Signal/Backups" /><span class="rmm-muted">Für Apps, die ihre Sicherung in einen eigenen Ordner legen. Der Ordner zählt ab dem Speicher des Geräts, also ohne /sdcard.</span></label></div>
-            <p><label><input v-model="s.backup_media" type="checkbox" /> auch Bilder und Videos sichern</label><br /><span class="rmm-muted">Aus Versehen gelöscht? Dann lassen sie sich einzeln zurückholen. Administratoren können die Bilder ansehen – sagen Sie das den Personen vorher; es steht auch auf dem Gerät.</span></p>
-            <div v-if="s.backup_media" class="rmm-form"><label>Gelöschtes aufheben (Tage)<input v-model.number="s.backup_media_days" class="input" type="number" min="1" max="3650" /></label><label>Höchstens … GB Bilder je Gerät<input v-model.number="s.backup_media_gb" class="input" type="number" min="1" max="10000" /></label>
-              <label class="is-wide">Ordner (je Zeile einer)<textarea v-model="mediaFolders" class="input rmm-code" rows="3" /><span class="rmm-muted">DCIM ist die Kamera, Pictures enthält meist auch Bildschirmfotos. Bilder aus WhatsApp liegen unter Android/media/com.whatsapp/WhatsApp/Media.</span></label></div>
+            <p><label><input v-model="s.backup_files" type="checkbox" /> auch die Dateien der Apps</label><br /><span class="rmm-muted">Etwa die eigene Sicherung von WhatsApp. Am Handy einmal den Dateizugriff einschalten – das verlangt Android.</span></p>
+            <p><label><input v-model="s.backup_media" type="checkbox" :disabled="s.backup_all_files" /> auch Bilder und Videos</label><br /><span class="rmm-muted">Aus Versehen gelöscht? Dann lassen sie sich einzeln zurückholen. Administratoren können die Bilder ansehen – sagen Sie das den Personen vorher; es steht auch auf dem Gerät.</span></p>
+            <p><label><input v-model="s.backup_all_files" type="checkbox" @change="s.backup_media ||= s.backup_all_files" /> auch alle übrigen Dateien</label><br /><span class="rmm-muted">Der ganze freigegebene Speicher: Downloads, Dokumente, Musik, dazu Bilder und Videos aus Messengern.</span></p>
+            <fieldset v-if="kinds.length"><legend class="label">Persönliches</legend>
+              <p v-for="k in kinds" :key="k.key"><label><input v-model="s.backup_data" type="checkbox" :value="k.key" /> {{ k.label }}</label> <span class="rmm-muted">– {{ k.text }}</span></p></fieldset>
+            <p><label><input v-model="s.backup_self" type="checkbox" /> jeder darf auf dem eigenen Handy selbst zurückholen</label><br /><span class="rmm-muted">In „RIMPERIO Verwaltung“ unter „Sicherung“. Auf Kindergeräten geht das nie.</span></p>
+            <div class="rmm-form"><label>Stände je App<input v-model.number="s.backup_keep" class="input" type="number" min="1" max="20" /></label><label>Apps: höchstens … GB je Handy<input v-model.number="s.backup_quota_gb" class="input" type="number" min="1" max="2000" /></label>
+              <template v-if="s.backup_media || s.backup_all_files"><label>Bilder und Dateien: höchstens … GB je Handy<input v-model.number="s.backup_media_gb" class="input" type="number" min="1" max="10000" /></label><label>Am Handy Gelöschtes aufheben (Tage)<input v-model.number="s.backup_media_days" class="input" type="number" min="1" max="3650" /></label></template>
+              <label v-if="s.backup_media && !s.backup_all_files" class="is-wide">Ordner für Bilder und Videos (je Zeile einer)<textarea v-model="mediaFolders" class="input rmm-code" rows="3" /><span class="rmm-muted">DCIM ist die Kamera, Pictures enthält meist auch Bildschirmfotos. Bilder aus WhatsApp liegen unter Android/media/com.whatsapp/WhatsApp/Media.</span></label>
+              <label v-if="s.backup_files" class="is-wide">Weitere Ordner von Apps (je Zeile: Paketname = Ordner)<textarea v-model="folders" class="input rmm-code" rows="3" placeholder="org.thoughtcrime.securesms = Signal/Backups" /><span class="rmm-muted">Für Apps, die ihre Sicherung in einen eigenen Ordner legen. Der Ordner zählt ab dem Speicher des Geräts, also ohne /sdcard.</span></label></div>
           </template>
-          <p class="rmm-muted">Die Sicherungen liegen unverschlüsselt auf diesem Server und sind nicht Teil der RIMPERIO-Sicherung. Verschlüsselt an weitere Orte bringt sie ein <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag je Gerät</router-link>.</p>
+          <p class="rmm-muted">Persönliches liegt verschlüsselt auf diesem Server, Apps, Bilder und Dateien unverschlüsselt. Nichts davon ist Teil der RIMPERIO-Sicherung. Verschlüsselt an weitere Orte bringt es ein <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag je Gerät</router-link>.</p>
           <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="busy">Speichern</button></fieldset></form>
 
       <form class="card ms-gap" @submit.prevent="save"><div class="card-header"><h2 class="card-title">Grunddaten</h2></div>
@@ -69,10 +73,11 @@ import { useAuthStore } from '../../stores/auth'
 import MdmAndroid from '../../components/mdm/MdmAndroid.vue'
 import MdmAppleBusiness from '../../components/mdm/MdmAppleBusiness.vue'
 import MdmPush from '../../components/mdm/MdmPush.vue'
+import { backupGaps, everything } from '../../utils/mdm'
 
 const MODES = [
-  { key: 'company', title: 'Enterprise', text: 'Für Firmen: strenge Vorlagen, Regeln mit Folgen, Apple Business, Freigabe durch eine zweite Person. Private Apps und Daten der Mitarbeiter bleiben verborgen. Keine Kindersicherung, keine App-Sicherungen.' },
-  { key: 'home', title: 'Family', text: 'Für zu Hause, zwei Bereiche: Familiengeräte ganz verwalten und ihre Apps sichern. Und Geräte der Kinder mit Zeiten und Regeln schützen.' },
+  { key: 'company', title: 'Enterprise', text: 'Für Firmen: strenge Vorlagen, Regeln mit Folgen, Apple Business, Freigabe durch eine zweite Person. Private Apps und Daten der Mitarbeiter bleiben verborgen. Keine Kindersicherung, keine Sicherungen der Handys.' },
+  { key: 'home', title: 'Family', text: 'Für zu Hause, zwei Bereiche: Familiengeräte verwalten und sichern, nie mit Arbeitsprofil. Und Geräte der Kinder mit Zeiten und Regeln schützen.' },
 ]
 const auth = useAuthStore()
 const org = ref(null)
@@ -84,7 +89,9 @@ const notice = ref('')
 const warning = ref('')
 const folders = ref('')
 const mediaFolders = ref('')
+const kinds = ref([])
 const s = computed(() => org.value.settings)
+const gaps = computed(() => (kinds.value.length ? backupGaps(s.value, kinds.value) : []))
 function take(value) {
   org.value = value
   mediaFolders.value = (value.settings.backup_media_folders || []).join('\n')
@@ -103,6 +110,7 @@ async function load() {
   try {
     const [o, view] = await Promise.all([auth.api('/api/mdm/org'), auth.api('/api/mdm/overview')])
     take(o); chosen.value = !!view.steps.find(x => x.key === 'mode')?.done
+    if (auth.isAdmin) kinds.value = (await auth.api('/api/mdm/backups')).kinds
   } catch (e) { error.value = e.message }
 }
 async function put(body, text) {
@@ -110,6 +118,7 @@ async function put(body, text) {
   try { const out = await auth.api('/api/mdm/org', { method: 'PUT', body }); warning.value = out.warning || ''; notice.value = text; take(out) } catch (e) { error.value = e.message } finally { busy.value = false; window.scrollTo({ top: 0, behavior: 'smooth' }) }
 }
 async function setMode(mode) { await put({ settings: { mode } }, mode === 'home' ? 'Family ist eingestellt.' : 'Enterprise ist eingestellt.'); if (!error.value) { chosen.value = true; window.dispatchEvent(new Event('rimperio:mdm-mode')) } }
+async function all() { await put({ settings: everything(kinds.value) }, 'Alles eingeschaltet. Auf den Handys erscheint gleich eine Nachfrage.') }
 async function save() {
   let backup_folders
   try { backup_folders = readFolders() } catch (e) { error.value = e.message; window.scrollTo({ top: 0, behavior: 'smooth' }); return }

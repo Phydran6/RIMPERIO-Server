@@ -11,6 +11,21 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.86.0 (2026-12-28) – Handy komplett sichern, Umzug auf ein neues Handy
+
+- **Alles sichern, was Android hergibt:** Zu Apps und Bildern kommen Kontakte, Kalender, Anrufliste, Hintergrundbild, Einstellungen und
+  alle übrigen Dateien (Downloads, Dokumente, Musik, Medien aus Messengern). Einschalten mit einem Knopf, in der App wie im Web:
+  *Mobilgeräte → Sicherungen → Alles sichern*.
+- **Nichts ohne Erlaubnis:** Die Person am Handy entscheidet bei jedem Punkt, kann ihn jederzeit ausschalten und löschen lassen, was auf dem
+  Server liegt. Kontakte, Kalender und Anrufliste liegen dort verschlüsselt; RIMPERIO zeigt nur die Anzahl.
+- **Zurückholen, ohne etwas zu überschreiben:** Dazu kommt, was am Handy fehlt. Ältere Stände bleiben bis zu einem Jahr.
+- **Neues Handy:** *Auf ein anderes Handy übertragen* bringt alles Gesicherte auf das neue, auch wenn das alte kaputt ist.
+- **Zweite Kopie** an NAS, HiDrive, S3 …: Der Backup-Auftrag für ein Handy enthält jetzt alles davon und lässt sich auch in der App anlegen.
+- **Fix:** Aus so einer Kopie ließ sich im Web nur auf vollständig verwaltete Handys zurückholen. Jetzt geht es mit allen der Familie.
+- **Nicht dabei:** Chats, Spielstände und Anmeldungen in den Apps, WLAN-Kennwörter. Android gibt sie nicht heraus. SMS fehlen noch.
+- **Wichtig:** Braucht „RIMPERIO Verwaltung“ 1.10.0 (kommt von selbst) und für die App deren Version 0.48.0.
+  [Einzelheiten](../mdm/README.md#sicherungen-family)
+
 ## v0.85.0 (2026-12-28) – Handy-Einstellungen aus der Ferne
 
 - **Alle Einstellungen eines Android-Handys sehen und ändern**, in der App und im Web: Anzeige, Töne, Internet-Filter, Standort,
@@ -82,7 +97,7 @@ Automatisch von Dependabot, CI und Smoke grün:
   90 Tage, höchstens 100 GB je Gerät (einstellbar). Administratoren können die Bilder ansehen; das steht auch auf dem Gerät.
 - **Grenzen:** Apps und Bilder nur bei Family auf vollständig verwalteten Android-Geräten. Bei iPhones und Enterprise enthält der
   Auftrag nur die Gerätedaten. Anmeldungen und Nachrichten in den Apps gibt Android nicht heraus.
-- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.44.0). [Anleitung](../mdm/README.md#bilder-und-videos)
+- Bilder brauchen „RIMPERIO Verwaltung“ 1.5.0 (kommt mit RIMPERIO-App 0.44.0). [Anleitung](../mdm/README.md#sicherungen-family)
 
 ## v0.80.0 (2026-12-27) – Gäste einladen
 
@@ -231,7 +246,7 @@ Automatisch von Dependabot, CI und Smoke grün:
 - **App-Sicherungen** (Family, Android): Das Gerät sichert täglich seine Apps samt Rechten und abgelegten Dateien. Zurückholen
   kann sie ein Admin – oder die Person selbst in „RIMPERIO Verwaltung“ unter *Apps wiederherstellen*.
 - **Grenzen:** Anmeldungen und Einstellungen im Innern einer App gibt Android nicht heraus; dafür schaltet RIMPERIO die
-  Google-Sicherung frei. Auf iPhones lässt Apple keine App-Sicherung zu. [Anleitung](../mdm/README.md#app-sicherungen-family)
+  Google-Sicherung frei. Auf iPhones lässt Apple keine App-Sicherung zu. [Anleitung](../mdm/README.md#sicherungen-family)
 - **Speicher:** Die Sicherungen liegen unverschlüsselt auf dem Server, höchstens 20 GB je Gerät (einstellbar). Abschalten unter
   *Mobilgeräte → Einrichtung*.
 - Braucht „RIMPERIO Verwaltung“ 1.4.0 (kommt mit RIMPERIO-App 0.41.0).

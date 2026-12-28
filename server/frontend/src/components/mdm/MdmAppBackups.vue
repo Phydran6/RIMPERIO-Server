@@ -1,16 +1,16 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.22.30.00
+     Version:     2026.12.28.06.40.00
      Changelog:   docs/changelog/frontend.md
-     Beschreibung: RIMPERIO - Mobilgeraete: App-Sicherungen eines Geraets ansehen, anstossen, zurueckspielen, loeschen.
+     Beschreibung: RIMPERIO - Mobilgeraete: gesicherte Apps eines Geraets ansehen, anstossen, zurueckspielen, loeschen.
      ============================================================================== -->
 <template>
   <section class="card">
-    <div class="card-header"><h2 class="card-title">App-Sicherungen</h2><button v-if="data?.active && data.ready && data.enrolled" class="btn btn-primary btn-sm" :disabled="busy" @click="run">Jetzt sichern</button></div>
+    <div class="card-header"><h2 class="card-title">Apps</h2><button v-if="data?.active && data.ready && data.enrolled" class="btn btn-primary btn-sm" :disabled="busy" @click="run">Jetzt sichern</button></div>
     <div v-if="data" class="card-body text-sm space-y-3">
       <p v-if="data.problem" class="rmm-note is-warning">{{ data.problem }}</p>
-      <p v-else-if="!data.active" class="rmm-note is-info">App-Sicherungen sind ausgeschaltet. Einschalten unter <router-link to="/mdm/setup">Einrichtung → App-Sicherungen</router-link> (nur im Family-Betrieb).</p>
+      <p v-else-if="!data.active" class="rmm-note is-info">Sicherungen sind ausgeschaltet. Einschalten unter <router-link to="/mdm/setup">Einrichtung → Sicherungen</router-link> (nur im Family-Betrieb).</p>
       <p class="rmm-muted">{{ data.last.at ? `Letzter Lauf ${fmtAgo(data.last.at)}` : 'Noch nie gesichert' }}{{ data.backups ? ` · belegt ${kb(data.used)}` : '' }}. Das Gerät sichert einmal am Tag im WLAN am Ladekabel und schickt nur, was sich geändert hat.</p>
       <p v-if="data.last.error" class="is-bad">{{ data.last.error }}</p>
       <details v-if="data.last.failed?.length"><summary class="is-warn">{{ data.last.failed.length === 1 ? 'Eine App wurde' : `${data.last.failed.length} Apps wurden` }} nicht vollständig gesichert</summary><ul class="ab-failed"><li v-for="f in data.last.failed" :key="f.package">{{ f.name || f.package }}: {{ f.text }}</li></ul></details>
@@ -63,7 +63,7 @@ const problem = ref('')
 const form = reactive({ device_id: props.id, app: true, permissions: true, files: false, replace: false })
 let timer
 const shown = computed(() => (data.value?.rows || []).filter(b => `${b.name} ${b.package}`.toLowerCase().includes(q.value.toLowerCase())))
-const parts = b => ['App', b.permissions && `${b.permissions} Rechte`, b.files && (b.files === 1 ? 'eine Datei' : `${b.files} Dateien`)].filter(Boolean).join(', ')
+const parts = b => ['App', b.permissions && (b.permissions === 1 ? 'ein Recht' : `${b.permissions} Rechte`), b.files && (b.files === 1 ? 'eine Datei' : `${b.files} Dateien`)].filter(Boolean).join(', ')
 async function load() {
   try { data.value = await auth.api(base); error.value = '' } catch (e) { error.value = e.message }
 }

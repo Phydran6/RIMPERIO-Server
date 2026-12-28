@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.00.00
+# Version:     2026.12.28.06.40.00
 # Beschreibung: RIMPERIO - Bilder sichern und zurückholen, ganzes Gerät als Backup-Auftrag und zurück
 # ==============================================================================
 import io
@@ -83,7 +83,7 @@ class TestMedia(MediaCase):
         self.assertEqual((await self.call(phone, "GET", f"/{row['id']}/file")).content, raw)
         phone.results = [{"uuid": command["uuid"], "error": "", "result": {"text": "1 Datei"}}]
         await phone.checkin()
-        self.assertIn("Bilder zurückgeholt: 1 Datei", [e["message"] for e in (await self.api("GET", f"/devices/{device_id}/history"))["events"]])
+        self.assertIn("Dateien zurückgeholt: 1 Datei", [e["message"] for e in (await self.api("GET", f"/devices/{device_id}/history"))["events"]])
         # Wieder am Gerät: derselbe Eintrag gilt wieder, nichts geht doppelt hoch
         self.assertFalse((await self.shot(phone, CAT, raw))["missing"])
         self.assertEqual([(await self.media(device_id, deleted=d))["total"] for d in (True, False)], [0, 1])
@@ -152,7 +152,7 @@ class TestMedia(MediaCase):
         self.assertEqual(self.files(), set())
 
 
-class TestWholeDevice(MediaCase):
+class WholeDevice(MediaCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         from app.mdm import export
@@ -174,6 +174,8 @@ class TestWholeDevice(MediaCase):
             detail = await export.create(db, await db.get(MdmDevice, device_id), self.zip, media=media, log=log.append)
         return detail, log
 
+
+class TestWholeDevice(WholeDevice):
     async def test_there_and_back(self):
         from app.mdm import export
         from app.models import MdmDevice
@@ -274,7 +276,7 @@ class TestWholeDevice(MediaCase):
             state = await self.api("GET", f"/devices/{device_id}/jobs")
             self.assertEqual([r["status"] for r in state["runs"]], ["done", "done"], state["runs"])
             self.assertTrue(all(r["encrypted"] and r["file_name"].endswith(".zip.rimpbak") for r in state["runs"]))
-            self.assertEqual({p["key"]: p["ok"] for p in state["parts"]}, {"device": True, "apps": True, "media": True, "inside": False})
+            self.assertEqual({p["key"]: p["ok"] for p in state["parts"]}, {"device": True, "apps": True, "media": True, "data": False, "inside": False})
             await self.api("DELETE", f"/devices/{device_id}/media")
             out = await self.http.post(f"/api/backups/runs/{run_id}/to-device", headers=head, json={})
             self.assertEqual(out.status_code, 202, out.text)

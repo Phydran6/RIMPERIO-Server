@@ -118,7 +118,7 @@ Gut zu wissen:
 
 - Ab jetzt gilt wieder der Backup-Schlüssel des alten Servers. Orte, Aufträge und Verlauf sind zurück, ältere Sicherungen lassen sich direkt herunterladen. Der Lauf, aus dem du wiederherstellst, steht dort als abgebrochen; das ist normal.
 - Logdaten kommen nur zurück, wenn der Bereich im Auftrag angehakt war.
-- Nicht dabei sind App- und Bildersicherungen der [Mobilgeräte](#mobilgerät) und eigene App-Dateien.
+- Nicht dabei sind die Sicherungen der [Handys](#mobilgerät) und eigene App-Dateien.
 
 *Geprüft mit 0.82.0, zwei getrennte Server ohne OpenBao: Auftrag mit und ohne „Verschlüsseln“, SFTP-Ort, alle Schritte ab 2 über die Schnittstelle der Oberfläche. Nicht geprüft: der Weg über das ISO und der ganze Tresor in diesem Ablauf.*
 
@@ -231,9 +231,21 @@ Einzelheiten: [Proxmox-VMs in die Cloud sichern](jobs.md#proxmox-vms-in-die-clou
 
 ## Mobilgerät
 
-*Backup → Verlauf & Wiederherstellen → Zurückholen …* und das Gerät wählen, auch ein neues. Das legt Apps und Bilder wieder auf
-den Server; aufs Gerät kommen sie danach einzeln unter *Sicherungen*. Ohne RIMPERIO: Die entschlüsselte Datei ist ein normales
-ZIP. Einzelheiten: [Mobilgeräte](../mdm/README.md#ganzes-gerät-an-mehrere-orte).
+*Backup → Verlauf & Wiederherstellen → Zurückholen …* und das Gerät wählen, auch ein neues (in der App: *Backup → Verlauf*, Lauf antippen,
+*Auf den Server zurückholen*). Das legt alles aus der Sicherung wieder auf den Server. Aufs Handy kommt es danach unter *Sicherungen*,
+einzeln oder mit *Auf ein anderes Handy übertragen*.
+
+Ohne RIMPERIO: Die [entschlüsselte Datei](#die-datei-holen) ist ein normales ZIP.
+
+| Ordner | Inhalt |
+|---|---|
+| `bilder/` | alle Dateien mit ihren Ordnern |
+| `apps/` | je App die Installationsdateien (`.apk`) und ihre Dateien als `dateien.zip` |
+| `daten/kontakte.vcf` | Kontakte, am Handy in der App *Kontakte* importieren |
+| `daten/kalender/*.ics` | Termine, je Kalender eine Datei, etwa für Google Kalender oder Outlook |
+| `daten/hintergrundbild.zip` | das Hintergrundbild |
+
+Einzelheiten: [Sicherungen der Handys](../mdm/README.md#sicherungen-family).
 
 *In dieser Anleitung nicht durchgespielt.*
 

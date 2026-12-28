@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.27.14.30.00
+// Version:     2026.12.28.06.40.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -19,7 +19,7 @@
 //                                                   NAS (Synology per HTTPS), FRITZ!Box (ueber
 //                                                   einen Agent als Sonde) & Raspberry Pi
 //   Mobilgeraete       Telefone und Tablets (MDM)  Enterprise: Geraete, Apps, Richtlinien, Regeln, Updates
-//                                                   Family: Geraete, Kindersicherung, App-Sicherungen
+//                                                   Family: Geraete, Kindersicherung, Sicherungen
 //   Logs               Was protokollieren sie?      Ansicht, Quellen, Aufbewahrung
 //   Ueberwachung       Was ist kaputt?              Alarme, Checks
 //   Patchmanagement    Was muss aktualisiert werden?
@@ -84,7 +84,7 @@ export const NAV_SECTIONS = [
   },
   {
     // Telefone und Tablets (MDM). Family (zu Hause) hat zwei Bereiche: die
-    // Geraete der Familie samt App-Sicherungen und die Kindersicherung. Was eine
+    // Geraete der Familie samt Sicherungen und die Kindersicherung. Was eine
     // Familie selten braucht, liegt dort unter "Erweitert" (homeGroup);
     // Enterprise (Firma) zeigt alles nebeneinander und keine Kindersicherung.
     key: 'mdm',

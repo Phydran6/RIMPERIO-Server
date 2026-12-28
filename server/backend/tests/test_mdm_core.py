@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.11.00.00
+# Version:     2026.12.28.06.40.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Prüfungen ohne Datenbank
 # ==============================================================================
 """Rechnende Teile von app/mdm. Der ganze Ablauf mit einem simulierten iPhone steht in tests/db/."""
@@ -259,6 +259,15 @@ class TestPages(unittest.TestCase):
             found = enroll.privacy(org, channel, "company", "android")
             self.assertTrue(any("Bilder und Videos" in line for line in found["can"]))
             self.assertFalse(any("Fotos" in line for line in found["cannot"]))
+            self.assertFalse(any("Kontakte" in line for line in found["can"]))
+        org.settings = {**org.settings, "backup_all_files": True, "backup_data": ["contacts", "calendar", "calls", "settings"]}
+        for channel in ("app", "owner"):
+            found = enroll.privacy(org, channel, "company", "android")
+            for text in ("alle Dateien im gemeinsamen Speicher", "Kontakte, Kalender und Anrufliste sichern", "nur die Anzahl", "Einstellungen des Handys sichern"):
+                self.assertTrue(any(text in line for line in found["can"]), text)
+            self.assertTrue(found["cannot"][0].startswith("Nachrichten, E-Mails, Browserverlauf"), found["cannot"][0])
+        # Ein privates Gerät gehört nicht dazu
+        self.assertFalse(any("Kontakte" in line for line in enroll.privacy(org, "app", "personal", "android")["can"]))
 
 
 class TestApps(unittest.TestCase):

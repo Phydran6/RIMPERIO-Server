@@ -162,11 +162,12 @@
                 <option :value="null">— wählen —</option>
                 <option v-for="m in mobileList" :key="m.id" :value="m.id">{{ m.display_name }}{{ m.user_name ? ` – ${m.user_name}` : '' }}</option>
               </select></label>
-            <label class="pol-check is-wide"><input v-model="form.source.media" type="checkbox" /> Bilder und Videos mitnehmen
+            <label class="pol-check is-wide"><input v-model="form.source.media" type="checkbox" /> Bilder und Dateien mitnehmen
               <span class="rmm-muted">(jede Sicherung enthält alle – das kann viele GB je Stand sein)</span></label>
-            <p class="is-wide rmm-muted">Gerätedaten und Richtlinien, dazu im Family-Betrieb auf vollständig verwalteten Android-Geräten die Apps mit
-              Rechten und abgelegten Dateien sowie Bilder und Videos. Anmeldungen und Nachrichten in den Apps gibt kein Gerät an eine Verwaltung heraus.
-              Bei iPhones sind es nur die Gerätedaten. Was mitkommt, steht beim Gerät unter <em>Sicherungen</em>.</p>
+            <p class="is-wide rmm-muted">Gerätedaten und Richtlinien, dazu bei Android-Geräten der Familie alles, was RIMPERIO davon gesichert hat: Apps, Bilder,
+              Dateien, Kontakte, Kalender und mehr. Die Sicherung lässt sich mit dem Backup-Schlüssel öffnen, Kontakte und Kalender sind dann lesbar.
+              Anmeldungen und Nachrichten in den Apps gibt kein Gerät an eine Verwaltung heraus. Bei iPhones sind es nur die Gerätedaten.
+              Was mitkommt, steht beim Gerät unter <em>Sicherungen</em>.</p>
           </template>
           <template v-if="form.kind === 'pve'">
             <label>Proxmox-Host

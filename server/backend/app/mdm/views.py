@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.28.09.01.00
 # Beschreibung: RIMPERIO - Mobilgeräte für Oberfläche und App aufbereiten
 # ==============================================================================
 """
@@ -93,7 +93,7 @@ def device_detail(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
             "pushed_at": iso(device.pushed_at), "inventory_at": iso(device.inventory_at),
             "unenrolled_at": iso(device.unenrolled_at), "created_at": iso(device.created_at),
             "commands": commands.available(device) if device.status == "enrolled" else [],
-            "convert": leftover(device, org), "approval": orgs.settings(org)["approval"]}
+            "convert": leftover(device, org), "approval": orgs.settings(org)["approval"], "home": orgs.is_home(org)}
 
 
 async def device_policies(db: AsyncSession, device: MdmDevice) -> List[Dict[str, Any]]:

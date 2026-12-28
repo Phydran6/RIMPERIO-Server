@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Einstellungen eines Android-Handys aus der Ferne ändern
 # ==============================================================================
 import asyncio
@@ -204,7 +204,8 @@ class TestControls(ControlsCase):
         from simandroid import SimAndroid
         second = SimAndroid(self.http, mode="app", agent_version="1.9.0", os_version="11")
         second_id = (await second.enroll(out["token"]))["device_id"]
-        second.controls = {"raw": {}, "own": {}, "access": {**NOTHING, "write": True, "secure": True}, "choices": {}}
+        second.controls = {"raw": {}, "own": {}, "access": {**NOTHING, "write": True, "secure": True},
+                           "choices": {"alarm_sound": [["content://media/internal/audio/media/7", "Hahn"]]}}
         await second.checkin()
         await self.put(first_id, private_dns={"value": "dns.quad9.net", "hold": True}, bold_text="on", brightness=30,
                        ringtone="content://media/internal/audio/media/7")
@@ -212,6 +213,13 @@ class TestControls(ControlsCase):
         self.assertEqual([(r["device_id"], r["copied"], sorted(r["left"])) for r in out], [(second_id, 2, ["Fettschrift", "Klingelton"])])
         await second.checkin()
         self.assertEqual({s["key"]: s["hold"] for s in second.policy["controls"]["set"]}, {"private_dns": True, "brightness": False})
+        # Klingeltöne haben auf jedem Handy eine andere Nummer: Es zählt der Name.
+        second.controls["choices"]["ringtone"] = [["content://media/internal/audio/media/7", "Glocke"], ["content://media/internal/audio/media/19", "Morgentau"]]
+        await second.checkin()
+        out = await self.api("POST", f"/devices/{first_id}/controls/copy", {"device_ids": [second_id]})
+        self.assertEqual((out[0]["copied"], out[0]["left"]), (3, ["Fettschrift"]))
+        await second.checkin()
+        self.assertEqual(second.controls["own"]["ringtone"], "content://media/internal/audio/media/19")
 
     def test_catalog_keeps_to_its_own_rules(self):
         from app.mdm import controls

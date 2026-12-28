@@ -2,12 +2,13 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.27.18.00.00
-# Beschreibung: RIMPERIO - Bilder und Videos der Familiengeräte sichern, Gelöschtes zurückholen (nur Family)
+# Version:     2026.12.28.06.40.00
+# Beschreibung: RIMPERIO - Bilder und andere Dateien der Familiengeräte sichern, Gelöschtes zurückholen (nur Family)
 # ==============================================================================
 """
 Läuft mit der App-Sicherung (``appbackup``) mit und teilt sich deren Ablage: Eine
-Datei liegt je Mandant einmal unter ihrer Prüfsumme.
+Datei liegt je Mandant einmal unter ihrer Prüfsumme. Gesichert werden die
+eingestellten Ordner oder mit ``backup_all_files`` der ganze gemeinsame Speicher.
 
 Ablauf: Das Gerät holt, was der Server schon hat (``state``), meldet Neues an
 (``declare``), lädt fehlende Dateien hoch (``uploaded``) und nennt, was es nicht
@@ -29,17 +30,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import tenancy
 from ..models import MdmCommand, MdmDevice, MdmMedia, MdmOrg
-from . import appbackup, catalog, commands
+from . import appbackup, catalog, commands, databackup
 from . import org as orgs
 from .appbackup import BackupError
 
 ALL = tenancy.ALL_TENANTS
 logger = logging.getLogger("rimperio.mdm.mediabackup")
 AGENT = "1.5.0"                                 # ab dieser Verwaltungs-App
+ALL_FILES = "1.10.0"                            # ab hier auch den ganzen Speicher statt einzelner Ordner
 MAX_RESTORE = 500                               # Dateien je Auftrag
 MAX_PATHS = 5000                                # Pfade je Meldung
 IMAGES = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".gif": "GIF"}
+PICTURES = (*IMAGES, ".heic", ".heif", ".avif", ".bmp", ".dng")
 VIDEOS = (".mp4", ".mov", ".3gp", ".mkv", ".webm", ".avi", ".m4v")
+SOUNDS = (".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".aac", ".amr", ".wma")
+CLOSED = ("android/data/", "android/obb/")      # gibt Android ab Version 11 keiner App
 _thumbs = asyncio.Semaphore(2)
 
 
@@ -64,7 +69,17 @@ def clean_folders(value: Any) -> List[str]:
 
 
 def active(device: MdmDevice, org: Optional[MdmOrg]) -> bool:
-    return appbackup.active(device, org) and orgs.settings(org)["backup_media"]
+    options = orgs.settings(org)
+    return appbackup.active(device, org) and (options["backup_media"] or options["backup_all_files"])
+
+
+def folders(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
+    """Diese Ordner soll das Handy sichern. "" = der ganze gemeinsame Speicher."""
+    if not active(device, org):
+        return []
+    options = orgs.settings(org)
+    whole = catalog.version_tuple(device.agent_version or "") >= catalog.version_tuple(ALL_FILES)
+    return [""] if options["backup_all_files"] and whole else options["backup_media_folders"]
 
 
 def ready(device: MdmDevice) -> bool:
@@ -120,7 +135,7 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     if not active(device, org):
         raise BackupError("Bilder werden auf diesem Gerät nicht gesichert.")
     options, path, part = orgs.settings(org), clean_path(data.get("path")), appbackup._part(data, name=False)
-    if not any(path.startswith(f"{folder}/") for folder in options["backup_media_folders"]):
+    if path.lower().startswith(CLOSED) or not any(not f or path.startswith(f"{f}/") for f in folders(device, org)):
         raise BackupError("Dieser Ordner wird nicht gesichert.")
     modified = data.get("modified") if type(data.get("modified")) is int and 0 <= data["modified"] < 2 ** 53 else 0
     found = await _same_path(db, device.id, path)
@@ -128,7 +143,7 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     here = appbackup.blob(device.tenant_id, part["sha256"]) is not None
     if row is None:
         if await used(db, device.id) + part["size"] > options["backup_media_gb"] * 1024 ** 3:
-            raise Full(f"Der Platz für Bilder ist voll ({options['backup_media_gb']} GB).")
+            raise Full(f"Der Platz für Bilder und Dateien ist voll ({options['backup_media_gb']} GB).")
         row = MdmMedia(device_id=device.id, path=path, sha256=part["sha256"], size=part["size"], status="uploading")
         db.add(row)
     if not here:
@@ -219,14 +234,15 @@ async def order(db: AsyncSession, found: List[MdmMedia], target: MdmDevice, user
     if any(r.status != "ready" or appbackup.blob(target.tenant_id, r.sha256) is None for r in found):
         raise BackupError("Mindestens eine Datei liegt nicht vollständig auf dem Server.")
     if target.status != "enrolled" or not appbackup.supported(target):
-        raise BackupError("Das geht nur auf einem vollständig verwalteten Android-Gerät.")
+        raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
         raise BackupError(f"Das Gerät braucht „RIMPERIO Verwaltung“ ab {AGENT}. Es aktualisiert sich von selbst.")
     if ((target.state or {}).get("app_backup") or {}).get("access") is False:
         raise BackupError("Am Gerät fehlt der Dateizugriff. Bitte dort in RIMPERIO Verwaltung einschalten.")
     command = await commands.enqueue(db, target, "file_restore", {"ids": sorted(r.id for r in found)},
                                      origin="user", user=user, once=False)
-    count = "Ein Bild wird" if len(found) == 1 else f"{len(found)} Bilder werden"
+    one, many = ("Ein Bild", "Bilder") if all(kind(r.path) == "image" for r in found) else ("Eine Datei", "Dateien")
+    count = f"{one} wird" if len(found) == 1 else f"{len(found)} {many} werden"
     commands.event(db, target, "file_restore", f"{count} zurückgeholt.", actor=user)
     return command
 
@@ -238,8 +254,9 @@ async def allowed(db: AsyncSession, device: MdmDevice, org: MdmOrg, media_id: in
     if row is not None:
         if row.device_id == device.id and await self_service(db, device, org):
             return row
-        for command in await commands.open_commands(db, device.id, ["file_restore"]):
-            if row.id in ((command.payload or {}).get("ids") or []):
+        for command in await commands.open_commands(db, device.id, ["file_restore", "device_restore"]):
+            payload = command.payload or {}
+            if row.id in (payload.get("ids") or []) or payload.get("files") and payload.get("from") == row.device_id:
                 return row
     raise BackupError("Diese Datei gibt es nicht.")
 
@@ -253,7 +270,7 @@ async def self_service(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> bool
 # =============================================================================
 def kind(path: str) -> str:
     suffix = PurePosixPath(path).suffix.lower()
-    return "video" if suffix in VIDEOS else "image"
+    return "image" if suffix in PICTURES else "video" if suffix in VIDEOS else "audio" if suffix in SOUNDS else "file"
 
 
 def public(row: MdmMedia, current: bool = False) -> Dict[str, Any]:
@@ -264,9 +281,14 @@ def public(row: MdmMedia, current: bool = False) -> Dict[str, Any]:
             "replaced": current}                # am Gerät liegt unter diesem Namen eine andere Fassung
 
 
-async def listing(db: AsyncSession, device: MdmDevice, *, deleted: bool, q: str = "", limit: int = 60, offset: int = 0) -> Dict[str, Any]:
+async def listing(db: AsyncSession, device: MdmDevice, *, deleted: bool, q: str = "", what: str = "", limit: int = 60, offset: int = 0
+                  ) -> Dict[str, Any]:
+    """``what``: media = nur Bilder und Videos, files = nur das Übrige."""
     crit = [MdmMedia.device_id == device.id, MdmMedia.status == "ready",
             MdmMedia.deleted_at.is_not(None) if deleted else MdmMedia.deleted_at.is_(None)]
+    if what:
+        shown = func.lower(MdmMedia.path).regexp_match(rf"\.({'|'.join(s[1:] for s in (*PICTURES, *VIDEOS))})$")
+        crit.append(shown if what == "media" else ~shown)
     if q.strip():
         crit.append(func.lower(MdmMedia.path).contains(q.strip().lower(), autoescape=True))
     total = (await db.execute(select(func.count(MdmMedia.id)).where(*crit).execution_options(**ALL))).scalar() or 0
@@ -284,13 +306,20 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
         MdmMedia.device_id == device.id, MdmMedia.status == "ready").group_by(MdmMedia.deleted_at.is_not(None))
         .execution_options(**ALL))).all())
     options, last = orgs.settings(org), (device.state or {}).get("app_backup") or {}
-    problem = ""
+    problem, state = "", ((device.state or {}).get("saves") or {}).get("media")
     if active(device, org):
         if not ready(device):
             problem = f"Bilder brauchen „RIMPERIO Verwaltung“ ab {AGENT} - das Gerät aktualisiert sich von selbst."
+        elif state in databackup.STATES:
+            problem = databackup.STATES[state]
+        elif state == databackup.PART:
+            problem = "Am Handy sind nur Bilder und Videos erlaubt, nicht alle Dateien."
         elif last.get("access") is False:
             problem = "Für Bilder fehlt der Dateizugriff - am Gerät in RIMPERIO Verwaltung einschalten."
-    return {"active": active(device, org), "problem": problem, "present": counts.get(False, 0), "deleted": counts.get(True, 0),
+        elif options["backup_all_files"] and folders(device, org) != [""]:
+            problem = f"Alle Dateien brauchen „RIMPERIO Verwaltung“ ab {ALL_FILES} - bis dahin nur Bilder und Videos."
+    return {"active": active(device, org), "all": folders(device, org) == [""], "state": state or "", "problem": problem,
+            "present": counts.get(False, 0), "deleted": counts.get(True, 0),
             "used": await used(db, device.id), "days": options["backup_media_days"], "quota_gb": options["backup_media_gb"]}
 
 

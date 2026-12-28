@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Nachgebautes Android-Gerät und kleine Test-Pakete (.apk)
 # ==============================================================================
 """Spricht dieselbe Schnittstelle wie android-agent/ in RIMPERIO-App. Wer dort etwas ändert, zieht es hier nach."""
@@ -93,6 +93,7 @@ class SimAndroid:
         self.fail, self.apps, self.states, self.location = {}, {}, {}, {"lat": 52.5, "lon": 13.4, "accuracy": 12.0}
         self.released, self.family = False, None                    # family: Meldung zur Kindersicherung (ab 1.1.0)
         self.controls, self.done = None, {}                         # Einstellungen des Handys (ab 1.9.0)
+        self.saves = None                                           # Kontakte, Kalender ...: ok, grant, off (ab 1.10.0)
 
     async def post(self, path, body=None, status=200):
         response = await self.http.post(f"/api/mdm/android/{path}", json=body if body is not None else {},
@@ -128,6 +129,8 @@ class SimAndroid:
         if self.controls is not None:
             self.steer()
             body["controls"] = {**self.controls, "done": self.done}
+        if self.saves is not None:
+            body["saves"] = self.saves
         self.results = []
         response = await self.post("checkin", body, None)
         if response.status_code == 410:
@@ -194,6 +197,19 @@ class SimAndroid:
             await self.raw("PUT", f"/files/{sha256}", content=known[sha256])
         await self.raw("POST", f"/{out['id']}/done")
         return len(out["missing"])
+
+    async def call(self, method, path, status=200, **more):
+        response = await self.http.request(method, f"/api/mdm/android/{path}", headers={"Authorization": f"Bearer {self.token}"}, **more)
+        assert status is None or response.status_code == status, f"{path}: {response.status_code} {response.text[:500]}"
+        return response
+
+    async def keep(self, kind, content, *, count=1, note="", status=200):
+        """Kontakte, Kalender ... sichern, wie Records.kt es tut. Rückgabe: Musste der Stand hochgeladen werden?"""
+        body = {"kind": kind, "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "count": count, "note": note}
+        out = (await self.call("POST", "data", status, json=body)).json()
+        if status == 200 and out["missing"]:
+            await self.call("PUT", f"data/{out['id']}/content", content=content)
+        return out["missing"] if status == 200 else out
 
     async def install(self):
         self.states = {}

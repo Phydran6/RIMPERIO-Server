@@ -2,6 +2,27 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
+
+### Added
+- `mdm/databackup.py` und Tabelle `mdm_data_backups`: Kontakte, Kalender, Anrufliste, Hintergrundbild und Einstellungen als Stände, verschlüsselt auf der Platte (Schlüssel je Mandant bei den Geheimnissen). Alte Stände werden dünner: eine Woche täglich, einen Monat wöchentlich, ein Jahr monatlich.
+- `routes/mdm_data.py`: `GET/DELETE /api/mdm/devices/{id}/data`, `POST /api/mdm/data/{id}/restore`, `DELETE /api/mdm/data/{id}`; Geräteweg `/api/mdm/android/data…`. Fähigkeit `mdm-data-backup`.
+- `mdm/transfer.py`: alles auf ein anderes Handy, `GET/POST /api/mdm/devices/{id}/transfer`, Geräteweg `/api/mdm/android/transfer…`. Kontakte, Termine und Anrufe nur bei derselben Person.
+- Vorgaben `backup_all_files` und `backup_data`. Soll-Zustand: `app_backup.data`, `app_backup.media: [""]` (ganzer gemeinsamer Speicher, nur für „RIMPERIO Verwaltung“ ab 1.10.0), `transfer`. Rückmeldung `saves`: was die Person am Handy erlaubt hat. Befehle `data_restore`, `device_restore`.
+- `mdm/portable.py`: Kontakte als `.vcf` und Kalender als `.ics` im Paket des Backup-Auftrags.
+- `controls.snapshot`, `controls.put_back`: Einstellungen aufheben und zurückstellen, Klingeltöne nach Namen statt Nummer.
+- `what=media|files` in `GET /api/mdm/devices/{id}/media`.
+
+### Changed
+- `GET /api/mdm/backups`: je Handy zusätzlich `data`, `media`, `transfer` und der ganze belegte Platz; `kinds` nennt, was sich sichern lässt.
+- `export`: Paket des Backup-Auftrags mit Kontakten, Kalender und den übrigen Arten; `bring_back` trägt sie mit altem Datum ein.
+- `enroll.privacy`: nennt jede eingeschaltete Art.
+- `backupjobs.Encryptor`: Zahl der Runden wählbar; `decrypt_blocks` liefert Stück für Stück aus.
+- Zurück zu Enterprise geht es erst ohne gesicherte Kontakte, Bilder und Dateien (409).
+
+### Fixed
+- Einstellungen auf ein anderes Handy übertragen: Klingeltöne kamen falsch an, weil ihre Nummern auf jedem Handy andere sind.
+
 ## 0.85.0 — Handy-Einstellungen aus der Ferne
 
 ### Added

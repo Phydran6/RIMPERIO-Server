@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.18.00.00
+     Version:     2026.12.28.06.40.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete: ganzes Geraet als Backup-Auftrag (beliebig viele Orte), was dabei ist, letzte Laeufe.
      ============================================================================== -->
@@ -24,7 +24,7 @@
       <thead><tr><th>Zeit</th><th>Ergebnis</th><th>Inhalt</th><th>Größe</th></tr></thead>
       <tbody><tr v-for="r in data.runs.slice(0, 6)" :key="r.id"><td>{{ fmtTime(r.started_at) }}</td>
         <td><span class="badge" :class="(RUN[r.status] || RUN.none)[0]">{{ (RUN[r.status] || RUN.none)[1] }}</span><div v-if="r.error" class="is-bad">{{ r.error }}</div></td>
-        <td><template v-if="r.detail.apps !== undefined">{{ r.detail.apps }} Apps, {{ r.detail.media }} Bilder<div v-if="!r.detail.fresh && r.detail.apps" class="rmm-muted">letzter Stand auf dem Server</div><div v-if="r.detail.lost" class="is-warn">{{ r.detail.lost }} Dateien fehlten</div></template><template v-else>–</template></td>
+        <td><template v-if="r.detail.apps !== undefined">{{ inside(r.detail) }}<div v-if="!r.detail.fresh && r.detail.apps" class="rmm-muted">letzter Stand auf dem Server</div><div v-if="r.detail.lost" class="is-warn">{{ r.detail.lost }} Dateien fehlten</div></template><template v-else>–</template></td>
         <td>{{ r.size_bytes ? kb(r.size_bytes) : '–' }}</td></tr></tbody></table></div>
     <div v-if="data?.runs.length" class="card-body"><router-link class="btn btn-ghost btn-sm" to="/backups/runs">Alle Läufe, Herunterladen, Zurückholen</router-link></div>
   </section>
@@ -46,6 +46,8 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 let timer
+const count = (n, one, many) => n && (n === 1 ? one : `${n} ${many}`)
+const inside = d => [count(d.apps, 'eine App', 'Apps'), count(d.media, 'eine Datei', 'Dateien'), d.data && 'Persönliches'].filter(Boolean).join(', ') || 'Gerätedaten'
 async function load() {
   try { data.value = await auth.api(`/api/mdm/devices/${props.id}/jobs`); error.value = '' } catch (e) { error.value = e.message }
 }

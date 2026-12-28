@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.19.00.00
+# Version:     2026.12.28.19.01.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -43,15 +43,15 @@ from .. import agentwake, tenancy
 from ..family import engine as family
 from ..models import (MdmApp, MdmCertificate, MdmCommand, MdmDevice, MdmDeviceApp, MdmDeviceProfile, MdmEnrollment,
                       MdmOrg, MdmProfile)
-from . import (agentapk, androidpolicy, appbackup, appcontrol, apps, catalog, commands, controls, devicelogs, groups, inventory, links, pki,
-               profiles, store)
+from . import (agentapk, androidpolicy, appbackup, appcontrol, apps, catalog, commands, controls, databackup, devicelogs, groups,
+               inventory, links, pki, profiles, store, transfer)
 from . import org as orgs
 
 ALL = tenancy.ALL_TENANTS
 logger = logging.getLogger("rimperio.mdm.android")
 RESEND_AFTER = timedelta(minutes=3)
 RESEND_LONG = timedelta(hours=2)                 # laufen im Hintergrund, das Ergebnis kommt später
-LONG = ("app_backup", "app_restore", "file_restore")
+LONG = ("app_backup", "app_restore", "file_restore", "data_restore")
 MAX_ATTEMPTS = 6
 CHECKIN_MINUTES = 15
 MOVING = "Gerät (Umzug)"                         # legt Einladungen für den Umzug aus einem Arbeitsprofil an
@@ -407,6 +407,9 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     saving = await appbackup.for_android(db, device, org)
     if saving is not None:
         policy["app_backup"] = saving
+    moving = await transfer.for_android(db, device)
+    if moving is not None:
+        policy["transfer"] = moving
     # Googles eigene Sicherung ist auf verwalteten Geräten ab Werk aus. In der Familie bleibt sie an: Sie allein kennt das Innere der Apps.
     if device.channel == "owner" and settings["mode"] == "home" and "backup_service" not in (policy.get("off") or []):
         policy["backup"] = True
@@ -524,6 +527,8 @@ async def has_work(db: AsyncSession, device: MdmDevice) -> bool:
 
 def _again(command: MdmCommand) -> bool:
     """Zugestellt, aber lange ohne Antwort."""
+    if command.kind == transfer.KIND:           # steht im Soll-Zustand, bis das Handy „fertig“ meldet
+        return False
     wait = RESEND_LONG if command.kind in LONG else RESEND_AFTER
     return bool(command.sent_at and datetime.utcnow() - command.sent_at >= wait)
 
@@ -552,6 +557,7 @@ async def checkin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     if data.get("mode") == "owner" and device.channel == "app" and device.ownership != "personal":
         _promote(db, device, data.get("info") or {})
     await controls.from_android(db, device, data.get("controls"))
+    databackup.note_states(device, data.get("saves"))
     if isinstance(data.get("apps"), list):
         await _apply_apps(db, device, org, data["apps"])
     if isinstance(data.get("details"), list):
@@ -608,6 +614,9 @@ async def _next(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> List[Dict[s
             continue
         if command.status == "sent" and command.sent_at and not _again(command):
             continue
+        if command.kind == transfer.KIND:
+            command.status, command.sent_at = "sent", now
+            continue
         if (command.attempts or 0) >= MAX_ATTEMPTS:
             commands.finish(command, "error", error="Das Gerät beantwortet diesen Befehl nicht.")
             continue
@@ -637,7 +646,9 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
             commands.event(db, device, "app_restore", f"„{(command.payload or {}).get('name')}“ ließ sich nicht wiederherstellen: {error}",
                            level="error")
         if command.kind == "file_restore":
-            commands.event(db, device, "file_restore", f"Bilder ließen sich nicht zurückholen: {error}", level="error")
+            commands.event(db, device, "file_restore", f"Dateien ließen sich nicht zurückholen: {error}", level="error")
+        if command.kind == "data_restore":
+            commands.event(db, device, "data_restore", f"{(command.payload or {}).get('name')}: Zurückholen ging nicht. {error}", level="error")
         return
     commands.finish(command, "done")
     kind = command.kind
@@ -665,7 +676,10 @@ async def _result(db: AsyncSession, org: MdmOrg, device: MdmDevice, message: Dic
         command.result = {"text": _text(values.get("text"), 500)}
     elif kind == "file_restore":
         command.result = {"text": _text(values.get("text"), 500)}
-        commands.event(db, device, "file_restore", f"Bilder zurückgeholt: {command.result['text'] or 'fertig'}")
+        commands.event(db, device, "file_restore", f"Dateien zurückgeholt: {command.result['text'] or 'fertig'}")
+    elif kind == "data_restore":
+        command.result = {"text": _text(values.get("text"), 500)}
+        commands.event(db, device, "data_restore", f"{(command.payload or {}).get('name')}: {command.result['text'] or 'zurückgeholt'}")
     elif kind == "logs":
         command.result = {"text": str(values.get("text") or "")[-60_000:]}
 

@@ -88,7 +88,7 @@ export default {
     computers: 'Computers',
     snmp: 'Network devices (SNMP)',
     mdmDevices: 'Devices',
-    mdmBackups: 'App backups',
+    mdmBackups: 'Phone backups',
     mdmEnroll: 'Enrol',
     mdmPolicies: 'Policies',
     mdmApps: 'Apps',
