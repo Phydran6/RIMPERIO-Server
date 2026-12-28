@@ -36,7 +36,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import func, select, text
 
-from . import alerts, diskguard, journal, loghandling
+from . import alerts, diskguard, journal, loghandling, modules
 from .models import Agent, Log
 
 logger = logging.getLogger("rimperio.watchdog")
@@ -64,6 +64,7 @@ _state: Dict[str, Any] = {
 _db_failures = 0
 _offline_known: set = set()
 _agents_initialized = False
+_logs_since = datetime.min          # seit wann LogM (wieder) laeuft, siehe _logs_paused
 
 
 def snapshot() -> dict:
@@ -179,6 +180,15 @@ async def _check_disk() -> None:
                               level="info", key="recovered:disk")
 
 
+def _logs_paused() -> None:
+    """LogM ist ausgeschaltet: Stille ist gewollt. Nach dem Einschalten zaehlt
+    die Zeit ab dann - sonst kaeme sofort eine Meldung ueber alte Funkstille."""
+    global _logs_since, _agents_initialized
+    _logs_since = datetime.utcnow()
+    _agents_initialized = False
+    _state.update(silent=False, floods={}, offline=[])
+
+
 async def _check_logs(session, config: dict) -> None:
     now = datetime.utcnow()
 
@@ -187,7 +197,7 @@ async def _check_logs(session, config: dict) -> None:
 
     silence = int(config.get("silence_minutes") or 0)
     if silence and newest is not None:
-        quiet = now - newest > timedelta(minutes=silence)
+        quiet = now - max(newest, _logs_since) > timedelta(minutes=silence)
         if quiet and not _state["silent"]:
             _state["silent"] = True
             await alerts.dispatch(
@@ -296,8 +306,11 @@ async def check_once() -> dict:
         try:
             async with async_session() as session:
                 config = await alerts.refresh(session)
-                await _check_logs(session, config)
-                await _check_agents(session, config)
+                if modules.active("logs"):
+                    await _check_logs(session, config)
+                    await _check_agents(session, config)
+                else:
+                    _logs_paused()
         except Exception as exc:                                    # defensiv
             logger.warning("Wachhund: Log-Pruefung unvollstaendig: %s", exc)
     _state["checked_at"] = datetime.utcnow()

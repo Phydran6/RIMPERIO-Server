@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.11.30.23.00.00
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Dienste-Status: sind alle Teile des Servers online?
 # ==============================================================================
@@ -46,7 +46,7 @@ import httpx
 import psutil
 from sqlalchemy import func, select, text
 
-from . import diskguard, watchdog
+from . import diskguard, modules, watchdog
 from .config import settings
 
 logger = logging.getLogger("rimperio.status")
@@ -140,6 +140,12 @@ def _parse_iso(value) -> Optional[datetime]:
 # =============================================================================
 # Proben
 # =============================================================================
+def _off(probe_id: str, title: str, group: str, module: str) -> Probe:
+    """Gehoert zu einem ausgeschalteten Modul (app/modules.py) - kein Fehler."""
+    return Probe(probe_id, title, group, "skip", "Modul ausgeschaltet",
+                 f"{module} ist aus (Einstellungen → Module).", critical=False)
+
+
 async def probe_api() -> Probe:
     uptime = int(time.time() - _STARTED)
     return Probe("api", "Backend-API", "Kern", "ok",
@@ -174,6 +180,8 @@ async def probe_database() -> Probe:
 
 async def probe_ingest() -> Probe:
     """Sammelt RIMPERIO? Das weiss der Wachhund (app/watchdog.py)."""
+    if not modules.active("logs"):
+        return _off("ingest", "Log-Eingang", "Kern", "LogM")
     state = watchdog.snapshot()
     problems = watchdog.problems()
     last = _parse_iso(state.get("last_log_at"))
@@ -266,6 +274,8 @@ async def probe_caddy() -> Probe:
 
 
 async def probe_syslog() -> Probe:
+    if not modules.active("logs"):
+        return _off("syslog", "Syslog-Empfänger", "Dienste", "LogM")
     error, latency = await _tcp(SYSLOG_HOST, SYSLOG_PORT)
     if error:
         return Probe("syslog", "Syslog-Empfänger", "Dienste", "fail", "Nicht erreichbar",
@@ -275,6 +285,8 @@ async def probe_syslog() -> Probe:
 
 
 async def probe_guacd() -> Probe:
+    if not modules.active("rmm"):
+        return _off("guacd", "Fernzugriff (guacd)", "Dienste", "RMM")
     error, latency = await _tcp(GUACD_HOST, GUACD_PORT)
     if error:
         # Ohne guacd gehen nur RDP und Live-Sitzung nicht - kein Grund fuer Rot

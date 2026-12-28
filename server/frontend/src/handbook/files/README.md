@@ -37,6 +37,10 @@ alles im Browser.
 | **Cluster** | **Zwei Knoten, eine Adresse:** Cluster-IP mit Lastverteilung (gleiches Netz) oder **DNS-Failover über Standorte und Rechenzentren** (nur SSH dazwischen); Knoten 1 Primary, Knoten 2 Hot Standby, **Failover nach 60 s, automatische Rückkehr zu Knoten 1**, Split-Brain-Abgleich, Beitritt per Copy-&-Paste-Block, rollierende Updates, Agents kennen beide Knoten; je Rollenwechsel **genau eine Meldung** – [Cluster](docs/cluster/README.md) |
 | **Appliance-ISO** | Ubuntu Server LTS mit Autoinstall: booten, Netzwerk angeben, fertig – Einrichtung danach **im Browser (Einmalcode) oder auf der Konsole**, System- und Datenplatte getrennt (LVM, ext4/XFS), Backup-Schlüssel einmal angezeigt; Bootmenü mit *Wiederherstellen* – [Appliance](docs/install/iso.md) |
 
+**Nur einen Teil davon?** RIMPERIO besteht aus drei Modulen: **RMM** (Rechner und Netz), **MDM** (Handys, Tablets,
+Kindersicherung) und **LogM** (Logs). Bei der Installation wählst du eines, zwei oder alle; später geht das unter
+*Einstellungen → Module* – [mehr](docs/install/modules.md).
+
 ## Schnellstart
 
 **Server** – auf einem Linux-Host als root, mit **mindestens 4 GB RAM** (Zusatzdienste kommen
@@ -47,13 +51,15 @@ installiert ist, und fragt alles Weitere ab:
 curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/server/setup.sh | sudo bash
 ```
 
-Der Assistent fragt auch die **Domain für HTTPS** ab und zeigt vor dem Start den fertigen
+Der Assistent fragt auch die **Module** und die **Domain für HTTPS** ab und zeigt vor dem Start den fertigen
 Einzeiler – direkt geht es so ([alle Optionen](docs/install/README.md#https-gleich-bei-der-installation)):
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/install.sh \
   | sudo bash -s -- --domain rmm.example.de --email du@example.de --yes
 ```
+
+Nur einzelne Module: zusätzlich `--modules mdm` oder `--modules rmm,logm`.
 
 Danach: Oberfläche unter `https://DOMAIN` bzw. `http://SERVER-IP` (Anmeldung `admin` mit dem
 Startpasswort, das der Installer am Ende anzeigt, **sofort ändern**), API-Referenz für Administratoren unter *Hilfe → API-Referenz*, Health-Check unter *RIMPERIO-Server → Dienste & Endpunkte*, Syslog auf Port 514.

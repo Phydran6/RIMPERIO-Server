@@ -308,7 +308,7 @@ beim Handy unter *Einstellungen → So schalte ich alles frei*.
 Für Kinder-Handys und Geräte, die ihr ganz verwaltet. Im selben Ablauf *Volle Verwaltung gleich mit einrichten* ankreuzen, oder
 später *Volle Verwaltung einrichten*. Android macht dabei zwei Vorgaben, solange das Handy umgestellt wird:
 
-- **Kein aktives Konto.** Abmelden muss man trotzdem nichts: Ab Verwaltungs-App 1.11.0 pausiert RIMPERIO nach Rückfrage die Apps, zu
+- **Kein aktives Konto.** Abmelden muss man trotzdem nichts: Ab Verwaltungs-App 1.12.0 pausiert RIMPERIO nach Rückfrage die Apps, zu
   denen Konten gehören (Google, Samsung, WhatsApp …), für höchstens drei Minuten und weckt sie wieder. Die Konten bleiben
   gespeichert. Danach können Symbole auf dem Startbildschirm fehlen, und einzelne Apps fragen neu nach Rechten, etwa als
   Standard-App. Nur wenn ein Handy das nicht zulässt, nennt die App die Konten, die kurz entfernt werden müssen.

@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, modules, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..family import engine as family
@@ -518,7 +518,10 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
     agent.public_ip = data.public_ip or client_ip(request) or agent.public_ip
     th = await rmm.get_thresholds(db)
 
-    if data.telemetry is not None:
+    # Ohne RMM bleibt der Check-in offen (Logs, Kindersicherung), aber Messwerte,
+    # Checks und SNMP ruhen (app/modules.py).
+    rmm_on = modules.active("rmm")
+    if rmm_on and data.telemetry is not None:
         t = data.telemetry
         disk = [d.model_dump() for d in t.disk]
         db.add(Telemetry(agent_id=agent.id, cpu_percent=t.cpu_percent, mem_percent=t.mem_percent,
@@ -531,19 +534,19 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
             agent.boot_time = _naive(t.boot_time)
         await rmm.evaluate_thresholds(db, agent, t.cpu_percent, t.mem_percent, worst, th)
 
-    if data.raid is not None:
+    if rmm_on and data.raid is not None:
         if len(json.dumps(data.raid, default=str)) <= MAX_RAID_BYTES:
             try:
                 await raid.ingest(db, agent, data.raid)
             except Exception as exc:                                # defensiv: Check-in geht vor
                 logger.warning("RAID-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
-    if data.hwhealth is not None:
+    if rmm_on and data.hwhealth is not None:
         if len(json.dumps(data.hwhealth, default=str)) <= MAX_RAID_BYTES:
             try:
                 await hwhealth.ingest(db, agent, data.hwhealth)
             except Exception as exc:                                # defensiv: Check-in geht vor
                 logger.warning("Hardware-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
-    if data.hypervisor is not None:
+    if rmm_on and data.hypervisor is not None:
         if len(json.dumps(data.hypervisor, default=str)) <= hypervisor.MAX_REPORT_BYTES:
             try:
                 await hypervisor.ingest_agent(db, agent, data.hypervisor)
@@ -551,7 +554,7 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
                 logger.warning("Hypervisor-Bericht von %s nicht ausgewertet: %s", agent.hostname, exc)
 
     effects, plans = None, None
-    if data.family is not None:
+    if data.family is not None and modules.active("mdm"):
         try:
             effects = await family.from_pc(db, agent, data.family)
             plans = await family.for_pc(db, agent.id)
@@ -563,7 +566,7 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
     commands = await _claim_pending(db, agent.id)
 
     checks = []
-    for ck in (await db.execute(select(Check).where(Check.enabled.is_(True)))).scalars():
+    for ck in (await db.execute(select(Check).where(Check.enabled.is_(True)))).scalars() if rmm_on else ():
         if (ck.scope_type == "global"
                 or (ck.scope_type == "site" and ck.scope_value == (agent.site or "Standard"))
                 or (ck.scope_type == "agent" and ck.scope_value == agent.agent_uid)):
@@ -573,7 +576,7 @@ async def checkin(data: CheckinIn, request: Request, agent: Agent = Depends(curr
     if effects is not None:
         effects.pcs.discard(agent.id)       # bekommt den neuen Plan mit dieser Antwort
         effects.fire()
-    snmp_tasks = await snmpmon.tasks_for_agent(db, agent)
+    snmp_tasks = await snmpmon.tasks_for_agent(db, agent) if rmm_on else []
     if data.log_noise:
         noisefilter.reported(agent.id, data.log_noise)
     logs = rmm.logs_for_agent(agent, await rmm.get_log_shipping(db))
@@ -644,7 +647,8 @@ async def inventory(payload: dict = Body(...), agent: Agent = Depends(current_ag
         if isinstance(val, str) and val:
             setattr(agent, key, val)
     try:
-        await vulns.ingest_inventory(db, agent)                     # Konfiguration, Support-Ende
+        if modules.active("rmm"):
+            await vulns.ingest_inventory(db, agent)                 # Konfiguration, Support-Ende
     except Exception as exc:                                        # defensiv: Inventur geht vor
         logger.warning("Sicherheitslage von %s nicht bewertet: %s", agent.hostname, exc)
     await db.commit()

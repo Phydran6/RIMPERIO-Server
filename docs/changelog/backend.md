@@ -2,11 +2,26 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
-## 0.88.0 — RIMPERIO-MGMT und RIMPERIO-MDM
+## 0.89.0 — RIMPERIO-MGMT und RIMPERIO-MDM
 
 ### Changed
 - Die Verwaltungs-App heißt „RIMPERIO-MDM“ (bisher „RIMPERIO Verwaltung“), die App fürs eigene Handy „RIMPERIO-MGMT“. Paketnamen, Schnittstellen und Dateinamen bleiben.
 - `agentapk`: Beide Apps haben eigene Releases (`mdm-v…`, `sms-v…`). Gesucht wird in den letzten 100 Releases, es zählt die höchste Version statt der ersten Fundstelle.
+
+## 0.88.0 — Module RMM, MDM und LogM
+
+### Added
+- `modules.py`: welche Module laufen (`RIMPERIO_MODULES`, Einstellung `modules`; ein geänderter Wert in der `.env` gewinnt). `ModuleGateMiddleware` sperrt die Wege ausgeschalteter Module: 403 mit `code: module_disabled` für die Oberfläche, 503 mit `Retry-After` für Geräte. Der Check-in der Agents bleibt immer offen.
+- `GET/PUT /api/modules` (Ändern nur Betreiber-Administratoren). Container für Syslog und Fernzugriff stellt der Host-Helfer um.
+- `GET /api/app/bootstrap`: `server.modules`, Fähigkeit `modules`; Fähigkeiten ausgeschalteter Module fehlen.
+- `docker-compose.yml`: `RIMPERIO_SYSLOG_REPLICAS`, `RIMPERIO_GUACD_REPLICAS`. `install.sh`, `setup.sh`, `preflight.sh`: `--modules`. Appliance: Antwort `modules`.
+
+### Changed
+- Hintergrundaufgaben warten, solange ihr Modul aus ist. Aufbewahrung, Archivierung und Backup laufen weiter.
+- Dienste-Status, Diagnose und Wächter melden ausgeschaltete Teile nicht als Fehler.
+
+### Tests
+- `test_modules.py`: alle Kombinationen, jede Regel trifft einen Weg, `install.sh` schreibt dieselben Werte wie die Oberfläche. `test_iso.py`: Frage, Prüfung, Formular und Firewall. `hostd_test.go`: erlaubte Werte.
 
 ## 0.87.0 — SMS sichern
 

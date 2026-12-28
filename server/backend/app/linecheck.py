@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.18.00.00
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Provider-Check: misst alle 30 Minuten Download und
 #               Upload der Internetleitung (ueber einen Agent im Netz des
@@ -743,9 +743,11 @@ async def ensure_schema() -> None:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(90 + random.randint(0, 30))
     last_cleanup = datetime.min
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
             if datetime.utcnow() - last_cleanup > timedelta(hours=6):

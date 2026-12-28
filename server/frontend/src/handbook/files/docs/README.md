@@ -11,6 +11,7 @@ sortiert, nicht nach Bauteilen.
 | Ich will … | steht in |
 |------------|----------|
 | RIMPERIO aufsetzen | [Installation](install/README.md) |
+| nur RMM, MDM oder LogM nutzen | [Module](install/modules.md) |
 | wissen, ob mein Server reicht | [Installation → Systemprüfung](install/README.md#systemprüfung) |
 | mehrere Kunden betreuen (Mandanten oder eine Instanz je Kunde) | [Mandanten](tenants/README.md) |
 | Portainer, n8n, Open WebUI, Postfix dazunehmen | [Installation → Zusatzdienste](install/README.md#zusatzdienste) |
