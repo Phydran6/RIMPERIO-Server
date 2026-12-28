@@ -11,7 +11,7 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
-## v0.91.0 (2026-12-28) – SMS ohne zweite App
+## v0.92.0 (2026-12-28) – SMS ohne zweite App
 
 - **Keine zweite App mehr.** SMS sichert jetzt „RIMPERIO-MDM“ selbst. Auf einem Handy gibt es damit höchstens zwei Apps von RIMPERIO:
   RIMPERIO-MGMT und RIMPERIO-MDM. Die Zusatz-App „RIMPERIO SMS“ aus 0.87 kann weg; „RIMPERIO-MDM“ zeigt dafür einen Knopf.
@@ -21,6 +21,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 - **Zu beachten:** Google Play Protect kann Apps sperren, die SMS lesen dürfen und nicht aus einem App-Store kommen. Das kann das Installieren
   oder Aktualisieren von „RIMPERIO-MDM“ treffen. Ist sie schon da, läuft sie in der bisherigen Fassung weiter.
 - **Wichtig:** Braucht „RIMPERIO-MDM“ 1.14.0 (kommt von selbst). [Einzelheiten](../mdm/README.md#sms)
+
+## v0.91.0 (2026-12-28) – ISO findet alle Sicherungen
+
+- **Wiederherstellen vom ISO:** Der Assistent findet auf USB, SMB und NFS jetzt auch die Sicherungen der Backup-Aufträge
+  (`.rimpbak`), bis vier Ordner tief und auch in Teilen. Er übernimmt die neuesten fünf.
+- **Danach nur noch der Schlüssel:** Unter *Backup → RIMPERIO selbst sichern* stehen sie als *Gefunden, noch verschlossen*. Den
+  Backup-Schlüssel des alten Servers eingeben, *Öffnen*, zurückspielen. Kein Umweg über einen anderen Rechner mehr.
+- **Nichts gefunden?** Das Protokoll sagt, wo und wonach gesucht wurde und was stattdessen da lag.
+- **Fix:** Steckten mehrere USB-Sticks, sah der Assistent nur auf den ersten, oft den mit dem ISO.
 
 ## v0.90.0 (2026-12-28) – Geplante Sicherungen direkt hochladen, kein Klartext mehr
 

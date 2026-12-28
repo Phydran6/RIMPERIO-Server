@@ -7,6 +7,7 @@
                    Meldet nach dem Zurueckspielen fehlende Schluessel und Verweise ins Leere (OpenBao).
                    Ab 0.61: auch den ganzen Tresor zurueck (Teile des Wiederherstellungsschluessels),
                    danach den neuen Schluessel einmal zeigen und ablegen.
+                   Ab 0.91: Sicherungen, die der ISO-Assistent gefunden hat, mit dem alten Schluessel oeffnen.
                    Ab 0.90: auch .rimpbak der Backup-Auftraege hochladen; offener Altbestand laesst sich verschluesseln.
      ============================================================================== -->
 
@@ -79,6 +80,39 @@
             ({{ storage.count }}) · {{ formatBytes(storage.free_bytes) }} frei
           </span>
         </div>
+      </div>
+    </section>
+
+    <!-- ================================= Gefunden, noch verschlossen (ISO) -->
+    <section v-if="waiting.length" class="card">
+      <div class="card-header">
+        <h2 class="card-title">{{ t('backup.waitingTitle') }}</h2>
+      </div>
+      <div class="card-body">
+        <p class="hint mb-2">{{ t('backup.waitingHint') }}</p>
+        <label class="label" for="backup-waiting-key">{{ t('backup.uploadKey') }}</label>
+        <input id="backup-waiting-key" v-model="waitingKey" type="password" class="input" autocomplete="off" spellcheck="false"
+               :disabled="!!waitingBusy">
+        <p v-if="waitingError" class="alert alert-danger mt-2" role="alert">{{ waitingError }}</p>
+        <ul class="waiting-list">
+          <li v-for="item in waiting" :key="item.name">
+            <div>
+              <div class="cell-main">{{ item.name }}</div>
+              <div class="cell-sub">
+                {{ [item.created_at && formatDate(item.created_at), item.job, formatBytes(item.size_bytes)].filter(Boolean).join(' · ') }}
+              </div>
+              <div v-if="item.error" class="cell-sub text-danger">{{ item.error }}</div>
+            </div>
+            <div class="flex gap-1">
+              <button class="btn btn-primary btn-sm" :disabled="!!waitingBusy || !!item.error" @click="takeWaiting(item)">
+                {{ waitingBusy === item.name ? t('backup.waitingTaking') : t('backup.waitingTake') }}
+              </button>
+              <button class="btn btn-ghost btn-sm" :title="t('common.delete')" :disabled="!!waitingBusy" @click="dropWaiting(item)">
+                <AppIcon name="trash" :size="15" />
+              </button>
+            </div>
+          </li>
+        </ul>
       </div>
     </section>
 
@@ -340,6 +374,10 @@ const { t, locale } = useI18n()
 
 const loading = ref(false)
 const creating = ref(false)
+const waiting = ref([])
+const waitingKey = ref('')
+const waitingBusy = ref('')
+const waitingError = ref('')
 const uploading = ref(false)
 const uploadInput = ref(null)
 const uploadKeyInput = ref(null)
@@ -460,6 +498,7 @@ async function load() {
     scopes.value = data.scopes
     backups.value = data.backups
     storage.value = data.storage
+    waiting.value = data.waiting || []
     if (!form.value.scopes.length) {
       form.value.scopes = data.scopes.filter(s => s.default).map(s => s.id)
     }
@@ -533,6 +572,34 @@ async function upload() {
     await nextTick()
     uploadKeyInput.value?.focus()
     uploadKeyInput.value?.select()
+  }
+}
+
+async function takeWaiting(item) {
+  waitingBusy.value = item.name
+  waitingError.value = ''
+  message.value = ''
+  try {
+    const result = await auth.api(`/api/backup/waiting/${encodeURIComponent(item.name)}/take`,
+      { method: 'POST', body: { passphrase: waitingKey.value } })
+    message.value = t('backup.waitingTaken', { name: result.name })
+    await load()
+    if (!waiting.value.length) waitingKey.value = ''
+  } catch (err) {
+    waitingError.value = err.message
+  } finally {
+    waitingBusy.value = ''
+  }
+}
+
+async function dropWaiting(item) {
+  if (!window.confirm(t('backup.waitingDrop', { name: item.name }))) return
+  waitingError.value = ''
+  try {
+    await auth.api(`/api/backup/waiting/${encodeURIComponent(item.name)}`, { method: 'DELETE' })
+    await load()
+  } catch (err) {
+    waitingError.value = err.message
   }
 }
 
@@ -677,6 +744,26 @@ onMounted(load)
   .scope-grid {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.waiting-list {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.waiting-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--color-border);
+}
+
+.waiting-list .cell-main {
+  overflow-wrap: anywhere;
 }
 
 .open-note {

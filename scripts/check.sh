@@ -193,7 +193,8 @@ check_iso() {
     fi
     python3 - <<'PY' || return 1
 import ast, sys
-for f in ("server/iso/autoinstall/early.py", "server/iso/appliance/webwizard.py"):
+for f in ("server/iso/autoinstall/early.py", "server/iso/appliance/webwizard.py",
+          "server/iso/appliance/restore_find.py"):
     ast.parse(open(f, encoding="utf-8").read(), f)
 try:
     import yaml

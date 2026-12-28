@@ -2923,6 +2923,11 @@ async def daily_prune(now: Optional[datetime] = None) -> Optional[int]:
             removed += await backup_module.prune_auto(db)
         except Exception as exc:                                    # defensiv
             logger.warning("Aufbewahrung der Server-Sicherungen: %s", exc)
+        try:
+            from . import backupintake
+            await backupintake.seal_waiting(db)
+        except Exception as exc:                                    # defensiv
+            logger.warning("Eingang der Server-Sicherungen: %s", exc)
     return removed
 
 

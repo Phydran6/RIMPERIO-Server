@@ -355,6 +355,8 @@ von Knoten 1. Ein Einzelserver lässt sich später noch zum Cluster erweitern.</
             restore = f"""<label>Sicherung holen von</label><select name="restore_source">
 <option value="upload">später im Browser hochladen</option><option value="usb">USB-Datenträger</option>
 <option value="smb">SMB-Freigabe</option><option value="nfs">NFS-Export</option></select>
+<p>Gesucht wird bis vier Ordner tief, auch nach <code>.rimpbak</code> aus Backup-Aufträgen. Den Backup-Schlüssel des alten
+Servers fragt RIMPERIO erst nach der Einrichtung ab.</p>
 <label>Pfad (SMB //server/freigabe/ordner, NFS server:/export/ordner)</label>
 <input name="restore_path" value="{esc(values.get('restore_path', ''))}">
 <label>SMB-Benutzer</label><input name="restore_user" autocomplete="off">

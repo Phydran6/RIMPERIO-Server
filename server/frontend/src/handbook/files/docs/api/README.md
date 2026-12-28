@@ -221,6 +221,10 @@ höchstens 1,5 GB) und für `.rimpbak` das Feld `passphrase`: den Backup-Schlüs
 `GET /api/backup` nennt je Sicherung `open: true`, wenn ihr Inhalt noch offen liegt (Altbestand). `POST
 /api/backup/{name}/seal` verschlüsselt sie an Ort und Stelle.
 
+`GET /api/backup/overview` nennt unter `waiting` die Sicherungen, die der Assistent des ISO gefunden hat und die noch
+verschlossen sind. `POST /api/backup/waiting/{name}/take` mit `{ "passphrase": "…" }` übernimmt sie (Antworten wie beim Hochladen),
+`DELETE /api/backup/waiting/{name}` verwirft sie.
+
 ### Mandanten
 
 | Weg | Wer | Was |

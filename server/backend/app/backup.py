@@ -1135,7 +1135,8 @@ async def prune_auto(session: AsyncSession) -> int:
 def disk_usage() -> dict:
     """Wie viel Platz belegen die Sicherungen, wie viel ist noch frei?"""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    used = sum(p.stat().st_size for p in BACKUP_DIR.glob("rimperio-backup-*.zip"))
+    from . import backupintake
+    used = sum(p.stat().st_size for p in BACKUP_DIR.glob("rimperio-backup-*.zip")) + backupintake.waiting_bytes()
     total, _, free = shutil.disk_usage(BACKUP_DIR)
     return {
         "directory": str(BACKUP_DIR),
