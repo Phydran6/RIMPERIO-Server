@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.28.21.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Uebersicht: wie steht es um alles, und was muss ich tun?
 
@@ -11,6 +11,8 @@
        1. Kennzahlen      Rechner, Alarme, Freigaben, Netzwerkgeraete, Fehler-Logs
        2. Zu erledigen    aktive Alarme, Rechner offline, wartende Updates
        3. Logs            Verteilung nach Schweregrad und die neuesten Zeilen
+
+     Gezeigt wird nur, was zu den eingeschalteten Modulen gehoert (RMM, MDM, LogM).
 
      Jede Kachel und jede Zeile fuehrt auf die Seite, auf der man es erledigt.
      ============================================================================== -->
@@ -53,7 +55,7 @@
     </div>
 
     <!-- Noch gar nichts angebunden: sagen, wo es losgeht -->
-    <div v-if="loaded && !rmm?.agents_total && !snmp?.devices" class="card mb-5">
+    <div v-if="on.rmm && loaded && !rmm?.agents_total && !snmp?.devices" class="card mb-5">
       <div class="card-body getting-started">
         <AppIcon name="devices" :size="28" />
         <div>
@@ -70,9 +72,9 @@
     <!-- ================================================================
          2. ZU ERLEDIGEN
          ================================================================ -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-5">
+    <div v-if="on.rmm || on.mdm" class="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-5">
       <!-- Aktive Alarme -->
-      <section class="card xl:col-span-2">
+      <section class="card" :class="on.rmm ? 'xl:col-span-2' : 'xl:col-span-3'">
         <div class="card-header">
           <span class="card-title">Aktive Alarme</span>
           <router-link to="/rmm/alerts" class="link text-xs">Alle Alarme →</router-link>
@@ -92,7 +94,7 @@
       </section>
 
       <!-- Rechner offline -->
-      <section class="card">
+      <section v-if="on.rmm" class="card">
         <div class="card-header">
           <span class="card-title">Rechner offline</span>
           <router-link to="/rmm" class="link text-xs">Alle Rechner →</router-link>
@@ -149,7 +151,7 @@
     <!-- ================================================================
          3. LOGS
          ================================================================ -->
-    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <div v-if="on.logs" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div class="card lg:col-span-1">
         <div class="card-header">
           <span class="card-title">Logs nach Schweregrad</span>
@@ -235,12 +237,15 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { useModuleStore } from '../stores/moduleStore'
 import { fmtAgo } from '../utils/rmm'
 import AppIcon from '../components/AppIcon.vue'
 import { serverDate } from '../utils/time'
 import { every } from '../utils/poll'
 
 const auth = useAuthStore()
+const moduleStore = useModuleStore()
+const on = computed(() => ({ rmm: moduleStore.has('rmm'), mdm: moduleStore.has('mdm'), logs: moduleStore.has('logs') }))
 
 const stats = ref(null)
 const logs = ref([])
@@ -249,6 +254,19 @@ const snmp = ref(null)
 const patchTotals = ref(null)
 const alerts = ref([])
 const agents = ref([])
+const mdm = ref(null)
+
+/** Zahlen fuer die Kachel Mobilgeraete aus /api/mdm/overview. */
+function mdmNumbers(data) {
+  const devices = data.devices || {}
+  const p = data.problems || {}
+  const problems = (p.profiles || 0) + (p.apps || 0) + (p.push || 0)
+  return {
+    devices: devices.total,
+    problems,
+    hint: problems ? `${problems} Probleme` : `${devices.online || 0} online`,
+  }
+}
 const loading = ref(false)
 const loaded = ref(false)
 const lastLoaded = ref(null)
@@ -282,6 +300,10 @@ const statCards = computed(() => {
   const r = rmm.value || {}
   const p = patchTotals.value || {}
   const s = snmp.value || {}
+  const m = mdm.value || {}
+  // Ohne RMM gibt es keine Zusammenfassung - dann zaehlen die Alarme selbst.
+  const active = r.alerts_active ?? alerts.value.length
+  const unacked = r.alerts_unacknowledged ?? alerts.value.filter(a => !a.acknowledged_at).length
   return [
     {
       key: 'computers',
@@ -297,12 +319,13 @@ const statCards = computed(() => {
     {
       key: 'alarms',
       label: 'Alarme nicht quittiert',
-      value: fmt(r.alerts_unacknowledged ?? r.alerts_active),
-      hint: r.raid_problems ? `${fmt(r.raid_problems)} Rechner mit RAID-Problem` : `${fmt(r.alerts_active)} aktiv · RAID, Offline, Checks, SNMP`,
+      modules: ['rmm', 'mdm'],
+      value: fmt(unacked),
+      hint: r.raid_problems ? `${fmt(r.raid_problems)} Rechner mit RAID-Problem` : `${fmt(active)} aktiv${on.value.rmm ? ' · RAID, Offline, Checks, SNMP' : ''}`,
       icon: 'warning',
       color: 'var(--color-danger)',
       tint: 'var(--danger-soft)',
-      valueColor: (r.alerts_unacknowledged ?? r.alerts_active) || r.raid_problems ? 'var(--color-danger)' : null,
+      valueColor: unacked || r.raid_problems ? 'var(--color-danger)' : null,
       to: r.raid_problems ? '/rmm/raid' : '/rmm/alerts',
     },
     {
@@ -328,7 +351,20 @@ const statCards = computed(() => {
       to: '/rmm/snmp',
     },
     {
+      key: 'mdm',
+      modules: ['mdm'],
+      label: 'Mobilgeräte',
+      value: fmt(m.devices),
+      hint: m.hint,
+      icon: 'mobile',
+      color: 'var(--color-primary)',
+      tint: 'var(--primary-soft)',
+      valueColor: m.problems ? 'var(--color-warning)' : null,
+      to: '/mdm/devices',
+    },
+    {
       key: 'errors',
+      modules: ['logs'],
       label: 'Fehler-Logs',
       value: fmt(errorCount.value),
       hint: `${fmt(stats.value?.logs_today)} Logs heute`,
@@ -338,7 +374,7 @@ const statCards = computed(() => {
       valueColor: errorCount.value ? 'var(--color-danger)' : null,
       to: { path: '/logs', query: { min_severity: 'error' } },
     },
-  ]
+  ].filter(card => moduleStore.has(...(card.modules || ['rmm'])))
 })
 
 const levelBars = computed(() => {
@@ -365,16 +401,19 @@ const lastUpdated = computed(() =>
 // der Rest der Übersicht trotzdem stehen.
 async function load() {
   loading.value = true
-  const safe = (promise) => promise.catch(() => null)
-  const [s, l, r, sn, po, al, ag] = await Promise.all([
-    safe(auth.api('/api/logs/stats')),
-    safe(auth.api('/api/logs/recent?limit=8')),
-    safe(auth.api('/api/rmm/summary')),
-    safe(auth.api('/api/snmp/summary')),
-    safe(auth.api('/api/patching/overview')),
-    safe(auth.api('/api/rmm/alerts?active=true&limit=50')),
-    safe(auth.api('/api/rmm/agents')),
+  const get = (wanted, path) => (wanted ? auth.api(path).catch(() => null) : null)
+  const { rmm: r1, mdm: m1, logs: l1 } = on.value
+  const [s, l, r, sn, po, al, ag, md] = await Promise.all([
+    get(l1, '/api/logs/stats'),
+    get(l1, '/api/logs/recent?limit=8'),
+    get(r1, '/api/rmm/summary'),
+    get(r1, '/api/snmp/summary'),
+    get(r1, '/api/patching/overview'),
+    get(r1 || m1, '/api/rmm/alerts?active=true&limit=50'),
+    get(r1, '/api/rmm/agents'),
+    get(m1, '/api/mdm/overview'),
   ])
+  mdm.value = md && mdmNumbers(md)
   stats.value = s
   logs.value = Array.isArray(l) ? l : []
   rmm.value = r
@@ -422,7 +461,7 @@ function levelBadgeClass(level) {
 <style scoped>
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
   gap: 1rem;
 }
 

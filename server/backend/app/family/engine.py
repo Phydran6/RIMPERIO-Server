@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.25.22.30.00
+# Version:     2026.12.28.21.00.00
 # Beschreibung: RIMPERIO - Familie: Plan an die Geräte geben, Minuten zählen, Wünsche des Kindes
 # ==============================================================================
 """
@@ -504,9 +504,11 @@ async def tick() -> None:
 
 
 async def loop() -> None:
+    from .. import modules
     tenancy.set_scope(None)
     rounds = 0
     while True:
+        await modules.wait_active("mdm")
         await asyncio.sleep(TICK)
         try:
             await tick()

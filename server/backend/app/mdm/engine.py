@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.01.00
+# Version:     2026.12.28.21.00.00
 # Beschreibung: RIMPERIO - Soll und Ist der Mobilgeräte abgleichen, Befehle auslösen, Geräte wecken
 # ==============================================================================
 """
@@ -749,9 +749,11 @@ TASKS = [(MINUTE, _push_again), (2 * MINUTE, _watch_apps), (10 * MINUTE, _invent
 
 
 async def loop() -> None:
+    from .. import modules
     tenancy.set_scope(None)
     due = {task: time.monotonic() + 30 + 5 * i for i, (_, task) in enumerate(TASKS)}
     while True:
+        await modules.wait_active("mdm")
         for every, task in TASKS:
             if due[task] > time.monotonic():
                 continue

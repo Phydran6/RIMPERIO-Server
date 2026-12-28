@@ -165,6 +165,8 @@ func TestEnvUpdateRules(t *testing.T) {
 		{"COMPOSE_FILE": "docker-compose.yml:server/deploy/optional.yml"},
 		{"COMPOSE_FILE": "docker-compose.yml:server/deploy/privileged.yml:custom.yml:docker-compose.override.yml"},
 		{"N8N_PASSWORD": "Abcdefgh1234-_xyz"},
+		{"RIMPERIO_MODULES": "mdm", "RIMPERIO_SYSLOG_REPLICAS": "0", "RIMPERIO_GUACD_REPLICAS": "0"},
+		{"RIMPERIO_MODULES": "rmm,mdm,logs", "RIMPERIO_SYSLOG_REPLICAS": "1", "RIMPERIO_GUACD_REPLICAS": "1"},
 	}
 	for _, u := range ok {
 		if err := ValidateEnvUpdate(current, u); err != nil {
@@ -182,6 +184,11 @@ func TestEnvUpdateRules(t *testing.T) {
 		{"N8N_PASSWORD": "lang-genug-aber\nDB_HOST=evil"},
 		{"N8N_PASSWORD": "lang-genug-$(id)-x"},
 		{"n8n_password": "Abcdefgh1234"},
+		{"RIMPERIO_MODULES": ""},
+		{"RIMPERIO_MODULES": "rmm,crm"},
+		{"RIMPERIO_SYSLOG_REPLICAS": "2"},
+		{"RIMPERIO_SYSLOG_REPLICAS": ""},
+		{"RIMPERIO_FRONTEND_REPLICAS": "0"},
 	}
 	for _, u := range bad {
 		if err := ValidateEnvUpdate(map[string]string{"COMPOSE_FILE": "docker-compose.yml"}, u); err == nil {

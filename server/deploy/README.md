@@ -28,6 +28,12 @@ Mit Zusatzdiensten (hier Portainer):
 docker compose -f docker-compose.yml -f server/deploy/optional.yml --profile portainer up -d
 ```
 
+Nur einzelne Module (hier RMM und LogM) — in die `.env`, siehe [Module](../../docs/install/modules.md):
+
+```
+RIMPERIO_MODULES=rmm,logs
+```
+
 Dauerhaft, ohne jedes Mal beide Dateien zu nennen — in die `.env`:
 
 ```

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.14.30.00
+     Version:     2026.12.28.21.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -324,6 +324,7 @@ import { useAuthStore } from '../stores/auth'
 import { useThemeStore } from '../stores/themeStore'
 import { useBrandingStore } from '../stores/brandingStore'
 import { useTenantStore } from '../stores/tenantStore'
+import { useModuleStore } from '../stores/moduleStore'
 import { useI18n } from '../i18n'
 import { sectionsFor, isEntryActive, findActive, rowsFor } from '../navigation'
 import AppIcon from '../components/AppIcon.vue'
@@ -337,6 +338,7 @@ const auth = useAuthStore()
 const themeStore = useThemeStore()
 const brandingStore = useBrandingStore()
 const tenantStore = useTenantStore()
+const moduleStore = useModuleStore()
 const { t, locale, locales, localeInfo, setLocale } = useI18n()
 
 // Auswahl fuer den Mandanten-Umschalter - oben rechts und im linken Menue gleich.
@@ -423,6 +425,7 @@ const roleLabel = computed(() => (
 const family = ref(false)
 const home = ref(false)
 async function askFamily() {
+  if (!moduleStore.has('mdm')) return
   try {
     const data = await auth.api('/api/family')
     home.value = data.mode === 'home'
@@ -433,7 +436,8 @@ watch(() => route.name, name => { if (/^(Family|MdmSetup)/.test(String(name))) a
 window.addEventListener('rimperio:mdm-mode', askFamily)
 onBeforeUnmount(() => window.removeEventListener('rimperio:mdm-mode', askFamily))
 askFamily()
-const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, guest: !!auth.user?.is_guest, home: home.value, family: family.value }))
+watch(() => moduleStore.enabled, () => { askFamily(); loadCounters() })
+const sections = computed(() => sectionsFor(auth.isAdmin, { provider: auth.isProvider, guest: !!auth.user?.is_guest, home: home.value, family: family.value, modules: moduleStore.enabled }))
 const active = computed(() => findActive(sections.value, route))
 
 const searching = computed(() => query.value.trim().length > 0)
@@ -577,12 +581,15 @@ const counters = ref({})
 let counterTimer = null
 
 async function loadCounters() {
-  const [rmm, patch] = await Promise.all([
-    auth.api('/api/rmm/summary').catch(() => null),
-    auth.api('/api/patching/overview').catch(() => null),
+  const on = moduleStore.has('rmm')
+  const [rmm, patch, mdmAlarms] = await Promise.all([
+    on ? auth.api('/api/rmm/summary').catch(() => null) : null,
+    on ? auth.api('/api/patching/overview').catch(() => null) : null,
+    // Nur MDM: die Alarme der Mobilgeraete zaehlen auch ohne RMM.
+    !on && moduleStore.has('mdm') ? auth.api('/api/rmm/alerts/counts').catch(() => null) : null,
   ])
   counters.value = {
-    alarms: rmm?.alerts_unacknowledged ?? rmm?.alerts_active ?? 0,
+    alarms: rmm?.alerts_unacknowledged ?? rmm?.alerts_active ?? mdmAlarms?.unacknowledged ?? 0,
     raid: rmm?.raid_problems || 0,
     hardware: rmm?.hardware_problems || 0,
     vulns: rmm?.vuln_problems || 0,

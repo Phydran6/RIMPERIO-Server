@@ -1,7 +1,7 @@
 ﻿<!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.29.05
+     Version:     2026.12.28.21.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Einstellungsseite. /settings/<abschnitt> zeigt
                    genau EINEN Abschnitt; welcher, waehlt das linke Menue
@@ -50,6 +50,9 @@
         </p>
       </div>
     </div>
+
+    <!-- Module: RMM, MDM, LogM -->
+    <ModuleSettings v-if="authStore.isSystemAdmin && activeTab === 'modules'" />
 
     <!-- Retention -->
     <div v-if="activeTab === 'retention'" class="rounded-lg shadow p-6" :style="cardStyle">
@@ -613,6 +616,7 @@ const SecuritySettings = defineAsyncComponent(() => import('./SecuritySettings.v
 const BrandingSettings = defineAsyncComponent(() => import('./BrandingSettings.vue'))
 const LdapSettings = defineAsyncComponent(() => import('./LdapSettings.vue'))
 const ArchivingSettings = defineAsyncComponent(() => import('./ArchivingSettings.vue'))
+const ModuleSettings = defineAsyncComponent(() => import('../components/ModuleSettings.vue'))
 const DatabaseSwitch = defineAsyncComponent(() => import('../components/DatabaseSwitch.vue'))
 
 const authStore = useAuthStore()
@@ -624,6 +628,7 @@ const router = useRouter()
 // src/navigation.js - hier steht nur, wer ihn sehen darf.
 const tabs = [
   { id: 'general' },
+  { id: 'modules', adminOnly: true },
   { id: 'retention' },
   { id: 'archiving', adminOnly: true },
   { id: 'database', adminOnly: true },

@@ -50,7 +50,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import alerts, journal, noisefilter, schema
+from . import alerts, journal, modules, noisefilter, schema
 from .database import Base, async_session, engine
 from .models import AGENT_SLIM, RMM_TABLES, Agent, RmmAlert, Setting
 
@@ -202,7 +202,7 @@ async def set_log_shipping(db: AsyncSession, values: dict) -> dict:
 def logs_for_agent(agent, shipping: dict) -> dict:
     """Was der Check-in dem Agent zu Logs sagt."""
     extra = agent.extra_data if isinstance(agent.extra_data, dict) else {}
-    enabled = shipping["enabled"] and str(extra.get("agent_logs") or "").lower() != "off"
+    enabled = modules.active("logs") and shipping["enabled"] and str(extra.get("agent_logs") or "").lower() != "off"
     # noise: der Agent laesst bekannte Routine selbst weg (ab 0.64.0) - was gar
     # nicht erst uebertragen wird, kostet nirgends etwas.
     return {"enabled": enabled, "min_level": shipping["min_level"], "noise": noisefilter.for_agent()}
@@ -510,7 +510,10 @@ async def sweep_once() -> None:
     from sqlalchemy import delete
     async with async_session() as db:
         th = await get_thresholds(db)
-        rows = (await db.execute(select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
+        # Ohne RMM keine Offline-Alarme; Erinnerungen und Aufraeumen laufen weiter
+        # (Alarme gibt es auch vom MDM).
+        rows = [] if not modules.active("rmm") else (await db.execute(
+            select(Agent).where(Agent.agent_uid.is_not(None)).options(*AGENT_SLIM))).scalars().all()
         now = datetime.utcnow()
         for agent in rows:
             if is_online(agent, th["offline_after"]):

@@ -81,6 +81,9 @@
       </div>
     </div>
 
+    <!-- Ohne RMM gibt es keine Rechner-Seite: der Installationsbefehl steht dann hier. -->
+    <AgentInstall v-if="!moduleStore.has('rmm')" @created="load" />
+
     <!-- Neu anlegen -->
     <div class="card mb-4">
       <div class="card-header"><p class="card-title">Neuen Schlüssel anlegen</p></div>
@@ -247,11 +250,14 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
+import { useModuleStore } from '../stores/moduleStore'
 import AppIcon from '../components/AppIcon.vue'
+import AgentInstall from '../components/AgentInstall.vue'
 import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
 const tenantStore = useTenantStore()
+const moduleStore = useModuleStore()
 
 function tenantName(id) {
   if (id === null || id === undefined) return 'Betreiber'

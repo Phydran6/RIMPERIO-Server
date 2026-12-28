@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.23.14.00.00
+# Version:      2026.12.28.21.00.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -36,7 +36,8 @@
 #   Was der Assistent fragt (Konzept "ISO- und Cluster-Konzept"):
 #     Hostname (FQDN), Zeitzone, NTP-Server (Pflicht), Passwort fuer das
 #     Betriebssystem-Konto "rimperio" (mind. 20 Zeichen, SSH und Konsole; root
-#     bleibt gesperrt), Firewall (UFW, Standard aus), Cluster (keiner | neuen anlegen | beitreten - Beitritt auf der
+#     bleibt gesperrt), Module (RMM, MDM, LogM - eines, zwei oder alle; beim
+#     Beitritt zu einem Cluster gelten die von Knoten 1), Firewall (UFW, Standard aus), Cluster (keiner | neuen anlegen | beitreten - Beitritt auf der
 #     Konsole mit dem Beitrittsblock), im Modus "restore" zusaetzlich die
 #     Quelle der Sicherung (USB, SMB, NFS oder spaeter im Browser hochladen).
 #
@@ -242,6 +243,9 @@ validate_answers() {
     for s in $ntp; do
         [[ "${s,,}" =~ $FQDN_RE || "$s" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "Ungueltiger NTP-Server: $s"
     done
+    # Leer = alle (auch beim Beitritt: dort kommt die Auswahl von Knoten 1).
+    A[modules]="${A[modules]:-rmm,mdm,logs}"
+    [[ "${A[modules]}" =~ ^(rmm|mdm|logs)(,(rmm|mdm|logs)){0,2}$ ]] || die "Module: rmm, mdm, logs - eines, zwei oder alle (mit Komma)."
     case "${A[ufw]:-off}" in on|off) ;; *) die "Firewall: on oder off" ;; esac
     case "${A[cluster]:-none}" in none|create|join) ;; *) die "Cluster: none, create oder join" ;; esac
     local pw="${A[os_password]:-}"
@@ -308,8 +312,9 @@ apply_system() {
 
 apply_install() {
     [ -f "$SRC/install.sh" ] || die "RIMPERIO-Quellen fehlen unter $SRC"
+    say "Module: ${A[modules]}"
     say "RIMPERIO wird installiert (Docker, Container) - das dauert einige Minuten ..."
-    RIMPERIO_DIR="$INSTALL_DIR" bash "$SRC/install.sh" -y --no-addons \
+    RIMPERIO_DIR="$INSTALL_DIR" bash "$SRC/install.sh" -y --no-addons --modules "${A[modules]}" \
         --domain "${A[fqdn]}" --tls internal >> "$LOG" 2>&1 \
         || die "Installation fehlgeschlagen - Einzelheiten in $LOG"
     say "RIMPERIO laeuft."
@@ -321,7 +326,9 @@ apply_firewall() {
         return 0
     fi
     command -v ufw >/dev/null || die "ufw ist nicht installiert"
-    say "Firewall (UFW): an - SSH, HTTP/HTTPS, Syslog, Cluster."
+    local logs=0
+    [[ ",${A[modules]:-rmm,mdm,logs}," == *,logs,* ]] && logs=1
+    say "Firewall (UFW): an - SSH, HTTP/HTTPS, $([ "$logs" = 1 ] && echo 'Syslog, ')Cluster."
     ufw --force reset >/dev/null
     ufw default deny incoming >/dev/null
     ufw default allow outgoing >/dev/null
@@ -329,8 +336,10 @@ apply_firewall() {
     ufw allow 80/tcp >/dev/null
     ufw allow 443/tcp >/dev/null
     ufw allow 8444/tcp >/dev/null   # Oberflaeche der FRITZ!Box (eigener Port)
-    ufw allow 514/udp >/dev/null
-    ufw allow 514/tcp >/dev/null
+    if [ "$logs" = 1 ]; then        # nur mit dem Modul LogM
+        ufw allow 514/udp >/dev/null
+        ufw allow 514/tcp >/dev/null
+    fi
     # VRRP zwischen den Knoten (Netzmodus vip); im Netzmodus dns ungenutzt.
     ufw allow proto vrrp from any to 224.0.0.18 >/dev/null 2>&1 || true
     # Der Web-Assistent braucht seinen Port, bis "finish" ihn schliesst.
@@ -379,6 +388,7 @@ write_credentials() {
         echo "RIMPERIO - Zugangsdaten ($(date '+%F %T'), $(hostname -f 2>/dev/null || hostname))"
         echo ""
         echo "Adresse:          https://${A[fqdn]}  (oder http://$(primary_ip))"
+        echo "Module:           ${A[modules]}  (aenderbar unter Einstellungen -> Module)"
         echo "Benutzer:         admin"
         echo "Startpasswort:    $pw"
         echo "                  (muss bei der ersten Anmeldung geaendert werden)"
@@ -404,7 +414,7 @@ cmd_apply() {
     validate_answers
     # Antworten ohne Passwoerter aufheben (fuer "status" und zur Nachsicht).
     local k
-    for k in fqdn timezone ntp ufw cluster restore_source restore_path; do
+    for k in fqdn timezone ntp modules ufw cluster restore_source restore_path; do
         [ -n "${A[$k]:-}" ] && printf '%s=%s\n' "$k" "${A[$k]}"
     done > "$ANSWERS"
     echo running > "$STATE/apply-state"
@@ -490,8 +500,33 @@ cmd_unseal() {
     cmd_issue >/dev/null 2>&1 || true
 }
 
+# ask_modules: RMM, MDM, LogM - Ausgabe wie in der Antwortdatei (rmm,mdm,logs).
+# Die Fragen gehen nach stderr, die Auswahl nach stdout.
+ask_modules() {
+    local answer out
+    {
+        echo ""
+        echo "  Welche Module sollen laufen? Eines, zwei oder alle:"
+        echo ""
+        echo "    1) RMM   Rechner und Netz (Agents, Alarme, Updates, Fernzugriff, SNMP, Proxmox, NAS)"
+        echo "    2) MDM   Handys und Tablets, Kindersicherung"
+        echo "    3) LogM  Logmanagement (Syslog-Empfang, Logs der Rechner)"
+        echo ""
+    } >&2
+    while :; do
+        answer="$(ask 'Auswahl, z. B. 2 oder 1 3' '1 2 3')"
+        out=""
+        [[ "$answer" == *1* ]] && out+=",rmm"
+        [[ "$answer" == *2* ]] && out+=",mdm"
+        [[ "$answer" == *3* ]] && out+=",logs"
+        [ -n "$out" ] && break
+        echo "  Bitte mindestens ein Modul waehlen (1, 2, 3)." >&2
+    done
+    printf '%s' "${out#,}"
+}
+
 cmd_console() {
-    local fqdn tz ntp ufw cluster rsrc rpath ruser rpass tmp
+    local modules="" fqdn tz ntp ufw cluster rsrc rpath ruser rpass tmp
     clear
     echo ""
     echo "  RIMPERIO Einrichtung (Konsole)"
@@ -532,6 +567,11 @@ cmd_console() {
             *) echo "  Bitte 1, 2 oder 3." ;;
         esac
     done
+    if [ "$cluster" = join ]; then
+        echo "  Module (RMM, MDM, LogM): wie auf Knoten 1."
+    else
+        modules="$(ask_modules)"
+    fi
     echo ""
     fqdn="$(ask 'Hostname (FQDN, z. B. rimperio-n1.firma.local)' "$(hostname -f 2>/dev/null)")"
     tz="$(ask 'Zeitzone' 'Europe/Berlin')"
@@ -557,6 +597,7 @@ cmd_console() {
     tmp="$(mktemp "$STATE/answers.XXXXXX")"
     {
         echo "fqdn=$fqdn"; echo "timezone=$tz"; echo "ntp=$ntp"; echo "ufw=$ufw"; echo "cluster=$cluster"
+        [ -n "$modules" ] && echo "modules=$modules"
         echo "os_password=$pw1"
         [ -n "${rsrc:-}" ] && echo "restore_source=$rsrc"
         [ -n "${rpath:-}" ] && echo "restore_path=$rpath"

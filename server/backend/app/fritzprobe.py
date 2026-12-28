@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.07.03.46
+# Version:     2026.12.28.21.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FRITZ!Box ueber einen Agent im selben Netz (Sonde):
 #               TR-064 und Weboberflaeche, Zustand, Ereignisprotokoll, Aktionen,
@@ -1893,8 +1893,10 @@ async def ensure_schema() -> None:
 
 
 async def loop() -> None:
+    from . import modules
     await asyncio.sleep(50)
     while True:
+        await modules.wait_active("rmm")
         try:
             await tick()
         except Exception as exc:                                    # defensiv

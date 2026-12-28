@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.87.0 (2026-12-28) – RMM, MDM und LogM einzeln wählbar
+
+- **Du wählst, was läuft:** RMM (Rechner und Netz), MDM (Handys, Tablets, Kindersicherung) und LogM (Logs) – eines, zwei oder alle.
+  Gefragt wird im Setup-Assistenten, im Installer (`--modules rmm,logm`) und in der Appliance aus dem ISO, im Browser wie auf der
+  Konsole.
+- **Später änderbar** unter *Einstellungen → Module* oder mit `install.sh update --modules …`.
+- **Aus heißt aus:** Menü, Seiten, App und Hintergrundaufgaben des Moduls ruhen, sein Container läuft nicht. Gelöscht wird nichts.
+- **Vorhandene Server behalten alle drei Module.** MDM ausschalten? Handys und PCs behalten dann ihre letzten Regeln – vorher aufheben.
+- Die App ab 0.49.0 blendet ausgeschaltete Bereiche aus; ältere zeigen sie grau mit einem Hinweis auf ein Server-Update.
+  [Einzelheiten](../install/modules.md)
+
 ## v0.86.1 (2026-12-28) – Der angezeigte Backup-Schlüssel gilt sofort
 
 - **Fix:** Der bei der Installation angezeigte Backup-Schlüssel gilt jetzt ab dem ersten Start. Bisher übernahm RIMPERIO ihn erst nach

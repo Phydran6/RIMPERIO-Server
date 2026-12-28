@@ -2,6 +2,16 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.87.0 — Module RMM, MDM und LogM
+
+### Added
+- `ModuleSettings.vue` unter *Einstellungen → Module*, `moduleStore.js`. `navigation.js`: Bereiche und Einträge tragen `modules`; Menü und Seitenwächter richten sich danach.
+- `AgentInstall.vue`: Installationsbefehl unter *Zugangsschlüssel*, wenn RMM aus ist.
+- `Dashboard.vue`: Kachel *Mobilgeräte*; Kacheln und Listen nur für eingeschaltete Module.
+
+### Changed
+- `RmmAlerts.vue`: ohne RMM nur Alarme und Erinnerung.
+
 ## 0.86.0 — Handy komplett sichern, Umzug auf ein neues Handy
 
 ### Added

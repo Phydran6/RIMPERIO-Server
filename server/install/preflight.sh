@@ -5,7 +5,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.13.21.30.00
+# Version:      2026.12.28.21.00.00
 # Changelog:    docs/changelog/database.md
 #
 # Beschreibung:
@@ -16,6 +16,7 @@
 #
 #     sudo bash server/install/preflight.sh                       # nur RIMPERIO
 #     sudo bash server/install/preflight.sh portainer watchtower  # mit Zusatzdiensten
+#     sudo bash server/install/preflight.sh --modules rmm,mdm     # ohne LogM (Port 514 egal)
 #     curl -sSL <RAW-URL>/server/install/preflight.sh | sudo bash
 #
 #   Rueckgabewerte:
@@ -93,14 +94,25 @@ log_note()  { echo -e "  ${BLUE}[info]${NC}  $1"; NOTES+=("$1"); }
 # Was soll geprueft werden?
 # ==============================================================================
 WANTED=()
+MODULES="all"
+expect=""
 for arg in "$@"; do
+    if [[ -n "$expect" ]]; then MODULES="${arg,,}"; expect=""; continue; fi
     case "$arg" in
+        "") ;;
+        --modules) expect=1 ;;
+        --modules=*) MODULES="${arg#*=}"; MODULES="${MODULES,,}" ;;
         portainer|watchtower|n8n|postfix) WANTED+=("$arg") ;;
         all) WANTED=(portainer watchtower n8n postfix) ;;
         --quiet|-q) QUIET=1 ;;
         *) echo "Unbekannter Zusatzdienst: $arg (erlaubt: portainer watchtower n8n postfix all)" ;;
     esac
 done
+# Ohne LogM laeuft kein Syslog-Empfaenger - dann darf auf 514 etwas anderes lauschen.
+case "$MODULES" in
+    *log*|*all*|"") ;;
+    *) BASE_PORTS=(80 443 5432) ;;
+esac
 
 # ==============================================================================
 # 1. Betriebssystem und Architektur

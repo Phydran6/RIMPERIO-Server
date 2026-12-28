@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.28.06.40.00
+// Version:     2026.12.28.21.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -45,6 +45,8 @@
 //   tab     bei name 'Settings': welcher Abschnitt der Einstellungsseite
 //   match   weitere Routen, bei denen der Eintrag aktiv ist (Detailseiten)
 //   admin   nur fuer Administratoren
+//   modules nur, wenn eines dieser Module laeuft (rmm, mdm, logs) - am Bereich
+//           fuer alle Eintraege, am Eintrag abweichend davon (app/modules.py)
 //   when    nur, wenn opts[when] gesetzt ist (siehe sectionsFor)
 //   group   Untermenue innerhalb des Bereichs (i18n nav.<group>); Eintraege
 //           mit gleicher Gruppe stehen zusammen unter einer aufklappbaren Zeile
@@ -66,6 +68,7 @@ export const NAV_SECTIONS = [
     // Gaeste zuordnen, Knoten patchen, Konsole.
     key: 'devices',
     title: 'secDevices',
+    modules: ['rmm'],
     icon: 'devices',
     items: [
       { key: 'computers', to: '/rmm', name: 'RmmAgents', match: ['RmmAgentDetail', 'RemoteSession'], icon: 'devices', label: 'computers' },
@@ -79,7 +82,7 @@ export const NAV_SECTIONS = [
       { key: 'docker-stacks', to: '/devices/docker', name: 'DockerStacks', icon: 'container', label: 'dockerStacks', admin: true },
       { key: 'db-servers', to: '/devices/db-servers', name: 'DbServers', icon: 'database', label: 'dbServers', admin: true },
       { key: 'discovery', to: '/discovery', name: 'Discovery', icon: 'network', label: 'discovery', admin: true },
-      { key: 'agent-tokens', to: '/agent-tokens', name: 'AgentTokens', icon: 'key', label: 'agentTokens', admin: true },
+      { key: 'agent-tokens', to: '/agent-tokens', name: 'AgentTokens', icon: 'key', label: 'agentTokens', admin: true, modules: ['rmm', 'logs'] },
     ],
   },
   {
@@ -89,6 +92,7 @@ export const NAV_SECTIONS = [
     // Enterprise (Firma) zeigt alles nebeneinander und keine Kindersicherung.
     key: 'mdm',
     title: 'secMdmEnterprise',
+    modules: ['mdm'],
     homeTitle: 'secMdmFamily',
     icon: 'mobile',
     items: [
@@ -110,6 +114,7 @@ export const NAV_SECTIONS = [
     // Logs sind ein eigenes, großes Thema: Quellen, Ansicht, Aufbewahrung.
     key: 'logs',
     title: 'secLogs',
+    modules: ['logs'],
     icon: 'logs',
     items: [
       { key: 'logs', to: '/logs', name: 'Logs', icon: 'logs', label: 'logs' },
@@ -122,9 +127,10 @@ export const NAV_SECTIONS = [
   {
     key: 'monitoring',
     title: 'secMonitoring',
+    modules: ['rmm'],
     icon: 'bell',
     items: [
-      { key: 'alarms', to: '/rmm/alerts', name: 'RmmAlerts', icon: 'warning', label: 'alarms' },
+      { key: 'alarms', to: '/rmm/alerts', name: 'RmmAlerts', icon: 'warning', label: 'alarms', modules: ['rmm', 'mdm'] },
       { key: 'hypervisors', to: '/rmm/hypervisors', name: 'Hypervisors', match: ['HypervisorDetail'], icon: 'stacks', label: 'hypervisors' },
       { key: 'raid', to: '/rmm/raid', name: 'RmmRaid', icon: 'database', label: 'raid' },
       { key: 'hardware', to: '/rmm/hardware', name: 'RmmHardware', icon: 'devices', label: 'hardware' },
@@ -135,6 +141,7 @@ export const NAV_SECTIONS = [
   {
     key: 'patching',
     title: 'secPatching',
+    modules: ['rmm'],
     icon: 'download',
     items: [
       { key: 'patch-center', to: '/rmm/patches', name: 'RmmPatches', icon: 'download', label: 'patchCenter' },
@@ -180,8 +187,8 @@ export const NAV_SECTIONS = [
     title: 'secAutomation',
     icon: 'terminal',
     items: [
-      { key: 'scripts', to: '/rmm/scripts', name: 'RmmScripts', icon: 'terminal', label: 'scripts' },
-      { key: 'webhooks', to: '/webhooks', name: 'Webhooks', icon: 'webhooks', label: 'webhooks' },
+      { key: 'scripts', to: '/rmm/scripts', name: 'RmmScripts', icon: 'terminal', label: 'scripts', modules: ['rmm'] },
+      { key: 'webhooks', to: '/webhooks', name: 'Webhooks', icon: 'webhooks', label: 'webhooks', modules: ['logs'] },
     ],
   },
   {
@@ -242,6 +249,7 @@ export const NAV_SECTIONS = [
     icon: 'settings',
     items: [
       { key: 'general', to: '/settings/general', name: 'Settings', tab: 'general', icon: 'settings', label: 'general' },
+      { key: 'modules', to: '/settings/modules', name: 'Settings', tab: 'modules', icon: 'stacks', label: 'modules', admin: true, provider: true },
       { key: 'https', to: '/settings/network', name: 'Settings', tab: 'network', icon: 'lock', label: 'https', admin: true },
       { key: 'dns', to: '/settings/dns', name: 'Settings', tab: 'dns', icon: 'globe', label: 'dns', admin: true },
       { key: 'alerts', to: '/alerts', name: 'Alerts', icon: 'bell', label: 'alerts', admin: true },
@@ -291,12 +299,31 @@ export function tenantMayOpen(route) {
   return TENANT_ROUTES.has(route.name)
 }
 
+/** Laeuft das Modul dieses Eintrags? Ohne Angabe gehoert er zu keinem. */
+function moduleOn(section, item, enabled) {
+  const wanted = item.modules || section.modules
+  return !wanted || !enabled || wanted.some(m => enabled.includes(m))
+}
+
+/** Darf diese Route aufgehen, oder gehoert sie zu einem ausgeschalteten Modul? */
+export function moduleMayOpen(route, enabled) {
+  // Aufbewahrung bleibt erreichbar: alte Logs lassen sich auch ohne LogM loeschen.
+  if (route.name === 'Settings' && route.params?.tab === 'retention') return true
+  for (const section of NAV_SECTIONS) {
+    for (const item of section.items) {
+      if (isEntryActive(item, route)) return moduleOn(section, item, enabled)
+    }
+  }
+  return true
+}
+
 /**
  * Menue fuer diesen Benutzer: ohne Admin-Punkte, leere Bereiche fallen weg.
  * opts.provider  = Konto ohne Mandant (Betreiber); false = Mandanten-Konto
  * opts.guest     = Gast: verwaltet keine Benutzer
  * opts.home      = Mobilgeraete im Family-Betrieb; sonst Enterprise
  * opts.family    = Kindersicherung zeigen
+ * opts.modules   = eingeschaltete Module; ohne Angabe alle
  */
 export function sectionsFor(isAdmin, opts = {}) {
   const provider = opts.provider !== false
@@ -309,7 +336,8 @@ export function sectionsFor(isAdmin, opts = {}) {
         && (provider || TENANT_KEYS.has(item.key))
         && (!item.provider || provider)
         && !(opts.guest && item.key === 'users')
-        && (!item.when || opts[item.when])),
+        && (!item.when || opts[item.when])
+        && moduleOn(section, item, opts.modules)),
     }))
     .filter(section => section.items.length)
 }
