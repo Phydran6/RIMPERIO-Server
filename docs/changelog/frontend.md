@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.93.0 — SMS pausiert
+
+### Changed
+- `MdmBackups.vue`: sagt, dass SMS vorerst nicht dabei sind.
+
 ## 0.92.0 — SMS ohne zweite App
 
 ### Changed

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.30.00
+# Version:     2026.12.28.23.55.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen der Familiengeräte sichern
 # ==============================================================================
 """
@@ -75,6 +75,10 @@ KINDS: Dict[str, Kind] = {k.key: k for k in (
     Kind("settings", "Einstellungen", "eine Einstellung", "{} Einstellungen", "einstellungen.json",
          "Helligkeit, Töne, Internet und alles andere, was sich aus der Ferne einstellen lässt", phone=False, private=False),
 )}
+# Pausiert: nicht einschalten, nicht sichern, nicht zurückholen. Vorhandene Stände bleiben. Mit den Rechten für SMS sperrt Google Play Protect
+# die Installation von RIMPERIO-MDM aus dem Browser, darum hat die App sie ab 1.15.0 nicht mehr.
+PAUSED: Dict[str, str] = {
+    "sms": "RIMPERIO sichert und überträgt gerade keine SMS, weil Google sonst die Installation von „RIMPERIO-MDM“ sperren kann. Schon Gesichertes bleibt."}
 # So meldet es das Handy: Was fehlt noch, damit es diese Art sichern kann?
 STATES = {"grant": "Am Handy noch nicht erlaubt. Dort in RIMPERIO-MDM unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.",
           "off": "Am Handy ausgeschaltet."}
@@ -83,7 +87,7 @@ PART = "part"                                   # nur bei Dateien: Bilder und Vi
 
 def choices() -> List[Dict[str, Any]]:
     """Was sich einschalten lässt, für die Oberflächen."""
-    return [{"key": k.key, "label": k.label, "text": k.about} for k in KINDS.values()]
+    return [{"key": k.key, "label": k.label, "text": k.about} for k in KINDS.values() if k.key not in PAUSED]
 
 
 def amount(kind: str, count: int) -> str:
@@ -102,18 +106,23 @@ def clean_kinds(value: Any) -> List[str]:
 # Wer, was?
 # =============================================================================
 def ready(device: MdmDevice, kind: str = "") -> bool:
-    """Ist die Verwaltungs-App neu genug? Ohne ``kind``: für irgendetwas davon."""
+    """Ist die Verwaltungs-App neu genug und die Art nicht pausiert? Ohne ``kind``: für irgendetwas davon."""
+    if kind in PAUSED:
+        return False
     least = KINDS[kind].agent if kind else AGENT
     return appbackup.supported(device) and catalog.version_tuple(device.agent_version or "") >= catalog.version_tuple(least)
 
 
 def too_old(kind: str = "") -> str:
+    """Der Grund, wenn ``ready`` nein sagt."""
+    if kind in PAUSED:
+        return PAUSED[kind]
     return f"Braucht „RIMPERIO-MDM“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
 
 
 def wanted(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
     """Diese Arten sollen von diesem Gerät gesichert werden."""
-    return orgs.settings(org)["backup_data"] if appbackup.active(device, org) else []
+    return [k for k in orgs.settings(org)["backup_data"] if k not in PAUSED] if appbackup.active(device, org) else []
 
 
 def for_phone(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:
@@ -444,7 +453,7 @@ async def overview(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) -
         versions, have = [r for r in found if r["kind"] == kind.key], saves.get(kind.key) if kind.phone else "ok"
         told = last.get(kind.key) or {}
         if kind.key not in on:
-            status, text = "disabled", ""
+            status, text = "disabled", PAUSED.get(kind.key, "") if versions else ""
         elif not ready(device, kind.key):
             status, text = "waiting", too_old(kind.key)
         elif have in STATES:

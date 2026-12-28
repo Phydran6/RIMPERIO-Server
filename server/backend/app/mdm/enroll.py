@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.23.55.00
 # Beschreibung: RIMPERIO - Geräte registrieren: Einladungen, Registrierungsprofil, private Geräte
 # ==============================================================================
 """
@@ -363,7 +363,7 @@ def privacy(org: MdmOrg, channel: str, ownership: str, platform: str) -> Dict[st
 def _saved(options: Dict[str, Any], cannot: List[str]) -> List[str]:
     """Bilder, Dateien, Kontakte ...: was gesichert wird. Streicht aus ``cannot``, was damit nicht mehr stimmt."""
     from . import databackup
-    out, data = [], options["backup_data"]
+    out, data = [], [k for k in options["backup_data"] if k not in databackup.PAUSED]
     if options["backup_all_files"]:
         out.append("alle Dateien im gemeinsamen Speicher sichern, ansehen und zurückholen (Bilder, Videos, Downloads, Dokumente), "
                    "wenn Sie das am Handy erlauben")

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.05.00
+# Version:     2026.12.28.23.55.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Einstellungen ... sichern, alle Dateien, Umzug auf ein anderes Handy
 # ==============================================================================
 import gzip
@@ -31,6 +31,16 @@ def messages(*texts):
 
 
 class DataCase(MediaCase):
+    """Die Prüfungen gelten für alle Arten, auch für pausierte (dazu: TestSmsPaused)."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from app.mdm import databackup
+        patch = mock.patch.dict(databackup.PAUSED, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     async def mum(self, *, saves=OK, invite=None, **settings):
         """Handy der Mutter: volle Verwaltung, Family, alles erlaubt."""
         await self.ready(mode="home", **{"backup_data": ALL, **settings})
@@ -315,6 +325,31 @@ class TestSms(DataCase):
         self.assertEqual((await self.api("GET", f"/devices/{old_id}/transfer", params={"to": new_id}))["data"][0]["reason"], "")
         await self.api("POST", f"/devices/{old_id}/transfer", {"device_id": new_id, "data": ["sms"]})
         self.assertEqual([d["label"] for d in (await new.call("GET", "transfer")).json()["data"]], ["SMS"])
+
+
+class TestSmsPaused(DataCase):
+    """So läuft es gerade: keine SMS sichern, nichts anbieten, Vorhandenes behalten."""
+
+    async def test_paused(self):
+        from unittest import mock
+        from app.mdm import databackup
+        reason = "sichert und überträgt gerade keine SMS"
+        await self.ready(mode="home", backup_data=ALL)
+        phone, device_id = await self.phone(version="1.14.0")
+        await phone.keep("sms", messages("Hallo"))
+        version = (await self.kind(device_id, "sms"))["versions"][0]["id"]
+        with mock.patch.dict(databackup.PAUSED, {"sms": f"RIMPERIO {reason}."}):
+            await phone.checkin()
+            self.assertEqual(phone.policy["app_backup"]["data"], ["contacts", "calendar", "calls", "wallpaper"])
+            self.assertNotIn("sms", [k["key"] for k in (await self.api("GET", "/backups"))["kinds"]])
+            found = await self.kind(device_id, "sms")
+            self.assertEqual((found["state"], len(found["versions"])), ("disabled", 1))
+            self.assertIn(reason, found["error"])
+            await phone.keep("sms", messages("Neu"), status=409)
+            self.assertIn(reason, (await self.api("POST", f"/data/{version}/restore", {}, status=409))["detail"])
+            self.assertEqual((await self.kind(device_id, "contacts"))["state"], "waiting")
+            await self.api("DELETE", f"/data/{version}")
+            self.assertEqual((await self.kind(device_id, "sms"))["error"], "")
 
 
 class TestSettings(DataCase):

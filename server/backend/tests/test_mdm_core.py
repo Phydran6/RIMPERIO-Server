@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.23.55.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Prüfungen ohne Datenbank
 # ==============================================================================
 """Rechnende Teile von app/mdm. Der ganze Ablauf mit einem simulierten iPhone steht in tests/db/."""
@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AttributeOID, NameOID
 
-from app.mdm import (ade, apps, catalog, commands, compliance, enroll, groups, osupdates, pages, pki, profiles, scep,
+from app.mdm import (ade, apps, catalog, commands, compliance, databackup, enroll, groups, osupdates, pages, pki, profiles, scep,
                      templates)
 from app.mdm import org as orgs
 from app.models import MdmAssignment, MdmDevice, MdmOrg, MdmUpdatePlan
@@ -267,7 +267,9 @@ class TestPages(unittest.TestCase):
                 self.assertTrue(any(text in line for line in found["can"]), text)
             self.assertTrue(found["cannot"][0].startswith("Nachrichten, E-Mails, Browserverlauf"), found["cannot"][0])
         org.settings = {**org.settings, "backup_data": ["calls", "sms"]}
-        found = enroll.privacy(org, "app", "company", "android")
+        self.assertFalse(any("SMS" in line for line in enroll.privacy(org, "app", "company", "android")["can"]))      # pausiert
+        with mock.patch.dict(databackup.PAUSED, clear=True):
+            found = enroll.privacy(org, "app", "company", "android")
         self.assertTrue(any("Anrufliste und SMS sichern" in line for line in found["can"]))
         self.assertTrue(found["cannot"][0].startswith("Chats, E-Mails, Browserverlauf"), found["cannot"][0])
         # Ein privates Gerät gehört nicht dazu

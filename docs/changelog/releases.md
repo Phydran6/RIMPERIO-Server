@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.93.0 (2026-12-28) – RIMPERIO-MDM lässt sich wieder installieren
+
+- **Fix:** Google Play Protect hat die Installation von „RIMPERIO-MDM“ 1.14 aus dem Browser gesperrt, sehr wahrscheinlich, weil die App SMS
+  lesen durfte. Ab 1.15.0 hat sie diese Rechte nicht mehr.
+- **SMS werden vorerst nicht gesichert.** Schon gesicherte bleiben auf dem Server und lassen sich dort löschen, aber gerade nicht zurückholen.
+  Alles andere wird weiter gesichert. [Einzelheiten](../mdm/README.md#sms)
+- **Wichtig:** Braucht „RIMPERIO-MDM“ 1.15.0. Geräte mit einer älteren Fassung holen sie von selbst.
+
 ## v0.92.0 (2026-12-28) – SMS ohne zweite App
 
 - **Keine zweite App mehr.** SMS sichert jetzt „RIMPERIO-MDM“ selbst. Auf einem Handy gibt es damit höchstens zwei Apps von RIMPERIO:
