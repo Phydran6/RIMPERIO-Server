@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.20.22.00
+# Version:     2026.12.28.21.05.00
 # Beschreibung: RIMPERIO - Handy kaputt oder neu: alles Gesicherte eines Handys auf ein anderes holen (nur Family)
 # ==============================================================================
 """
@@ -89,7 +89,7 @@ async def place(db: AsyncSession, source: MdmDevice, target: MdmDevice, user: st
     await commands.enqueue(db, target, KIND, {"from": source.id, "name": name, "apps": list(apps), "data": list(data), "files": files},
                            origin="user", user=user, once=False)
     commands.event(db, target, KIND, f"Der Stand von „{name}“ steht zum Zurückholen bereit.", actor=user)
-    return ("Am Handy erscheint ein Hinweis, spätestens nach etwa 15 Minuten. Sofort kommt er, wenn dort „RIMPERIO Verwaltung“ geöffnet "
+    return ("Am Handy erscheint ein Hinweis, spätestens nach etwa 15 Minuten. Sofort kommt er, wenn dort „RIMPERIO-MDM“ geöffnet "
             "wird. Hinweis antippen, dann auf „Jetzt zurückholen“ gehen.")
 
 

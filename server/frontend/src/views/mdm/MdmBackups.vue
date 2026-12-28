@@ -14,7 +14,7 @@
       <p v-if="data.mode !== 'home'" class="rmm-note is-info">Sicherungen der Handys gibt es nur im Family-Betrieb. Umstellen unter <router-link to="/mdm/setup">Einrichtung</router-link>.</p>
       <section v-else-if="gaps.length" class="card ba-gap"><div class="card-header"><h2 class="card-title">{{ settings.app_backup ? 'Es lässt sich noch mehr sichern' : 'Sicherungen sind ausgeschaltet' }}</h2></div>
         <div class="card-body text-sm space-y-3"><p>{{ settings.app_backup ? `Noch nicht dabei: ${gaps.join(', ')}.` : 'Es wird gerade nichts gesichert.' }}</p>
-          <p class="rmm-muted">„Alles sichern“ gilt für alle Android-Handys der Familie. Auf jedem Handy fragt „RIMPERIO Verwaltung“ zuerst, was davon erlaubt ist. Ohne dieses Ja bleibt es aus.</p>
+          <p class="rmm-muted">„Alles sichern“ gilt für alle Android-Handys der Familie. Auf jedem Handy fragt „RIMPERIO-MDM“ zuerst, was davon erlaubt ist. Ohne dieses Ja bleibt es aus.</p>
           <p class="rmm-actions"><button class="btn btn-primary btn-sm" :disabled="busy" @click="all">Alles sichern</button><router-link class="btn btn-secondary btn-sm" to="/mdm/setup">Selbst auswählen</router-link></p></div></section>
       <section class="card ba-gap"><div class="rmm-table-wrap"><table class="table">
         <thead><tr><th>Handy</th><th>Gesichert</th><th>Letzter Lauf</th><th></th></tr></thead>
@@ -63,7 +63,7 @@ const saved = d => [number(d.apps, 'eine App', 'Apps'), number(d.media.present, 
 function open(d) {
   if (!d.active || !d.enrolled) return settings.value.app_backup && d.enrolled && d.problem ? [d.problem] : []
   const ask = backupConsent(d)
-  return [ask.length && `Am Handy noch nicht erlaubt: ${ask.join(', ')}. Dort in „RIMPERIO Verwaltung“ unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.`,
+  return [ask.length && `Am Handy noch nicht erlaubt: ${ask.join(', ')}. Dort in „RIMPERIO-MDM“ unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.`,
     d.problem, d.last.error, d.media.active && !['grant', 'off', 'part'].includes(d.media.state) && d.media.problem,
     ...d.data.filter(k => k.state === 'error').map(k => `${k.label}: ${k.error}`)].filter(Boolean)
 }

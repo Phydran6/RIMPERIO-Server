@@ -9,7 +9,7 @@
   <section v-if="data" class="card">
     <div class="card-header"><h2 class="card-title">Kontakte, Kalender und mehr</h2></div>
     <div class="card-body text-sm space-y-3">
-      <p v-if="consent" class="rmm-note is-warning">Am Handy noch nicht erlaubt: {{ consent }}. Dort in „RIMPERIO Verwaltung“ unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.</p>
+      <p v-if="consent" class="rmm-note is-warning">Am Handy noch nicht erlaubt: {{ consent }}. Dort in „RIMPERIO-MDM“ unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.</p>
       <p v-if="data.active && !data.on" class="rmm-note is-info">Davon ist noch nichts eingeschaltet. Das geht unter <router-link to="/mdm/setup">Einrichtung → Sicherungen</router-link>.</p>
       <p class="rmm-muted">Der Inhalt liegt verschlüsselt auf dem Server und ist auch hier nicht zu lesen, nur wie viel es ist. Beim Zurückholen kommt dazu, was am Handy fehlt; was da ist, bleibt.</p>
       <p v-if="error" class="rmm-note is-error">{{ error }}</p><p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
