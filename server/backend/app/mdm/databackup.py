@@ -76,11 +76,11 @@ KINDS: Dict[str, Kind] = {k.key: k for k in (
          "Helligkeit, Töne, Internet und alles andere, was sich aus der Ferne einstellen lässt", phone=False, private=False),
 )}
 # Pausiert: nicht einschalten, nicht sichern, nicht zurückholen. Vorhandene Stände bleiben. Mit den Rechten für SMS sperrt Google Play Protect
-# die Installation von RIMPERIO-MDM aus dem Browser, darum hat die App sie ab 1.15.0 nicht mehr.
+# die Installation von MDM RIMPERIO aus dem Browser, darum hat die App sie ab 1.15.0 nicht mehr.
 PAUSED: Dict[str, str] = {
-    "sms": "RIMPERIO sichert und überträgt gerade keine SMS, weil Google sonst die Installation von „RIMPERIO-MDM“ sperren kann. Schon Gesichertes bleibt."}
+    "sms": "RIMPERIO sichert und überträgt gerade keine SMS, weil Google sonst die Installation von „MDM RIMPERIO“ sperren kann. Schon Gesichertes bleibt."}
 # So meldet es das Handy: Was fehlt noch, damit es diese Art sichern kann?
-STATES = {"grant": "Am Handy noch nicht erlaubt. Dort in RIMPERIO-MDM unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.",
+STATES = {"grant": "Am Handy noch nicht erlaubt. Dort in MDM RIMPERIO unter „Sicherung“ auf „Ansehen und entscheiden“ tippen.",
           "off": "Am Handy ausgeschaltet."}
 PART = "part"                                   # nur bei Dateien: Bilder und Videos ja, alles andere nein
 
@@ -117,7 +117,7 @@ def too_old(kind: str = "") -> str:
     """Der Grund, wenn ``ready`` nein sagt."""
     if kind in PAUSED:
         return PAUSED[kind]
-    return f"Braucht „RIMPERIO-MDM“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
+    return f"Braucht „MDM RIMPERIO“ ab {KINDS[kind].agent if kind else AGENT}. Das Handy aktualisiert sich von selbst."
 
 
 def wanted(device: MdmDevice, org: Optional[MdmOrg]) -> List[str]:

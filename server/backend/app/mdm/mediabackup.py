@@ -235,9 +235,9 @@ async def order(db: AsyncSession, found: List[MdmMedia], target: MdmDevice, user
     if target.status != "enrolled" or not appbackup.supported(target):
         raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
-        raise BackupError(f"Das Gerät braucht „RIMPERIO-MDM“ ab {AGENT}. Es aktualisiert sich von selbst.")
+        raise BackupError(f"Das Gerät braucht „MDM RIMPERIO“ ab {AGENT}. Es aktualisiert sich von selbst.")
     if ((target.state or {}).get("app_backup") or {}).get("access") is False:
-        raise BackupError("Am Gerät fehlt der Dateizugriff. Bitte dort in RIMPERIO-MDM einschalten.")
+        raise BackupError("Am Gerät fehlt der Dateizugriff. Bitte dort in MDM RIMPERIO einschalten.")
     command = await commands.enqueue(db, target, "file_restore", {"ids": sorted(r.id for r in found)},
                                      origin="user", user=user, once=False)
     one, many = ("Ein Bild", "Bilder") if all(kind(r.path) == "image" for r in found) else ("Eine Datei", "Dateien")
@@ -308,15 +308,15 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
     problem, state = "", ((device.state or {}).get("saves") or {}).get("media")
     if active(device, org):
         if not ready(device):
-            problem = f"Bilder brauchen „RIMPERIO-MDM“ ab {AGENT} - das Gerät aktualisiert sich von selbst."
+            problem = f"Bilder brauchen „MDM RIMPERIO“ ab {AGENT} - das Gerät aktualisiert sich von selbst."
         elif state in databackup.STATES:
             problem = databackup.STATES[state]
         elif state == databackup.PART:
             problem = "Am Handy sind nur Bilder und Videos erlaubt, nicht alle Dateien."
         elif last.get("access") is False:
-            problem = "Für Bilder fehlt der Dateizugriff - am Gerät in RIMPERIO-MDM einschalten."
+            problem = "Für Bilder fehlt der Dateizugriff - am Gerät in MDM RIMPERIO einschalten."
         elif options["backup_all_files"] and folders(device, org) != [""]:
-            problem = f"Alle Dateien brauchen „RIMPERIO-MDM“ ab {ALL_FILES} - bis dahin nur Bilder und Videos."
+            problem = f"Alle Dateien brauchen „MDM RIMPERIO“ ab {ALL_FILES} - bis dahin nur Bilder und Videos."
     return {"active": active(device, org), "all": folders(device, org) == [""], "state": state or "", "problem": problem,
             "present": counts.get(False, 0), "deleted": counts.get(True, 0),
             "used": await used(db, device.id), "days": options["backup_media_days"], "quota_gb": options["backup_media_gb"]}

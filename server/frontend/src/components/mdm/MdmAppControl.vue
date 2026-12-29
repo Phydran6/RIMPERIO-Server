@@ -48,7 +48,7 @@ const choices = computed(() => [
   { key: '', label: 'Keine eigene Vorgabe', text: !now.intent && now.effective ? `Es gilt die Zuweisung aus dem App-Katalog: ${GIVEN[now.effective]}.` : 'Es gelten nur die Richtlinien.' },
   ...(now.limited ? [] : [{ key: 'allow', label: 'Freigeben', text: 'Erlaubt, auch wenn eine Richtlinie sie sperrt. Zeiten der Kindersicherung gelten weiter.' },
   { key: 'lock', label: 'Sperren', text: 'Bleibt grau sichtbar, startet nicht und meldet nichts. Die Daten bleiben. Telefon, Startbildschirm und Tastatur nimmt das Gerät davon aus.' }]),
-  { key: 'available', label: 'Zum Laden anbieten', text: 'Steht in „RIMPERIO-MDM“ unter Apps. Wer will, lädt sie.' },
+  { key: 'available', label: 'Zum Laden anbieten', text: 'Steht in „MDM RIMPERIO“ unter Apps. Wer will, lädt sie.' },
   { key: 'required', label: 'Verwalten und installiert halten', text: 'Fehlt sie, fordert RIMPERIO zum Installieren auf. Im App-Katalog lassen sich Einstellungen mitgeben.' },
   ...(props.app.system ? [] : [{ key: 'remove', label: 'Vom Gerät löschen', text: 'Entfernt die App und alles, was sie gespeichert hat.' }]),
 ])

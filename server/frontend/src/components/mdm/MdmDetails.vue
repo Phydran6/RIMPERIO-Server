@@ -9,7 +9,7 @@
   <div>
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="data && !data.allowed" class="rmm-note is-info">Für dieses Gerät ist das aus: Es gehört der Person (Arbeitsprofil), oder das Einlesen ist unter <router-link to="/mdm/setup">Einrichtung</router-link> abgeschaltet.</p>
-    <p v-else-if="data && !data.sections.length" class="rmm-note is-info">Noch nichts empfangen. Das Gerät braucht „RIMPERIO-MDM“ ab 1.3.0 und meldet sich etwa alle 15 Minuten.</p>
+    <p v-else-if="data && !data.sections.length" class="rmm-note is-info">Noch nichts empfangen. Das Gerät braucht „MDM RIMPERIO“ ab 1.3.0 und meldet sich etwa alle 15 Minuten.</p>
     <template v-else-if="data">
       <div class="rmm-actions md-gap"><input v-model="q" class="input md-search" type="search" placeholder="In allen Daten suchen" aria-label="In allen Daten suchen" /><span class="rmm-muted">Stand: {{ fmtAgo(data.at) }}</span></div>
       <details v-for="s in shown" :key="s.title" class="card md-gap" :open="!!q || s.rows.length <= 30">

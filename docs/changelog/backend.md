@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.94.3 — Apps umbenannt: „MDM RIMPERIO“ / „MGMT RIMPERIO“
+
+### Changed
+- Nutzerseitige Texte (Einladungs-Mail über `agentapk.NAME`, Sicherungs- und
+  Familien-Hinweise in `appbackup.py`, `mediabackup.py`, `databackup.py`,
+  `transfer.py`, `family.py`, SSO-Rückkehrseite in `sso.py`) nennen die Apps
+  jetzt „MDM RIMPERIO“ bzw. „MGMT RIMPERIO“.
+- Unverändert: Release-Identität und Unterschriften-Prüfung (`releasetrust.py`,
+  `rimperio-sign.sh`), Scheme `rimperio-mdm://`, Dateinamen, Paketnamen.
+
 ## 0.94.2 — „Jetzt anmelden“ als intent://-Link
 
 ### Fixed

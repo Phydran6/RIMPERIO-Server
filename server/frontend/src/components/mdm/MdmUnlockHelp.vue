@@ -12,7 +12,7 @@
       <h3>Alle Einstellungen freischalten</h3>
       <p>Einmal am Handy, danach nie wieder. Nichts wird gelöscht, und es ist kein Eingriff ins System. Die Person am Handy stimmt vorher zu.</p>
       <ol v-if="access.on_phone">
-        <li>Am Handy die App „RIMPERIO-MDM“ öffnen.</li>
+        <li>Am Handy die App „MDM RIMPERIO“ öffnen.</li>
         <li>„Alle Einstellungen freischalten“ antippen und zustimmen.</li>
         <li>Den Schritten folgen. Das Handy muss dafür im WLAN sein, und es dauert ungefähr zwei Minuten.</li>
       </ol>
@@ -22,14 +22,14 @@
       <h3>Volle Verwaltung</h3>
       <p>Für Kinder-Handys und Geräte, die Sie ganz verwalten: dazu Verbote, feste Regeln, WLAN und Bluetooth, Apps ohne Nachfrage und Zurücksetzen aus der Ferne. Das Handy wird dafür nicht zurückgesetzt. Ihre Konten bleiben angemeldet. Ein Arbeitsprofil oder „Sicherer Ordner“ muss aber vorher weg.</p>
       <ol v-if="access.on_phone">
-        <li>Am Handy in „RIMPERIO-MDM“ auf „{{ access.level === 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten' }}“ tippen.</li>
+        <li>Am Handy in „MDM RIMPERIO“ auf „{{ access.level === 'basic' ? 'Alle Einstellungen freischalten' : 'Volle Verwaltung einrichten' }}“ tippen.</li>
         <li>„Volle Verwaltung gleich mit einrichten“ ankreuzen und zustimmen.</li>
         <li>Die App pausiert kurz die Apps, zu denen Konten gehören, und weckt sie danach wieder.</li>
       </ol>
     </section>
     <section v-if="missing.length">
       <h3>Am Handy noch erlauben</h3>
-      <p>In „RIMPERIO-MDM“ unter „Freigaben“ einschalten:</p>
+      <p>In „MDM RIMPERIO“ unter „Freigaben“ einschalten:</p>
       <ul><li v-for="g in missing" :key="g.key"><strong>{{ g.title }}</strong> <span class="rmm-muted">{{ g.text }}</span></li></ul>
     </section>
     <section v-if="access.level !== 'owner'">
