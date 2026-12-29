@@ -21,7 +21,7 @@
     <div class="page-header">
       <div>
         <p class="page-subtitle">
-          Mit der App RIMPERIO-MGMT auf dem Handy scannen – die App meldet sich dann als
+          Mit der App MGMT RIMPERIO auf dem Handy scannen – die App meldet sich dann als
           <strong>{{ auth.user?.username }}</strong> an.
         </p>
       </div>

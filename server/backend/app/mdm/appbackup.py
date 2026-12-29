@@ -337,7 +337,7 @@ async def order(db: AsyncSession, row: MdmAppBackup, target: MdmDevice, values: 
     if target.status != "enrolled" or not supported(target):
         raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
-        raise BackupError(f"Das Gerät braucht „RIMPERIO-MDM“ ab {AGENT}. Es aktualisiert sich von selbst.")
+        raise BackupError(f"Das Gerät braucht „MDM RIMPERIO“ ab {AGENT}. Es aktualisiert sich von selbst.")
     chosen = clean_parts(row, values)
     for command in await commands.open_commands(db, target.id, ["app_restore"]):
         if (command.payload or {}).get("backup_id") == row.id:
@@ -385,9 +385,9 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
     elif device.ownership == "personal":
         problem = "Das Gerät gehört der Person - unter Übersicht → Zuordnung auf den Haushalt umstellen, dann wird es gesichert."
     elif not ready(device):
-        problem = f"Braucht „RIMPERIO-MDM“ ab {AGENT} - das Gerät aktualisiert sich von selbst."
+        problem = f"Braucht „MDM RIMPERIO“ ab {AGENT} - das Gerät aktualisiert sich von selbst."
     elif orgs.settings(org)["backup_files"] and last.get("access") is False:
-        problem = "Für Dateien fehlt der Dateizugriff - am Gerät in RIMPERIO-MDM einschalten. Apps werden trotzdem gesichert."
+        problem = "Für Dateien fehlt der Dateizugriff - am Gerät in MDM RIMPERIO einschalten. Apps werden trotzdem gesichert."
     else:
         problem = ""
     return {"device_id": device.id, "apps": len({r.package for r in done}), "backups": len(done), "used": await used(db, device.id),

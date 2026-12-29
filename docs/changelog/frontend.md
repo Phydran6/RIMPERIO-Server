@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.94.3 — Apps umbenannt: „MDM RIMPERIO“ / „MGMT RIMPERIO“
+
+### Changed
+- Oberfläche (MDM-Komponenten, MDM-/Familien-Ansichten, `AppQR.vue`) und
+  Handbuch nennen die Apps jetzt „MDM RIMPERIO“ bzw. „MGMT RIMPERIO“.
+
 ## 0.93.0 — SMS pausiert
 
 ### Changed

@@ -39,7 +39,7 @@ Telefon, Nachrichten und Uhr gehen auf Handys immer.
      [Mobilgeräte → Registrieren](../mdm/README.md#gerät-einladen) mit dem Kind unter „Für wen?“. Zeiten und App-Sperren brauchen die
      volle Verwaltung: *Android, neu oder zurückgesetzt* oder ein betreutes iPhone. Ein Android-Handy, das schon benutzt wird, stellt
      ihr [am Handy selbst um, ohne es zurückzusetzen](../mdm/README.md#volle-verwaltung-ohne-zurücksetzen). Schon registrierte
-     Geräte lassen sich beim Kind verbinden. Android braucht „RIMPERIO-MDM“ ab 1.1.0.
+     Geräte lassen sich beim Kind verbinden. Android braucht „MDM RIMPERIO“ ab 1.1.0.
    - **PC**: Agent ab 0.67.0. Das Kind bekommt ein **eigenes Konto ohne Administratorrechte**; dieses Konto wählt ihr aus.
      Wer sich mit einem anderen Konto anmeldet, ist nicht betroffen.
    - **FRITZ!Box**: [anbinden](../rmm/fritzbox.md), dann das Gerät aus der Liste wählen.

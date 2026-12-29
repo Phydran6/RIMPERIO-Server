@@ -117,12 +117,12 @@ async def _device_rows(db: AsyncSession, child: FamilyChild, minutes: Dict[int, 
                                      "Apple Configurator oder Apple Business neu eingerichtet werden."
             elif device.channel != "owner":
                 row["problem"] = "Nicht vollständig verwaltet: Die Regeln wirken auf diesem Gerät nicht." + (
-                    " Am Handy in „RIMPERIO-MDM“ lässt sich die volle Verwaltung einrichten, ohne es zurückzusetzen."
+                    " Am Handy in „MDM RIMPERIO“ lässt sich die volle Verwaltung einrichten, ohne es zurückzusetzen."
                     if device.channel == "app" and device.ownership != "personal" else "")
             elif link.seen_at is None:
-                row["problem"] = "Noch nicht bestätigt. Zeiten und Pause brauchen „RIMPERIO-MDM“ ab Version 1.1.0 auf dem Gerät."
+                row["problem"] = "Noch nicht bestätigt. Zeiten und Pause brauchen „MDM RIMPERIO“ ab Version 1.1.0 auf dem Gerät."
             elif engine.rules_of(child)["app_limits"] and state.get("usage_access") is False:
-                row["problem"] = "Für die Zeit je App fehlt der „Nutzungsdatenzugriff“ – am Gerät in RIMPERIO-MDM einschalten."
+                row["problem"] = "Für die Zeit je App fehlt der „Nutzungsdatenzugriff“ – am Gerät in MDM RIMPERIO einschalten."
             row["problem"] = row["problem"] or state.get("error") or ""
         elif link.kind == "pc":
             agent = await db.get(Agent, link.agent_id)

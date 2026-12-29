@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.94.3 (2026-12-29) – Apps heißen jetzt „MDM RIMPERIO“ und „MGMT RIMPERIO“
+
+Passend zur Umbenennung in der App zeigen Weboberfläche, Einladungs-Mail und
+Handbuch die Apps jetzt als **„MDM RIMPERIO“** (verwaltete Geräte) und
+**„MGMT RIMPERIO“** (Handy des Administrators) – MDM bzw. MGMT steht vorne.
+Nur sichtbare Texte; Paketnamen, Release-Tags (`mdm-v…`), das Scheme
+`rimperio-mdm://`, die Dateinamen und die Unterschriften-Prüfung bleiben
+unverändert.
+
 ## v0.94.2 (2026-12-29) – „Jetzt anmelden“ öffnet die MDM-App wieder zuverlässig
 
 Der Knopf „Jetzt anmelden“ auf der Rollout-Seite öffnete die Verwaltungs-App

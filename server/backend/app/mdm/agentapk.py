@@ -42,7 +42,7 @@ from .. import releasetrust
 from ..models import Setting
 from . import apk
 
-NAME = "RIMPERIO-MDM"
+NAME = "MDM RIMPERIO"
 PACKAGE = "de.phytech.rimperio.mdm"
 COMPONENT = f"{PACKAGE}/.Admin"
 SETTING = "mdm_agent_apk"
