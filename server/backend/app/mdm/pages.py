@@ -116,7 +116,7 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
                       f"<li>Mit dem neuen Handy den QR-Code{where} scannen und den Schritten folgen.</li></ol>{code}</div>"
                       + _privacy(org, "owner", row.ownership or "company", "android") + contact)
     if channel == "app" and here:
-        return _shell(title, head + _android_app(row, android.link(org, token))
+        return _shell(title, head + _android_app(row, android.web_link(org, token))
                       + _privacy(org, "app", enroll.ownership(org, row), "android") + contact)
     if not here:
         return _shell(title, head + "<div class=\"card\"><h2>Bitte auf dem Gerät öffnen</h2><p>Öffnen Sie diesen Link auf dem "
@@ -125,7 +125,7 @@ def _android(org: MdmOrg, row: MdmEnrollment, token: str, title: str, head: str,
           f"Bitte zustimmen - die Erlaubnis lässt sich danach wieder entziehen.</p>"
           f"<a class=\"go\" href=\"/api/mdm/android/agent.apk\">App laden</a>"
           f"<h2>2. Anmelden</h2><p>Die App richtet ein Arbeitsprofil ein: einen getrennten Bereich für {name}.</p>"
-          f"<a class=\"go\" href=\"{escape(android.link(org, token), quote=True)}\">Jetzt anmelden</a>"
+          f"<a class=\"go\" href=\"{escape(android.web_link(org, token), quote=True)}\">Jetzt anmelden</a>"
           f"<h2>3. Fertig</h2><p>Firmen-Apps tragen danach einen kleinen Koffer im Symbol.</p></div>"
           f"<div class=\"card\"><h2>Es klappt nicht?</h2><p>Android erlaubt je Gerät nur ein Arbeitsprofil. Zeigt die App, dass "
           f"es schon eines gibt: App hier noch einmal laden und über die alte installieren - eine angefangene Anmeldung läuft "

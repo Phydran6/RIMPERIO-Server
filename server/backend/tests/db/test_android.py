@@ -126,7 +126,9 @@ class TestEnroll(AndroidCase):
         out = await self.api("POST", "/enrollments", invite)
         page = (await self.http.get(out["url"], headers={"User-Agent": "Mozilla/5.0 (Linux; Android 16; Pixel 10)"})).text
         self.assertIn("Es entsteht kein Arbeitsprofil", page)
-        self.assertIn("rimperio-mdm://enroll?", page)
+        # Der Knopf öffnet die App als intent://-Link (Chrome/Samsung Internet verwerfen reine rimperio-mdm://-Links).
+        self.assertIn("intent://enroll?", page)
+        self.assertIn("scheme=rimperio-mdm;package=de.phytech.rimperio.mdm", page)
         old = await self.http.post("/api/mdm/android/progress", json={"code": out["token"], "step": "app"})
         self.assertEqual(old.status_code, 403)                      # ältere App: legte sonst ein Arbeitsprofil an
         self.assertIn("zu alt", (await self.api("GET", "/enrollments"))[0]["progress"]["text"])

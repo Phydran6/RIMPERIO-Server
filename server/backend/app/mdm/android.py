@@ -884,6 +884,17 @@ def link(org: MdmOrg, token: str) -> str:
     return "rimperio-mdm://enroll?" + urlencode(values)
 
 
+def web_link(org: MdmOrg, token: str) -> str:
+    """Wie [link], aber als ``intent://``-Link für den Knopf auf der Web-Seite. Chrome und Samsung Internet öffnen
+    reine ``rimperio-mdm://``-Links aus einem Knopf oft nicht mehr; ``intent://`` mit Paketnamen tut es zuverlässig.
+    Ist die App noch nicht da, führt der Fallback zurück auf die Einrichtungsseite (dort steht der Knopf „App laden“)."""
+    from urllib.parse import quote, urlencode
+    values = {"s": orgs.server_url(org), "c": token, **({"p": pin(org)} if pin(org) else {})}
+    fallback = links.url(org, f"/api/mdm/enroll/{token}")
+    return (f"intent://enroll?{urlencode(values)}#Intent;scheme=rimperio-mdm;package={agentapk.PACKAGE};"
+            f"S.browser_fallback_url={quote(fallback, safe='')};end")
+
+
 def provisioning(org: MdmOrg, agent: Dict[str, Any], token: str, options: Dict[str, Any]) -> str:
     """Inhalt des QR-Codes für die erste Einrichtung (sechsmal auf den Startbildschirm tippen)."""
     out: Dict[str, Any] = {

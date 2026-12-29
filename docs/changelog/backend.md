@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.94.2 — „Jetzt anmelden“ als intent://-Link
+
+### Fixed
+- `android.web_link()`: Der Rollout-Knopf „Jetzt anmelden“ nutzt jetzt einen `intent://`-Link mit Paketnamen und
+  `browser_fallback_url`, weil Chrome und Samsung Internet reine `rimperio-mdm://`-Links aus einem Knopf oft nicht mehr
+  öffnen. `pages.py` verwendet ihn für beide Android-Knöpfe (App ohne/mit Arbeitsprofil). `link()` bleibt unverändert für
+  den `adb am start`-Befehl und die API.
+
 ## 0.94.0 — Unterschriebene Releases
 
 ### Added
