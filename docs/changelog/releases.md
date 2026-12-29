@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.94.1 (2026-12-29) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump fastapi from 0.168.4 to 0.168.5 in /server/backend in the python group across 1 directory (#196)
+
 ## v0.94.0 (2026-12-29) – Nur noch, was du unterschrieben hast
 
 - **Neu: Unterschriebene Releases.** Hinterlege deinen Schlüssel auf dem Server, dann nimmt er nur noch Releases an, die du auf deinem eigenen
