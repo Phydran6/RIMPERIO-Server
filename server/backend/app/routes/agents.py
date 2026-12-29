@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.27.14.30.00
+# Version:     2026.12.29.12.00.00
 # Beschreibung: RIMPERIO v2026.04.11.13.38.42 - Agents API Endpoints
 # ==============================================================================
 
@@ -18,7 +18,7 @@ from ..schemas import (AgentResponse, AgentListResponse, AgentDecommissionReques
                        AgentRetentionUpdate)
 from ..auth import get_current_user, get_current_admin
 from ..limiter import limiter, client_ip as real_client_ip
-from .. import installers, journal, tenancy, tokens
+from .. import installers, journal, releasetrust, tenancy, tokens
 
 router = APIRouter(prefix="/api/agents", tags=["Agents"])
 
@@ -441,6 +441,13 @@ async def token_target(db: AsyncSession, wanted: Optional[int]) -> Optional[int]
     return scope or None
 
 
+async def _install_commands() -> dict:
+    try:
+        return await releasetrust.current_commands()
+    except releasetrust.TrustError as exc:
+        return {"error": str(exc)}
+
+
 @token_router.get("/installers")
 async def agent_installers(tenant_id: Optional[int] = Query(default=None, ge=0),
                            db: AsyncSession = Depends(get_db), _=Depends(get_current_admin)):
@@ -469,6 +476,7 @@ async def agent_installers(tenant_id: Optional[int] = Query(default=None, ge=0),
         "installers": [c for c in installers.catalog() if c["id"] in config["offered"]],
         "catalog": installers.catalog(),
         "choices": choices,
+        "commands": await _install_commands(),
     }
 
 

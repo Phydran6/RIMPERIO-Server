@@ -2,7 +2,7 @@
 # Datei:        .github/workflows/dependabot-release.yml
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.21.23.30.00
+# Version:      2026.12.29.12.00.00
 # Beschreibung: Dependabot-PRs ohne Handarbeit bis auf die Server bringen.
 #
 # Ablauf: Dependabot oeffnet einen PR (.github/dependabot.yml) -> CI und Smoke
@@ -11,6 +11,17 @@
 # docs/changelog/releases.md ein und stoesst auto-release.yml an. Der Autopilot
 # der Server spielt das Patch-Release dann von selbst ein (Sicherheits-
 # Releases sofort, sonst im Wartungsfenster).
+#
+# Die neue Version kommt wie jede Änderung über einen PR auf main (Branch
+# release/deps-<Version>), damit main geschützt sein kann
+# (.github/rulesets/main.json). Ein PR vom GITHUB_TOKEN startet keine Workflows:
+# CI und Smoke werden darum ausdrücklich gestartet und hier abgewartet.
+# Nötig: Settings → Actions → General → "Allow GitHub Actions to create and
+# approve pull requests". Fehlt das, geht es wie früher direkt auf main -
+# solange main nicht geschützt ist.
+#
+# Server mit hinterlegtem Schlüssel spielen das Release erst ein, wenn der
+# Besitzer es unterschrieben hat (docs/security/release-signing.md).
 #
 # Rot = nichts passiert; der PR bleibt offen und Dependabot frischt ihn auf.
 # Hauptversionen oeffnet Dependabot nur fuer Sicherheitsluecken.
@@ -44,6 +55,7 @@ jobs:
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.actor.login == 'dependabot[bot]')
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -114,6 +126,7 @@ jobs:
         # Tageslauf/von Hand: veroeffentlicht alles seit dem letzten Release.
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -138,6 +151,30 @@ jobs:
           bash scripts/handbook.sh sync
           git add server/frontend/src/handbook/files
           git commit -am "$title ($v)"
-          git push origin HEAD:main
+          branch="release/deps-$v"
+          sha="$(git rev-parse HEAD)"
+          git push --force origin "HEAD:refs/heads/$branch"        # eigener Wegwerf-Branch
+          number="$(gh api "repos/$REPO/pulls?state=open&head=${REPO%/*}:$branch" --jq '.[0].number // empty')"
+          if [ -z "$number" ] && ! number="$(gh api -X POST "repos/$REPO/pulls" -f title="$title ($v)" -f head="$branch" -f base=main \
+                 -f body="Automatisches Patch-Release für Dependabot-Updates." --jq .number)"; then
+            echo "::warning::GitHub Actions darf keine PRs anlegen (Settings → Actions → General). Versuche den direkten Weg."
+            git push origin HEAD:main
+            gh workflow run auto-release.yml --ref main
+            exit 0
+          fi
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run smoke.yml --ref "$branch"
+          for wf in CI Smoke; do
+            c=""
+            for _ in $(seq 1 100); do
+              sleep 30
+              c="$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=workflow_dispatch&per_page=100" \
+                   --jq "[.workflow_runs[] | select(.name == \"$wf\")] | sort_by(.created_at) | last | .conclusion // \"\"" || true)"
+              [ -z "$c" ] || break
+            done
+            [ "$c" = success ] || { echo "::error::$wf ist nicht grün (${c:-keine Antwort}) - PR #$number bleibt offen."; exit 1; }
+          done
+          gh api -X PUT "repos/$REPO/pulls/$number/merge" -f merge_method=squash -f sha="$sha" -f commit_title="$title ($v)" >/dev/null
+          gh api -X DELETE "repos/$REPO/git/refs/heads/$branch" >/dev/null || true
           # Ein Push mit dem GITHUB_TOKEN startet keine Workflows - Release darum ausdruecklich.
           gh workflow run auto-release.yml --ref main

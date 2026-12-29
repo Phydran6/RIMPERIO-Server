@@ -102,6 +102,17 @@ Mit automatischer Behebung siehe [oben](#automatische-behebung-ab-0380-standard-
 | `vuln:eol` | Warnung | Betriebssystem bekommt keine Sicherheitsupdates mehr |
 | `vuln:cfg:<prüfung>` | Warnung | schwerer Konfigurationsmangel (SMBv1, RDP ohne NLA, UAC aus, Virenschutz aus …) |
 
+## Gegenprobe der Quelle
+
+Vor jedem Abgleich fragt RIMPERIO die Quelle nach einer Lücke, die sie kennen **muss**: Heartbleed (CVE-2014-0160) in einem uralten openssl.
+Meldet sie die nicht, ist sie kaputt oder gefälscht. Dann wird nichts übernommen, die bisherigen Ergebnisse bleiben stehen, und du bekommst
+eine Meldung. Ein eigener Spiegel (`osv_url`) muss darum auch Debian enthalten.
+
+Jede Änderung an den Einstellungen steht im Systemtagebuch. Schwächt sie die Prüfung (abgeschaltet, andere Quelle, längere Fristen, Ausnahmen
+von der Behebung), kommt zusätzlich eine Meldung.
+
+Gegen verändertes RIMPERIO selbst hilft [Releases unterschreiben](../security/release-signing.md).
+
 ## Netz und Einstellungen
 
 Der Server fragt `https://api.osv.dev` ab (nur Paketname, Version und Distribution – keine Rechnernamen).

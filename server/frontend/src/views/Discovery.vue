@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.15.30.00
+     Version:     2026.12.29.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systeme im Netz. Zeigt, was die Netzwerksuche
                    gefunden hat, ob es schon Logs liefert und wie man es
@@ -729,6 +729,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'
 import { serverDate } from '../utils/time'
 
@@ -917,12 +918,12 @@ const serverHost = computed(() => {
 // Der RIMPERIO-Agent selbst (Patchen, Checks, Inventur, Befehle und Logs) - nicht mehr
 // der fruehere Log-Agent aus agent/logship, der ein Geraet nur als Log-Quelle anlegt.
 // Er laeuft unter Linux als Dienstkonto (--user), nicht als root.
-const RMM_RAW = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
+const prefix = useInstallCommands(auth)
 const linuxCommand = computed(() =>
-  `curl -sSL ${RMM_RAW}/linux/install-agent.sh | sudo bash -s -- ` +
+  `${prefix.linux} ` +
   `--server https://${serverHost.value} --secret EINLADUNG --site Standard --user ${DEFAULT_SERVICE_USER}`)
 const windowsCommand = computed(() =>
-  `& ([scriptblock]::Create((irm ${RMM_RAW}/windows/install-agent.ps1))) -Server https://${serverHost.value} -Secret EINLADUNG -Site Standard`)
+  `${prefix.windows} -Server https://${serverHost.value} -Secret EINLADUNG -Site Standard`)
 
 onMounted(async () => {
   await loadStatus()

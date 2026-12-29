@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.27.00.23.40
+# Version:      2026.12.29.12.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -24,6 +24,18 @@
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh rollback
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh refresh
 #     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh status
+#     sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh verify
+#
+#   verify: prueft nur, ob der installierte Stand unterschrieben ist.
+#
+#   Unterschriebene Releases (seit 0.94): Liegt auf dem Host
+#   /etc/rimperio-release/allowed_signers (angelegt von rimperio-trust.sh),
+#   spielt apply NUR noch Staende ein, zu denen es im Release ein
+#   release-manifest.txt mit gueltiger Unterschrift gibt. Der Schluessel dazu
+#   liegt nie auf GitHub: Wer das Repository oder das GitHub-Konto uebernimmt,
+#   kommt damit nicht auf diesen Server. Aeltere (auch unterschriebene) Staende
+#   lehnt apply ab, ausser mit --allow-downgrade. Einzelheiten:
+#   docs/security/release-signing.md.
 #
 #   refresh: gleicher Code, neue Basis-Images. Die eigenen Container
 #   (Backend, Frontend, Syslog) werden mit --pull neu gebaut, damit z. B. ein
@@ -73,6 +85,7 @@ BRANCH="main"
 REF=""
 DB_BACKUP="true"
 BACKUP_CHOICE=""
+ALLOW_DOWNGRADE="false"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -81,6 +94,7 @@ while [[ $# -gt 0 ]]; do
         --branch)        BRANCH="${2:-$BRANCH}"; shift ;;
         --ref)           REF="${2:-}"; shift ;;
         --backup)        BACKUP_CHOICE="${2:-}"; shift ;;
+        --allow-downgrade) ALLOW_DOWNGRADE="true" ;;
         --db-backup)     DB_BACKUP="true" ;;
         --no-db-backup)  DB_BACKUP="false" ;;
         *)               echo "Unbekannter Parameter: $1" ;;
@@ -96,6 +110,14 @@ DATA_DIR="$DIR/data"
 STATE_FILE="$DATA_DIR/update-state.json"
 LOG_FILE="$DATA_DIR/update.log"
 BACKUP_ROOT="${DIR}-backups"
+
+# Wem dieser Host glaubt. Bewusst ausserhalb der Installation: Ein Update
+# (und damit das Repository) kann diese Dateien nicht aendern.
+TRUST_DIR="${RIMPERIO_TRUST_DIR:-/etc/rimperio-release}"
+SIGNERS="$TRUST_DIR/allowed_signers"
+SIGN_ID="rimperio-release"
+RELEASE_BASE="${RIMPERIO_RELEASE_BASE:-${REPO%.git}/releases/download}"
+VERIFY_ERROR=""
 
 # Wie lange darf ein Schritt dauern?
 HEALTH_TIMEOUT="${RIMPERIO_HEALTH_TIMEOUT:-420}"    # Sekunden bis die Oberflaeche antworten muss
@@ -359,6 +381,129 @@ prune_backups() {
 # Neuen Stand holen
 # ==============================================================================
 
+# --- Unterschrift -----------------------------------------------------------
+# Gilt die Pflicht? Schon die Datei allein schaltet sie ein - ist sie leer oder
+# kaputt, passt keine Unterschrift und es wird nichts eingespielt.
+signing_enforced() { [[ -e "$SIGNERS" ]]; }
+
+download() {  # download URL DATEI
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 3 -m 60 -o "$2" "$1" 2>/dev/null
+    else
+        wget -q --timeout=60 -O "$2" "$1" 2>/dev/null
+    fi
+}
+
+# Genau ein Wert zu einem Schluessel im Manifest, sonst nichts.
+manifest_value() {
+    awk -v k="$1" '$1 == k { n++; v = $2 } END { if (n == 1) print v }' "$2"
+}
+
+SEMVER_RX='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+
+# Ist $1 aelter als $2? Eine Vorabversion ist aelter als dieselbe ohne Zusatz.
+version_older() {
+    local a="${1%%-*}" b="${2%%-*}"
+    [[ "$1" == "$2" ]] && return 1
+    if [[ "$a" == "$b" ]]; then
+        [[ "$1" == *-* && "$2" != *-* ]] && return 0
+        [[ "$1" != *-* ]] && return 1
+        [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" == "$1" ]]
+        return
+    fi
+    [[ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n1)" == "$a" ]]
+}
+
+# verify_release GIT-ORDNER COMMIT - ist genau dieser Commit unterschrieben?
+# Das Manifest nennt Version, Commit und Inhalt (tree); alle drei muessen
+# passen. Ein verschobenes Tag oder ein ausgetauschtes Manifest faellt so auf.
+verify_release() {
+    local repo="$1" commit="$2" ver tree tmp rc=1
+    VERIFY_ERROR=""
+    if ! command -v ssh-keygen >/dev/null 2>&1; then
+        VERIFY_ERROR="ssh-keygen fehlt auf diesem Host (Paket openssh-client)."
+        return 1
+    fi
+    ver="$(git -C "$repo" show "$commit:VERSION" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+    tree="$(git -C "$repo" rev-parse --verify --quiet "$commit^{tree}")"
+    if ! [[ "$ver" =~ $SEMVER_RX ]] || [[ -z "$tree" ]]; then
+        VERIFY_ERROR="Der Stand ${commit:0:7} nennt keine lesbare Version."
+        return 1
+    fi
+    tmp="$(mktemp -d)" || { VERIFY_ERROR="Kein Platz fuer die Pruefung."; return 1; }
+    if ! download "$RELEASE_BASE/v$ver/release-manifest.txt" "$tmp/manifest" \
+       || ! download "$RELEASE_BASE/v$ver/release-manifest.txt.sig" "$tmp/sig"; then
+        VERIFY_ERROR="v$ver ist nicht unterschrieben (release-manifest.txt oder .sig fehlt im Release)."
+    elif ! ssh-keygen -Y verify -f "$SIGNERS" -I "$SIGN_ID" -n "$SIGN_ID" -s "$tmp/sig" \
+            < "$tmp/manifest" >/dev/null 2>&1; then
+        VERIFY_ERROR="Die Unterschrift von v$ver passt zu keinem vertrauten Schluessel. Moeglicherweise hat jemand das Release veraendert."
+    elif [[ "$(manifest_value rimperio-release "$tmp/manifest")" != "1" \
+         || "$(manifest_value product "$tmp/manifest")" != "rimperio-server" \
+         || "$(manifest_value version "$tmp/manifest")" != "$ver" \
+         || "$(manifest_value commit "$tmp/manifest")" != "$commit" \
+         || "$(manifest_value tree "$tmp/manifest")" != "$tree" ]]; then
+        VERIFY_ERROR="Das unterschriebene Manifest gehoert zu einem anderen Stand als ${commit:0:7} (v$ver). Moeglicherweise wurde das Tag verschoben."
+    # Das gepruefte Manifest bleibt liegen: daraus nimmt das Backend die
+    # Pruefsummen fuer die Agent-Updates (rimperio-hostd, install.info).
+    elif ! { mkdir -p "$TRUST_DIR/manifests" && chmod 0755 "$TRUST_DIR/manifests" \
+             && install -m 0644 "$tmp/manifest" "$TRUST_DIR/manifests/$ver.txt"; }; then
+        VERIFY_ERROR="Das Manifest liess sich nicht unter $TRUST_DIR ablegen."
+    else
+        log "Unterschrift von v$ver gueltig (Commit ${commit:0:7})."
+        rc=0
+    fi
+    rm -rf "$tmp"
+    return $rc
+}
+
+# Aelter als der installierte Stand? Alte Releases sind auch unterschrieben,
+# haben aber bekannte Luecken - darum nie von selbst dorthin zurueck.
+refuse_downgrade() {  # refuse_downgrade GIT-ORDNER COMMIT
+    local ver now
+    [[ "$ALLOW_DOWNGRADE" == "true" ]] && return 1
+    ver="$(git -C "$1" show "$2:VERSION" 2>/dev/null | head -n1 | tr -d '[:space:]')"
+    now="$(read_version)"
+    [[ "$now" =~ $SEMVER_RX ]] || return 1
+    version_older "$ver" "$now" || return 1
+    VERIFY_ERROR="v$ver ist aelter als der installierte Stand v$now. Gewollt? Dann auf dem Server mit --allow-downgrade."
+    return 0
+}
+
+# resolve_target GIT-ORDNER - welcher Commit soll es werden?
+#   0 = steht in RESOLVED, 1 = nicht auffindbar, 3 = nicht erlaubt (VERIFY_ERROR)
+RESOLVED=""
+resolve_target() {
+    local repo="$1" candidate tag
+    RESOLVED=""
+    if signing_enforced && [[ -z "$REF" ]]; then
+        # Ohne Angabe das neueste unterschriebene Release - nie der Zweig.
+        while read -r tag; do
+            candidate="$(git -C "$repo" rev-parse --verify --quiet "refs/tags/$tag^{commit}")" || continue
+            if verify_release "$repo" "$candidate"; then
+                refuse_downgrade "$repo" "$candidate" && return 3
+                RESOLVED="$candidate"; TARGET="$tag"
+                return 0
+            fi
+            log "Uebergehe $tag: $VERIFY_ERROR"
+        done < <(git -C "$repo" tag -l 'v*' | grep -E '^v(0|[1-9][0-9]{0,2})\.[0-9]+\.[0-9]+$' | sort -V -r | head -n 10)
+        VERIFY_ERROR="Unter den letzten Releases ist keines gueltig unterschrieben."
+        return 3
+    fi
+    # Reihenfolge der Versuche: Tag/Commit direkt, dann der Zweig auf dem
+    # Server. So gewinnt ein Tag namens wie ein Zweig nicht zufaellig.
+    for candidate in "refs/tags/$TARGET" "origin/$TARGET" "$TARGET"; do
+        RESOLVED="$(git -C "$repo" rev-parse --verify --quiet "${candidate}^{commit}" 2>/dev/null)" && break
+        RESOLVED=""
+    done
+    [[ -n "$RESOLVED" ]] || return 1
+    if signing_enforced; then
+        verify_release "$repo" "$RESOLVED" || return 3
+        refuse_downgrade "$repo" "$RESOLVED" && return 3
+    fi
+    return 0
+}
+
+# 0 = geholt, 1 = fehlgeschlagen, 3 = nicht erlaubt (nichts veraendert)
 fetch_sources() {
     if [[ -d "$DIR/.git" ]]; then
         log "Hole Stand '$TARGET' per git..."
@@ -368,38 +513,39 @@ fetch_sources() {
                 "+refs/heads/*:refs/remotes/origin/*" >>"$LOG_FILE" 2>&1; then
             log "git fetch fehlgeschlagen - versuche es mit einem frischen Clone."
         else
-            # Reihenfolge der Versuche: Tag/Commit direkt, dann der Zweig auf
-            # dem Server. So gewinnt ein Tag namens wie ein Zweig nicht zufaellig.
-            local resolved=""
-            for candidate in "refs/tags/$TARGET" "origin/$TARGET" "$TARGET"; do
-                if git -C "$DIR" rev-parse --verify --quiet "${candidate}^{commit}" >/dev/null 2>&1; then
-                    resolved="$candidate"
-                    break
-                fi
-            done
-            if [[ -z "$resolved" ]]; then
-                log "'$TARGET' ist im Repository nicht auffindbar - versuche einen frischen Clone."
-            elif git -C "$DIR" reset --hard "$resolved" >>"$LOG_FILE" 2>&1; then
-                log "Stand gesetzt auf $resolved ($(git -C "$DIR" rev-parse --short HEAD 2>/dev/null))."
-                return 0
-            else
-                log "git reset fehlgeschlagen - versuche es mit einem frischen Clone."
-            fi
+            resolve_target "$DIR"
+            case $? in
+                3) return 3 ;;
+                1) log "'$TARGET' ist im Repository nicht auffindbar - versuche einen frischen Clone." ;;
+                0)  # Auf den geprueften Commit setzen, nicht auf den Namen.
+                    if git -C "$DIR" reset --hard "$RESOLVED" >>"$LOG_FILE" 2>&1; then
+                        log "Stand gesetzt auf $TARGET ($(git -C "$DIR" rev-parse --short HEAD 2>/dev/null))."
+                        return 0
+                    fi
+                    log "git reset fehlgeschlagen - versuche es mit einem frischen Clone." ;;
+            esac
         fi
     else
         log "Installation ist kein Git-Repository - hole die Dateien per Clone."
     fi
 
-    local tmp
+    local tmp rc
     tmp="$(mktemp -d /tmp/rimperio-src.XXXXXX)" || return 1
     # --branch nimmt auch ein Tag entgegen; ein Commit dagegen nicht - dafuer
     # der zweite Versuch mit vollem Clone und anschliessendem Auschecken.
-    if ! git clone --depth 1 --branch "$TARGET" "$REPO" "$tmp/repo" >>"$LOG_FILE" 2>&1; then
-        log "Flacher Clone von '$TARGET' fehlgeschlagen - versuche vollen Clone."
+    # Mit Unterschriftspflicht gleich voll: gebraucht werden die Tags.
+    if signing_enforced \
+       || ! git clone --depth 1 --branch "$TARGET" "$REPO" "$tmp/repo" >>"$LOG_FILE" 2>&1; then
+        signing_enforced || log "Flacher Clone von '$TARGET' fehlgeschlagen - versuche vollen Clone."
         rm -rf "$tmp/repo"
-        if ! git clone "$REPO" "$tmp/repo" >>"$LOG_FILE" 2>&1 \
-           || ! git -C "$tmp/repo" checkout --force "$TARGET" >>"$LOG_FILE" 2>&1; then
+        if ! git clone "$REPO" "$tmp/repo" >>"$LOG_FILE" 2>&1; then
             rm -rf "$tmp"
+            return 1
+        fi
+        resolve_target "$tmp/repo"; rc=$?
+        if [[ $rc -ne 0 ]] || ! git -C "$tmp/repo" checkout --force "$RESOLVED" >>"$LOG_FILE" 2>&1; then
+            rm -rf "$tmp"
+            [[ $rc -eq 3 ]] && return 3
             return 1
         fi
     fi
@@ -411,7 +557,7 @@ fetch_sources() {
     # Ueberkopieren statt loeschen: .env und data/ liegen nicht im Repo und
     # bleiben damit unangetastet.
     cp -a "$tmp/repo/." "$DIR/" >>"$LOG_FILE" 2>&1
-    local rc=$?
+    rc=$?
     rm -rf "$tmp"
     return $rc
 }
@@ -740,7 +886,11 @@ do_apply() {
     create_backup
 
     step 40 "Neuer Stand" "Stand '$TARGET' wird von GitHub geholt."
-    if ! fetch_sources; then
+    local fetched=0
+    fetch_sources || fetched=$?
+    if [[ $fetched -eq 3 ]]; then
+        finish_fail "Nicht eingespielt: $VERIFY_ERROR Es wurde nichts veraendert, RIMPERIO laeuft weiter."
+    elif [[ $fetched -ne 0 ]]; then
         fall_back "Der Stand '$TARGET' konnte nicht von GitHub geholt werden (Netz, Repository, Branch oder Release pruefen)."
     fi
 
@@ -847,6 +997,23 @@ do_refresh() {
     finish_fail "Mit den neuen Basis-Images startete RIMPERIO nicht, und der Rueckfall antwortet ebenfalls nicht. Protokoll: $LOG_FILE"
 }
 
+# Ist der installierte Stand unterschrieben? Legt dabei sein Manifest ab.
+do_verify() {
+    local commit
+    signing_enforced || { echo "Auf diesem Server ist kein Schluessel hinterlegt (rimperio-trust.sh add)."; exit 2; }
+    git config --global --add safe.directory "$DIR" >/dev/null 2>&1 || true
+    commit="$(read_commit)"
+    [[ -n "$commit" ]] || { echo "Die Installation ist kein Git-Repository - nicht pruefbar."; exit 1; }
+    if ! verify_release "$DIR" "$commit"; then echo "NICHT BESTAETIGT: $VERIFY_ERROR"; exit 1; fi
+    # Lokale Aenderungen an versionierten Dateien
+    if [[ -n "$(git -C "$DIR" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+        echo "WARNUNG: Dateien der Installation weichen vom unterschriebenen Stand ab:"
+        git -C "$DIR" status --short --untracked-files=no
+        exit 1
+    fi
+    echo "Der installierte Stand ist unterschrieben und unveraendert."
+}
+
 do_status() {
     if [[ -f "$STATE_FILE" ]]; then
         cat "$STATE_FILE"
@@ -859,11 +1026,15 @@ do_status() {
 # Start
 # ==============================================================================
 
+# Nur eingelesen (Tests)? Dann hier Schluss.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 mkdir -p "$DATA_DIR" 2>/dev/null
 case "$ACTION" in
     apply)     log "---- Update gestartet (Ziel $TARGET, Verzeichnis $DIR) ----"; do_apply ;;
     rollback)  log "---- Rueckfall gestartet (Verzeichnis $DIR) ----"; do_rollback ;;
     refresh)   log "---- Basis-Images auffrischen (Verzeichnis $DIR) ----"; do_refresh ;;
+    verify)    do_verify ;;
     status)    do_status ;;
-    *)         echo "Aufruf: $0 {apply|rollback|refresh|status} [--dir <pfad>] [--repo <url>] [--branch <name>] [--ref <release|tag|commit>] [--backup <name>] [--no-db-backup]"; exit 2 ;;
+    *)         echo "Aufruf: $0 {apply|rollback|refresh|verify|status} [--dir <pfad>] [--repo <url>] [--branch <name>] [--ref <release|tag|commit>] [--backup <name>] [--no-db-backup] [--allow-downgrade]"; exit 2 ;;
 esac

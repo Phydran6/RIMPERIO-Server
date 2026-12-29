@@ -49,6 +49,7 @@ from typing import Dict, Optional
 
 import httpx
 
+from . import releasetrust
 from .config import settings
 
 logger = logging.getLogger("rimperio.dsmpackage")
@@ -73,6 +74,9 @@ def _spk_version() -> str:
 async def _binary(arch: str) -> Optional[bytes]:
     """Agent-Programm aus dem Release (zwischengespeichert)."""
     CACHE.mkdir(parents=True, exist_ok=True)
+    files = await releasetrust.pins(settings.app_version)          # TrustError -> main.py (409)
+    if files is not None:
+        return await _signed_binary(arch, files[f"rimperio-agent-linux-{arch}"])
     path = CACHE / f"rimperio-agent-linux-{arch}"
     if path.exists() and time.time() - path.stat().st_mtime < CACHE_HOURS * 3600 and path.stat().st_size > 1_000_000:
         return path.read_bytes()
@@ -88,6 +92,24 @@ async def _binary(arch: str) -> Optional[bytes]:
     if path.exists():
         return path.read_bytes()            # alter Stand ist besser als keiner
     return None
+
+
+async def _signed_binary(arch: str, want: str) -> bytes:
+    """Genau das Programm des installierten, unterschriebenen Releases - oder gar keins."""
+    path = CACHE / want
+    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == want:
+        return path.read_bytes()
+    base = RELEASE_BASE.replace("/latest/download", f"/download/v{settings.app_version}")
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=60) as c:
+            r = await c.get(f"{base}/rimperio-agent-linux-{arch}")
+            r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise releasetrust.TrustError(f"Agent-Programm {arch} nicht geladen: {exc}") from exc
+    if hashlib.sha256(r.content).hexdigest() != want:
+        raise releasetrust.TrustError(f"Das Agent-Programm {arch} auf GitHub passt nicht zum unterschriebenen Release.")
+    path.write_bytes(r.content)
+    return r.content
 
 
 def _add(tar: tarfile.TarFile, name: str, data: bytes, mode: int = 0o644) -> None:
@@ -130,6 +152,10 @@ binary() {
     else
       echo "Lade rimperio-agent-linux-$A ..." >> "$LOG"
       (curl -fsSL -o "$B" "$BASE_URL/rimperio-agent-linux-$A" || wget -qO "$B" "$BASE_URL/rimperio-agent-linux-$A") >> "$LOG" 2>&1 || { rm -f "$B"; return 1; }
+      # Ohne passende Pruefsumme aus dem Release startet das Programm nicht.
+      (curl -fsSL -o "$B.sha256" "$BASE_URL/rimperio-agent-linux-$A.sha256" || wget -qO "$B.sha256" "$BASE_URL/rimperio-agent-linux-$A.sha256") >> "$LOG" 2>&1
+      WANT="$(cut -c1-64 "$B.sha256" 2>/dev/null | head -n 1)"; HAVE="$(sha256sum "$B" | cut -c1-64)"; rm -f "$B.sha256"
+      [ -n "$WANT" ] && [ "$WANT" = "$HAVE" ] || { echo "Prüfsumme von rimperio-agent-linux-$A stimmt nicht - Abbruch" >> "$LOG"; rm -f "$B"; return 1; }
     fi
     chmod 0755 "$B"
   fi

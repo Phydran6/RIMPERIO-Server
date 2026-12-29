@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.29.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - FastAPI Hauptanwendung
 # ==============================================================================
@@ -25,6 +25,7 @@ from . import archiving, background
 from . import fritzweb_site
 from . import discovery
 from . import diskguard
+from . import releasetrust
 from . import logingest
 from . import logquery
 from . import journal
@@ -287,6 +288,12 @@ app.include_router(cluster_router)
 # =============================================================================
 # Startup Events
 # =============================================================================
+@app.exception_handler(releasetrust.TrustError)
+async def release_trust_handler(request: Request, exc: releasetrust.TrustError):
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 @app.on_event("startup")
 async def prepare_db_credentials():
     # Ganz zuerst: mit RIMPERIO_DB_SOURCE=openbao gibt es ohne Konto aus

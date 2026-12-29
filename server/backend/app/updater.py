@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.19.10.00.00
+# Version:     2026.12.29.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Patchmanagement: Versionsvergleich, Update, Rueckfall
 # ==============================================================================
@@ -37,7 +37,7 @@ import httpx
 from sqlalchemy import select
 
 from .config import settings
-from . import hostd, hostexec
+from . import hostd, hostexec, releasetrust
 from .versioning import compare_versions, is_newer, is_prerelease, version_key
 from .events import UPDATE_AVAILABLE, bus
 
@@ -76,6 +76,8 @@ async def local_state() -> dict:
         "is_git": False,
         "host_access": hostexec.host_available(),
         "note": "",
+        # Nimmt der Host nur unterschriebene Releases? (rimperio-trust.sh)
+        "signing": {"enforced": False, "keys": [], "verified": False},
     }
 
     if not state["host_access"]:
@@ -90,6 +92,10 @@ async def local_state() -> dict:
         state["note"] = f"Der Zustand der Installation auf dem Host war nicht lesbar: {exc}"
         return state
 
+    signing = info.get("signing") or {}
+    state["signing"] = {"enforced": bool(signing.get("enforced")), "keys": list(signing.get("keys") or []),
+                        "verified": bool(signing.get("manifest"))
+                        and releasetrust.parse(str(signing["manifest"])).get("commit") == str(info.get("commit") or "").strip()}
     version = str(info.get("version") or "").strip()
     commit = str(info.get("commit") or "").strip()
     if version:
@@ -349,10 +355,16 @@ async def update_status(force: bool = False) -> dict:
         if newest and is_newer(newest, reference):
             unreleased = {"version": newest, "branch": REPO_BRANCH}
 
+    signing = local.get("signing") or {}
+    unsigned = await unsigned_release() if signing.get("enforced") else None
     oneliner = (f"curl -sSL https://raw.githubusercontent.com/{REPO_SLUG}/{REPO_BRANCH}/install.sh "
                 f"| sudo bash -s -- update -y")
     if ref != REPO_BRANCH:
         oneliner += f" --ref {ref}"
+    if signing.get("enforced"):
+        # Kein frisch geladenes Skript als root - das installierte prueft die Unterschrift.
+        paths = hostexec.host_paths()
+        oneliner = f"sudo bash {paths['install_dir']}/server/backend/scripts/rimperio-update.sh apply --dir {paths['install_dir']}"
 
     return {
         "local": local,
@@ -374,6 +386,8 @@ async def update_status(force: bool = False) -> dict:
         "oneliner": oneliner,
         # Neuerer Stand auf dem Zweig, fuer den es noch kein Release gibt.
         "unreleased": unreleased,
+        # Neueres Release, das der Besitzer noch nicht unterschrieben hat.
+        "unsigned": unsigned,
         # Fuer das Terminal auf der Update-Seite: genau die Zeile, die nach dem
         # Enter auf dem Host laeuft (Sicherungs-Schalter wird dort umgesetzt).
         "command": build_command("apply", database_backup=True, ref=ref),
@@ -698,6 +712,9 @@ async def save_channel(channel: str, ref: str = "", auto_offer: bool = True) -> 
     if channel not in CHANNELS:
         raise ValueError(f"Unbekannter Kanal '{channel}' (erlaubt: {', '.join(CHANNELS)}).")
     ref = (ref or "").strip()
+    if channel == "edge" and await _signing_enforced():
+        raise ValueError("Dieser Server nimmt nur unterschriebene Releases an. Dem Zweig zu folgen ist damit nicht möglich – "
+                         "dafür einen eigenen Testserver nehmen.")
     if channel == "pinned" and not ref:
         raise ValueError("Für eine festgelegte Version fehlt die Angabe, welche.")
     # Der Bezugspunkt geht als Argument an git und in GitHub-Adressen. Ein Wert
@@ -741,6 +758,8 @@ async def resolve_target_ref(config: Optional[dict] = None, force: bool = False)
         return (config.get("ref") or "").strip() or REPO_BRANCH
 
     latest = await latest_release(force=force)
+    if not latest and await _signing_enforced():
+        return f"v{settings.app_version}"                # nichts Unterschriebenes da: beim Installierten bleiben
     return (latest or {}).get("tag") or REPO_BRANCH
 
 
@@ -799,6 +818,7 @@ async def list_releases(force: bool = False, limit: int = 30) -> dict:
                         "published_at": entry.get("published_at") or entry.get("created_at"),
                         "prerelease": bool(entry.get("prerelease")),
                         "draft": bool(entry.get("draft")),
+                        "signed": releasetrust.is_signed(entry.get("assets")),
                         "url": entry.get("html_url"),
                         "notes": (entry.get("body") or "").strip()[:4000],
                     })
@@ -860,9 +880,33 @@ def pick_latest(releases: list) -> Optional[dict]:
 
 
 async def latest_release(force: bool = False) -> Optional[dict]:
-    """Das hoechste veroeffentlichte Release (ohne Prerelease)."""
-    data = await list_releases(force=force)
-    return pick_latest(data.get("releases") or [])
+    """Das hoechste veroeffentlichte Release (ohne Prerelease).
+
+    Mit Unterschriftspflicht nur die unterschriebenen. Hier zaehlt, ob eine
+    Unterschrift dranhaengt; ob sie gilt, prueft der Host beim Einspielen.
+    """
+    releases = (await list_releases(force=force)).get("releases") or []
+    if await _signing_enforced():
+        releases = [r for r in releases if r.get("signed")]
+    return pick_latest(releases)
+
+
+async def _signing_enforced() -> bool:
+    try:
+        return await releasetrust.enforced()
+    except releasetrust.TrustError:
+        return True                                      # unklar: lieber nichts anbieten
+
+
+async def unsigned_release() -> Optional[str]:
+    """Tag eines Releases, das neuer ist als der installierte Stand, aber noch keine Unterschrift hat."""
+    releases = (await list_releases()).get("releases") or []
+    top = pick_latest([r for r in releases if not r.get("signed")])
+    tag = (top or {}).get("tag")
+    if not tag or not is_newer(tag, settings.app_version):
+        return None
+    signed = pick_latest([r for r in releases if r.get("signed")])
+    return tag if not signed or is_newer(tag, signed.get("tag")) else None
 
 
 # =============================================================================

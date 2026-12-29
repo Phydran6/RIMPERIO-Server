@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.21.23.30.00
+// Version:      2026.12.29.12.00.00
 //
 // Beschreibung: Die feste Aktionsliste. Es gibt keinen Befehl "führe das hier
 //               aus" - nur benannte Aktionen mit geprüften Werten. Eine
@@ -85,6 +85,19 @@ var Actions = map[string]Action{
 	"install.info": {
 		Timeout: 20 * time.Second,
 		Run:     runInstallInfo,
+	},
+	"release.verify": {
+		Timeout: 20 * time.Second, Keys: []string{"manifest", "signature"},
+		Validate: func(h *Host, p Params) error {
+			if m := str(p, "manifest"); m == "" || len(m) > 64<<10 {
+				return errors.New("Manifest fehlt oder ist zu groß")
+			}
+			if s := str(p, "signature"); s == "" || len(s) > 16<<10 {
+				return errors.New("Unterschrift fehlt oder ist zu groß")
+			}
+			return nil
+		},
+		Run: runReleaseVerify,
 	},
 	"reboot": {
 		Timeout: 20 * time.Second,
@@ -588,6 +601,7 @@ func runInstallInfo(ctx context.Context, h *Host, p Params) (any, error) {
 	if r := h.Runner.Run(ctx, dir, "", append(git, "log", "-1", "--format=%cI")...); r.OK {
 		out["commit_date"] = r.Output()
 	}
+	out["signing"] = h.signingInfo(str2(out["version"]))
 	return out, nil
 }
 

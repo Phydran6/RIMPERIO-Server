@@ -471,17 +471,16 @@ async def _guest_ips(pve: "PveClient", guest: dict) -> List[str]:
     return sorted(set(ips))
 
 
-AGENT_RAW = "https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer"
+async def install_command(os_family: str, server: str, secret: str, site: str = "Standard") -> str:
+    """Einzeiler zum Installieren des RIMPERIO-Agents (als root bzw. SYSTEM).
 
-
-def install_command(os_family: str, server: str, secret: str, site: str = "Standard") -> str:
-    """Einzeiler zum Installieren des RIMPERIO-Agents (als root bzw. SYSTEM)."""
+    Mit Unterschriftspflicht prueft er selbst die Pruefsummen (releasetrust).
+    """
+    from . import releasetrust
+    prefix = await releasetrust.current_commands()
     if os_family == "windows":
-        return (f"& ([scriptblock]::Create((irm {AGENT_RAW}/windows/install-agent.ps1))) "
-                f"-Server {server} -Secret {secret} -Site '{site}'")
-    url = f"{AGENT_RAW}/linux/install-agent.sh"
-    return (f"(curl -fsSL {url} || wget -qO- {url}) | bash -s -- "
-            f"--server {server} --secret {secret} --site '{site}' --user rimperio")
+        return f"{prefix['windows']} -Server {server} -Secret {secret} -Site '{site}'"
+    return f"{prefix['linux_root']} --server {server} --secret {secret} --site '{site}' --user rimperio"
 
 
 async def install_via_guest_agent(host: PveHost, node: str, vmid: int, os_family: str,

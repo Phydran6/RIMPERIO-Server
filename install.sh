@@ -53,7 +53,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.93.0"
+RIMPERIO_VERSION="0.94.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -1104,6 +1104,15 @@ checkout_ref() {
 
 update_rimperio() {
     [[ -d "$INSTALL_DIR" ]] || fail "$INSTALL_DIR existiert nicht - erst installieren."
+
+    # Unterschriftspflicht (rimperio-trust.sh)? Dann holt nur das installierte
+    # Wartungsskript den neuen Stand - es prueft die Unterschrift.
+    if [[ -e /etc/rimperio-release/allowed_signers ]]; then
+        local args=(apply --dir "$INSTALL_DIR")
+        [[ -n "$REF" ]] && args+=(--ref "$REF")
+        log_info "Dieser Server nimmt nur unterschriebene Releases - weiter mit dem Wartungsskript."
+        exec bash "$INSTALL_DIR/server/backend/scripts/rimperio-update.sh" "${args[@]}"
+    fi
 
     local updated="false"
     if [[ -d "$INSTALL_DIR/.git" ]]; then

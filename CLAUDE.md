@@ -31,6 +31,15 @@ gh api -X PUT repos/Phydran6/RIMPERIO-Server/pulls/<NR>/merge -f merge_method=me
 Bei mehreren Ausbaustufen eine nach der anderen: PR, CI grün, mergen, dann die
 nächste Stufe vom aktuellen `main` aus.
 
+## Unterschrift: nur der Besitzer
+
+Der Prod-Server des Besitzers nimmt nur Releases an, die er selbst unterschrieben hat
+(`docs/security/release-signing.md`). Darum darf bei grüner CI sofort gemergt werden.
+Claude unterschreibt nie, erzeugt oder verlangt nie den geheimen Schlüssel und fügt keine
+`release-manifest.txt.sig` an Releases an. Änderungen an der Prüfung
+(`rimperio-update.sh`, `rimperio-trust.sh`, `rimperio-sign.sh`, `releasetrust.py`, `trust.go`,
+`.github/rulesets/`) im PR-Text ausdrücklich nennen und die Prüfung nie abschwächen.
+
 ## Version (Semantic Versioning)
 
 Maßstab ist die Datei `VERSION`. Nie einzelne Stellen von Hand ändern, sondern:

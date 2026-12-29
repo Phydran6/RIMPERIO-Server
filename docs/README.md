@@ -18,6 +18,7 @@ sortiert, nicht nach Bauteilen.
 | täglich damit arbeiten | [Betrieb](operate/README.md) |
 | die Oberfläche auf Englisch stellen | [Betrieb → Sprache](operate/README.md#sprache) |
 | eine Shell auf dem Server öffnen | [Betrieb → Konsole](operate/README.md#konsole-im-browser) · [Terminal im Browser](security/terminal.md) |
+| nur Updates zulassen, die ich selbst unterschrieben habe | [Releases unterschreiben](security/release-signing.md) |
 | wissen, welche Rechte RIMPERIO auf dem Server hat (Host-Helfer, Socket Proxy) | [Rechte des Servers](security/hostd.md) |
 | wissen, wie die Container vom Host getrennt sind (userns-remap) | [Container-Isolation](security/userns.md) |
 | die Konsole einrichten, SSH härten, sudo mit zweitem Faktor | [Terminal im Browser](security/terminal.md) |
