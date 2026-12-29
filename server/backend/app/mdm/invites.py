@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.00.00
+# Version:     2026.12.29.20.55.00
 # Beschreibung: RIMPERIO - Gerät hinzufügen: was es zur Auswahl gibt und was in der Einladung per E-Mail steht
 # ==============================================================================
 """
@@ -121,20 +121,29 @@ def _steps(org: MdmOrg, row: MdmEnrollment, url: str) -> List[str]:
 
 
 def mail_text(org: MdmOrg, row: MdmEnrollment, url: str) -> Tuple[str, str]:
-    """(Betreff, Text) der Einladung."""
+    """(Betreff, Text) der Einladung - ruhig und klar im RIMPERIO-Stil."""
     home, name, who = orgs.is_home(org), orgs.display_name(org), (row.user_name or "").strip()
+    hi = f"Hallo{' ' + who if who else ''},"
     steps = "\n\n".join(f"{i}. {text}" for i, text in enumerate(_steps(org, row, url), 1))
+    keep = "Dein Handy bleibt, wie es ist: kein Arbeitsprofil, nichts wird gelöscht. " \
+        if row.platform == "android" and enroll.android_channel(org, row.channel) == "app" else ""
     if home:
-        head = f"Hallo{' ' + who if who else ''},\n\ndein Handy soll bei „{name}“ mit abgesichert werden. So geht es:"
-        keep = "Dein Handy bleibt, wie es ist: Es entsteht kein Arbeitsprofil, und nichts wird gelöscht. " \
-            if row.platform == "android" and enroll.android_channel(org, row.channel) == "app" else ""
-        tail = f"{keep}Auf der Seite steht auch, was die Verwaltung sehen kann und was nicht. Du entscheidest, ob du das möchtest."
+        intro = f"dein Handy soll bei „{name}“ mitgeschützt werden."
+        label = "So richtest du es ein:"
+        tail = f"{keep}Auf der Seite steht auch, was die Verwaltung sehen kann und was nicht – du entscheidest, ob du das möchtest."
+        bye = "Kommt diese Mail unerwartet, kannst du sie einfach löschen."
     else:
-        head = f"Hallo{' ' + who if who else ''},\n\nbitte melden Sie Ihr Gerät bei {name} an. So geht es:"
-        tail = "Auf der Seite steht auch, was wir sehen können und was nicht."
+        intro = f"bitte melden Sie Ihr Gerät bei {name} an."
+        label = "So melden Sie das Gerät an:"
+        tail = f"{keep}Auf der Seite steht auch, was wir sehen können und was nicht."
+        bye = "Kommt diese Mail unerwartet, können Sie sie einfach löschen."
     contact = " · ".join(p for p in (org.email or "", org.phone or "") if p)
-    text = f"{head}\n\n{steps}\n\n{tail}\n\n{_until(row)} Bitte nicht weitergeben.\n" + (f"\nFragen? {name}: {contact}\n" if contact else "")
-    return f"{'Dein Handy' if home and row.platform == 'android' else 'Gerät'} bei {name} anmelden", text
+    blocks = [hi, "", intro, "", label, "", steps, "", tail, "",
+              f"{_until(row)} Bitte nicht weitergeben.", "", bye]
+    if contact:
+        blocks += ["", f"Fragen? {name}: {contact}"]
+    subject = f"{'Dein Handy' if home and row.platform == 'android' else 'Gerät'} bei {name} anmelden"
+    return subject, "\n".join(blocks)
 
 
 async def send(org: MdmOrg, row: MdmEnrollment, url: str) -> Tuple[bool, str]:
