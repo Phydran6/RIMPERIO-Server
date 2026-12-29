@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.94.4 (2026-12-29) – Einladungs-Mail im RIMPERIO-Stil
+
+Die Mail zum Anmelden eines Geräts ist jetzt ruhiger und klarer aufgebaut –
+im selben Muster wie die RIMPERIO-Gäste-Einladung: Gruß, eine kurze Einleitung,
+ein klar beschrifteter Schritt-für-Schritt-Block („So richtest du es ein") und
+ein freundlicher Abschluss („Kommt diese Mail unerwartet, kannst du sie einfach
+löschen"). Inhalt und Schritte bleiben gleich, nur schöner gegliedert. Weiter
+per Du in der Familie, per Sie in der Firma.
+
 ## v0.94.3 (2026-12-29) – Apps heißen jetzt „MDM RIMPERIO“ und „MGMT RIMPERIO“
 
 Passend zur Umbenennung in der App zeigen Weboberfläche, Einladungs-Mail und

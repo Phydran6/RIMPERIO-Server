@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.94.4 — Einladungs-Mail im RIMPERIO-Stil
+
+### Changed
+- `invites.mail_text()`: ruhigerer Aufbau nach dem Muster der Gäste-Einladung
+  (Gruß, kurze Einleitung, beschrifteter Schritt-Block, freundlicher Abschluss).
+  Betreff, Schritte und die Hinweise (kein Arbeitsprofil, Gültigkeit) bleiben;
+  weiter Du in der Familie, Sie in der Firma.
+
 ## 0.94.3 — Apps umbenannt: „MDM RIMPERIO“ / „MGMT RIMPERIO“
 
 ### Changed
