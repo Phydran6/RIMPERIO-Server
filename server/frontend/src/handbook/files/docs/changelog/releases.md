@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.94.2 (2026-12-29) – „Jetzt anmelden“ öffnet die MDM-App wieder zuverlässig
+
+Der Knopf „Jetzt anmelden“ auf der Rollout-Seite öffnete die Verwaltungs-App
+nicht mehr, weil Chrome und Samsung Internet reine `rimperio-mdm://`-Links aus
+einem Knopf inzwischen oft verwerfen. Jetzt ein `intent://`-Link mit Paketnamen,
+der die App zuverlässig öffnet und sonst sauber auf die Einrichtungsseite
+zurückfällt.
+
 ## v0.94.1 (2026-12-29) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:
