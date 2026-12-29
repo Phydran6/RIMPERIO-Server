@@ -421,7 +421,7 @@ oben rechts auf derselben Seite, im Web unter *Einrichtung → Sicherungen*.
 1. **Sie** schalten in RIMPERIO ein, was gesichert werden soll.
 2. **Die Person am Handy** erlaubt es: *RIMPERIO-MDM → Sicherung → Ansehen und entscheiden*, alles auf einmal oder einzeln.
    Bis dahin erinnert sie eine Benachrichtigung.
-3. **Android** fragt für Kontakte, Kalender, Anrufliste, SMS und Dateien noch einmal selbst.
+3. **Android** fragt für Kontakte, Kalender, Anrufliste und Dateien noch einmal selbst.
 
 Was fehlt, steht in RIMPERIO beim Handy. Die Person kann am Handy jeden dieser Punkte wieder ausschalten und dabei löschen lassen, was
 davon auf dem Server liegt. Auf dem Handy eines Kindes entscheiden die Eltern: Ausschalten geht dort nur in RIMPERIO.
@@ -439,7 +439,6 @@ und die Einstellungen.
 | Kontakte | Namen, Nummern, Adressen, Geburtstage, Notizen und Bilder. Was WhatsApp, Telegram und andere selbst dazutun, legen sie nach der Anmeldung wieder an |
 | Kalender | Termine und Erinnerungen aus allen Kalendern, in die sich am Handy etwas eintragen lässt |
 | Anrufliste | wer wann angerufen hat, keine Gespräche |
-| SMS | Textnachrichten aus Eingang und Gesendet. Bilder in Nachrichten (MMS) und Chats über RCS sind nicht dabei |
 | Hintergrundbild | Start- und Sperrbildschirm |
 | Einstellungen | alles, was sich [aus der Ferne einstellen](#einstellungen-steuern-android) lässt |
 
@@ -451,30 +450,21 @@ muss die Person sie selbst.
 
 ### SMS
 
-SMS sichert „RIMPERIO-MDM“ selbst, ab Fassung 1.14.0. Eine weitere App braucht es nicht.
+**Vorerst sichert und überträgt RIMPERIO keine SMS.** Google Play Protect kann Apps sperren, die SMS
+lesen dürfen und nicht aus einem App-Store kommen
+([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)). Ab 1.15.0 hat „RIMPERIO-MDM“ die Rechte
+dafür nicht mehr.
 
-- **Einrichten:** SMS wie oben einschalten. Die Person stimmt am Handy zu, und Android fragt nach der Erlaubnis. RIMPERIO verschickt keine
-  SMS; Android fragt trotzdem nach „senden und ansehen“, weil beides zusammengehört.
-- **Zurückholen** geht nur mit der Person am Handy: Eintragen darf Android zufolge allein die SMS-App des Handys. Darum wird „RIMPERIO-MDM“
-  dafür kurz selbst zur SMS-App und trägt ein, was fehlt. Android fragt vorher: „RIMPERIO-MDM“ antippen und bestätigen.
-  Zurück geht es von selbst. Android setzt dabei die SMS-App ein, die ab Werk dafür da ist, und schließt „RIMPERIO-MDM“ kurz. Ein
-  Umzug geht weiter, sobald die App wieder offen ist. Nutzt die Person eine andere SMS-App, erinnert „RIMPERIO-MDM“ sie danach
-  daran, mit einem Knopf zu den Einstellungen.
-- **Gerade wird ein wichtiger Code per SMS erwartet?** Dann erst den abwarten. SMS, die während des Zurückholens kommen, landen im
-  Eingang. Nur in den Sekunden, in denen Android die SMS-App wechselt, kann eine verloren gehen.
-- **Google Play Protect** kann Apps sperren, die SMS lesen dürfen und nicht aus einem App-Store kommen
-  ([Erklärung von Google](https://developers.google.com/android/play-protect/warning-dev-guidance)). Wo das gilt, kann es das
-  Installieren von „RIMPERIO-MDM“ treffen, siehe [Wenn etwas nicht klappt](#wenn-etwas-nicht-klappt). Ist sie schon da und nur das
-  Update wird gesperrt, läuft die bisherige Fassung weiter, dann ohne SMS.
-- **„RIMPERIO SMS“ von früher:** Fassung 1.11.0 las SMS über diese zweite App. Sie kann weg: in „RIMPERIO-MDM“ auf *„RIMPERIO SMS“
-  entfernen* tippen. Bei voller Verwaltung verschwindet sie von selbst. Schon Gesichertes bleibt.
+- **Schon gesicherte SMS** bleiben auf dem Server. Beim Gerät unter *Sicherungen* stehen sie weiter und lassen sich dort löschen.
+  Zurückholen geht gerade nicht.
+- **„RIMPERIO SMS“ von früher** kann weg: in „RIMPERIO-MDM“ auf *„RIMPERIO SMS“ entfernen* tippen. Bei voller Verwaltung verschwindet sie
+  von selbst.
 
 ### Zurückholen
 
 | Was | So geht es |
 |---|---|
 | Kontakte, Termine, Anrufliste, Hintergrundbild, Einstellungen | beim Handy unter *Sicherungen* den Stand wählen, *Zurückholen*. Dazu kommt, was am Handy fehlt. Überschrieben oder gelöscht wird dabei nichts, nur Hintergrundbild und Einstellungen werden ersetzt |
-| SMS | ebenso; weiter geht es dann [am Handy](#sms) |
 | Gelöschte Bilder und Dateien | *Sicherungen → Bilder und Dateien → Am Gerät gelöscht*, einzeln oder mehrere. Sie kommen an ihren alten Platz. Liegt dort inzwischen etwas anderes, bleibt es, und das Alte bekommt den Zusatz „(RIMPERIO)“ |
 | Eine App | *Sicherungen → Apps → Wiederherstellen*: die App, ihre Rechte oder nur ihre Dateien. Gleichnamige Dateien werden überschrieben, andere bleiben |
 
@@ -532,7 +522,7 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 - Die erste Sicherung vieler Bilder kann mehrere Tage brauchen.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
 - Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
-- Braucht „RIMPERIO-MDM“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0, für SMS ab 1.14.0. Sie aktualisiert sich selbst.
+- Braucht „RIMPERIO-MDM“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0. Sie aktualisiert sich selbst.
 
 ## Datenschutz
 
@@ -575,9 +565,8 @@ Datenschutz.
 | Gelöschtes Bild oder gelöschte Datei steht nicht zur Auswahl | es wurde vor der nächsten Sicherung gelöscht, oder das Gerät hat seither nicht gesichert (*Sicherungen → Jetzt sichern*) |
 | „Am Handy noch nicht erlaubt“ | *RIMPERIO-MDM → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
 | „Für Dateien fehlt der Dateizugriff“ | am Gerät in *RIMPERIO-MDM* einschalten – Android lässt das nur von Hand zu |
-| „RIMPERIO-MDM“ lässt sich nicht installieren oder aktualisieren | Google Play Protect sperrt sie, seit 1.14.0 möglicherweise wegen der [SMS](#sms). Sie läuft in der bisherigen Fassung weiter. Beim ersten Einrichten hilft das USB-Kabel (ADB) |
+| „RIMPERIO-MDM“ lässt sich nicht installieren oder aktualisieren | Google Play Protect sperrt sie, bei 1.14 vermutlich wegen der [SMS](#sms): 1.15.0 oder neuer nehmen. Eine schon installierte Fassung läuft weiter. Beim ersten Einrichten hilft das USB-Kabel (ADB) |
 | „Auf dem Server ist zu wenig Speicher frei“ | 5 GB bleiben auf dem Server immer frei. Platz schaffen, etwa alte Sicherungen löschen, oder die Festplatte vergrößern. Kontakte, SMS und anderes Kleines sichert RIMPERIO weiter, bis nur noch 0,5 GB frei sind |
-| Nach dem Zurückholen von SMS ist eine andere SMS-App eingestellt | Android setzt danach die SMS-App ab Werk ein – am Handy unter *Standard-Apps → SMS-App* die gewohnte wählen; in *RIMPERIO-MDM* führt ein Knopf dorthin |
 | Kontakte, Anrufliste oder SMS lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *RIMPERIO-MDM* ausschalten |

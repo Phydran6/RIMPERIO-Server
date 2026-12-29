@@ -2,6 +2,11 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.93.0 — SMS pausiert
+
+### Changed
+- `databackup.PAUSED`: Arten, die weder angeboten noch gesichert oder zurückgeholt werden, mit Grund. Zurzeit `sms`. Vorhandene Stände bleiben sichtbar und löschbar; die Einstellung `backup_data` bleibt, wie sie ist.
+
 ## 0.92.0 — SMS ohne zweite App
 
 ### Changed
