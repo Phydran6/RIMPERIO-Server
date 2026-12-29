@@ -2,6 +2,17 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.94.0 — Unterschriebene Releases
+
+### Added
+- `releasetrust.py`: Pflicht und Prüfsummen aus dem auf dem Host geprüften Manifest (`install.info` → `signing`). `TrustError` → HTTP 409. `GET /api/agent-tokens/installers` liefert `commands`.
+- `rimperio-update.sh verify`, `rimperio-trust.sh`, `scripts/rimperio-sign.sh`; hostd-Aktion `release.verify`.
+- `vulns.check_source` (Gegenprobe mit CVE-2014-0160), `vulns.report_config_change` (Systemtagebuch, Meldung).
+
+### Changed
+- `updater`: Releases mit `signed`; mit Pflicht zählen nur unterschriebene, Kanal `edge` ist gesperrt, `signing` und `unsigned` im Status.
+- `agentupdate`, `gpopackage`, `dsmpackage`, `mdm/agentapk`: mit Pflicht nur Dateien, die zum unterschriebenen Manifest passen, sonst keine.
+
 ## 0.93.0 — SMS pausiert
 
 ### Changed

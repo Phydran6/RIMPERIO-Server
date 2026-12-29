@@ -92,7 +92,8 @@ Aktion, nicht der Ausweis.
 | `ping` | Version, Liste der Aktionen |
 | `host.facts` | RAM, freier Platz, Kerne (Zusatzdienste: reicht der Server?) |
 | `net.info` | Schnittstellen, Routen, DNS-Server und ARP-Tabelle des Servers (Netzwerksuche, DNS-Anzeige) |
-| `install.info` | installierte Version und Git-Stand |
+| `install.info` | installierte Version, Git-Stand, [Unterschriftspflicht](release-signing.md) und geprüfte Prüfsummen |
+| `release.verify` | prüft eine Unterschrift mit den hinterlegten Schlüsseln (ändert nichts) |
 | `reboot` | Server neu starten (polkit) |
 
 Mit root (über sudo, zweite Prüfung):

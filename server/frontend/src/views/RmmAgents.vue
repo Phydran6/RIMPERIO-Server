@@ -254,6 +254,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useAuthStore, tenantHeaders } from '../stores/auth'
+import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtAgo, fmtPct, fmtTime, loadClass, PLATFORM_LABEL, powerDot, powerLabel, RAID_BADGE, RAID_LABEL } from '../utils/rmm'
 import { every } from '../utils/poll'
@@ -333,7 +334,7 @@ const shown = computed(() => {
 })
 
 const server = window.location.origin
-const raw = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
+const prefix = useInstallCommands(auth)
 const k = computed(() => key.value.trim() || 'ZUGANGSSCHLÜSSEL')
 // Standort steht im Befehl: nur harmlose Zeichen (wie app/installers.py).
 const siteArg = computed(() => siteName.value.replace(/[^\p{L}\p{N}_ .-]/gu, '').trim().slice(0, 100) || 'Standard')
@@ -378,9 +379,9 @@ async function downloadGpo() {
 // Welche Installer es gibt und wie ihr Befehl aussieht. Welche davon angeboten
 // werden, sagt der Server je Mandant (GET /api/agent-tokens/installers).
 const BUILD = {
-  windows: () => `& ([scriptblock]::Create((irm ${raw}/windows/install-agent.ps1))) \`\n  -Server ${server} -Secret ${k.value} -Site ${quoted.value}`,
+  windows: () => `${prefix.windows} \`\n  -Server ${server} -Secret ${k.value} -Site ${quoted.value}`,
   msi: () => `msiexec /i rimperio-agent.msi SERVER=${server} SECRET=${k.value} SITE=${quoted.value} /qn`,
-  linux: () => `curl -sSL ${raw}/linux/install-agent.sh | sudo bash -s -- \\\n  --server ${server} --secret ${k.value} --site ${quoted.value} --user rimperio` +
+  linux: () => `${prefix.linux} \\\n  --server ${server} --secret ${k.value} --site ${quoted.value} --user rimperio` +
     (setup.value.linux_sudo && setup.value.linux_sudo !== 'limited' ? ` --sudo ${setup.value.linux_sudo}` : ''),
 }
 

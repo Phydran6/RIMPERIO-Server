@@ -3,7 +3,7 @@
 # Datei:        install-agent.sh
 # Projekt:      RIMPERIO — Agent
 # Autor:        Phydran6
-# Version:      2026.12.27.20.00.00
+# Version:      2026.12.29.12.00.00
 #
 # Beschreibung: Richtet den RIMPERIO-Agent (Fernwartung) auf Linux ein — nicht
 #               als root, sondern unter einem eigenen Dienstkonto:
@@ -343,21 +343,33 @@ version_ge() { # $1 >= $2
 }
 
 # Prueft die heruntergeladene Datei gegen <url>.sha256 aus dem Release -
-# BEVOR sie als root zum ersten Mal laeuft. Fehlt die Pruefsumme (aeltere
-# Releases, eigener Spiegel), geht es mit Hinweis weiter; passt sie nicht,
-# bricht die Installation ab.
+# BEVOR sie als root zum ersten Mal laeuft. Nennt der Aufrufer die Pruefsumme
+# (RIMPERIO_SHA256, z. B. RIMPERIO aus dem unterschriebenen Release), zaehlt
+# nur sie. Fehlt sie oder passt sie nicht, bricht die Installation ab; fuer
+# aeltere Releases oder einen eigenen Spiegel: RIMPERIO_ALLOW_UNVERIFIED=1.
 verify_download() {
     local file="$1" url="$2" sumfile="$1.sha256" expected actual
     rm -f "$sumfile"
-    if command -v curl >/dev/null 2>&1; then
+    if [ -n "${RIMPERIO_SHA256:-}" ]; then
+        # Eine je Architektur, durch Leerzeichen getrennt - eine davon muss passen.
+        [[ "$RIMPERIO_SHA256" =~ ^[0-9a-f]{64}(\ [0-9a-f]{64})*$ ]] || die "RIMPERIO_SHA256 ist unlesbar."
+        actual="$(sha256sum "$file" 2>/dev/null | awk '{print $1}')"
+        expected="${RIMPERIO_SHA256%% *}"
+        if [ -n "$actual" ] && [[ " $RIMPERIO_SHA256 " == *" $actual "* ]]; then expected="$actual"; fi
+        printf '%s\n' "$expected" > "$sumfile"
+    elif command -v curl >/dev/null 2>&1; then
         curl -fsSL --retry 3 -o "$sumfile" "${url}.sha256" 2>/dev/null || rm -f "$sumfile"
     else
         wget -qO "$sumfile" "${url}.sha256" 2>/dev/null || rm -f "$sumfile"
     fi
     if [ ! -s "$sumfile" ]; then
         rm -f "$sumfile"
-        say "Hinweis: Zu ${url##*/} gibt es keine Prüfsumme – Download nicht gegengeprüft."
-        return 0
+        if [ "${RIMPERIO_ALLOW_UNVERIFIED:-}" = 1 ]; then
+            say "Hinweis: Zu ${url##*/} gibt es keine Prüfsumme – Download nicht gegengeprüft."
+            return 0
+        fi
+        rm -f "$file"
+        die "Zu ${url##*/} gibt es keine Prüfsumme – Installation abgebrochen (trotzdem: RIMPERIO_ALLOW_UNVERIFIED=1)."
     fi
     expected="$(awk 'NR==1 {print tolower($1)}' "$sumfile")"
     rm -f "$sumfile"
@@ -370,8 +382,8 @@ verify_download() {
     elif command -v shasum >/dev/null 2>&1; then
         actual="$(shasum -a 256 "$file" | awk '{print $1}')"
     else
-        say "Hinweis: kein sha256sum vorhanden – Download nicht gegengeprüft."
-        return 0
+        rm -f "$file"
+        die "Kein sha256sum vorhanden – der Download lässt sich nicht prüfen."
     fi
     if [ "$actual" != "$expected" ]; then
         rm -f "$file"
@@ -443,7 +455,8 @@ write_helper() {
 #   pihole-update           Pi-hole aktualisieren (pihole -up)
 #   reboot [MINUTEN]        Neustart planen (Standard: in 1 Minute)
 #   uninstall               Agent vollständig entfernen
-#   agent-update VERSION    Agent auf VERSION (z. B. 0.17.0) bringen: Programm aus dem
+#   agent-update VERSION [SHA256]
+#                           Agent auf VERSION (z. B. 0.17.0) bringen: Programm aus dem
 #                           Release laden, gegen die Prüfsumme prüfen, austauschen,
 #                           Dienst neu starten (vom Server angestoßen)
 #   backup-tar [--exclude=MUSTER …] PFAD …
@@ -642,7 +655,9 @@ refresh_helper() {
 }
 
 cmd_agent_update() {
-    [ $# -eq 1 ] || die "agent-update erwartet die Version (z. B. 0.17.0)"
+    [ $# -eq 1 ] || [ $# -eq 2 ] || die "agent-update erwartet die Version (z. B. 0.17.0) und auf Wunsch die Prüfsumme"
+    local pin="${2:-}"
+    [ -z "$pin" ] || [[ "$pin" =~ ^[0-9a-f]{64}$ ]] || die "keine gültige Prüfsumme: $pin"
     local ver="${1#v}" arch base url new="$BASE/bin/.rimperio-agent.new" expected actual got
     [[ "$ver" =~ ^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$ ]] || die "keine gültige Version: $1"
     case "$(uname -m)" in
@@ -655,6 +670,8 @@ cmd_agent_update() {
     base="${RELEASE_BASE:-https://github.com/Phydran6/RIMPERIO-Server/releases/latest/download}"
     case "$base" in
         */releases/latest/download) base="${base%/releases/latest/download}/releases/download/v${ver}" ;;
+        # Mit festem Release installiert (unterschriebener Installationsbefehl)
+        */releases/download/v*) base="${base%/*}/v${ver}" ;;
     esac
     url="${base%/}/rimperio-agent-linux-${arch}"
     rm -f "$new" "$new.sha256"
@@ -670,6 +687,9 @@ cmd_agent_update() {
     fi
     expected="$(awk '{print tolower($1); exit}' "$new.sha256")"
     rm -f "$new.sha256"
+    # Prüfsumme aus dem unterschriebenen Release (nennt der Server): Sie zählt,
+    # nicht die Datei, die neben dem Programm auf GitHub liegt.
+    if [ -n "$pin" ]; then expected="$pin"; fi
     actual="$(sha256sum "$new" | awk '{print $1}')"
     if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]] || [ "$expected" != "$actual" ]; then
         rm -f "$new"
@@ -1145,7 +1165,7 @@ case "${1:-}" in
     family)      shift; cmd_family "$@" ;;
     guest-agent) shift; cmd_guest_agent "$@" ;;
     version)     echo "rimperio-helper $HELPER_VERSION (Konto $AGENT_USER)" ;;
-    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], pihole-check, pihole-update, reboot [MINUTEN], uninstall, agent-update VERSION, backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, guest-agent, version" ;;
+    *) die "unbekannte Aufgabe \"${1:-}\" — erlaubt: pkg-refresh, pkg-upgrade [PAKET …], pihole-check, pihole-update, reboot [MINUTEN], uninstall, agent-update VERSION [SHA256], backup-tar PFAD …, storage-report, hw-report, ssh-harden, family, guest-agent, version" ;;
 esac
 HELPER
     } > "$tmp"

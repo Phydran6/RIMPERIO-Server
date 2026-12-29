@@ -11,6 +11,17 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.94.0 (2026-12-29) – Nur noch, was du unterschrieben hast
+
+- **Neu: Unterschriebene Releases.** Hinterlege deinen Schlüssel auf dem Server, dann nimmt er nur noch Releases an, die du auf deinem eigenen
+  Rechner unterschrieben hast. Wer dein GitHub-Konto übernimmt, kommt damit nicht mehr auf Server und Agents. Ohne Schlüssel bleibt alles wie
+  bisher. [Anleitung](../security/release-signing.md)
+- Mit Schlüssel kommen auch Agent-Updates, Installationsbefehle, GPO- und DSM-Paket und RIMPERIO-MDM nur aus unterschriebenen Releases.
+- **Schwachstellen:** Die Quelle wird vor jedem Abgleich gegengeprüft. Liefert sie falsche Daten, bleiben die alten Ergebnisse stehen und du
+  bekommst eine Meldung. Wer die Prüfung abschwächt, steht im Systemtagebuch, und alle Admins erfahren davon.
+- **Agent-Installation:** Ohne Prüfsumme bricht sie jetzt ab statt nur zu warnen. Eigener Spiegel ohne Prüfsummen:
+  `RIMPERIO_ALLOW_UNVERIFIED=1` (Linux) oder `-AllowUnverified` (Windows).
+
 ## v0.93.0 (2026-12-28) – RIMPERIO-MDM lässt sich wieder installieren
 
 - **Fix:** Google Play Protect hat die Installation von „RIMPERIO-MDM“ 1.14 aus dem Browser gesperrt, sehr wahrscheinlich, weil die App SMS

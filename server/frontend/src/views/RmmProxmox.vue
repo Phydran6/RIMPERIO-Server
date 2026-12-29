@@ -345,6 +345,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'
 import SystemAccess from '../components/SystemAccess.vue'
 import { fmtAgo, fmtTime, RUN_STATUS } from '../utils/rmm'
@@ -384,7 +385,7 @@ const guests = computed(() => {
 const unlinked = computed(() => agents.value.filter(a => !links.value[a.agent_uid]))
 
 // ---------------------------------------------------------------- Einbinden
-const RAW = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
+const prefix = useInstallCommands(auth)
 const SERVER = window.location.origin
 const invite = ref('')
 const importGuest = ref(null)
@@ -394,13 +395,12 @@ const importable = computed(() => guests.value.filter(g => !g.agent && g.status 
 const autoCandidates = computed(() => importable.value.filter(g => g.type === 'qemu' && g.qga_ok && !importState.value[g.key]))
 
 function linuxCommand() {
-  const url = RAW + '/linux/install-agent.sh'
-  return '(curl -fsSL ' + url + ' || wget -qO- ' + url + ') | bash -s -- --server ' + SERVER + ' --secret ' + invite.value + " --site 'Standard' --user rimperio"
+  return prefix.linux_root + ' --server ' + SERVER + ' --secret ' + invite.value + " --site 'Standard' --user rimperio"
 }
 const guestCommand = computed(() => {
   if (!importGuest.value) return ''
   if (importGuest.value.os === 'windows') {
-    return '& ([scriptblock]::Create((irm ' + RAW + '/windows/install-agent.ps1))) -Server ' + SERVER + ' -Secret ' + invite.value + " -Site 'Standard'"
+    return prefix.windows + ' -Server ' + SERVER + ' -Secret ' + invite.value + " -Site 'Standard'"
   }
   return linuxCommand()
 })

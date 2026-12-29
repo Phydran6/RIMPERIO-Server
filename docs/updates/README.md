@@ -9,6 +9,10 @@ passiert.
 
 ---
 
+> **Für den eigenen, echten Server:** [Releases unterschreiben](../security/release-signing.md) – dann kommt nur noch darauf, was du selbst
+> freigegeben hast. Mit hinterlegtem Schlüssel gelten nur die Befehle „aus der Installation heraus“, nicht die mit `curl`; „Rohe Gewalt“
+> umgeht die Prüfung.
+
 ## Einzeiler auf einen Blick
 
 Alle Befehle laufen **auf dem Server**, als root. `RAW` steht dabei für

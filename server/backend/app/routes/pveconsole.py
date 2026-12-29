@@ -297,7 +297,7 @@ async def lxc_install(host_id: int, vmid: int, data: LxcInstallIn, request: Requ
     from .. import public_url
     h = await _host(db, host_id)
     server = public_url.base_url(request).rstrip("/")
-    command = pve.install_command("linux", server, data.secret, data.site or "Standard")
+    command = await pve.install_command("linux", server, data.secret, data.site or "Standard")
     # Minimal-Container (Alpine, Debian-slim) haben oft weder curl noch wget.
     prep = ("command -v curl >/dev/null 2>&1 || command -v wget >/dev/null 2>&1 || "
             "(command -v apt-get >/dev/null && apt-get update -qq && apt-get install -y -qq curl ca-certificates) || "
@@ -333,7 +333,7 @@ async def node_install(host_id: int, node: str, data: NodeInstallIn, request: Re
         raise HTTPException(status_code=400, detail="Ungültiger Knotenname.")
     h = await _host(db, host_id)
     server = public_url.base_url(request).rstrip("/")
-    command = pve.install_command("linux", server, data.secret, data.site or "Standard")
+    command = await pve.install_command("linux", server, data.secret, data.site or "Standard")
     try:
         result = await pveterm.run_on_node(h, node, command, 900)
     except pve.PveError as exc:

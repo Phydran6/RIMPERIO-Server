@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.45.00
+# Version:     2026.12.29.12.00.00
 # Beschreibung: RIMPERIO - Verwaltungs-App für Android: holen, prüfen, bereithalten
 # ==============================================================================
 """
@@ -14,6 +14,10 @@ Woher der Server sie hat: aus den Releases von Phydran6/RIMPERIO-App auf GitHub
 (``rimperio-mdm-<Version>.apk``, höchste Version), geprüft über die Prüfsumme, die GitHub zum
 Anhang nennt, und über die Unterschrift. Ohne Internet lädt man die Datei
 unter „Einrichtung“ von Hand hoch.
+
+Nimmt der Server nur unterschriebene Releases (docs/security/release-signing.md),
+zaehlen nur Releases ``mdm-v<Version>``, deren Manifest der Besitzer
+unterschrieben hat.
 
 Die Unterschrift darf sich nie ändern - Android nähme eine anders
 unterschriebene Fassung nicht an, und ein untergeschobenes Paket fiele auf.
@@ -34,6 +38,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import releasetrust
 from ..models import Setting
 from . import apk
 
@@ -133,6 +138,40 @@ async def upload(db: AsyncSession, chunks: AsyncIterator[bytes], *, replace_sign
         return await _store(db, chunks, "upload", replace_signer=replace_signer)
 
 
+def _version(value: Dict[str, Any]) -> tuple:
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", str(value.get("version") or ""))
+    return tuple(map(int, m.groups())) if m else (0, 0, 0)
+
+
+async def _signed(client: httpx.AsyncClient, releases: list) -> tuple:
+    """(Anhang, Pruefsumme) der hoechsten Fassung mit gueltiger Unterschrift. Wirft AgentError."""
+    found = []
+    for release in releases:
+        assets = {str(a.get("name") or ""): a for a in release.get("assets") or []}
+        m = re.fullmatch(r"mdm-v(\d+)\.(\d+)\.(\d+)", str(release.get("tag_name") or ""))
+        if m and not release.get("draft") and releasetrust.is_signed(release.get("assets")):
+            found.append((tuple(map(int, m.groups())), assets))
+    reason = "Noch keine Fassung der Verwaltungs-App ist unterschrieben."
+    for version, assets in sorted(found, key=lambda f: f[0], reverse=True)[:5]:
+        name = "rimperio-mdm-{}.{}.{}.apk".format(*version)
+        texts = []
+        for part in (releasetrust.MANIFEST, releasetrust.SIGNATURE):
+            answer = await client.get(assets[part]["browser_download_url"])
+            answer.raise_for_status()
+            texts.append(answer.text)
+        try:
+            manifest = await releasetrust.verify(*texts)
+        except releasetrust.TrustError as exc:
+            reason = f"{name}: {exc}"
+            continue
+        if (manifest.get("product"), manifest.get("version")) != ("rimperio-mdm", name[13:-4]) or \
+                name not in manifest["files"] or name not in assets:
+            reason = f"{name}: Das unterschriebene Manifest gehört zu etwas anderem."
+            continue
+        return assets[name], manifest["files"][name]
+    raise AgentError(reason)
+
+
 async def refresh(db: AsyncSession) -> Dict[str, Any]:
     """Neueste Fassung von GitHub holen. Klappt es nicht, bleibt die vorhandene - mit dem Grund dabei."""
     async with _lock:
@@ -150,6 +189,10 @@ async def refresh(db: AsyncSession) -> Dict[str, Any]:
                     raise AgentError("Es gibt noch keine veröffentlichte Verwaltungs-App.")
                 asset = max(found, key=lambda f: f[0])[1]
                 digest = str(asset.get("digest") or "").removeprefix("sha256:")
+                if await releasetrust.enforced():
+                    asset, digest = await _signed(client, answer.json())
+                    if tuple(map(int, ASSET.match(asset["name"]).groups())) < _version(have):
+                        raise AgentError("Die neueste unterschriebene Verwaltungs-App ist älter als die vorhandene.")
                 if not re.fullmatch(r"[0-9a-f]{64}", digest):
                     raise AgentError("GitHub nennt keine Prüfsumme zur Verwaltungs-App.")
                 if have.get("sha256") == digest:
@@ -159,8 +202,8 @@ async def refresh(db: AsyncSession) -> Dict[str, Any]:
                 async with client.stream("GET", asset["browser_download_url"]) as stream:
                     stream.raise_for_status()
                     return await _store(db, stream.aiter_bytes(), "github", sha256=digest)
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
-            text = str(exc) if isinstance(exc, AgentError) else f"GitHub ist nicht erreichbar ({type(exc).__name__})."
+        except (httpx.HTTPError, ValueError, KeyError, releasetrust.TrustError) as exc:
+            text = str(exc) if isinstance(exc, (AgentError, releasetrust.TrustError)) else f"GitHub ist nicht erreichbar ({type(exc).__name__})."
             logger.warning("Verwaltungs-App für Android: %s", text)
             row = await _row(db)
             await _save(db, {**(dict(row.value or {}) if row else {}), "error": text,

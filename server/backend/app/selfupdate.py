@@ -44,6 +44,10 @@ Was er tut (jeder Teil einzeln abschaltbar unter RIMPERIO-Server → Updates):
    Erinnerung, waehrend das Update ohnehin laeuft oder fuer eine
    uebersprungene Version; die Erinnerung vom Vortag gilt dann als gelesen.
 
+7. **Unterschriebene Releases** (seit 0.94): Ist auf dem Host ein Schluessel
+   hinterlegt (rimperio-trust.sh), zaehlen nur Releases mit Unterschrift des
+   Besitzers. Wartet ein neueres noch darauf, kommt einmal eine Meldung.
+
 Ist ein automatisches Update fehlgeschlagen (Rueckfall gelaufen), versucht er
 dieselbe Version nicht noch einmal von selbst, sondern meldet sich.
 """
@@ -557,6 +561,25 @@ async def _ensure_host_security(cfg: Optional[dict] = None) -> dict:
     return res
 
 
+async def _unsigned_notice() -> None:
+    """Einmal je Version: Dieses Release wartet auf die Unterschrift des Besitzers."""
+    from . import releasetrust, updater
+    try:
+        if not await releasetrust.enforced():
+            return
+    except releasetrust.TrustError:
+        return
+    tag, st = await updater.unsigned_release(), await load_state()
+    if not tag or st.get("unsigned_notified") == tag:
+        return
+    st["unsigned_notified"] = tag
+    await _save_state(st)
+    await _notify(f"RIMPERIO {tag} wartet auf deine Unterschrift",
+                  f"Installiert ist {settings.app_version}. Auf deinem Rechner: rimperio-sign.sh server {tag}. Hast du dieses "
+                  "Release nicht selbst veranlasst, unterschreibe es nicht und prüfe dein GitHub-Konto.",
+                  level="warning", key=f"selfupdate:unsigned:{tag}")
+
+
 async def tick() -> dict:
     from . import updater
     st = await load_state()
@@ -593,6 +616,10 @@ async def tick() -> dict:
         await _daily_reminder(cfg, p)
     except Exception as exc:                                        # defensiv
         logger.warning("Autopilot: Update-Erinnerung: %s", exc)
+    try:
+        await _unsigned_notice()
+    except Exception as exc:                                        # defensiv
+        logger.warning("Autopilot: Hinweis auf Unterschrift: %s", exc)
     await _images(cfg, await load_state())
     await _check_base_pending(await load_state())
     await _base_images(cfg, await load_state())

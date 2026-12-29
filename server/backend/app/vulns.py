@@ -58,7 +58,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import rmm
+from . import journal, notify, rmm
 from .database import Base, async_session, engine
 from .models import Advisory, Agent, OsvCache, PatchReport, RmmAlert, Setting, UpdateSource
 
@@ -607,6 +607,40 @@ async def save_config(db: AsyncSession, incoming: dict) -> dict:
     return cfg
 
 
+def weakened(before: dict, after: dict) -> List[str]:
+    """Was an einer Änderung die Prüfung schwächt - Klartext für die Meldung."""
+    out = []
+    if before["enabled"] and not after["enabled"]:
+        out.append("Der Abgleich ist abgeschaltet.")
+    if after["osv_url"] != before["osv_url"] and after["osv_url"] != DEFAULT_CONFIG["osv_url"]:
+        out.append(f"Lücken kommen jetzt von {after['osv_url']} statt von {before['osv_url']}.")
+    if before["autofix"] and not after["autofix"]:
+        out.append("Die automatische Behebung ist abgeschaltet.")
+    new = sorted(set(after["autofix_skip"]) - set(before["autofix_skip"]))
+    if new:
+        out.append("Ohne automatische Behebung: " + ", ".join(new) + ".")
+    for k, label in (("interval_hours", "Abstand der Prüfungen"), ("kev_grace_hours", "Frist für ausgenutzte Lücken"),
+                     ("cve_grace_hours", "Frist für kritische Lücken")):
+        if int(after[k]) > int(before[k]):
+            out.append(f"{label}: {after[k]} statt {before[k]} Stunden.")
+    return out
+
+
+async def report_config_change(db: AsyncSession, before: dict, after: dict, user: str) -> None:
+    """Jede Änderung ins Systemtagebuch; schwächt sie die Prüfung, dazu eine Meldung an alle Admins."""
+    changed = {k: [before.get(k), after.get(k)] for k in DEFAULT_CONFIG if before.get(k) != after.get(k)}
+    if not changed:
+        return
+    weak = weakened(before, after)
+    await journal.record(db, category="rmm", event="vulns.config", level="warning" if weak else "info", actor=user,
+                         message="Schwachstellen-Einstellungen geändert: " + (" ".join(weak) or ", ".join(changed)),
+                         detail=changed)
+    if weak:
+        await notify.push(db, category="rmm", level="warning", title="Schwachstellen-Prüfung abgeschwächt",
+                          body=f"{user}: " + " ".join(weak) + " War das nicht gewollt, bitte Zugänge prüfen.",
+                          link="/rmm/vulns", event="security_config")
+
+
 async def kev_cves(db: AsyncSession) -> set:
     ids = [s.id for s in (await db.execute(select(UpdateSource).where(
         UpdateSource.kind == "kev", UpdateSource.enabled.is_(True)))).scalars()]
@@ -660,6 +694,23 @@ async def _osv_query(client: httpx.AsyncClient, url: str, eco: str,
         for k, res in zip(part, r.json().get("results") or []):
             out[k] = [v["id"] for v in (res or {}).get("vulns") or [] if v.get("id")]
     return out
+
+
+# Gegenprobe: Heartbleed in einem uralten openssl. Kennt die Quelle nicht
+# einmal das, ist sie kaputt oder gefälscht - und "keine Lücken" wäre gelogen.
+CANARY = ("Debian:12", "openssl", "1.0.1e-2", "CVE-2014-0160")
+
+
+class SourceError(ValueError):
+    """Der Quelle für Lücken ist nicht zu trauen."""
+
+
+async def check_source(client: httpx.AsyncClient, url: str) -> None:
+    eco, name, version, cve = CANARY
+    found = (await _osv_query(client, url, eco, [(name, version)])).get((name, version)) or []
+    if not any(i.endswith(cve) for i in found):
+        raise SourceError(f"Die Quelle {url} meldet eine seit Jahren bekannte Lücke ({cve}) nicht. "
+                          "Ihre Ergebnisse werden nicht übernommen.")
 
 
 async def _osv_details(client: httpx.AsyncClient, url: str, ids: List[str]) -> Dict[str, dict]:
@@ -753,11 +804,21 @@ def due(agent: Agent, cfg: dict, now: Optional[datetime] = None) -> bool:
     return now - last >= timedelta(hours=int(cfg.get("interval_hours") or 12))
 
 
-_status = {"running": False, "last_run": None, "last_error": None, "scanned": 0}
+_status = {"running": False, "last_run": None, "last_error": None, "scanned": 0, "source_error": None}
 
 
 def status() -> dict:
     return dict(_status)
+
+
+async def _report_source(db: AsyncSession, text: str) -> None:
+    """Einmal melden, nicht alle 15 Minuten."""
+    if _status["source_error"] == text:
+        return
+    _status["source_error"] = text
+    await journal.record(db, category="rmm", event="vulns.source", level="critical", ok=False, message=text)
+    await notify.push(db, category="rmm", level="critical", title="Schwachstellen: Quelle liefert falsche Daten",
+                      body=text, link="/rmm/vulns", event="security_config")
 
 
 async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
@@ -775,10 +836,20 @@ async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
             if agent_uid:
                 q = q.where(Agent.agent_uid == agent_uid)
             agents = (await db.execute(q)).scalars().all()
+            agents = [a for a in agents if force or due(a, cfg)]
+            if not agents:
+                return 0
             async with httpx.AsyncClient(timeout=60.0, headers={"User-Agent": USER_AGENT}) as client:
+                try:
+                    await check_source(client, cfg.get("osv_url") or DEFAULT_CONFIG["osv_url"])
+                except SourceError as exc:
+                    await _report_source(db, str(exc))
+                    raise
+                except httpx.HTTPError as exc:          # Quelle gerade weg: je Rechner wie bisher (Zwischenspeicher)
+                    logger.info("Schwachstellen: Gegenprobe nicht möglich: %s", exc)
+                else:
+                    _status["source_error"] = None
                 for agent in agents:
-                    if not force and not due(agent, cfg):
-                        continue
                     try:
                         await scan_agent(db, agent, client, cfg, kev)
                         await db.commit()

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.29.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
                    zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
@@ -238,9 +238,34 @@
             {{ status.remote.note }}
           </p>
 
+          <!-- Unterschriebene Releases (docs/security/release-signing.md) -->
+          <div class="info-row">
+            <span>Unterschrift</span>
+            <span v-if="signing.enforced">
+              Pflicht – dieser Stand ist {{ signing.verified ? 'bestätigt' : 'noch nicht bestätigt' }}
+            </span>
+            <span v-else>wird nicht verlangt</span>
+          </div>
+          <p v-for="key in signing.keys || []" :key="key" class="text-xs font-mono" style="color: var(--color-text-muted); overflow-wrap: anywhere">
+            {{ key }}
+          </p>
+          <p v-if="!signing.enforced && status?.can_update" class="note note-warn">
+            Dieser Server spielt ein, was auf GitHub liegt. Wer das GitHub-Konto übernimmt, kommt damit auch hierher.
+            Abhilfe: Hilfe → Handbuch → „Releases unterschreiben“.
+          </p>
+          <div v-if="status?.unsigned" class="downgrade-note">
+            <p class="font-semibold mb-1">
+              <span class="font-mono">{{ status.unsigned }}</span> wartet auf deine Unterschrift.
+            </p>
+            <p>
+              Auf deinem eigenen Rechner: <span class="font-mono">rimperio-sign.sh server {{ status.unsigned }}</span>.
+              Hast du dieses Release nicht veranlasst, unterschreibe es nicht und prüfe dein GitHub-Konto.
+            </p>
+          </div>
+
           <!-- Auf dem Zweig liegt schon mehr, nur ohne Release: sonst stuende
                hier "entspricht GitHub", obwohl GitHub laengst weiter ist. -->
-          <div v-if="status?.unreleased" class="downgrade-note">
+          <div v-if="status?.unreleased && !signing.enforced" class="downgrade-note">
             <p class="font-semibold mb-1">
               Auf <span class="font-mono">{{ status.unreleased.branch }}</span> liegt schon
               <span class="font-mono">{{ status.unreleased.version }}</span> – noch ohne Release.
@@ -562,6 +587,7 @@ const pendingAction = ref('apply')
 const PENDING_GRACE_MS = 45000
 
 const serverRun = computed(() => status.value?.run || null)
+const signing = computed(() => status.value?.local?.signing || {})
 const backups = computed(() => status.value?.backups || [])
 const isRunning = computed(() => serverRun.value?.status === 'running' || pendingStart.value)
 

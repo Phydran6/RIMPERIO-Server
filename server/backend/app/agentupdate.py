@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.29.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Agent-Update: Agents von Hand (Web/App) oder
 #               automatisch auf die Version des Servers bringen.
@@ -334,14 +334,39 @@ def _ps(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def linux_script(version: str) -> str:
+def linux_script(version: str, pins: Optional[Dict[str, str]] = None) -> str:
+    """Mit `pins` (unterschriebenes Release) zählt nur deren Prüfsumme, nicht die Datei auf GitHub."""
     base = f"{RELEASE_BASE}/v{version}"
     installer = f"https://raw.githubusercontent.com/{REPO_SLUG}/v{version}/agent/installer/linux/install-agent.sh"
+    if pins is None:
+        pick, run = "S=", f"curl -fsSL {_sq(installer)} | "
+        allowed, shell = "", "bash -s --"
+    else:
+        cases = " ".join(f"{pat}) S={pins['rimperio-agent-linux-' + arch]} ;;" for pat, arch in (
+            ("x86_64|amd64", "amd64"), ("aarch64|arm64", "arm64"), ("armv7*|armv8l", "armv7"), ("armv6*", "armv6")))
+        pick = (f'S=; case "$(uname -m)" in {cases} esac\n'
+                '[ -n "$S" ] || { echo "@@FAIL=Architektur $(uname -m) steht nicht im unterschriebenen Release." >&2; exit 3; }')
+        # In /bin/bash -c "…" (doppelte Anführungszeichen): \\$ löst erst die innere Shell auf.
+        run = (f"D=\\$(mktemp -d); curl -fsSL -o \\$D/i.sh {_sq(installer)} && "
+               f"echo '{pins['install-agent.sh']}  '\\$D/i.sh | sha256sum -c - && ")
+        allowed, shell = "RIMPERIO_SHA256=$S ", "bash \\$D/i.sh"
     return f"""#!/bin/sh
 # RIMPERIO: Agent auf {version} bringen (Agent-Update).
 V={_sq(version)}
+{pick}
 H=/opt/RMM/rimperio/lib/rimperio-helper
 if [ -x "$H" ] && grep -q 'agent-update' "$H" 2>/dev/null; then
+    if [ -n "$S" ] && grep -q 'agent-update VERSION \\[SHA256\\]' "$H" 2>/dev/null; then
+        exec sudo -n "$H" agent-update "$V" "$S"
+    fi
+    if [ -n "$S" ]; then
+        # Älteres Hilfsskript kennt die Prüfsumme noch nicht: vorher selbst vergleichen.
+        T="$(mktemp)"; A="$(uname -m)"
+        case "$A" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; armv6*) A=armv6 ;; *) A=armv7 ;; esac
+        curl -fsSL -o "$T" {_sq(base)}"/rimperio-agent-linux-$A" 2>/dev/null || wget -qO "$T" {_sq(base)}"/rimperio-agent-linux-$A" || true
+        G="$(sha256sum "$T" | cut -c1-64)"; rm -f "$T"
+        [ "$G" = "$S" ] || {{ echo "@@FAIL=Der Agent auf GitHub passt nicht zum unterschriebenen Release - Update abgebrochen." >&2; exit 3; }}
+    fi
     exec sudo -n "$H" agent-update "$V"
 fi
 # Älteres Hilfsskript: mit vollem sudo den Installer der neuen Version im
@@ -350,7 +375,7 @@ if sudo -n true 2>/dev/null && command -v systemd-run >/dev/null 2>&1; then
     U="$(id -un)"
     [ "$U" = root ] && U=rimperio
     sudo -n systemd-run --unit="rimperio-agent-update-$$" --collect --description="RIMPERIO-Agent-Update" \\
-        /bin/bash -c "sleep 3; curl -fsSL {_sq(installer)} | RIMPERIO_SUDO=full RIMPERIO_USER=$U RIMPERIO_BASE_URL={_sq(base)} bash -s --" \\
+        /bin/bash -c "sleep 3; {run}{allowed}RIMPERIO_SUDO=full RIMPERIO_USER=$U RIMPERIO_BASE_URL={_sq(base)} {shell}" \\
         >/dev/null && {{ echo "@@RESTART=Installer $V läuft im Hintergrund, der Dienst startet danach neu."; exit 0; }}
 fi
 echo "@@FAIL=Das Hilfsskript auf diesem Rechner kennt das Agent-Update noch nicht. Einmal den Installer von Hand laufen lassen (curl … install-agent.sh | sudo bash), danach geht es automatisch." >&2
@@ -358,14 +383,18 @@ exit 3
 """
 
 
-def windows_script(version: str) -> str:
+def windows_script(version: str, pins: Optional[Dict[str, str]] = None) -> str:
     base = f"{RELEASE_BASE}/v{version}"
+    names = ("rimperio-agent.msi", "rimperio-agent.exe", "rimperio-tray.exe")
+    table = "$null" if pins is None else "@{ " + "; ".join(f"{_ps(n)} = {_ps(pins[n])}" for n in names) + " }"
     return f"""$ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 # RIMPERIO: Agent auf {version} bringen (Agent-Update, läuft als SYSTEM).
 $V = {_ps(version)}
 $Base = {_ps(base)}
+# Prüfsummen aus dem unterschriebenen Release - gibt es sie, zählen nur sie.
+$Pins = {table}
 $work = Join-Path $env:ProgramData 'RIMPERIO\\update'
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
@@ -382,8 +411,9 @@ function Get-Verified([string]$name) {{
     $dst = Join-Path $work $name
     Remove-Item $dst -Force -ErrorAction SilentlyContinue
     Invoke-WebRequest -UseBasicParsing -Uri "$Base/$name" -OutFile $dst
-    try {{ $sum = (Invoke-WebRequest -UseBasicParsing -Uri "$Base/$name.sha256").Content }}
-    catch {{ Remove-Item $dst -Force; throw "Keine Prüfsumme zu $name - Update abgebrochen." }}
+    if ($Pins) {{ $sum = [string]$Pins[$name] }}
+    else {{ try {{ $sum = (Invoke-WebRequest -UseBasicParsing -Uri "$Base/$name.sha256").Content }}
+    catch {{ Remove-Item $dst -Force; throw "Keine Prüfsumme zu $name - Update abgebrochen." }} }}
     if ($sum -is [byte[]]) {{ $sum = [Text.Encoding]::ASCII.GetString($sum) }}
     $expected = ($sum.Trim() -split '\\s+')[0].ToLower()
     $actual = (Get-FileHash -Algorithm SHA256 $dst).Hash.ToLower()
@@ -472,8 +502,13 @@ async def start(db: AsyncSession, agent: Agent, by: str, target: Optional[str] =
     if job.get("target") == target and job.get("status") in RUNNING:
         return status_of(agent, target)
     windows = (agent.platform or "").lower() == "windows"
+    from . import releasetrust
+    try:
+        pins = await releasetrust.pins(target)
+    except releasetrust.TrustError as exc:
+        raise UpdateError(str(exc)) from exc
     cmd = Command(agent_id=agent.id, shell="powershell" if windows else "sh",
-                  command=windows_script(target) if windows else linux_script(target),
+                  command=windows_script(target, pins) if windows else linux_script(target, pins),
                   timeout=COMMAND_TIMEOUT, kind="shell", source=f"Agent-Update {target}", created_by=CREATED_BY)
     db.add(cmd)
     await db.flush()

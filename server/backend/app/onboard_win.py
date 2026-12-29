@@ -343,7 +343,8 @@ $svc = Get-Service -Name 'rimperio-agent' -ErrorAction SilentlyContinue
 # Sitzung) und loescht ihn wieder - auch im Fehlerfall, denn im Aufruf steht die
 # Einladung. Werte kommen als Parameter, nie in den Skripttext.
 INSTALL_SCRIPT = r"""
-param([string]$Content, [string]$Server, [string]$Secret, [string]$Site, [bool]$Insecure)
+param([string]$Content, [string]$Server, [string]$Secret, [string]$Site, [bool]$Insecure,
+      [string]$ExeUrl, [string]$ExeSha256, [string]$TraySha256)
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $env:TEMP ('rimperio-install-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.ps1')
 [IO.File]::WriteAllText($path, $Content, (New-Object Text.UTF8Encoding $true))
@@ -353,6 +354,7 @@ try {
     $argv = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $path,
               '-Server', $Server, '-Secret', $Secret, '-Site', $Site)
     if ($Insecure) { $argv += '-Insecure' }
+    if ($ExeUrl) { $argv += @('-ExeUrl', $ExeUrl, '-ExeSha256', $ExeSha256, '-TraySha256', $TraySha256) }
     # Windows PowerShell 5.1 macht aus stderr bei 2>&1 Fehlerobjekte - mit
     # 'Stop' braeche schon die erste Warnung ab.
     $ErrorActionPreference = 'Continue'
@@ -430,6 +432,7 @@ def _run_winrm(device: dict, creds: Credentials, *, port: int, use_tls: bool, ce
         result = session.invoke(INSTALL_SCRIPT, {
             "Content": content, "Server": f"https://{server['fqdn']}", "Secret": rmm_token,
             "Site": site, "Insecure": bool(server.get("insecure")),
+            **{k.lstrip("-"): v for k, v in (server.get("windows_args") or {}).items()},
         }, timeout=420)
         if not result.ok and not result.output:
             raise OnboardError("Der Installer ließ sich nicht starten:\n"

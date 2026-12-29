@@ -1389,8 +1389,11 @@ async def agent_vuln_fix(uid: str, data: VulnFixIn, db: AsyncSession = Depends(g
 
 @router.put("/vulns/config")
 async def vulns_config(data: VulnConfigIn, db: AsyncSession = Depends(get_db),
-                       _: User = Depends(get_current_admin)) -> dict:
-    return await vulns.save_config(db, data.model_dump(exclude_none=True))
+                       user: User = Depends(get_current_admin)) -> dict:
+    before = await vulns.load_config(db)
+    cfg = await vulns.save_config(db, data.model_dump(exclude_none=True))
+    await vulns.report_config_change(db, before, cfg, user.username)
+    return cfg
 
 
 @router.get("/summary")

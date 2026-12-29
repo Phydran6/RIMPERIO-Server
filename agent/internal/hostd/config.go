@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.22.18.00.00
+// Version:      2026.12.29.12.00.00
 //
 // Beschreibung: Feste Einstellungen des Host-Helfers. Sie stehen in
 //               /etc/rimperio-hostd/hostd.conf (root, vom Installer
@@ -36,6 +36,8 @@ const (
 	DefaultStateDir   = "/var/lib/rimperio-hostd"
 	DefaultBinary     = "/usr/local/lib/rimperio/rimperio-hostd"
 	DefaultBaoAddr    = "http://127.0.0.1:18200"
+	// Wessen Unterschrift ein Update braucht (rimperio-trust.sh, siehe trust.go).
+	DefaultTrustDir = "/etc/rimperio-release"
 	// Rolle der Datenbank im Cluster (rimperio-cluster schreibt sie):
 	// primary | standby | fenced | rebuild. Gibt das Entsperren frei.
 	DefaultClusterRoleFile = "/var/lib/rimperio-cluster/share/pg-role"
@@ -65,6 +67,9 @@ type Config struct {
 	BaoSeal   string
 	TPMDevice string
 	TPMPCRs   string
+	// TrustDir: vertraute Schlüssel für Releases. Nicht über hostd.conf
+	// einstellbar - rimperio-update.sh nimmt denselben festen Ort.
+	TrustDir string
 }
 
 var (
@@ -91,6 +96,7 @@ func DefaultConfig() Config {
 		// Rolle im Cluster (nur dort vorhanden).
 		ClusterRoleFile: DefaultClusterRoleFile,
 		BaoSeal:         "auto",
+		TrustDir:        DefaultTrustDir,
 	}
 }
 

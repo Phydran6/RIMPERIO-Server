@@ -31,8 +31,8 @@
         <ol class="dbs-steps">
           <li>{{ t('dbServers.step1') }} <router-link to="/rmm">{{ t('dbServers.toComputers') }}</router-link></li>
           <li>{{ t('dbServers.step2') }}
-            <pre class="dbs-code">{{ INSTALL }}</pre>
-            <button class="btn btn-ghost btn-sm" @click="copy(INSTALL)">{{ t('dbServers.copyCommand') }}</button></li>
+            <pre class="dbs-code">{{ install }}</pre>
+            <button class="btn btn-ghost btn-sm" @click="copy(install)">{{ t('dbServers.copyCommand') }}</button></li>
           <li>{{ t('dbServers.step3') }}</li>
           <li>{{ t('dbServers.step4') }}
             <span class="dbs-inline">
@@ -185,14 +185,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { copyText } from '../utils/httpProbe'
 import { useI18n } from '../i18n'
+import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'
 import { serverDate } from '../utils/time'
 
-const INSTALL = 'curl -fsSLO https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/server/dbserver/rimperio-db.sh\n'
-  + 'sudo bash rimperio-db.sh install --domain db.example.com'
-
 const { t, locale } = useI18n()
 const auth = useAuthStore()
+const prefix = useInstallCommands(auth)
+const install = computed(() => prefix.dbserver + ' \\\n  && sudo bash rimperio-db.sh install --domain db.example.com')
 const route = useRoute()
 const router = useRouter()
 // shallowRef: pick() vergleicht Objekte (server.value !== s) - ein Proxy waere nie gleich.

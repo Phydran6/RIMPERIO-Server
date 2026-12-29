@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import io
 import json
+import hashlib
 import logging
 import os
 import re
@@ -42,6 +43,7 @@ from typing import Dict, Optional
 
 import httpx
 
+from . import releasetrust
 from .config import settings
 
 logger = logging.getLogger("rimperio.gpopackage")
@@ -61,7 +63,15 @@ SAFE_FOLDER = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 
 async def _msi() -> Optional[bytes]:
-    """Agent-MSI aus dem Release (zwischengespeichert, alter Stand besser als keiner)."""
+    """Agent-MSI aus dem Release (zwischengespeichert, alter Stand besser als keiner).
+
+    Nimmt dieser Server nur unterschriebene Releases, dann genau das MSI des
+    installierten Standes, geprüft gegen das unterschriebene Manifest.
+    """
+    version = settings.app_version
+    files = await releasetrust.pins(version)                       # TrustError -> Route
+    if files is not None:
+        return await _signed_msi(version, files[MSI_NAME])
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / MSI_NAME
     if path.exists() and time.time() - path.stat().st_mtime < CACHE_HOURS * 3600 and path.stat().st_size > 1_000_000:
@@ -78,6 +88,24 @@ async def _msi() -> Optional[bytes]:
     if path.exists():
         return path.read_bytes()
     return None
+
+
+async def _signed_msi(version: str, want: str) -> bytes:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    path = CACHE / f"{want}.msi"
+    if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == want:
+        return path.read_bytes()
+    url = MSI_URL.replace("/latest/download/", f"/download/v{version}/")
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=90) as c:
+            r = await c.get(url)
+            r.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise releasetrust.TrustError(f"Agent-MSI v{version} nicht geladen: {exc}") from exc
+    if hashlib.sha256(r.content).hexdigest() != want:
+        raise releasetrust.TrustError(f"Das MSI auf GitHub passt nicht zum unterschriebenen Release v{version}.")
+    path.write_bytes(r.content)
+    return r.content
 
 
 def script(name: str) -> bytes:

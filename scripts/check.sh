@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.18.00.00
+# Version:      2026.12.29.12.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -28,7 +28,8 @@
 # Container (server/dbserver/tests/test-dbserver.sh, braucht docker und root).
 # update: Syntax, shellcheck und der Rückfall von rimperio-update.sh an einem
 # kleinen echten Stack (server/backend/scripts/tests/test-rimperio-update.sh,
-# braucht docker und root).
+# braucht docker und root). Dazu Angriffe auf den Update-Weg: mit hinterlegtem
+# Schlüssel nur unterschriebene Releases (test-release-trust.sh).
 # iso: Syntax und shellcheck der ISO-/Appliance-Skripte, Python-Syntax, Tests
 # (Plattenauswahl, Web-Assistent), user-data als YAML. Das ISO selbst baut
 # und bootet nur iso-release.yml (braucht ~4 GB Download und KVM).
@@ -165,7 +166,8 @@ check_dbserver() {
 
 check_update() {
     local f sudo=""
-    for f in server/backend/scripts/rimperio-update.sh server/backend/scripts/tests/test-rimperio-update.sh; do
+    for f in server/backend/scripts/rimperio-update.sh server/backend/scripts/rimperio-trust.sh scripts/rimperio-sign.sh \
+             server/backend/scripts/tests/test-rimperio-update.sh server/backend/scripts/tests/test-release-trust.sh; do
         bash -n "$f" || { echo "Syntaxfehler in $f"; return 1; }
         if command -v shellcheck >/dev/null; then
             LC_ALL=C.UTF-8 shellcheck -S error "$f" || return 1
@@ -175,6 +177,7 @@ check_update() {
         sudo -n true 2>/dev/null || { echo "(kein sudo - Rückfall am echten Stack übersprungen)"; return 0; }
         sudo="sudo -n"
     fi
+    $sudo bash server/backend/scripts/tests/test-release-trust.sh || return 1
     docker info >/dev/null 2>&1 \
         || { echo "(docker nicht da - Rückfall am echten Stack übersprungen, die CI prüft es)"; return 0; }
     $sudo bash server/backend/scripts/tests/test-rimperio-update.sh

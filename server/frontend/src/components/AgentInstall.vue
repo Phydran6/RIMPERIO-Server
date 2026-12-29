@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.21.00.00
+     Version:     2026.12.29.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Agent installieren, wenn nur LogM laeuft: Die
                    Rechner-Seite (dort steht der Befehl sonst) gehoert zum RMM.
@@ -35,6 +35,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { useInstallCommands } from '../utils/installCommands'
 
 const emit = defineEmits(['created'])
 const auth = useAuthStore()
@@ -42,7 +43,7 @@ const DAYS = 7
 const USES = 25
 const server = window.location.origin
 const host = window.location.hostname
-const raw = 'https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/agent/installer'
+const prefix = useInstallCommands(auth)
 
 const token = ref('')
 const busy = ref(false)
@@ -51,9 +52,9 @@ const copied = ref('')
 
 const commands = computed(() => [
   { id: 'windows', title: 'Windows (PowerShell als Administrator)',
-    text: `& ([scriptblock]::Create((irm ${raw}/windows/install-agent.ps1))) \`\n  -Server ${server} -Secret ${token.value} -Site Standard` },
+    text: `${prefix.windows} \`\n  -Server ${server} -Secret ${token.value} -Site Standard` },
   { id: 'linux', title: 'Linux',
-    text: `curl -sSL ${raw}/linux/install-agent.sh | sudo bash -s -- \\\n  --server ${server} --secret ${token.value} --site Standard --user rimperio` },
+    text: `${prefix.linux} \\\n  --server ${server} --secret ${token.value} --site Standard --user rimperio` },
 ])
 
 async function invite() {

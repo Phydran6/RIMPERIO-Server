@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.23.15.00.00
+// Version:      2026.12.29.12.00.00
 //
 // Beschreibung: Tests der Aktionsliste: Unbekanntes wird abgelehnt (Aktion,
 //               Parameter, Werte), die .env bekommt nichts Gefährliches, die
@@ -48,6 +48,7 @@ func testHost(t *testing.T) (*Host, *fakeRunner) {
 	cfg.InstallDir = filepath.Join(dir, "opt", "rimperio")
 	cfg.StateDir = filepath.Join(dir, "state")
 	cfg.BaoSeal = "off"
+	cfg.TrustDir = filepath.Join(dir, "trust")
 	if err := os.MkdirAll(filepath.Join(cfg.InstallDir, "server/backend/scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}

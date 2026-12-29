@@ -72,6 +72,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import discovery, journal, tokens
+from .config import settings
 from .models import Agent, DiscoveredDevice, Log
 
 logger = logging.getLogger("rimperio.onboard")
@@ -279,11 +280,15 @@ def build_install_command(script_path: str, *, fqdn: str, token: str,
 
 def build_rmm_install_command(script_path: str, *, fqdn: str, token: str,
                               insecure: bool = False, site: str = "Standard",
-                              service_user: str = DEFAULT_SERVICE_USER) -> str:
-    """Die Argumentzeile fuer install-agent.sh (RMM-Agent). Werte sicher gequotet."""
+                              service_user: str = DEFAULT_SERVICE_USER,
+                              env: Optional[Dict[str, str]] = None) -> str:
+    """Die Argumentzeile fuer install-agent.sh (RMM-Agent). Werte sicher gequotet.
+
+    ``env``: festes, unterschriebenes Release (releasetrust.linux_env)."""
     if not valid_service_user(service_user):
         raise OnboardError(f"Ungültiges Dienstkonto „{service_user}“ (nicht root, nur a-z, 0-9, _ und -).")
-    args = ["bash", script_path, "--server", f"https://{fqdn}", "--secret", token,
+    args = ["env", *(f"{k}={v}" for k, v in env.items())] if env else []
+    args += ["bash", script_path, "--server", f"https://{fqdn}", "--secret", token,
             "--site", site or "Standard", "--user", service_user]
     if insecure:
         args += ["--insecure"]
@@ -428,7 +433,8 @@ def _run_ssh(device: dict, creds: Credentials, fingerprint: str, enroll_token: s
                 session, state, rmm_installer, is_root, creds,
                 lambda path: build_rmm_install_command(
                     path, fqdn=server["fqdn"], token=rmm_token,
-                    insecure=server["insecure"], service_user=service_user),
+                    insecure=server["insecure"], service_user=service_user,
+                    env=server.get("linux_env")),
                 what="RIMPERIO-Agent", timeout=300)
             _check_account(session, state, RMM_AGENT_SERVICE, "RIMPERIO-Agent")
         else:
@@ -614,6 +620,18 @@ async def _prepare(session: AsyncSession, device_id: int, actor: str, *, with_rm
         raise OnboardError(
             "Es ließ sich keine Serveradresse bestimmen, unter der der Agent RIMPERIO erreicht. "
             "Bitte unter Einstellungen → HTTPS & Adresse die öffentliche Adresse hinterlegen.")
+
+    if with_rmm:
+        # Nimmt der Server nur unterschriebene Releases, laedt auch dieser Weg nur, was dazu passt.
+        from . import releasetrust
+        version = settings.app_version
+        try:
+            files = await releasetrust.pins(version)
+        except releasetrust.TrustError as exc:
+            raise OnboardError(str(exc)) from exc
+        if files is not None:
+            server["linux_env"] = releasetrust.linux_env(version, files)
+            server["windows_args"] = releasetrust.windows_args(version, files)
 
     plain = rmm_plain = ""
     if not with_rmm:

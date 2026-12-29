@@ -1033,7 +1033,7 @@ async def pve_guest_install(host_id: int, data: PveInstallIn, request: Request,
     if h is None:
         raise HTTPException(status_code=404, detail="Unbekannter Proxmox-Host.")
     server = public_url.base_url(request).rstrip("/")
-    command = pve.install_command(data.os, server, data.secret, data.site or "Standard")
+    command = await pve.install_command(data.os, server, data.secret, data.site or "Standard")
     try:
         result = await pve.install_via_guest_agent(h, data.node, data.vmid, data.os, command)
     except pve.PveError as exc:
