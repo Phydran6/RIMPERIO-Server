@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.95.0 — MDM RIMPERIO läuft nur bei Bedarf
+
+### Changed
+- `MdmSetup.vue`: Vorgabe `android_live` statt `android_instant`, mit den Folgen für „Sperren“ und „Verloren“.
+
 ## 0.94.3 — Apps umbenannt: „MDM RIMPERIO“ / „MGMT RIMPERIO“
 
 ### Changed
