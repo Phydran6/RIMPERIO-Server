@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.06.40.00
+     Version:     2026.12.29.22.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Einrichtung: Enterprise oder Family, Adresse, Push, Apple Business, Vorgaben.
      ============================================================================== -->
@@ -54,7 +54,7 @@
         <fieldset :disabled="!auth.isAdmin" class="card-body space-y-3 text-sm">
           <p><label><input v-model="s.approval" type="checkbox" /> Zurücksetzen und Abmelden erst nach Freigabe durch einen zweiten Administrator</label></p>
           <p><label>Standort abfragen <select v-model="s.location" class="select ms-auto"><option value="never">nie</option><option value="lost">nur im Verloren-Modus</option><option value="always">wenn das Gerät es zulässt</option></select></label><br /><span class="rmm-muted">iPhones geben ihren Standort nur im Verloren-Modus heraus – das legt Apple fest.</span></p>
-          <p><label><input v-model="s.android_instant" type="checkbox" /> Android-Geräte halten eine Verbindung offen, damit Befehle sofort ankommen</label><br /><span class="rmm-muted">Kostet etwas Akku. Aus: Die Geräte melden sich etwa alle 15 Minuten.</span></p>
+          <p><label><input v-model="s.android_live" type="checkbox" /> Android-Geräte halten dauernd eine Verbindung offen, damit Befehle sofort ankommen</label><br /><span class="rmm-muted">Die App läuft dann ununterbrochen, das kostet Akku. Aus: Sie meldet sich etwa alle 15 Minuten (im Ruhezustand später) und ruht dazwischen. Dann kommen auch „Sperren“ und „Verloren“ erst mit der nächsten Meldung an. Kindergeräte mit voller Verwaltung erfahren eine Pause trotzdem sofort, solange der Bildschirm an ist.</span></p>
           <p><label><input v-model="s.company_apps" type="checkbox" /> auf eigenen Geräten alle installierten Apps auflisten</label></p>
           <p><label><input v-model="s.personal_apps" type="checkbox" /> auch auf Geräten der Personen alle Apps auflisten</label><br /><span class="rmm-muted">Sagt etwas über das Privatleben. In Firmen vorher mit Betriebsrat oder Datenschutz klären.</span></p>
           <p><label><input v-model="s.details" type="checkbox" /> auf eigenen Android-Geräten alles einlesen, was das Gerät hergibt</label><br /><span class="rmm-muted">Netz, SIM, Sensoren, Akku, Einstellungen, Konten, Rechte der Apps. Keine Nachrichten, Fotos oder Passwörter.</span></p>

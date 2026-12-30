@@ -2,6 +2,14 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.95.0 — MDM RIMPERIO läuft nur bei Bedarf
+
+### Changed
+- Einstellung `android_live` (Vorgabe aus) ersetzt `android_instant` (Vorgabe an). Der alte Wert zählt nicht mehr: Jedes Speichern der
+  Vorgaben schrieb ihn mit.
+- `android.connection()`: `report.instant` nur mit `android_live` oder auf vollständig verwalteten Kindergeräten; dort mit `report.awake` = nur bei
+  eingeschaltetem Bildschirm (MDM RIMPERIO ab 1.17.0, ältere halten die Verbindung dort wie bisher dauernd).
+
 ## 0.94.4 — Einladungs-Mail im RIMPERIO-Stil
 
 ### Changed

@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.09.01.00
+# Version:     2026.12.29.22.30.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -42,7 +42,9 @@ DEFAULTS: Dict[str, Any] = {
     "network_logs": False,           # dazu jede Verbindung (App, Adresse) - zeigt, was jemand aufruft
     "logs_days": 30,                 # so lange bleiben Logs der Mobilgeräte stehen
     "notify_unenroll": True,         # melden, wenn sich ein Gerät abmeldet
-    "android_instant": True,         # Android: Verbindung für sofortige Befehle offen halten
+    # Android: Verbindung für sofortige Befehle dauernd offen halten. Bis 0.94 hieß das ``android_instant`` und war an; der alte Wert
+    # zählt nicht mehr, denn jedes Speichern der Vorgaben hat ihn mitgeschrieben, ohne dass ihn jemand gewählt hätte.
+    "android_live": False,
     "events_days": 365,              # so lange bleiben Befehle und Verlauf eines Geräts stehen
     "app_backup": True,              # Family: Apps der Android-Geräte sichern (app/mdm/appbackup.py)
     "backup_files": True,            # dazu Dateien, die eine App offen ablegt
