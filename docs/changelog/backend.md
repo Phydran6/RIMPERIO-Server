@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.97.0 — Aufräumen, das wirklich Platz schafft
+
+### Added
+- Host-Helfer: `docker.cleanup` (Build-Cache, Images ohne Namen) und `disk.usage` (größte Ordner).
+- `GET /api/settings/disk/breakdown`, `diskguard.breakdown()`, `dockerapi.disk_usage()`.
+- `rimperio-update.sh`: `docker_cleanup` nach Update und Auffrischen (Cache älter als 24 h), `remove_old_images` (alte Tags der eigenen Images, auch `:previous`), `make_room` vor dem Bauen bei weniger als 8 GB frei.
+
+### Changed
+- `diskguard.cleanup()`: Docker-Reste vor den Logs, von selbst höchstens stündlich. Läufe ohne Wirkung stehen nur noch halbstündlich im Tagebuch.
+
+### Fixed
+- Der Plattenwächter verkürzte ab 88 % die Aufbewahrung und startete jede Minute `VACUUM FULL`, auch wenn die Logs kaum Platz belegten (`logs_matter`, 5 %).
+
 ## 0.96.0 — Ablageort für die Sicherungen der Handys
 
 ### Added

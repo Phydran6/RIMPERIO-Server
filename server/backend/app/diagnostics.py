@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.30.19.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Selbstdiagnose: prueft das komplette System durch
 # ==============================================================================
@@ -346,10 +346,8 @@ async def check_disk() -> Check:
     detail = (f"{percent:.1f} % belegt, {free_gb:.1f} GB frei von "
               f"{info['total_bytes'] / 1024 ** 3:.1f} GB.")
     hint = (f"Der Plattenwächter räumt ab {diskguard.THRESHOLD_WARN:.0f} % von selbst auf "
-            f"und hält die Belegung Richtung {diskguard.TARGET_USAGE:.0f} %. Die letzten "
-            f"{diskguard.MIN_KEEP_HOURS} h Logs bleiben dabei immer stehen. Wer mehr Luft "
-            f"will: Aufbewahrung verkürzen (Einstellungen → Log-Aufbewahrung) oder "
-            f"Archivierung einschalten.")
+            f"und hält die Belegung Richtung {diskguard.TARGET_USAGE:.0f} %. Was den Platz "
+            f"belegt, zeigt RIMPERIO-Server → Speicherplatz.")
     if percent >= DISK_FAIL:
         return _fail("disk", "Speicherplatz", "Kern", f"Kritisch voll ({percent:.1f} %)",
                      detail, hint, percent=round(percent, 1), free_gb=round(free_gb, 1))

@@ -106,6 +106,8 @@ Mit root (über sudo, zweite Prüfung):
 | `compose.run` | `up`, `pull`, `rm`, `start`, `stop`, `restart`, `ps` für **einen** Dienst | nur bekannte Dienste, nie das Backend |
 | `docker.rm_retired` | abgelöste Dienste (Watchtower, Tugtainer) entfernen | nur diese Namen |
 | `docker.image_prune` | ungenutzte Images löschen | – |
+| `docker.cleanup` | Build-Cache und Images ohne Namen löschen (ab 0.97) | nur `cache_hours` (Alter des Caches); nie Volumes, Container oder benannte Images |
+| `disk.usage` | Größe der größten Ordner (`du`), für *Speicherplatz* (ab 0.97) | keine Parameter; nur Ordnernamen bis zur vierten Ebene, nie Inhalte |
 | `override.read`, `override.check`, `override.write`, `override.effective` | Compose-Einstellungen der Zusatzdienste (`docker-compose.override.yml`) | siehe unten |
 | `update.start`, `update.state`, `update.backups` | Update, Rückfall, Basis-Images auffrischen | Repository und Zweig nur aus `hostd.conf` |
 | `dbswitch.start`, `dbswitch.state` | eingebaute ↔ externe Datenbank | Adresse über eine Datei (0600), nicht über die Kommandozeile |

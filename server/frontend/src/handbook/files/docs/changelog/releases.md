@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.97.0 (2026-12-30) – Aufräumen, das wirklich Platz schafft
+
+- **Docker räumt mit auf.** Jedes Update baut RIMPERIO auf dem Server neu, und der Build-Cache davon blieb für immer liegen. Der
+  Plattenwächter löscht ihn jetzt ab 80 %, „Aufräumen“ sofort, und jedes Update räumt hinter sich auf –
+  auch die alten Images von RIMPERIO. Volumes und fremde Images mit Namen bleiben unberührt.
+- **Logs werden nicht mehr umsonst gelöscht.** Ab 88 % kürzte der Wächter die Logs, auch wenn sie kaum Platz belegten. Machen sie
+  weniger als 5 % des belegten Platzes aus, bleibt jetzt die eingestellte Aufbewahrung.
+- **Neu: „Was belegt den Platz?“** unter *RIMPERIO-Server → Speicherplatz* zeigt Docker und die größten Ordner des Servers. Der Systemzustand
+  verweist bei voller Platte dorthin, statt zu kürzerer Aufbewahrung zu raten.
+- „Alle Logs löschen“ steht jetzt auch dort, nicht mehr nur unter *Einstellungen → Aufbewahrung*.
+  [Mehr dazu](../operate/README.md#platte-läuft-voll)
+
 ## v0.96.0 (2026-12-30) – Handy-Sicherungen in die Cloud statt auf den Server
 
 - **Neu: Ablageort.** Die Sicherungen der Handys müssen nicht mehr auf dem Server liegen. Unter *Mobilgeräte → Einrichtung → Sicherungen*

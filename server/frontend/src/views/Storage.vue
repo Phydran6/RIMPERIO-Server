@@ -81,6 +81,52 @@
       </div>
     </div>
 
+    <!-- Wer belegt den Platz -->
+    <div class="card mb-4">
+      <div class="card-header"><p class="card-title">Was belegt den Platz?</p></div>
+      <div class="card-body">
+        <p class="text-sm mb-3" style="color: var(--color-text-secondary)">
+          Sieht auf der ganzen Platte nach, nicht nur in der Datenbank. Das kann ein paar Minuten dauern.
+        </p>
+        <button class="btn btn-secondary btn-sm" :disabled="measuring" @click="measure">
+          <AppIcon name="search" :size="14" />
+          {{ measuring ? 'Sehe nach…' : 'Nachsehen' }}
+        </button>
+        <p v-if="measureError" class="text-sm mt-2" style="color: var(--color-danger)">{{ measureError }}</p>
+
+        <template v-if="breakdown">
+          <h3 class="usage-title">Docker</h3>
+          <p v-if="!breakdown.docker" class="hint">Nicht lesbar: {{ breakdown.docker_error }}</p>
+          <ul v-else class="usage-list">
+            <li><span>Build-Cache (löscht „Aufräumen“)</span><strong>{{ breakdown.docker.cache_human }}</strong></li>
+            <li>
+              <span>Images ({{ breakdown.docker.images_count }}, davon {{ breakdown.docker.images_unused }} ungenutzt –
+                entfernen unter <router-link to="/containers" class="link">Container</router-link>)</span>
+              <strong>{{ breakdown.docker.images_human }}</strong>
+            </li>
+            <li><span>Container (eigene Dateien)</span><strong>{{ breakdown.docker.containers_human }}</strong></li>
+            <li v-for="volume in breakdown.docker.volumes" :key="volume.name">
+              <span class="usage-path">Volume {{ volume.name }}{{ volume.unused ? ' (kein Container benutzt es)' : '' }}</span>
+              <strong>{{ volume.human }}</strong>
+            </li>
+          </ul>
+
+          <h3 class="usage-title">Größte Ordner auf dem Server</h3>
+          <p v-if="breakdown.dirs_error" class="hint">Nicht lesbar: {{ breakdown.dirs_error }}</p>
+          <template v-else>
+            <ul class="usage-list">
+              <li v-for="dir in breakdown.dirs" :key="dir.path">
+                <span class="usage-path">{{ dir.path }}</span><strong>{{ dir.human }}</strong>
+              </li>
+            </ul>
+            <p class="hint mt-2">
+              Jeder Ordner ohne die Unterordner, die selbst in der Liste stehen. Docker ist hier mit dabei.
+            </p>
+          </template>
+        </template>
+      </div>
+    </div>
+
     <!-- Wie der Wächter arbeitet -->
     <div class="card mb-4">
       <div class="card-header"><p class="card-title">Wie aufgeräumt wird</p></div>
@@ -89,8 +135,10 @@
           Der Wächter sieht alle
           <strong>{{ status?.check_interval_seconds || 60 }} Sekunden</strong> nach und arbeitet
           sich von unten nach oben durch: erst abgelaufene Einmal-Token und altes
-          Systemtagebuch, dann Logzeilen jenseits der eingestellten Aufbewahrung, dann –
-          wenn nötig – eine schrittweise verkürzte Aufbewahrung.
+          Systemtagebuch, dann Docker-Reste (Build-Cache, alte Images), dann Logzeilen
+          jenseits der eingestellten Aufbewahrung, dann – wenn nötig – eine schrittweise
+          verkürzte Aufbewahrung. Belegen die Logs kaum etwas, bleiben sie stehen: Sie zu
+          löschen brächte nichts.
         </p>
         <p>
           Gelöscht wird <strong>in Häppchen</strong>, jedes für sich festgeschrieben. Ein
@@ -147,6 +195,22 @@
       </div>
     </div>
 
+    <!-- Alles weg -->
+    <div class="card mb-4" style="border-color: var(--color-danger)">
+      <div class="card-header"><p class="card-title" style="color: var(--color-danger)">Alle Logs löschen</p></div>
+      <div class="card-body">
+        <p class="text-sm mb-3" style="color: var(--color-text-secondary)">
+          Löscht sämtliche Logzeilen aller Geräte und gibt den Platz sofort frei<template v-if="status">
+          – zurzeit {{ status.logs_human }}</template>. Das lässt sich nicht rückgängig machen.
+        </p>
+        <button class="btn btn-danger btn-sm" :disabled="wiping" @click="wipeLogs">
+          <AppIcon name="trash" :size="14" />
+          {{ wiping ? 'Lösche…' : 'Alle Logs löschen' }}
+        </button>
+        <p v-if="wipeMessage" class="text-sm mt-2" style="color: var(--color-text-secondary)">{{ wipeMessage }}</p>
+      </div>
+    </div>
+
     <p class="hint">
       Jeder Aufräumlauf steht mit Uhrzeit, Anlass und Zeilenzahl im
       <router-link to="/journal" class="link">Systemtagebuch</router-link>.
@@ -167,6 +231,11 @@ const report = ref(null)
 const loading = ref(false)
 const running = ref(false)
 const error = ref('')
+const breakdown = ref(null)
+const measuring = ref(false)
+const measureError = ref('')
+const wiping = ref(false)
+const wipeMessage = ref('')
 
 const stateColor = computed(() => {
   const state = status.value?.state
@@ -212,10 +281,60 @@ async function cleanup(force) {
   }
 }
 
+async function measure() {
+  measuring.value = true
+  measureError.value = ''
+  try {
+    breakdown.value = await auth.api('/api/settings/disk/breakdown')
+  } catch (e) {
+    measureError.value = e.message
+  } finally {
+    measuring.value = false
+  }
+}
+
+async function wipeLogs() {
+  const word = 'DELETE_ALL_LOGS'
+  if (prompt(`Das löscht ALLE Logs endgültig. Zum Bestätigen ${word} eingeben:`) !== word) return
+  wiping.value = true
+  wipeMessage.value = ''
+  try {
+    const result = await auth.api(`/api/settings/logs/all?confirm=${word}`, { method: 'DELETE' })
+    wipeMessage.value = result?.message || 'Alle Logs sind gelöscht.'
+    await load()
+  } catch (e) {
+    wipeMessage.value = `Fehler: ${e.message}`
+  } finally {
+    wiping.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
 <style scoped>
+.usage-title {
+  margin: 1rem 0 0.25rem;
+  font-weight: 600;
+}
+
+.usage-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.35rem 0;
+  font-size: 0.875rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.usage-list strong {
+  white-space: nowrap;
+}
+
+.usage-path {
+  overflow-wrap: anywhere;
+}
+
 .gauge {
   position: relative;
   height: 12px;
