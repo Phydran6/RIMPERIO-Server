@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.97.0 — Aufräumen, das wirklich Platz schafft
+
+### Added
+- `Storage.vue`: *Was belegt den Platz?* und *Alle Logs löschen*.
+
 ## 0.96.0 — Ablageort für die Sicherungen der Handys
 
 ### Added

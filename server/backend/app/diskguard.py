@@ -16,6 +16,13 @@ ueber 95 %. Ab dort half dann nur noch ein `TRUNCATE`, also *alle* Logs weg.
 Und weil der erste Blick auf die Platte erst nach fuenf Minuten Wartezeit kam,
 lief ein voller Server nach einem Neustart erst einmal weiter voll.
 
+**Und was danach noch fehlte.** Der Waechter konnte nur Logs loeschen. Am
+2026-12-30 war die Platte zu 91 % voll, die Logs belegten 217 MB von 42 GB -
+der Rest war vor allem anderswo, etwa im Build-Cache, den jedes Update
+hinterlaesst. Trotzdem kuerzte er im Minutentakt die Logs. Deshalb raeumt er
+jetzt zuerst Docker auf (ueber den Host-Helfer) und laesst die Logs in Ruhe,
+wenn sie zu klein sind, um etwas zu bringen (``logs_matter``).
+
 **Wie es jetzt laeuft.** Der Waechter arbeitet vorbeugend statt in Panik:
 
 1. Er sieht sofort nach dem Start nach, dann im kurzen Takt (Standard 60 s).
@@ -25,8 +32,9 @@ lief ein voller Server nach einem Neustart erst einmal weiter voll.
    und meldet deshalb zu wenig.
 3. Ab der **Vorwarnstufe** (Standard 80 %) faengt er an zu raeumen, und zwar
    vom Unwichtigsten aufwaerts: abgelaufene Einmal-Token, altes Systemtagebuch,
+   Docker-Reste (Build-Cache, Images ohne Namen; hoechstens stuendlich),
    dann Logs jenseits der eingestellten Aufbewahrung.
-4. Reicht das nicht, **verkuerzt er die Aufbewahrung schrittweise** und loescht
+4. Reicht das nicht und belegen die Logs mindestens 5 % der Platte, **verkuerzt er die Aufbewahrung schrittweise** und loescht
    die jeweils aeltesten Zeilen - in Haeppchen von je 50.000, jedes fuer sich
    festgeschrieben. Ein einziges riesiges DELETE wuerde das Transaktionslog
    aufblaehen und die Platte waehrend des Aufraeumens noch voller machen.
@@ -57,7 +65,7 @@ from typing import Optional, Tuple
 
 from sqlalchemy import delete, func, select, text
 
-from . import journal, logquery
+from . import dockerapi, hostd, journal, logquery
 from .events import DISK_PRESSURE, bus
 from .models import Log, Setting
 
@@ -129,9 +137,20 @@ RESERVE_PATH = os.path.join(os.getenv("RIMPERIO_DATA_DIR", "/app/data"), ".notre
 # wuchs alles einfach weiter, egal was eingestellt war.
 RETENTION_INTERVAL = max(300, _env_int("LOG_RETENTION_INTERVAL", 3600))
 
+# Unter diesem Anteil an der belegten Platte bringt es nichts, Logs vorzeitig zu
+# loeschen: der Platz steckt woanders.
+LOGS_MIN_SHARE = 0.05
+
+# Docker-Reste: von selbst hoechstens so oft (Sekunden), und unterhalb von
+# "ernst" nur Build-Cache, der einen Tag lang nicht gebraucht wurde.
+DOCKER_CLEANUP_INTERVAL = 3600
+DOCKER_CACHE_HOURS = 24
+_docker_cleaned_at: Optional[float] = None
+
 # Nicht bei jedem Takt dieselbe Warnung ins Tagebuch schreiben.
 _ANNOUNCE_EVERY = timedelta(minutes=30)
 _last_announced: Optional[datetime] = None
+_last_journaled: Optional[float] = None
 
 
 # =============================================================================
@@ -281,6 +300,60 @@ async def _database_size(session) -> Tuple[int, int]:
     except Exception as exc:                                        # defensiv
         logger.debug("Groesse der Datenbank nicht lesbar: %s", exc)
         return 0, 0
+
+
+def logs_matter(logs_bytes: int, info: dict) -> bool:
+    """Belegen die Logs genug, dass vorzeitiges Loeschen etwas bringt?
+
+    Groesse unbekannt (0) zaehlt als nein: lieber nichts loeschen."""
+    return logs_bytes >= info["used_bytes"] * LOGS_MIN_SHARE
+
+
+async def docker_cleanup(percent: float, manual: bool = False) -> Optional[str]:
+    """Build-Cache und Images ohne Namen loeschen. Gibt den Schritt fuer den
+    Bericht zurueck - None, wenn gerade nichts zu tun war."""
+    global _docker_cleaned_at
+    now = time.monotonic()
+    if not manual and _docker_cleaned_at is not None and now - _docker_cleaned_at < DOCKER_CLEANUP_INTERVAL:
+        return None
+    _docker_cleaned_at = now
+    hours = 0 if manual or percent >= THRESHOLD_HIGH else DOCKER_CACHE_HOURS
+    before = usage()["used_bytes"]
+    try:
+        result = await hostd.call("docker.cleanup", timeout=900.0, cache_hours=hours) or {}
+    except hostd.HostdError as exc:
+        logger.warning("Docker-Aufräumen: %s", exc)
+        return f"Docker-Reste nicht aufgeräumt: {exc}"
+    freed = max(0, before - usage()["used_bytes"])
+    step = f"Docker-Reste (Build-Cache, alte Images) gelöscht: {_human(freed)} frei"
+    failed = [name for key, name in (("cache_ok", "Build-Cache"), ("images_ok", "alte Images"))
+              if result.get(key) is False]
+    return step + (f" – {' und '.join(failed)} ging nicht" if failed else "")
+
+
+async def breakdown() -> dict:
+    """Was belegt den Platz: Docker (ueber den Proxy) und die groessten Ordner
+    des Hosts (Host-Helfer). Jeder Teil darf fehlen und sagt dann, warum."""
+    async def docker_part():
+        try:
+            data = await dockerapi.disk_usage()
+        except dockerapi.DockerError as exc:
+            return None, str(exc)
+        for key in ("images", "cache", "containers", "volumes"):
+            data[f"{key}_human"] = _human(data[f"{key}_bytes"])
+        for volume in data["volumes"]:
+            volume["human"] = _human(volume["bytes"])
+        return data, ""
+
+    async def host_part():
+        try:
+            result = await hostd.call("disk.usage", timeout=300.0) or {}
+        except hostd.HostdError as exc:
+            return [], str(exc)
+        return [{**d, "human": _human(d["bytes"])} for d in result.get("dirs") or []], ""
+
+    (docker, docker_error), (dirs, dirs_error) = await asyncio.gather(docker_part(), host_part())
+    return {"docker": docker, "docker_error": docker_error, "dirs": dirs, "dirs_error": dirs_error}
 
 
 async def _retention_days(session) -> int:
@@ -438,6 +511,7 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
     from .database import async_session
     from .models import AppLoginToken
 
+    global _last_journaled
     started = datetime.utcnow()
     before = usage()
     steps: list = []
@@ -472,6 +546,11 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
             return _report(before, current, steps, deleted_logs, started, reason,
                            "Unterhalb der Vorwarnstufe — nichts weiter zu tun.")
 
+        # -- Docker-Reste: zuerst, denn sie fehlen niemandem --------------------
+        step = await docker_cleanup(current["percent"], manual=actor != "system")
+        if step:
+            steps.append(step)
+
         # -- Stufe 1: die eingestellte Aufbewahrung durchsetzen ----------------
         days = await _retention_days(session)
         count, retention_steps = await enforce_retention(session)
@@ -482,8 +561,11 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
 
         current = usage()
         if current["percent"] <= TARGET_USAGE and not force:
-            return _report(before, current, steps, deleted_logs, started, reason,
-                           "Die eingestellte Aufbewahrung hat gereicht.")
+            result = _report(before, current, steps, deleted_logs, started, reason,
+                             "Das hat gereicht – die Aufbewahrung wurde nicht verkürzt.")
+            _last_journaled = time.monotonic()
+            await _journal_cleanup(session, result, actor)
+            return result
 
         # -- Stufe 2: Aufbewahrung schrittweise verkuerzen ---------------------
         # Erst ab der hohen Stufe, und pro Lauf nur EIN Halbierungsschritt -
@@ -492,7 +574,13 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
         # stehen, obwohl die Tabelle nicht mehr waechst. Die alte Fassung
         # halbierte deshalb bei 80-88 % jede Minute weiter, bis nur noch 24 h
         # uebrig waren - auch dann, wenn ganz andere Dateien die Platte fuellten.
-        if current["percent"] >= THRESHOLD_HIGH or force:
+        # Und seit 0.97 nur, wenn die Logs ueberhaupt ins Gewicht fallen.
+        logs_bytes, _ = await _database_size(session)
+        matter = logs_matter(logs_bytes, current)
+        if not matter and current["percent"] > TARGET_USAGE:
+            steps.append(f"Logs nicht vorzeitig gelöscht: sie belegen nur {_human(logs_bytes)} "
+                         f"von {_human(current['used_bytes'])} – der Platz steckt woanders.")
+        if matter and (current["percent"] >= THRESHOLD_HIGH or force):
             aggressive = current["percent"] >= THRESHOLD_CRIT or force
             window_hours = max(MIN_KEEP_HOURS, days * 24)
             while current["percent"] > TARGET_USAGE and window_hours > MIN_KEEP_HOURS:
@@ -511,13 +599,13 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
                     break
 
         # -- Stufe 3: Platz an das Betriebssystem zurueckgeben -----------------
-        if current["percent"] > THRESHOLD_HIGH:
+        if matter and current["percent"] > THRESHOLD_HIGH:
             outcome = await maybe_vacuum_full(session)
             steps.append(outcome["reason"] or "Tabelle neu geschrieben (VACUUM FULL).")
             current = usage()
 
         # -- Stufe 4: der Rundumschlag, nur auf ausdrueckliche Ansage ----------
-        if current["percent"] > THRESHOLD_CRIT:
+        if matter and current["percent"] > THRESHOLD_CRIT:
             if ALLOW_TRUNCATE:
                 try:
                     await session.execute(text("TRUNCATE TABLE logs RESTART IDENTITY"))
@@ -536,19 +624,31 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
 
         result = _report(before, current, steps, deleted_logs, started, reason, "")
 
-        await journal.record(
-            session,
-            category="retention",
-            event="disk.cleanup",
-            level=("warning" if current["percent"] > THRESHOLD_HIGH else "notice"),
-            message=(f"Aufräumen ({reason}): {before['percent']} % → {current['percent']} %, "
-                     f"{deleted_logs:,} Logzeilen entfernt.".replace(",", ".")),
-            actor=actor,
-            ok=current["percent"] <= THRESHOLD_CRIT,
-            duration_ms=int((datetime.utcnow() - started).total_seconds() * 1000),
-            detail=result,
-        )
+        # Der Waechter kommt jede Minute vorbei: hat er nichts bewirkt, reicht
+        # ein Eintrag je halbe Stunde.
+        now = time.monotonic()
+        if (actor == "system" and not deleted_logs and not step and _last_journaled is not None
+                and now - _last_journaled < _ANNOUNCE_EVERY.total_seconds()):
+            return result
+        _last_journaled = now
+        await _journal_cleanup(session, result, actor)
         return result
+
+
+async def _journal_cleanup(session, result: dict, actor: str) -> None:
+    after = result["after_percent"]
+    await journal.record(
+        session,
+        category="retention",
+        event="disk.cleanup",
+        level=("warning" if after > THRESHOLD_HIGH else "notice"),
+        message=(f"Aufräumen ({result['reason']}): {result['before_percent']} % → {after} %, "
+                 f"{result['freed_human']} frei geworden, {result['deleted_logs']} Logzeilen entfernt."),
+        actor=actor,
+        ok=after <= THRESHOLD_CRIT,
+        duration_ms=int(result["duration_seconds"] * 1000),
+        detail=result,
+    )
 
 
 def _report(before: dict, after: dict, steps: list, deleted: int,
@@ -601,7 +701,7 @@ async def status() -> dict:
     if percent >= THRESHOLD_CRIT:
         state, advice = "critical", "Es wird mit Nachdruck aufgeräumt."
     elif percent >= THRESHOLD_HIGH:
-        state, advice = "high", "Der Wächter räumt bereits auf."
+        state, advice = "high", "Der Wächter räumt bereits auf. Reicht das nicht, zeigt „Was belegt den Platz?“ die Verursacher."
     elif percent >= THRESHOLD_WARN:
         state, advice = "warn", "Der Wächter hat mit dem Aufräumen begonnen."
     else:

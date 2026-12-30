@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.29.12.00.00
+# Version:      2026.12.30.19.30.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -579,8 +579,51 @@ ensure_secret_key() {
     log "Schlüssel für lokale Geheimnisse angelegt: $key_file (separat sichern!)"
 }
 
+# Reste vom Bauen loeschen: Build-Cache (aelter als $1, leer = ganz) und
+# Images ohne Namen. Ohne das waechst Docker mit jedem Update um einige GB.
+# Volumes, Container und benannte Images bleiben (dafuer: remove_old_images).
+docker_cleanup() {
+    local age="${1:-}"
+    docker builder prune -af ${age:+--filter "until=$age"} >>"$LOG_FILE" 2>&1 \
+        || log "WARNUNG: Build-Cache liess sich nicht aufraeumen."
+    docker image prune -f >>"$LOG_FILE" 2>&1 || true
+    return 0
+}
+
+# Nach einem geglueckten Update: alte Staende der Images loeschen, die RIMPERIO
+# selbst benutzt (rimperio/backend:previous, postgres:16-alpine neben 17 ...).
+# Fremde Images bleiben. Ohne -f lehnt Docker ab, was ein Container noch braucht.
+remove_old_images() {
+    local used repo img
+    used="$(compose config --images 2>/dev/null)"
+    [[ -n "$used" ]] || return 0
+    while read -r repo; do
+        while read -r img; do
+            [[ "$img" == *"<none>"* ]] && continue
+            grep -qxF -- "$img" <<<"$used" && continue
+            if docker image rm "$img" >>"$LOG_FILE" 2>&1; then
+                log "Altes Image geloescht: $img"
+            fi
+        done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" 2>/dev/null)
+    done < <(sed -E 's/@.*$//; s/:[^:\/]*$//' <<<"$used" | sort -u)
+    return 0
+}
+
+# Wenig Platz? Dann vor dem Bauen aufraeumen, sonst bricht es mittendrin ab.
+make_room() {
+    local root free_kb
+    root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null)"
+    free_kb="$(df -Pk "${root:-/}" 2>/dev/null | awk 'NR==2 {print $4}')"
+    if [[ "$free_kb" =~ ^[0-9]+$ ]] && (( free_kb < 8 * 1024 * 1024 )); then
+        log "Nur noch $(( free_kb / 1024 )) MB frei - alter Build-Cache wird vorher geloescht."
+        docker_cleanup
+    fi
+    return 0
+}
+
 rebuild_stack() {
     ensure_secret_key
+    make_room
     log "Baue Container neu..."
     if ! compose build --pull >>"$LOG_FILE" 2>&1; then
         log "Bauen mit --pull fehlgeschlagen - versuche es ohne."
@@ -909,6 +952,8 @@ do_apply() {
 
     prune_backups
     bao_db_setup
+    remove_old_images
+    docker_cleanup 24h
     finish_ok "Update erfolgreich. Installiert ist jetzt ${VERSION_AFTER:-$COMMIT_AFTER}."
 }
 
@@ -968,6 +1013,7 @@ do_refresh() {
 
     local img before="" after=""
     step 10 "Basis-Images" "Die eigenen Container werden mit den neuesten Basis-Images gebaut."
+    make_room
     for img in $(own_images); do
         before+="$img=$(image_id "$img");"
         docker tag "$img" "${img%:*}:previous" >>"$LOG_FILE" 2>&1 || true
@@ -982,6 +1028,8 @@ do_refresh() {
 
     step 60 "Container" "Geaenderte Container werden neu gestartet."
     if compose up -d --remove-orphans >>"$LOG_FILE" 2>&1 && wait_healthy; then
+        remove_old_images
+        docker_cleanup 24h
         finish_ok "Eigene Container laufen mit frischen Basis-Images (Sicherheitsupdates von nginx, Python, Debian/Alpine)."
     fi
 

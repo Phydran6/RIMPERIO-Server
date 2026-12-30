@@ -232,19 +232,24 @@ was die Aufbewahrung bis dahin nicht gelöscht hat: Info-Zeilen bleiben ab Werk
 
 *RIMPERIO-Server → Speicherplatz* zeigt die Belegung, die
 Schwellen, die Größe von Logtabelle und Datenbank — und erlaubt, den
-Aufräumlauf sofort anzustoßen.
+Aufräumlauf sofort anzustoßen. **Was belegt den Platz?** sieht auf der ganzen
+Platte nach (Docker und die größten Ordner). Ganz unten lassen sich alle Logs
+auf einmal löschen.
 
 Der **Plattenwächter** sieht jede Minute nach und arbeitet sich vom
 Unwichtigsten nach oben:
 
 | Belegung | Was passiert |
 |---------:|--------------|
-| ab 80 % | abgelaufene Anmelde-Token und altes Systemtagebuch weg; dann Logzeilen jenseits der eingestellten Aufbewahrung, in Häppchen von 50.000, danach je ein `VACUUM` |
+| ab 80 % | abgelaufene Anmelde-Token und altes Systemtagebuch weg; Docker-Reste (Build-Cache, Images ohne Namen) weg, höchstens stündlich; dann Logzeilen jenseits der eingestellten Aufbewahrung, in Häppchen von 50.000, danach je ein `VACUUM` |
 | ab 88 % | die Aufbewahrung wird schrittweise halbiert, bis wieder Luft ist; `VACUUM FULL` nur, wenn der Platz dafür reicht |
 | ab 93 % | dasselbe mit Nachdruck — **aber die letzten 24 Stunden bleiben stehen** |
 
-Zwei Dinge tut er ausdrücklich **nicht**:
+Drei Dinge tut er ausdrücklich **nicht**:
 
+- **Er kürzt keine Logs, wenn das nichts bringt.** Belegt die Logtabelle weniger
+  als 5 % des belegten Platzes, bleibt die eingestellte Aufbewahrung. Dann steckt
+  der Platz woanders, siehe *Was belegt den Platz?*
 - **Er löscht nie von selbst alles.** Ein Log-Server ohne die letzten Stunden
   ist bei einem Zwischenfall wertlos. Wer den Rundumschlag trotzdem automatisch
   will, setzt `DISK_ALLOW_TRUNCATE=true` — bewusst und nachlesbar.
@@ -256,6 +261,14 @@ Zwei Dinge tut er ausdrücklich **nicht**:
 Jeder Aufräumlauf steht mit Uhrzeit, Anlass und Zeilenzahl im
 [Systemtagebuch](#systemtagebuch). Wer mehr Luft will: kürzere Aufbewahrung,
 [Archivierung](#aufbewahrung-und-archivierung) oder eine größere Platte.
+
+Build-Cache und alte RIMPERIO-Images räumt seit 0.97 auch jedes Update hinter sich auf; bei weniger
+als 8 GB freiem Platz schon vor dem Bauen. Von Hand auf dem Server:
+
+```bash
+sudo docker builder prune -af    # Build-Cache, wird bei Bedarf neu angelegt
+sudo docker system df            # was Docker belegt
+```
 
 Feineinstellung über die `.env` (`DISK_USAGE_WARN`, `DISK_USAGE_TARGET`,
 `DISK_MIN_KEEP_HOURS`, …) — siehe `.env.example`.

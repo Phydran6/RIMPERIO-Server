@@ -163,8 +163,8 @@ async def _check_disk() -> None:
                  f"{diskguard._human(info['free_bytes'])} frei. ")
         text_ += ("RIMPERIO nimmt gerade KEINE Logs an (HTTPS-Agents puffern bei sich und "
                   "liefern nach). " if blocked else
-                  "Der Plattenwächter kürzt bereits die Aufbewahrung. ")
-        text_ += "Bitte Platz schaffen oder die Aufbewahrung verkürzen."
+                  "Der Plattenwächter räumt bereits auf. ")
+        text_ += "Was den Platz belegt, steht unter RIMPERIO-Server → Speicherplatz."
         # Zwei Schluessel: die Steigerung zu "Annahme gestoppt" soll trotz
         # Sperrfrist sofort raus.
         await alerts.dispatch("disk", title, text_, level=level,

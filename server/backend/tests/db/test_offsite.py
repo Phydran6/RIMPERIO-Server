@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.30.23.00.00
 # Beschreibung: RIMPERIO - Sicherungen der Handys an einem Backup-Ort statt auf dem Server: hinbringen, lesen, löschen, Platz
 # ==============================================================================
 import unittest
@@ -185,10 +185,66 @@ class TestOffsite(MediaCase):
             with self.assertRaises(appbackup.BackupError):          # nichts wartet, also wird auch nichts frei
                 await offsite.room(None, 1000)
         state.waiting = GB
-        free = iter([GB // 2, GB // 2, 2 * GB])
-        with mock.patch("shutil.disk_usage", side_effect=lambda _: Disk(50 * GB, 0, next(free))), mock.patch("asyncio.sleep", mock.AsyncMock()) as pause:
+        pauses = []
+
+        async def drain(_):                                         # was fortgeht, macht Platz
+            pauses.append(state.waiting)
+            state.waiting -= GB // 2
+        disk = lambda _: Disk(50 * GB, 0, GB // 2 + GB - state.waiting)
+        with mock.patch("shutil.disk_usage", side_effect=disk), mock.patch("asyncio.sleep", drain):
             await offsite.room(None, 1000)
-        self.assertEqual(pause.await_count, 2)
+        self.assertEqual(pauses, [GB, GB // 2])
+
+    async def test_backlog_is_limited(self):
+        """Ist das Handy schneller als der Ort, wartet es - die Platte füllt sich nicht mit seinen Dateien."""
+        import asyncio
+        from app.mdm import appbackup, offsite
+        await self.ready(mode="home", backup_target=1)
+        state = offsite._states[None] = offsite._State()
+        roomy, tight = Disk(500 * GB, 0, 300 * GB), Disk(50 * GB, 0, 3 * GB)
+        with mock.patch("shutil.disk_usage", return_value=roomy):
+            await offsite.room(None, 4 * GB)                        # allein darf jede
+            state.waiting = 2 * GB - 100
+            await offsite.room(None, 100)
+            state.error = "voll"
+            with self.assertRaises(appbackup.BackupError):
+                await offsite.room(None, 101)
+            state.error, passed = "", []
+
+            async def drain(_):
+                passed.append(state.waiting)
+                state.waiting -= GB
+            with mock.patch("asyncio.sleep", drain):
+                async with offsite.passing(None, GB):               # wartet, bis genug fort ist
+                    self.assertEqual((len(passed), state.incoming), (1, GB))
+            self.assertEqual((state.incoming, state.waiting), (0, 2 * GB - 100))
+        state.waiting, state.incoming = 0, 200 * 1024 ** 2          # wenig frei: nur ein kleiner Stau
+        with mock.patch("shutil.disk_usage", return_value=tight):
+            self.assertEqual(offsite.limit(state), offsite.PIECE)
+            self.assertTrue(offsite._jam(state, 100 * 1024 ** 2))
+            self.assertFalse(offsite._jam(state, 10 * 1024 ** 2))
+        with self.assertRaises(ValueError):                         # Abbruch: zählt nicht als wartend
+            state.incoming = 0
+            async with offsite.passing(None, 5):
+                raise ValueError
+        self.assertEqual((state.incoming, state.waiting), (0, 0))
+
+    async def test_broken_place_does_not_fill_the_server(self):
+        from app.mdm import offsite
+        phone, _ = await self.mother(backup_target=1)
+        self.place.broken = "der Speicher ist voll."
+        await self.shot(phone, CAT, b"katze")
+        self.assertEqual(offsite._states.get(None) and offsite._states[None].waiting or 0, 0)
+        await self.work()
+        state = offsite._states[None]
+        with mock.patch("shutil.disk_usage", return_value=Disk(500 * GB, 0, 300 * GB)):
+            await self.shot(phone, "DCIM/b.jpg", b"b")              # noch wartet wenig
+            self.assertEqual(state.waiting, 6)
+            state.waiting = 2 * GB
+            self.assertIn("wartet schon genug", (await self.shot(phone, "DCIM/c.jpg", b"c", status=507))["error"])
+        self.place.broken = ""
+        await self.retry()
+        self.assertEqual((self.files(), state.waiting), (set(), 0))
 
     async def test_whole_device_as_job(self):
         """Die zweite Kopie enthält auch, was nicht mehr hier liegt - und beim Packen zieht nichts um."""

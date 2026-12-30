@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.21.23.30.00
+# Version:     2026.12.30.19.30.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Docker lesen (und starten/stoppen) ueber den Socket Proxy
 # ==============================================================================
@@ -137,6 +137,35 @@ async def image_digests(image: str) -> List[str]:
     if descriptor.startswith("sha256:") and descriptor not in digests:
         digests.append(descriptor)
     return digests
+
+
+async def disk_usage() -> dict:
+    """``docker system df``: Images, Build-Cache, Volumes und Container in Bytes."""
+    # Feste API-Version: ab 1.52 (Docker 29) sieht die Antwort anders aus.
+    # Aelteres Docker kennt 1.44 nicht - dort passt die Vorgabe.
+    try:
+        response = await _get("/v1.44/system/df", timeout=180.0)
+    except DockerError:
+        response = await _get("/system/df", timeout=180.0)
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise DockerError("Docker antwortet unlesbar.") from exc
+    images = data.get("Images") or []
+    volumes = [{"name": str(v.get("Name") or ""),
+                "bytes": max(0, int((v.get("UsageData") or {}).get("Size") or 0)),
+                "unused": (v.get("UsageData") or {}).get("RefCount") == 0}
+               for v in (data.get("Volumes") or [])]
+    return {
+        "images_bytes": int(data.get("LayersSize") or 0),
+        "images_count": len(images),
+        "images_unused": sum(1 for i in images if i.get("Containers") == 0),
+        "cache_bytes": sum(int(c.get("Size") or 0) for c in (data.get("BuildCache") or [])
+                           if not c.get("Shared")),
+        "containers_bytes": sum(int(c.get("SizeRw") or 0) for c in (data.get("Containers") or [])),
+        "volumes_bytes": sum(v["bytes"] for v in volumes),
+        "volumes": sorted(volumes, key=lambda v: v["bytes"], reverse=True)[:15],
+    }
 
 
 async def version() -> str:

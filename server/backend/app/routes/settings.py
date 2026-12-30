@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.30.19.30.00
 # Beschreibung: RIMPERIO - Settings API Endpoints (allgemeine Einstellungen;
 #              Nicht-Admins sehen nur die allgemeinen Werte)
 # ==============================================================================
@@ -184,6 +184,14 @@ async def execute_retention(days: int = Query(..., ge=1), request: Request = Non
 async def disk_status(_=Depends(get_current_admin)):
     """Wie voll ist es, wie gross ist die Datenbank, was sind die Schwellen?"""
     return await diskguard.status()
+
+
+@router.get("/disk/breakdown")
+async def disk_breakdown(_=Depends(get_current_admin)):
+    """Was belegt den Platz? Docker und die größten Ordner des Hosts.
+
+    Dauert (``du`` über die ganze Platte), deshalb getrennt vom Zustand."""
+    return await diskguard.breakdown()
 
 
 @router.post("/disk/cleanup")

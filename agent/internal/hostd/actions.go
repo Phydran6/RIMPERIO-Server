@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.29.12.00.00
+// Version:      2026.12.30.19.30.00
 //
 // Beschreibung: Die feste Aktionsliste. Es gibt keinen Befehl "führe das hier
 //               aus" - nur benannte Aktionen mit geprüften Werten. Eine
@@ -223,6 +223,15 @@ var Actions = map[string]Action{
 		Run: func(ctx context.Context, h *Host, p Params) (any, error) {
 			return h.Runner.Run(ctx, "/", "", "docker", "image", "prune", "-af"), nil
 		},
+	},
+	"docker.cleanup": {
+		Privileged: true, Timeout: 15 * time.Minute, Keys: []string{"cache_hours"},
+		Validate: validateDockerCleanup,
+		Run:      runDockerCleanup,
+	},
+	"disk.usage": {
+		Privileged: true, Timeout: 5 * time.Minute,
+		Run: runDiskUsage,
 	},
 	"override.read": {
 		Privileged: true, Timeout: 10 * time.Second,
