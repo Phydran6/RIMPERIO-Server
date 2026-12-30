@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.05.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -21,7 +21,8 @@ Family-Betrieb schaltet ``desired`` sie auf den Geräten frei.
 Ablauf: Das Gerät fragt nach dem letzten Stand (``marks``), meldet je geänderter
 App einen Eintrag an (``begin``), lädt fehlende Dateien hoch (``receive``) und
 schließt ab (``finish``). Dateien liegen je Mandant unter ihrer Prüfsumme - eine
-unveränderte App belegt den Platz nur einmal.
+unveränderte App belegt den Platz nur einmal. Auf Wunsch bleiben sie nicht hier,
+sondern gehen an einen Backup-Ort (``offsite``).
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ import shutil
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, List, Optional, Set
+from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, Iterable, List, Optional, Set
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -112,8 +113,15 @@ def parts(row: MdmAppBackup) -> List[Dict[str, Any]]:
     return [*(row.apks or []), *([row.data] if row.data else [])]
 
 
-def missing(row: MdmAppBackup, tenant_id: Optional[int]) -> List[str]:
-    return list(dict.fromkeys(p["sha256"] for p in parts(row) if blob(tenant_id, p["sha256"]) is None))
+def missing(row: MdmAppBackup, here: Set[str]) -> List[str]:
+    """Was fehlt? ``here`` kommt aus ``present``."""
+    return list(dict.fromkeys(p["sha256"] for p in parts(row) if p["sha256"] not in here))
+
+
+async def present(db: AsyncSession, tenant_id: Optional[int], rows: Iterable[MdmAppBackup]) -> Set[str]:
+    """Welche Dateien dieser Sicherungen gibt es - auf dem Server oder am Ablageort?"""
+    from . import offsite
+    return await offsite.present(db, tenant_id, {p["sha256"] for row in rows for p in parts(row)})
 
 
 async def _rows(db: AsyncSession, device_id: int) -> List[MdmAppBackup]:
@@ -131,10 +139,12 @@ async def used(db: AsyncSession, device_id: int) -> int:
 # =============================================================================
 async def marks(db: AsyncSession, device: MdmDevice) -> Dict[str, str]:
     """Je App der Stand der jüngsten vollständigen Sicherung - gleicher Stand: nichts zu tun."""
-    out: Dict[str, str] = {}
+    newest: Dict[str, MdmAppBackup] = {}
     for row in await _rows(db, device.id):
-        if row.status == "ready" and row.package not in out:
-            out[row.package] = "" if missing(row, device.tenant_id) else row.mark or ""
+        if row.status == "ready":
+            newest.setdefault(row.package, row)
+    here = await present(db, device.tenant_id, newest.values())
+    out = {package: "" if missing(row, here) else row.mark or "" for package, row in newest.items()}
     return out
 
 
@@ -167,11 +177,12 @@ def full(size: int) -> str:
     if free - size >= reserve:
         return ""
     return (f"Auf dem Server ist zu wenig Speicher frei: noch {_gb(free)}, davon bleiben {_gb(reserve)} als Reserve. "
-            "Dort Platz schaffen oder die Festplatte vergrößern.")
+            "Dort Platz schaffen, die Festplatte vergrößern oder in RIMPERIO einen Ablageort außerhalb des Servers wählen.")
 
 
 async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str, Any]) -> Dict[str, Any]:
     """Eintrag anlegen: {id, missing: [Prüfsummen, die noch hochzuladen sind]}."""
+    from . import offsite
     if not active(device, org):
         raise BackupError("Die Sicherungen sind ausgeschaltet.")
     package = str(data.get("package") or "")
@@ -188,11 +199,12 @@ async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str
                        note=_text(data.get("note"), 500))
     row.size = sum({p["sha256"]: p["size"] for p in parts(row)}.values())
     known = {p["sha256"] for old in await _rows(db, device.id) for p in parts(old)}
-    fresh = sum(p["size"] for p in parts(row) if p["sha256"] not in known)
+    sizes = {p["sha256"]: p["size"] for p in parts(row) if p["sha256"] not in known}
+    fresh = sum(sizes.values())
     quota = orgs.settings(org)["backup_quota_gb"]
     if await used(db, device.id) + fresh > quota * 1024 ** 3:
         raise BackupError(f"Der Platz für dieses Gerät ist voll ({quota} GB). Alte Sicherungen löschen oder die Grenze erhöhen.")
-    if fresh and (reason := full(fresh)):
+    if fresh and (reason := offsite.full(org, sizes.values())):
         raise BackupError(reason)
     # Ein abgebrochener Versuch derselben App ist damit hinfällig.
     for old in await _rows(db, device.id):
@@ -200,7 +212,7 @@ async def begin(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[str
             await db.delete(old)
     db.add(row)
     await db.flush()
-    return {"id": row.id, "missing": missing(row, device.tenant_id)}
+    return {"id": row.id, "missing": missing(row, await present(db, device.tenant_id, [row]))}
 
 
 async def wanted(db: AsyncSession, device: MdmDevice, sha256: str) -> int:
@@ -216,6 +228,9 @@ async def wanted(db: AsyncSession, device: MdmDevice, sha256: str) -> int:
 async def receive(tenant_id: Optional[int], sha256: str, size: int, chunks: AsyncIterator[bytes], *, name: str = "",
                   seal: Optional[Callable[[BinaryIO], Any]] = None) -> None:
     """Datei ablegen - nur, wenn Länge und Prüfsumme stimmen. ``seal`` verschlüsselt sie; dann liegt sie unter ``name``."""
+    from . import offsite
+    if size > SMALL or not seal:                # Kontakte und Ähnliches sind klein und warten nicht
+        await offsite.room(tenant_id, size)
     name = name or sha256
     target = _folder(tenant_id) / name[:2] / name
     await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
@@ -245,7 +260,7 @@ async def finish(db: AsyncSession, device: MdmDevice, org: MdmOrg, backup_id: in
     row = next((r for r in await _rows(db, device.id) if r.id == backup_id), None)
     if row is None or row.status != "uploading":
         raise BackupError("Diese Sicherung gibt es nicht.")
-    if missing(row, device.tenant_id):
+    if missing(row, await present(db, device.tenant_id, [row])):
         raise BackupError("Es fehlen noch Dateien.")
     row.status, row.created_at = "ready", datetime.utcnow()
     await db.flush()
@@ -279,8 +294,11 @@ async def remove(db: AsyncSession, tenant_id: Optional[int], rows: List[MdmAppBa
 
 async def release(db: AsyncSession, tenant_id: Optional[int], hashes: Set[str]) -> None:
     """Dateien löschen, auf die nach dem Löschen ihrer Zeilen nichts mehr zeigt - weder App noch Bild noch Kontakte."""
+    from . import offsite
     await db.flush()
-    for sha256 in hashes - await _referenced(db, tenant_id):
+    unused = hashes - await _referenced(db, tenant_id)
+    await offsite.forget(db, tenant_id, unused)
+    for sha256 in unused:
         path = blob(tenant_id, sha256)
         if path is not None:
             path.unlink(missing_ok=True)
@@ -301,6 +319,8 @@ async def cleanup(db: AsyncSession) -> None:
                                  .execution_options(**ALL))).scalars():
         await db.delete(row)
     await db.flush()
+    from . import offsite
+    await offsite.cleanup(db)
     if not DATA_DIR.is_dir():
         return
     for folder in DATA_DIR.glob("t*"):
@@ -332,8 +352,8 @@ async def order(db: AsyncSession, row: MdmAppBackup, target: MdmDevice, values: 
     source = (await db.execute(select(MdmDevice).where(MdmDevice.id == row.device_id).execution_options(**ALL))).scalar_one()
     if source.tenant_id != target.tenant_id:
         raise BackupError("Dieses Gerät gibt es nicht.")
-    if row.status != "ready" or missing(row, source.tenant_id):
-        raise BackupError("Diese Sicherung ist unvollständig - die Dateien fehlen auf dem Server.")
+    if row.status != "ready" or missing(row, await present(db, source.tenant_id, [row])):
+        raise BackupError("Diese Sicherung ist unvollständig - es fehlen Dateien.")
     if target.status != "enrolled" or not supported(target):
         raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
@@ -366,15 +386,17 @@ async def allowed(db: AsyncSession, device: MdmDevice, org: MdmOrg, backup_id: i
 # =============================================================================
 # Darstellung und Einstellungen
 # =============================================================================
-def public(row: MdmAppBackup, tenant_id: Optional[int]) -> Dict[str, Any]:
+def public(row: MdmAppBackup, here: Set[str]) -> Dict[str, Any]:
     return {"id": row.id, "device_id": row.device_id, "package": row.package, "name": row.name, "version": row.version or "",
             "version_code": row.version_code or "", "size": row.size or 0, "permissions": len(row.permissions or []),
             "files": (row.data or {}).get("count", 0), "files_size": (row.data or {}).get("size", 0), "note": row.note or "",
-            "complete": not missing(row, tenant_id), "created_at": row.created_at.isoformat() + "Z"}
+            "complete": not missing(row, here), "created_at": row.created_at.isoformat() + "Z"}
 
 
 async def listing(db: AsyncSession, device: MdmDevice) -> List[Dict[str, Any]]:
-    return [public(r, device.tenant_id) for r in await _rows(db, device.id) if r.status == "ready"]
+    done = [r for r in await _rows(db, device.id) if r.status == "ready"]
+    here = await present(db, device.tenant_id, done)
+    return [public(r, here) for r in done]
 
 
 async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:

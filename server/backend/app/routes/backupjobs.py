@@ -30,6 +30,7 @@ from .. import backupjobs as bj
 from .. import journal, retention, vault
 from ..auth import admin_from_token, get_current_admin, get_current_user
 from ..database import get_db
+from ..mdm import offsite
 from ..models import (Agent, BackupJob, BackupRun, BackupTarget, FritzDevice, MdmDevice, NasDevice, PveHost, StoredSecret,
                       User)
 
@@ -266,6 +267,9 @@ async def delete_target(target_id: int, db: AsyncSession = Depends(get_db), user
     used = (await _target_users(db)).get(t.id, 0)
     if used:
         raise HTTPException(status_code=409, detail=f"Der Ort wird noch von {used} Auftrag/Aufträgen benutzt.")
+    if await offsite.in_use(db, t.id):
+        raise HTTPException(status_code=409, detail="Hier liegen Sicherungen von Handys, oder der Ort ist dafür gewählt "
+                            "(Mobilgeräte → Einrichtung → Sicherungen). Erst dort umstellen und die Sicherungen löschen.")
     sid = t.secret_id
     await db.delete(t)
     await db.commit()

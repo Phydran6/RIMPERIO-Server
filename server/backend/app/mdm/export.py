@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.05.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Mobilgerät als Backup-Auftrag: alles in eine Datei packen und wieder zurückholen
 # ==============================================================================
 """
@@ -36,7 +36,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import MdmAppBackup, MdmCommand, MdmDataBackup, MdmDevice, MdmMedia, MdmOrg
-from . import alerting, appbackup, appcontrol, commands, databackup, engine, mediabackup, portable, views
+from . import alerting, appbackup, appcontrol, commands, databackup, engine, mediabackup, offsite, portable, views
 from . import org as orgs
 
 logger = logging.getLogger("rimperio.mdm.export")
@@ -45,6 +45,7 @@ VERSION = 1
 FRESH_WAIT = 30 * 60                            # so lange darf das Gerät vorher noch selbst sichern (Sekunden)
 POLL = 5
 SPARE = 1024 ** 3
+GIVE_UP = 3                                     # so viele Dateien nacheinander kommen nicht vom Ablageort: abbrechen
 MANIFEST_LIMIT = 256 * 1024 ** 2
 READABLE_LIMIT = 256 * 1024 ** 2                # größere Stände bleiben ohne vCard bzw. iCalendar
 _importing: Set[int] = set()
@@ -121,17 +122,25 @@ def _facts(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
 
 
 async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bool, log: Callable[[str], None]) -> Dict[str, Any]:
+    org = await orgs.find(db, device.tenant_id)
+    fresh = device.status == "enrolled" and await _refresh(db, device, org, log)
+    with offsite.hold():                        # sonst zögen Dateien um, während sie gepackt werden
+        return await _create(db, device, org, target, media=media, log=log, fresh=fresh)
+
+
+async def _create(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg], target: Path, *, media: bool, log: Callable[[str], None],
+                  fresh: bool) -> Dict[str, Any]:
     """Sicherung nach ``target`` schreiben. Rückgabe: Zahlen für den Lauf - bewusst ohne Namen von Apps und Dateien."""
     if device.status != "enrolled":
         raise ExportError("Das Gerät wird nicht mehr verwaltet. Frühere Sicherungen bleiben liegen.")
-    org = await orgs.find(db, device.tenant_id)
-    fresh = await _refresh(db, device, org, log)
     await db.refresh(device)
     saves, tenant_id = appbackup.active(device, org), device.tenant_id
     newest: Dict[str, MdmAppBackup] = {}
     if saves:
-        for row in await appbackup._rows(db, device.id):
-            if row.status == "ready" and not appbackup.missing(row, tenant_id):
+        rows = await appbackup._rows(db, device.id)
+        here = await appbackup.present(db, tenant_id, rows)
+        for row in rows:
+            if row.status == "ready" and not appbackup.missing(row, here):
                 newest.setdefault(row.package, row)
         if not newest:
             raise ExportError("Von diesem Gerät liegt noch keine Sicherung vor. Es sichert im WLAN am Ladekabel, "
@@ -146,16 +155,17 @@ async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bo
                 "device": {"name": alerting.device_name(device), "platform": device.platform, "model": device.model or "",
                            "serial": facts["device"]["serial"]}, "fresh": fresh, "apps": [], "media": [], "data": []}
     files: List[Tuple[str, Iterator[bytes]]] = []
+    found = await offsite.sources(db, tenant_id, {p["sha256"] for row in newest.values() for p in appbackup.parts(row)} | {r.sha256 for r in pictures})
     for row in newest.values():
         manifest["apps"].append({"package": row.package, "name": row.name, "version": row.version, "version_code": row.version_code,
                                  "mark": row.mark, "apks": row.apks or [], "data": row.data, "permissions": row.permissions or [],
                                  "note": row.note or "", "created_at": row.created_at.isoformat() + "Z"})
-        files += [(f"apps/{row.package}/{p['name']}", _blob(tenant_id, p["sha256"])) for p in row.apks or []]
+        files += [(f"apps/{row.package}/{p['name']}", _blob(found, p["sha256"])) for p in row.apks or []]
         if row.data:
-            files.append((f"apps/{row.package}/dateien.zip", _blob(tenant_id, row.data["sha256"])))
+            files.append((f"apps/{row.package}/dateien.zip", _blob(found, row.data["sha256"])))
     for row in pictures:
         manifest["media"].append({"path": row.path, "sha256": row.sha256, "size": row.size, "modified": row.modified})
-        files.append((f"bilder/{row.path}", _blob(tenant_id, row.sha256)))
+        files.append((f"bilder/{row.path}", _blob(found, row.sha256)))
     for kind, row in data.items():
         manifest["data"].append({"kind": kind, "sha256": row.sha256, "size": row.size, "count": row.count, "created_at": row.created_at.isoformat() + "Z"})
         path, secret = await databackup.content(db, row, device, org)
@@ -169,7 +179,7 @@ async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bo
     log(", ".join([f"Wird gepackt: {len(newest)} Apps", f"{len(pictures)} Dateien", *(databackup.KINDS[k].label for k in data)]) + ".")
     lost = await asyncio.to_thread(_pack, target, manifest, facts, files)
     if lost:
-        log(f"{lost} Dateien fehlten auf dem Server und sind nicht dabei.")
+        log(f"{lost} Dateien fehlten und sind nicht dabei.")
     for part in parts(device, org):
         if not part["ok"]:
             log(f"Nicht dabei: {part['label']} – {part['why']}.")
@@ -182,16 +192,13 @@ async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bo
             "apps": len(newest), "media": len(pictures), "data": len(data), "lost": lost}
 
 
-def _blob(tenant_id: Optional[int], sha256: str) -> Iterator[bytes]:
-    path = appbackup.blob(tenant_id, sha256)
-    if path is None:
+def _blob(found: Dict[str, offsite.Source], sha256: str) -> Iterator[bytes]:
+    if sha256 not in found:
         raise FileNotFoundError(sha256)
-    with path.open("rb") as source:
-        while block := source.read(1024 * 1024):
-            yield block
+    yield from found[sha256].blocks()
 
 
-def _readable(row: MdmDataBackup, path: Path, secret: str) -> List[Tuple[str, Iterator[bytes]]]:
+def _readable(row: MdmDataBackup, path: offsite.Source, secret: str) -> List[Tuple[str, Iterator[bytes]]]:
     """Kontakte, Kalender und SMS noch einmal so, dass man sie auch ohne RIMPERIO lesen kann. Klappt das nicht, bleibt das Original."""
     if row.kind not in ("contacts", "calendar", "sms") or row.size > READABLE_LIMIT:
         return []
@@ -208,16 +215,19 @@ def _readable(row: MdmDataBackup, path: Path, secret: str) -> List[Tuple[str, It
 
 
 def _pack(target: Path, manifest: Dict[str, Any], facts: Dict[str, Any], files: List[Tuple[str, Iterator[bytes]]]) -> int:
-    lost = 0
+    lost, row = 0, 0
     with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:      # APKs, JPEGs: längst gepackt
         for name, value in (("manifest.json", manifest), ("geraet.json", facts)):
             archive.writestr(name, json.dumps(value, ensure_ascii=False, indent=1, default=str), zipfile.ZIP_DEFLATED)
         for name, blocks in files:
             try:
                 block: Optional[bytes] = next(blocks, b"")
-            except (FileNotFoundError, databackup.BackupError):
-                lost += 1
+            except (FileNotFoundError, databackup.BackupError) as exc:
+                lost, row = lost + 1, row + 1 if isinstance(exc, offsite.Unreachable) else 0
+                if row == GIVE_UP:              # nicht eine Datei ist weg, sondern der Ort: lieber keine Sicherung als eine leere
+                    raise ExportError(str(exc)) from exc
                 continue
+            row = 0
             with archive.open(zipfile.ZipInfo(name, datetime.now().timetuple()[:6]), "w", force_zip64=True) as out:
                 while block:
                     out.write(block)
@@ -282,8 +292,6 @@ def _manifest(archive: zipfile.ZipFile) -> Dict[str, Any]:
 
 def _unpack(archive: zipfile.ZipFile, tenant_id: Optional[int], name: str, sha256: str) -> bool:
     """Eine Datei in die Ablage legen, wenn ihre Prüfsumme stimmt."""
-    if appbackup.blob(tenant_id, sha256) is not None:
-        return True
     target = appbackup._folder(tenant_id) / sha256[:2] / sha256
     target.parent.mkdir(parents=True, exist_ok=True)
     temp, digest = target.parent / f".upload-{os.urandom(6).hex()}", hashlib.sha256()
@@ -311,7 +319,9 @@ async def _inside(archive: zipfile.ZipFile, name: str) -> AsyncIterator[bytes]:
 async def _bring_data(db: AsyncSession, device: MdmDevice, org: MdmOrg, archive: zipfile.ZipFile, entries: List[Any]) -> Tuple[List[str], int]:
     """Kontakte, Kalender ... als Stände eintragen, mit ihrem alten Datum. Rückgabe: (was dazukam, wie viel beschädigt war)."""
     came, broken = [], 0
-    known = {(r.kind, r.sha256) for r in await databackup.rows(db, device.id) if databackup.complete(r, device.tenant_id)}
+    rows = await databackup.rows(db, device.id)
+    here = await databackup.present(db, device.tenant_id, rows)
+    known = {(r.kind, r.sha256) for r in rows if databackup.complete(r, here)}
     for item in entries:
         kind = databackup.KINDS.get(str(item.get("kind") or ""))
         try:
@@ -348,7 +358,8 @@ async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
             apks = [appbackup._part(p, name=True) for p in item.get("apks") or []]
             data = appbackup._part(item["data"], name=False) if item.get("data") else None
             wanted = [(f"apps/{package}/{p['name']}", p["sha256"]) for p in apks] + ([(f"apps/{package}/dateien.zip", data["sha256"])] if data else [])
-            if not apks or not all([await asyncio.to_thread(_unpack, archive, tenant_id, *w) for w in wanted]):
+            here = await offsite.present(db, tenant_id, {sha256 for _, sha256 in wanted})
+            if not apks or not all([await asyncio.to_thread(_unpack, archive, tenant_id, *w) for w in wanted if w[1] not in here]):
                 broken += 1
                 continue
             row = MdmAppBackup(device_id=device.id, package=package, name=appbackup._text(item.get("name"), 255) or package,
@@ -367,9 +378,10 @@ async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
             except appbackup.BackupError:
                 broken += 1
                 continue
-            if (name, part["sha256"]) in have and appbackup.blob(tenant_id, part["sha256"]) is not None:
+            here = bool(await offsite.present(db, tenant_id, [part["sha256"]]))
+            if here and (name, part["sha256"]) in have:
                 continue
-            if not await asyncio.to_thread(_unpack, archive, tenant_id, f"bilder/{name}", part["sha256"]):
+            if not here and not await asyncio.to_thread(_unpack, archive, tenant_id, f"bilder/{name}", part["sha256"]):
                 broken += 1
                 continue
             if (name, part["sha256"]) not in have:

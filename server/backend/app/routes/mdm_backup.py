@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Sicherungen der Handys: Apps, Bilder und Dateien; Adressen für die Verwaltung und für das Gerät selbst
 # ==============================================================================
 """
@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_admin
 from ..database import async_session, get_db
 from ..limiter import limiter
-from ..mdm import alerting, android, appbackup, commands, databackup, engine, export, mediabackup, transfer
+from ..mdm import alerting, android, appbackup, commands, databackup, engine, export, mediabackup, offsite, transfer
 from ..mdm import org as orgs
 from ..models import BackupJob, BackupRun, MdmAppBackup, MdmDevice, MdmMedia, User
 from .mdm import _device, _get, _log
@@ -49,7 +49,7 @@ async def overview(db: AsyncSession = Depends(get_db), admin: User = Depends(get
                         "child": await appbackup.of_child(db, device.id), "used": row["used"] + media["used"],
                         "media": {k: v for k, v in media.items() if k not in ("days", "quota_gb")}, "data": data,
                         "transfer": commands.public(order) if order is not None else None})
-    return {"mode": orgs.settings(org)["mode"], "kinds": databackup.choices(), "devices": out}
+    return {"mode": orgs.settings(org)["mode"], "kinds": databackup.choices(), "place": await offsite.status(db, org), "devices": out}
 
 
 @router.get("/devices/{device_id}/backups")
@@ -123,7 +123,7 @@ async def _media(db: AsyncSession, media_id: int):
 @router.get("/media/{media_id}/thumb")
 async def media_thumb(media_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     row, device = await _media(db, media_id)
-    return _thumb(await mediabackup.thumbnail(device.tenant_id, row))
+    return _thumb(await mediabackup.thumbnail(db, device.tenant_id, row))
 
 
 def _thumb(raw: Optional[bytes]) -> Response:
@@ -135,11 +135,15 @@ def _thumb(raw: Optional[bytes]) -> Response:
 @router.get("/media/{media_id}/file")
 async def media_file(media_id: int, db: AsyncSession = Depends(get_db), admin: User = Depends(get_current_admin)):
     row, device = await _media(db, media_id)
-    path = appbackup.blob(device.tenant_id, row.sha256) if row.status == "ready" else None
-    if path is None:
-        raise HTTPException(status_code=404, detail="Die Datei liegt nicht auf dem Server.")
+    name = row.path.rsplit("/", 1)[-1]
+    try:
+        out = await offsite.deliver(db, device.tenant_id, row.sha256, name) if row.status == "ready" else None
+    except appbackup.BackupError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if out is None:
+        raise HTTPException(status_code=404, detail="Die Datei ist nicht gesichert.")
     _log(admin, "media.download", f"{alerting.device_name(device)}: gesicherte Datei heruntergeladen")
-    return FileResponse(path, filename=row.path.rsplit("/", 1)[-1], media_type="application/octet-stream")
+    return out
 
 
 class MediaIn(BaseModel):
@@ -321,10 +325,10 @@ async def download(request: Request, backup_id: int, sha256: str, db: AsyncSessi
         row = await appbackup.allowed(db, device, org, backup_id)
         owner = (await db.execute(select(MdmDevice.tenant_id).where(MdmDevice.id == row.device_id)
                                   .execution_options(**android.ALL))).scalar_one()
-        path = appbackup.blob(owner, sha256) if sha256 in {p["sha256"] for p in appbackup.parts(row)} else None
-        if path is None:
+        out = await offsite.deliver(db, owner, sha256) if sha256 in {p["sha256"] for p in appbackup.parts(row)} else None
+        if out is None:
             raise android.Refused(404, "Unbekannt")
-        return FileResponse(path, media_type="application/octet-stream")
+        return out
     except TROUBLE as exc:
         return _no(exc)
 
@@ -420,10 +424,10 @@ async def media_content(request: Request, media_id: int, what: str, db: AsyncSes
         owner = (await db.execute(select(MdmDevice.tenant_id).where(MdmDevice.id == row.device_id)
                                   .execution_options(**android.ALL))).scalar_one()
         if what == "thumb":
-            return _thumb(await mediabackup.thumbnail(owner, row))
-        path = appbackup.blob(owner, row.sha256) if what == "file" else None
-        if path is None:
+            return _thumb(await mediabackup.thumbnail(db, owner, row))
+        out = await offsite.deliver(db, owner, row.sha256) if what == "file" else None
+        if out is None:
             raise android.Refused(404, "Unbekannt")
-        return FileResponse(path, media_type="application/octet-stream")
+        return out
     except TROUBLE as exc:
         return _no(exc)

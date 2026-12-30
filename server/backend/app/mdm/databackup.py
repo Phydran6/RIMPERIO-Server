@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.23.55.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Anrufliste, SMS, Hintergrundbild und Einstellungen der Familiengeräte sichern
 # ==============================================================================
 """
@@ -29,15 +29,14 @@ import logging
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, Iterable, Iterator, List, Optional, Set, Tuple
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import retention, tenancy
 from ..models import FamilyDevice, MdmDataBackup, MdmDevice, MdmDeviceControl, MdmOrg
-from . import appbackup, catalog, commands, controls, store
+from . import appbackup, catalog, commands, controls, offsite, store
 from . import org as orgs
 from .appbackup import BackupError
 
@@ -164,14 +163,14 @@ def seal(secret: str) -> Callable[[BinaryIO], Any]:
     return lambda handle: backupjobs.Encryptor(handle, secret, {"content": "rimperio-mobile"}, ITERATIONS)
 
 
-def read(path: Path, secret: str) -> Iterator[bytes]:
+def read(found: offsite.Source, secret: str) -> Iterator[bytes]:
     """Entschlüsselt, Stück für Stück. Wirft BackupError, wenn Schlüssel oder Datei nicht stimmen."""
     from .. import backupjobs
     try:
-        with path.open("rb") as source:
+        with found.open() as source:
             yield from backupjobs.decrypt_blocks(source, secret)
     except (backupjobs.BackupError, OSError) as exc:
-        logger.error("Sicherung %s nicht lesbar: %s", path.name[:12], exc)
+        logger.error("Sicherung %s nicht lesbar: %s", found.path.name[:12], exc)
         raise BackupError("Die Sicherung lässt sich nicht entschlüsseln.") from exc
 
 
@@ -188,15 +187,22 @@ async def used(db: AsyncSession, device_id: int) -> int:
                                  .execution_options(**ALL))).scalar() or 0)
 
 
-def complete(row: MdmDataBackup, tenant_id: Optional[int]) -> bool:
-    return row.status == "ready" and appbackup.blob(tenant_id, row.file) is not None
+async def present(db: AsyncSession, tenant_id: Optional[int], found: Iterable[MdmDataBackup]) -> Set[str]:
+    return await offsite.present(db, tenant_id, {r.file for r in found})
+
+
+def complete(row: MdmDataBackup, here: Set[str]) -> bool:
+    """``here`` kommt aus ``present``."""
+    return row.status == "ready" and row.file in here
 
 
 async def newest(db: AsyncSession, device: MdmDevice) -> Dict[str, MdmDataBackup]:
-    """Je Art der jüngste Stand, der vollständig hier liegt."""
+    """Je Art der jüngste Stand, der vollständig ist."""
     out: Dict[str, MdmDataBackup] = {}
-    for row in await rows(db, device.id):
-        if row.kind in KINDS and row.kind not in out and complete(row, device.tenant_id):
+    found = await rows(db, device.id)
+    here = await present(db, device.tenant_id, found)
+    for row in found:
+        if row.kind in KINDS and row.kind not in out and complete(row, here):
             out[row.kind] = row
     return {k: out[k] for k in KINDS if k in out}
 
@@ -218,7 +224,7 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
 async def _declare(db: AsyncSession, device: MdmDevice, kind: str, sha256: str, size: int, count: int, note: str) -> Dict[str, Any]:
     found, now = await rows(db, device.id, kind), datetime.utcnow()
     last = next((r for r in found if r.status == "ready"), None)
-    if last is not None and last.sha256 == sha256 and complete(last, device.tenant_id):
+    if last is not None and last.sha256 == sha256 and complete(last, await present(db, device.tenant_id, [last])):
         last.seen_at, last.note = now, note
         return {"id": last.id, "missing": False}
     if reason := appbackup.full(size):
@@ -243,7 +249,7 @@ async def waiting(db: AsyncSession, device: MdmDevice, backup_id: int) -> MdmDat
 async def uploaded(db: AsyncSession, device: MdmDevice, backup_id: int, at: Optional[datetime] = None) -> None:
     """Der Stand liegt vollständig hier. Ältere werden ausgedünnt (ohne commit). ``at``: So alt ist er schon."""
     row, now = await waiting(db, device, backup_id), datetime.utcnow()
-    if appbackup.blob(device.tenant_id, row.file) is None:
+    if not await present(db, device.tenant_id, [row]):
         raise BackupError("Die Datei fehlt noch.")
     row.status, row.created_at, row.seen_at = "ready", min(at or now, now), now
     await db.flush()
@@ -317,8 +323,8 @@ async def _source(db: AsyncSession, row: MdmDataBackup, target: MdmDevice) -> Md
 async def check(db: AsyncSession, row: MdmDataBackup, target: MdmDevice) -> None:
     """Darf dieser Stand auf dieses Handy? Wirft BackupError mit Klartext."""
     source, kind = await _source(db, row, target), KINDS[row.kind]
-    if not complete(row, source.tenant_id):
-        raise BackupError("Diese Sicherung ist unvollständig - die Datei fehlt auf dem Server.")
+    if not complete(row, await present(db, source.tenant_id, [row])):
+        raise BackupError("Diese Sicherung ist unvollständig - die Datei fehlt.")
     if target.status != "enrolled" or not appbackup.supported(target):
         raise BackupError("Das geht nur auf einem verwalteten Android-Handy der Familie.")
     if kind.private and not await same_person(db, source, target):
@@ -356,11 +362,10 @@ def _day(at: datetime) -> str:
 
 async def put_settings(db: AsyncSession, row: MdmDataBackup, target: MdmDevice, org: MdmOrg, user: str) -> str:
     """Einstellungen eines Standes vorgeben. Was schon so ist, bleibt außen vor."""
-    source, secret = await _source(db, row, target), await key(db, org)
-    path = appbackup.blob(source.tenant_id, row.file)
-    if path is None:
-        raise BackupError("Diese Sicherung ist unvollständig - die Datei fehlt auf dem Server.")
-    saved = json.loads(await asyncio.to_thread(lambda: b"".join(read(path, secret)))).get("values") or {}
+    source = await _source(db, row, target)
+    with offsite.hold():
+        path, secret = await content(db, row, target, org)
+        saved = json.loads(await asyncio.to_thread(lambda: b"".join(read(path, secret)))).get("values") or {}
     values = {k: v for k, v in saved.items() if isinstance(v, list) and len(v) == 2 and all(isinstance(x, str) for x in v)}
     if target.id != source.id:
         values.pop("device_name", None)
@@ -392,11 +397,11 @@ async def allowed(db: AsyncSession, device: MdmDevice, org: MdmOrg, backup_id: i
     raise BackupError("Diese Sicherung gibt es nicht.")
 
 
-async def content(db: AsyncSession, row: MdmDataBackup, device: MdmDevice, org: MdmOrg) -> Tuple[Path, str]:
+async def content(db: AsyncSession, row: MdmDataBackup, device: MdmDevice, org: MdmOrg) -> Tuple[offsite.Source, str]:
     """(Datei, Schlüssel) zum Ausliefern."""
-    path, secret = appbackup.blob((await _source(db, row, device)).tenant_id, row.file), await key(db, org)
+    path, secret = await offsite.source(db, (await _source(db, row, device)).tenant_id, row.file), await key(db, org)
     if path is None:
-        raise BackupError("Die Datei fehlt auf dem Server.")
+        raise BackupError("Die Datei fehlt.")
     return path, secret
 
 
@@ -414,8 +419,9 @@ def public(row: MdmDataBackup) -> Dict[str, Any]:
 
 
 async def listing(db: AsyncSession, device: MdmDevice, *, phone: bool = False) -> List[Dict[str, Any]]:
-    return [public(r) for r in await rows(db, device.id)
-            if r.kind in KINDS and complete(r, device.tenant_id) and (KINDS[r.kind].phone or not phone)]
+    found = await rows(db, device.id)
+    here = await present(db, device.tenant_id, found)
+    return [public(r) for r in found if r.kind in KINDS and complete(r, here) and (KINDS[r.kind].phone or not phone)]
 
 
 def note_states(device: MdmDevice, data: Any) -> None:

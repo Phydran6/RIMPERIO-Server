@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.29.22.30.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - MDM-Grunddaten je Mandant: Absender, Adresse, Einstellungen
 # ==============================================================================
 """
@@ -57,11 +57,12 @@ DEFAULTS: Dict[str, Any] = {
     "backup_media_days": 90,         # so lange bleibt am Gerät Gelöschtes auf dem Server
     "backup_media_gb": 100,          # Platz je Gerät, eigene Grenze neben backup_quota_gb
     "backup_all_files": False,       # statt der Ordner: alle Dateien im gemeinsamen Speicher
+    "backup_target": 0,              # Ablage: 0 = dieser Server, sonst Nummer eines Backup-Orts (app/mdm/offsite.py)
     "backup_data": [],               # Family: Kontakte, Kalender, Anrufliste ... (app/mdm/databackup.py)
     "support_url": "",               # Hilfeseite, die auf den Geräten unter „Verwaltung“ steht
     "tls_ca": "",                    # PEM: eigene Zertifizierungsstelle des Webservers (Homelab ohne Let's Encrypt)
 }
-RANGES = {"backup_keep": (1, 20), "backup_quota_gb": (1, 2000), "backup_media_gb": (1, 10000), "backup_media_days": (1, 3650), "inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
+RANGES = {"backup_target": (0, 2 ** 31 - 1), "backup_keep": (1, 20), "backup_quota_gb": (1, 2000), "backup_media_gb": (1, 10000), "backup_media_days": (1, 3650), "inventory_hours": (1, 168), "offline_days": (1, 90), "events_days": (30, 3650), "logs_days": (1, 365)}
 CHOICES = {"location": ("never", "lost", "always"), "mode": ("company", "home")}
 # Was die Wahl „Firma“ oder „Zuhause“ beim Einrichten vorbelegt
 MODES: Dict[str, Dict[str, Any]] = {
