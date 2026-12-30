@@ -20,6 +20,8 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
   weniger als 5 % des belegten Platzes aus, bleibt jetzt die eingestellte Aufbewahrung.
 - **Neu: „Was belegt den Platz?“** unter *RIMPERIO-Server → Speicherplatz* zeigt Docker und die größten Ordner des Servers. Der Systemzustand
   verweist bei voller Platte dorthin, statt zu kürzerer Aufbewahrung zu raten.
+- **Handy-Sicherungen füllen den Server nicht mehr.** Mit Ablageort warten höchstens rund 2 GB auf dem Server auf den Weg in die Cloud,
+  danach wartet das Handy. Bisher ging das, bis nur noch 1 GB frei war. [Mehr dazu](../mdm/README.md#ablageort-cloud-oder-nas-statt-server)
 - „Alle Logs löschen“ steht jetzt auch dort, nicht mehr nur unter *Einstellungen → Aufbewahrung*.
   [Mehr dazu](../operate/README.md#platte-läuft-voll)
 

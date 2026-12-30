@@ -505,6 +505,9 @@ Ablageort* einen Ihrer [Orte](../backup/jobs.md#orte--wohin) (OneDrive, Google D
 Durchgang: Er nimmt eine Datei an, bringt sie verschlüsselt an den Ort und löscht sie bei sich.
 
 - **Auch was schon auf dem Server liegt**, zieht um. Der Platz dort wird nach und nach frei.
+- **Der Server läuft dabei nicht voll:** Es geht Datei für Datei. Höchstens 2 GB warten dort auf den Weg zum Ort, bei wenig freiem Platz
+  weniger (dazu höchstens eine einzelne große Datei). Ist das Handy schneller als der Ort, wartet es. So passt auch ein Handy mit 300 GB
+  durch einen kleinen Server.
 - **Ganz ohne Server geht es nicht:** Das Handy bekommt bewusst keinen Zugang zu Ihrer Cloud. Frei bleiben muss auf dem Server 1 GB,
   dazu der Platz für die größte einzelne Datei, etwa die Chat-Sicherung von WhatsApp. Sonst wartet die Übertragung, bis wieder Platz ist.
 - **Zurückholen** geht wie immer. Der Server holt die Datei dann vom Ort; Vorschaubilder brauchen dadurch etwas länger.
@@ -513,8 +516,8 @@ Durchgang: Er nimmt eine Datei an, bringt sie verschlüsselt an den Ort und lös
   [zweite Kopie](#zweite-kopie-an-anderen-orten).
 - **Server verloren?** Mit der [RIMPERIO-Sicherung](../backup/README.md) (Bereich Mobilgeräte, dazu die Backup-Orte und Schlüssel) findet
   ein neuer Server die Dateien am Ort wieder.
-- **Ort nicht erreichbar oder voll?** Dann bleibt alles vorerst auf dem Server, die Seite *Sicherungen* nennt den Grund, und RIMPERIO
-  versucht es alle fünf Minuten wieder.
+- **Ort nicht erreichbar oder voll?** Dann bleibt, was schon da ist, vorerst auf dem Server, die Seite *Sicherungen* nennt den Grund, und
+  RIMPERIO versucht es alle fünf Minuten wieder. Warten 2 GB, nimmt es bis dahin nichts Großes mehr an.
 - **Anderen Ort wählen:** Neues geht dorthin, Vorhandenes bleibt, wo es ist. Einen Ort, an dem noch etwas liegt, lässt RIMPERIO nicht löschen.
 - Sagen Sie den Personen, dass ihre Daten nun auch bei einem Anbieter liegen. Lesen kann er sie nicht.
 

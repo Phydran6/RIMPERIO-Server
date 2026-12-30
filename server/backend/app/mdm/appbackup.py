@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.30.23.00.00
 # Beschreibung: RIMPERIO - App-Sicherungen: Apps der Familiengeräte aufheben und zurückholen (nur Family)
 # ==============================================================================
 """
@@ -230,8 +230,14 @@ async def receive(tenant_id: Optional[int], sha256: str, size: int, chunks: Asyn
     """Datei ablegen - nur, wenn Länge und Prüfsumme stimmen. ``seal`` verschlüsselt sie; dann liegt sie unter ``name``."""
     from . import offsite
     if size > SMALL or not seal:                # Kontakte und Ähnliches sind klein und warten nicht
-        await offsite.room(tenant_id, size)
-    name = name or sha256
+        async with offsite.passing(tenant_id, size):
+            await _store(tenant_id, sha256, size, chunks, name or sha256, seal)
+    else:
+        await _store(tenant_id, sha256, size, chunks, name or sha256, seal)
+
+
+async def _store(tenant_id: Optional[int], sha256: str, size: int, chunks: AsyncIterator[bytes], name: str,
+                 seal: Optional[Callable[[BinaryIO], Any]]) -> None:
     target = _folder(tenant_id) / name[:2] / name
     await asyncio.to_thread(target.parent.mkdir, parents=True, exist_ok=True)
     temp, digest, count = target.parent / f".upload-{os.urandom(6).hex()}", hashlib.sha256(), 0

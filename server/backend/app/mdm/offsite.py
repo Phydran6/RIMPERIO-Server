@@ -2,13 +2,14 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.30.23.00.00
 # Beschreibung: RIMPERIO - Sicherungen der Handys an einem Backup-Ort (Cloud, NAS) statt auf dem Server ablegen (nur Family)
 # ==============================================================================
 """
 Mit der Einstellung ``backup_target`` ist der Server für die Sicherungen der Handys nur noch Durchgang: ``appbackup.receive``
 nimmt eine Datei an, ``loop`` bringt sie verschlüsselt an den Ort und löscht sie hier. Das Handy bekommt nie Zugang zum Ort.
 
+* Hier stauen sich höchstens ``BACKLOG`` Bytes, bei wenig freiem Platz weniger (``limit``). Danach wartet das Handy (``room``).
 * Was fort ist, steht in ``MdmBlob``. Die Tabelle ist Teil der RIMPERIO-Sicherung: Ist der Server weg, findet ein neuer alles wieder.
 * Am Ort liegt jede Datei in Stücken von höchstens ``PART``, jedes für sich verschlüsselt (``RIMPBAK1``, Schlüssel wie bei
   ``databackup``) und unter zufälligem Namen. So braucht auch das Zurückholen großer Dateien hier kaum Platz.
@@ -45,6 +46,8 @@ logger = logging.getLogger("rimperio.mdm.offsite")
 PART = 32 * 1024 ** 2
 CHUNK = 1024 ** 2
 TRANSIT = 1024 ** 3                             # so viel bleibt frei, solange der Server nur Durchgang ist
+BACKLOG = 2 * 1024 ** 3                         # so viel darf hier höchstens auf den Weg zum Ort warten ...
+PIECE = 256 * 1024 ** 2                         # ... und so viel immer. Größere Dateien zählen nur so viel, sonst kämen sie nie dran
 WAIT = 8 * 60                                   # so lange wartet eine Übertragung auf Platz (das Handy hat 10 Minuten Geduld)
 BATCH = 200                                     # Dateien je Durchgang
 RETRY = 5 * 60                                  # Pause nach einem Fehler am Ort (Sekunden)
@@ -61,6 +64,8 @@ class _State:
 
     def __init__(self) -> None:
         self.error, self.retry, self.waiting, self.count = "", 0.0, 0, 0
+        self.incoming = 0                       # kommt gerade vom Handy an
+        self.closed = False                     # der Ort nimmt nur zu bestimmten Zeiten etwas an
 
 
 _states: Dict[Optional[int], _State] = {}       # nur Mandanten, die einen Ort gewählt haben
@@ -81,30 +86,63 @@ def _of(tenant_id: Optional[int]) -> Any:
 # =============================================================================
 # Platz auf dem Server
 # =============================================================================
+def limit(state: _State) -> int:
+    """So viel darf gerade warten. Bei wenig freiem Platz weniger: Sonst füllte der Stau die Platte, bis der Server keine Logs mehr annimmt."""
+    from .. import diskguard
+    disk = shutil.disk_usage(appbackup.DATA_DIR)
+    spare = disk.total * (101 - diskguard.INGEST_STOP) / 100
+    return int(max(PIECE, min(BACKLOG, disk.free + state.waiting - spare)))
+
+
+def _jam(state: _State, size: int) -> bool:
+    """Wartet schon so viel, dass diese Datei nicht mehr dazu darf? Allein darf jede."""
+    backlog = state.waiting + state.incoming
+    return backlog > 0 and backlog + min(size, PIECE) > limit(state)
+
+
 def full(org: Optional[MdmOrg], sizes: Iterable[int], least: int = 0) -> str:
     """Warum lassen sich Dateien dieser Größen nicht annehmen? "" = es geht. ``least``: so groß zählen sie mindestens."""
     sizes = list(sizes)
-    reason = appbackup.full(max(sum(sizes), least)) if sizes else ""
-    if not reason or not place(org):
+    total = max(sum(sizes), least) if sizes else 0
+    reason = appbackup.full(total) if sizes else ""
+    if not place(org):
         return reason
     state = _states.get(org.tenant_id) or _State()
+    # Der Ort nimmt nichts an: Dann sammelt sich hier nicht alles. Kleines (Kontakte) darf noch.
+    if total > appbackup.SMALL and (state.error or state.closed) and _jam(state, max(sizes)):
+        return f"Der Ablageort nimmt gerade nichts an ({state.error or 'außerhalb seiner Übertragungszeit'}), und auf dem Server wartet schon genug."
+    if not reason:
+        return ""
     if state.error:
         return f"Der Ablageort nimmt gerade nichts an ({state.error}). {reason}"
     # Was noch wartet, macht gleich Platz; darauf wartet dann ``room``.
-    if shutil.disk_usage(appbackup.DATA_DIR).free + state.waiting - max(sizes) >= TRANSIT:
+    if shutil.disk_usage(appbackup.DATA_DIR).free + (0 if state.closed else state.waiting) - max(sizes) >= TRANSIT:
         return ""
     return reason
 
 
-async def room(tenant_id: Optional[int], size: int) -> None:
-    """Vor dem Annehmen: warten, bis genug an den Ort gebracht ist."""
+async def room(tenant_id: Optional[int], size: int) -> Optional[_State]:
+    """Vor dem Annehmen: warten, bis genug an den Ort gebracht ist. None = es gibt keinen Ort."""
     state, until = _states.get(tenant_id), time.monotonic() + WAIT
     appbackup.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    while state is not None and shutil.disk_usage(appbackup.DATA_DIR).free - size < TRANSIT:
-        if state.error or not state.waiting or time.monotonic() > until:
+    while state is not None and (shutil.disk_usage(appbackup.DATA_DIR).free - size < TRANSIT or _jam(state, size)):
+        if state.error or state.closed or not (state.waiting or state.incoming) or time.monotonic() > until:
             raise appbackup.BackupError("Auf dem Server ist gerade zu wenig Platz zum Weiterreichen an den Ablageort"
                                         + (f" ({state.error})" if state.error else "") + ". Die nächste Sicherung versucht es wieder.")
         await asyncio.sleep(2)
+    return state
+
+
+@contextlib.asynccontextmanager
+async def passing(tenant_id: Optional[int], size: int) -> AsyncIterator[None]:
+    """Solange kommt eine Datei an. Sie zählt vom ersten Byte an zum Stau, bis ``loop`` sie weggebracht hat."""
+    state = await room(tenant_id, size) or _State()
+    state.incoming += size
+    try:
+        yield
+        state.waiting, state.count = state.waiting + size, state.count + 1
+    finally:
+        state.incoming -= size
 
 
 # =============================================================================
@@ -409,13 +447,14 @@ async def _bring(db: AsyncSession, tenant_id: Optional[int], target_id: int, sta
         elif not _held:                         # ist schon dort
             entry[2].unlink(missing_ok=True)
     state.waiting, state.count = sum(f[1] for f in todo), len(todo)
+    state.closed = False
     if not todo or _held:
         return False
     target = (await db.execute(select(BackupTarget).where(BackupTarget.id == target_id).execution_options(**ALL))).scalar_one_or_none()
     if target is None or not target.enabled:
         raise appbackup.BackupError("Den gewählten Ablageort gibt es nicht mehr." if target is None else f"„{target.name}“ ist ausgeschaltet.")
     if not backupjobs.window_open(backupjobs.transfer_window(target), datetime.utcnow()):
-        state.waiting = 0                       # macht vorerst keinen Platz
+        state.closed = True                     # macht vorerst keinen Platz
         return False
     label, kind = target.name, target.kind
     store, secret = await store_for(db, target_id), await _secret(db, tenant_id)

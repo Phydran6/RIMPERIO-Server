@@ -13,6 +13,7 @@ FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versio
 - `diskguard.cleanup()`: Docker-Reste vor den Logs, von selbst höchstens stündlich. Läufe ohne Wirkung stehen nur noch halbstündlich im Tagebuch.
 
 ### Fixed
+- `mdm/offsite.py`: Der Stau vor dem Ablageort ist auf `BACKLOG` (2 GB) begrenzt, bei knappem Platz auf weniger (`limit`). Er wuchs bisher, bis nur noch 1 GB frei war – oder ohne Ende, wenn der Ort nicht erreichbar war. Ankommende Dateien zählen sofort mit (`passing`).
 - Der Plattenwächter verkürzte ab 88 % die Aufbewahrung und startete jede Minute `VACUUM FULL`, auch wenn die Logs kaum Platz belegten (`logs_matter`, 5 %).
 
 ## 0.96.0 — Ablageort für die Sicherungen der Handys
