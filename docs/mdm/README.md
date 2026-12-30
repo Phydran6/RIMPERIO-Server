@@ -488,6 +488,26 @@ Das alte ist kaputt, verloren oder zurückgesetzt? So kommt alles auf das neue:
 - Fehlt auf dem neuen Handy das Konto zu einem Kalender, legt RIMPERIO ihn als „… (gesichert)“ an.
 - Das alte Handy in RIMPERIO erst löschen, wenn alles angekommen ist. Mit ihm verschwinden seine Sicherungen.
 
+### Ablageort: Cloud oder NAS statt Server
+
+Ohne Weiteres liegt alles Gesicherte auf dem RIMPERIO-Server. Ist dort zu wenig Platz, wählen Sie unter *Einrichtung → Sicherungen →
+Ablageort* einen Ihrer [Orte](../backup/jobs.md#orte--wohin) (OneDrive, Google Drive, HiDrive, S3, NAS …). Der Server ist dann nur noch
+Durchgang: Er nimmt eine Datei an, bringt sie verschlüsselt an den Ort und löscht sie bei sich.
+
+- **Auch was schon auf dem Server liegt**, zieht um. Der Platz dort wird nach und nach frei.
+- **Ganz ohne Server geht es nicht:** Das Handy bekommt bewusst keinen Zugang zu Ihrer Cloud. Frei bleiben muss auf dem Server 1 GB,
+  dazu der Platz für die größte einzelne Datei, etwa die Chat-Sicherung von WhatsApp. Sonst wartet die Übertragung, bis wieder Platz ist.
+- **Zurückholen** geht wie immer. Der Server holt die Datei dann vom Ort; Vorschaubilder brauchen dadurch etwas länger.
+- **Am Ort** liegen die Dateien im Ordner `Handys` unter zufälligen Namen. Dort bitte nichts von Hand löschen oder umbenennen: RIMPERIO
+  bemerkt das erst beim Zurückholen. Öffnen lassen sie sich nur mit RIMPERIO; ohne RIMPERIO lesbar ist die
+  [zweite Kopie](#zweite-kopie-an-anderen-orten).
+- **Server verloren?** Mit der [RIMPERIO-Sicherung](../backup/README.md) (Bereich Mobilgeräte, dazu die Backup-Orte und Schlüssel) findet
+  ein neuer Server die Dateien am Ort wieder.
+- **Ort nicht erreichbar oder voll?** Dann bleibt alles vorerst auf dem Server, die Seite *Sicherungen* nennt den Grund, und RIMPERIO
+  versucht es alle fünf Minuten wieder.
+- **Anderen Ort wählen:** Neues geht dorthin, Vorhandenes bleibt, wo es ist. Einen Ort, an dem noch etwas liegt, lässt RIMPERIO nicht löschen.
+- Sagen Sie den Personen, dass ihre Daten nun auch bei einem Anbieter liegen. Lesen kann er sie nicht.
+
 ### Zweite Kopie an anderen Orten
 
 Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an beliebig viele [Orte](../backup/jobs.md#orte--wohin)
@@ -499,6 +519,8 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 | Gerätedaten, zugewiesene Richtlinien, Liste der Apps | jedes Gerät, auch iPhone und Enterprise |
 | alles aus der Tabelle oben, was eingeschaltet und am Handy erlaubt ist | Android, Family |
 
+- Dafür wird das ganze Handy auf dem Server gepackt: Kurz braucht es dort gut das Doppelte seiner Größe an freiem Platz. Fehlt der, reicht
+  oft ein [Ablageort](#ablageort-cloud-oder-nas-statt-server) ohne zweite Kopie.
 - Vor jedem Lauf bittet RIMPERIO das Handy um den neuesten Stand und wartet höchstens 30 Minuten. Meldet es sich nicht, geht der
   letzte Stand vom Server weg; das steht im Lauf.
 - Jede Sicherung enthält **alles**. Darum sind wöchentlich und zwei Stände vorgeschlagen.
@@ -510,15 +532,15 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 ### Gut zu wissen
 
 - **Wer sieht was?** Von Kontakten, Kalender, Anrufliste und SMS zeigt RIMPERIO nur die Anzahl, auch Administratoren. Sie liegen verschlüsselt
-  auf dem Server. **Bilder und Dateien können Administratoren ansehen**, und sie liegen wie die Apps **unverschlüsselt** im
-  Datenverzeichnis (`mdm/backups`). Das steht auch am Handy und auf der Seite der Einladung. Trotzdem: vorher darüber reden.
+  auf dem Server. **Bilder und Dateien können Administratoren ansehen**, und sie liegen wie die Apps auf dem Server **unverschlüsselt** im
+  Datenverzeichnis (`mdm/backups`), an einem [Ablageort](#ablageort-cloud-oder-nas-statt-server) verschlüsselt. Das steht auch am Handy und auf der Seite der Einladung. Trotzdem: vorher darüber reden.
 - **Wer den Backup-Schlüssel hat**, kann in einer zweiten Kopie auch Kontakte, Kalender, Anrufliste und SMS lesen.
 - **Wie lange?** Kontakte, Kalender und Co.: eine Woche jeden Tag, einen Monat jede Woche, ein Jahr jeden Monat. Am Handy gelöschte Bilder und
   Dateien: 90 Tage. Apps: drei Fassungen.
 - **Wie viel Platz?** Je Handy höchstens 100 GB für Bilder und Dateien und 20 GB für Apps, Dateien einer App bis 2 GB. Ist der Platz voll,
   kommt nichts Neues dazu, und RIMPERIO sagt es. Alles einstellbar.
-- Nichts davon ist Teil der RIMPERIO-Sicherung. Wer den Server verliert, verliert auch die Sicherungen der Handys, außer es gibt eine
-  [zweite Kopie](#zweite-kopie-an-anderen-orten).
+- Nichts davon ist Teil der RIMPERIO-Sicherung. Wer den Server verliert, verliert auch die Sicherungen der Handys, außer es gibt einen
+  [Ablageort](#ablageort-cloud-oder-nas-statt-server) außerhalb oder eine [zweite Kopie](#zweite-kopie-an-anderen-orten).
 - Die erste Sicherung vieler Bilder kann mehrere Tage brauchen.
 - Gehört ein Gerät laut *Übersicht → Zuordnung* der Person, wird nichts gesichert. Arbeitsprofile sichert RIMPERIO nie.
 - Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
@@ -566,7 +588,7 @@ Datenschutz.
 | „Am Handy noch nicht erlaubt“ | *MDM RIMPERIO → Sicherung → Ansehen und entscheiden*; das kann nur die Person am Handy |
 | „Für Dateien fehlt der Dateizugriff“ | am Gerät in *MDM RIMPERIO* einschalten – Android lässt das nur von Hand zu |
 | „MDM RIMPERIO“ lässt sich nicht installieren oder aktualisieren | Google Play Protect sperrt sie, bei 1.14 vermutlich wegen der [SMS](#sms): 1.15.0 oder neuer nehmen. Eine schon installierte Fassung läuft weiter. Beim ersten Einrichten hilft das USB-Kabel (ADB) |
-| „Auf dem Server ist zu wenig Speicher frei“ | 5 GB bleiben auf dem Server immer frei. Platz schaffen, etwa alte Sicherungen löschen, oder die Festplatte vergrößern. Kontakte, SMS und anderes Kleines sichert RIMPERIO weiter, bis nur noch 0,5 GB frei sind |
+| „Auf dem Server ist zu wenig Speicher frei“ | 5 GB bleiben auf dem Server immer frei. Am einfachsten einen [Ablageort](#ablageort-cloud-oder-nas-statt-server) außerhalb wählen. Sonst Platz schaffen, etwa alte Sicherungen löschen, oder die Festplatte vergrößern. Kontakte, SMS und anderes Kleines sichert RIMPERIO weiter, bis nur noch 0,5 GB frei sind |
 | Kontakte, Anrufliste oder SMS lassen sich nicht übertragen | die zwei Handys gehören laut RIMPERIO nicht derselben Person: beim neuen Handy unter *Übersicht → Zuordnung* eintragen |
 | „Eine andere Fassung mit fremder Signatur ist installiert“ | die App stammt aus einer anderen Quelle – erst von Hand entfernen, dann wiederherstellen |
 | Android meldet sich selten | Akku-Optimierung des Herstellers – für *MDM RIMPERIO* ausschalten |

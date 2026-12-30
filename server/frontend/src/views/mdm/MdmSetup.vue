@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.06.40.00
+     Version:     2026.12.30.00.30.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Einrichtung: Enterprise oder Family, Adresse, Push, Apple Business, Vorgaben.
      ============================================================================== -->
@@ -27,12 +27,14 @@
             <fieldset v-if="kinds.length"><legend class="label">Persönliches</legend>
               <p v-for="k in kinds" :key="k.key"><label><input v-model="s.backup_data" type="checkbox" :value="k.key" /> {{ k.label }}</label> <span class="rmm-muted">– {{ k.text }}</span></p></fieldset>
             <p><label><input v-model="s.backup_self" type="checkbox" /> jeder darf auf dem eigenen Handy selbst zurückholen</label><br /><span class="rmm-muted">In „MDM RIMPERIO“ unter „Sicherung“. Auf Kindergeräten geht das nie.</span></p>
+            <p><label>Ablageort <select v-model.number="s.backup_target" class="select ms-auto"><option :value="0">dieser Server</option><option v-for="t in places" :key="t.id" :value="t.id">{{ t.name }} ({{ t.kind_label }})</option></select></label><br />
+              <span class="rmm-muted">Mit einem Ort außerhalb ist der Server nur Durchgang: Jede Datei geht verschlüsselt dorthin und wird hier gelöscht, auch was jetzt schon hier liegt. Orte anlegen: <router-link to="/backups/targets">Backup → Orte</router-link>. Beim Wechsel zieht nichts zurück; was an einem Ort liegt, bleibt dort und lässt sich weiter zurückholen.</span></p>
             <div class="rmm-form"><label>Stände je App<input v-model.number="s.backup_keep" class="input" type="number" min="1" max="20" /></label><label>Apps: höchstens … GB je Handy<input v-model.number="s.backup_quota_gb" class="input" type="number" min="1" max="2000" /></label>
               <template v-if="s.backup_media || s.backup_all_files"><label>Bilder und Dateien: höchstens … GB je Handy<input v-model.number="s.backup_media_gb" class="input" type="number" min="1" max="10000" /></label><label>Am Handy Gelöschtes aufheben (Tage)<input v-model.number="s.backup_media_days" class="input" type="number" min="1" max="3650" /></label></template>
               <label v-if="s.backup_media && !s.backup_all_files" class="is-wide">Ordner für Bilder und Videos (je Zeile einer)<textarea v-model="mediaFolders" class="input rmm-code" rows="3" /><span class="rmm-muted">DCIM ist die Kamera, Pictures enthält meist auch Bildschirmfotos. Bilder aus WhatsApp liegen unter Android/media/com.whatsapp/WhatsApp/Media.</span></label>
               <label v-if="s.backup_files" class="is-wide">Weitere Ordner von Apps (je Zeile: Paketname = Ordner)<textarea v-model="folders" class="input rmm-code" rows="3" placeholder="org.thoughtcrime.securesms = Signal/Backups" /><span class="rmm-muted">Für Apps, die ihre Sicherung in einen eigenen Ordner legen. Der Ordner zählt ab dem Speicher des Geräts, also ohne /sdcard.</span></label></div>
           </template>
-          <p class="rmm-muted">Persönliches liegt verschlüsselt auf diesem Server, Apps, Bilder und Dateien unverschlüsselt. Nichts davon ist Teil der RIMPERIO-Sicherung. Verschlüsselt an weitere Orte bringt es ein <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag je Gerät</router-link>.</p>
+          <p class="rmm-muted">Auf diesem Server liegt Persönliches verschlüsselt, Apps, Bilder und Dateien unverschlüsselt. An einem Ablageort außerhalb ist alles verschlüsselt. Die RIMPERIO-Sicherung enthält die Dateien nicht. Eine zusätzliche Kopie an weitere Orte bringt ein <router-link to="/backups/jobs?new=mdm_device">Backup-Auftrag je Gerät</router-link>.</p>
           <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="busy">Speichern</button></fieldset></form>
 
       <form class="card ms-gap" @submit.prevent="save"><div class="card-header"><h2 class="card-title">Grunddaten</h2></div>
@@ -90,6 +92,7 @@ const warning = ref('')
 const folders = ref('')
 const mediaFolders = ref('')
 const kinds = ref([])
+const places = ref([])
 const s = computed(() => org.value.settings)
 const gaps = computed(() => (kinds.value.length ? backupGaps(s.value, kinds.value) : []))
 function take(value) {
@@ -110,7 +113,11 @@ async function load() {
   try {
     const [o, view] = await Promise.all([auth.api('/api/mdm/org'), auth.api('/api/mdm/overview')])
     take(o); chosen.value = !!view.steps.find(x => x.key === 'mode')?.done
-    if (auth.isAdmin) kinds.value = (await auth.api('/api/mdm/backups')).kinds
+    if (auth.isAdmin) {
+      kinds.value = (await auth.api('/api/mdm/backups')).kinds
+      const id = o.settings.backup_target
+      places.value = (await auth.api('/api/backups/targets')).filter(t => t.id === id || (t.enabled && !t.deprecated))
+    }
   } catch (e) { error.value = e.message }
 }
 async function put(body, text) {

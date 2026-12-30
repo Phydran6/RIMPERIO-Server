@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.95.0 (2026-12-30) – Handy-Sicherungen in die Cloud statt auf den Server
+
+- **Neu: Ablageort.** Die Sicherungen der Handys müssen nicht mehr auf dem Server liegen. Unter *Mobilgeräte → Einrichtung → Sicherungen*
+  einen Backup-Ort wählen (OneDrive, Google Drive, HiDrive, S3, NAS …), dann geht jede Datei verschlüsselt dorthin und wird auf dem Server
+  gelöscht. Was schon da ist, zieht mit um. „Auf dem Server ist zu wenig Speicher frei“ kommt so auch bei kleiner Festplatte kaum noch vor.
+- Zurückholen geht wie bisher, am Handy wie in RIMPERIO. Ohne gewählten Ort bleibt alles, wie es ist.
+  [Mehr dazu](../mdm/README.md#ablageort-cloud-oder-nas-statt-server)
+
 ## v0.94.4 (2026-12-29) – Einladungs-Mail im RIMPERIO-Stil
 
 Die Mail zum Anmelden eines Geräts ist jetzt ruhiger und klarer aufgebaut –

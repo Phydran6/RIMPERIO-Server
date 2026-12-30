@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.05.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Bilder und andere Dateien der Familiengeräte sichern, Gelöschtes zurückholen (nur Family)
 # ==============================================================================
 """
@@ -21,7 +21,7 @@ import asyncio
 import io
 import logging
 from datetime import datetime, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import delete, func, select, update
@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import tenancy
 from ..models import MdmCommand, MdmDevice, MdmMedia, MdmOrg
-from . import appbackup, catalog, commands, databackup
+from . import appbackup, catalog, commands, databackup, offsite
 from . import org as orgs
 from .appbackup import BackupError
 
@@ -44,7 +44,8 @@ PICTURES = (*IMAGES, ".heic", ".heif", ".avif", ".bmp", ".dng")
 VIDEOS = (".mp4", ".mov", ".3gp", ".mkv", ".webm", ".avi", ".m4v")
 SOUNDS = (".mp3", ".m4a", ".ogg", ".opus", ".wav", ".flac", ".aac", ".amr", ".wma")
 CLOSED = ("android/data/", "android/obb/")      # gibt Android ab Version 11 keiner App
-_thumbs = asyncio.Semaphore(2)
+MAX_PREVIEW = 64 * 1024 ** 2                    # größere Bilder bekommen keine Vorschau
+_thumbs = asyncio.Semaphore(4)
 
 
 class Full(BackupError):
@@ -112,8 +113,8 @@ async def state(db: AsyncSession, device: MdmDevice, org: MdmOrg) -> List[List[A
     if not active(device, org):
         raise BackupError("Bilder werden auf diesem Gerät nicht gesichert.")
     found = [r for r in await rows(db, device.id) if r.status == "ready" and r.deleted_at is None]
-    here = await asyncio.to_thread(lambda: [appbackup.blob(device.tenant_id, r.sha256) is not None for r in found])
-    return [[r.path, r.size, r.modified] for r, ok in zip(found, here) if ok]
+    here = await offsite.present(db, device.tenant_id, {r.sha256 for r in found})
+    return [[r.path, r.size, r.modified] for r in found if r.sha256 in here]
 
 
 def _done(found: List[MdmMedia], row: MdmMedia) -> None:
@@ -139,7 +140,7 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
     modified = data.get("modified") if type(data.get("modified")) is int and 0 <= data["modified"] < 2 ** 53 else 0
     found = await _same_path(db, device.id, path)
     row = next((r for r in found if r.sha256 == part["sha256"]), None)
-    here = appbackup.blob(device.tenant_id, part["sha256"]) is not None
+    here = bool(await offsite.present(db, device.tenant_id, [part["sha256"]]))
     if row is None:
         if await used(db, device.id) + part["size"] > options["backup_media_gb"] * 1024 ** 3:
             raise Full(f"Der Platz für Bilder und Dateien ist voll ({options['backup_media_gb']} GB).")
@@ -147,7 +148,7 @@ async def declare(db: AsyncSession, device: MdmDevice, org: MdmOrg, data: Dict[s
         db.add(row)
     if not here:
         # Bilder sind einzeln klein und zusammen groß: Für sie gilt immer die volle Reserve.
-        if reason := appbackup.full(max(part["size"], appbackup.SMALL + 1)):
+        if reason := offsite.full(org, [part["size"]], least=appbackup.SMALL + 1):
             raise Full(reason)
     row.modified = modified
     if here:
@@ -230,8 +231,9 @@ async def order(db: AsyncSession, found: List[MdmMedia], target: MdmDevice, user
                                    .execution_options(**ALL))).scalars())
     if owners != {target.tenant_id}:
         raise BackupError("Dieses Gerät gibt es nicht.")
-    if any(r.status != "ready" or appbackup.blob(target.tenant_id, r.sha256) is None for r in found):
-        raise BackupError("Mindestens eine Datei liegt nicht vollständig auf dem Server.")
+    here = await offsite.present(db, target.tenant_id, {r.sha256 for r in found})
+    if any(r.status != "ready" or r.sha256 not in here for r in found):
+        raise BackupError("Mindestens eine Datei ist nicht vollständig gesichert.")
     if target.status != "enrolled" or not appbackup.supported(target):
         raise BackupError("Das geht nur auf Android-Geräten ohne Arbeitsprofil.")
     if not ready(target):
@@ -322,13 +324,13 @@ async def summary(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg]) ->
             "used": await used(db, device.id), "days": options["backup_media_days"], "quota_gb": options["backup_media_gb"]}
 
 
-def _thumbnail(path: Path, name: str) -> Optional[bytes]:
+def _thumbnail(found: offsite.Source, name: str) -> Optional[bytes]:
     from PIL import Image, ImageOps
     wanted_format = IMAGES.get(PurePosixPath(name).suffix.lower())
     if wanted_format is None:
         return None
     try:
-        with Image.open(path, formats=sorted(set(IMAGES.values()))) as image:
+        with found.open() as raw, Image.open(raw if raw.seekable() else io.BytesIO(raw.read()), formats=sorted(set(IMAGES.values()))) as image:
             image.draft("RGB", (640, 640))
             small = ImageOps.exif_transpose(image)
             small.thumbnail((320, 320))
@@ -340,9 +342,14 @@ def _thumbnail(path: Path, name: str) -> Optional[bytes]:
         return None
 
 
-async def thumbnail(tenant_id: Optional[int], row: MdmMedia) -> Optional[bytes]:
-    path = appbackup.blob(tenant_id, row.sha256)
-    if path is None:
+async def thumbnail(db: AsyncSession, tenant_id: Optional[int], row: MdmMedia) -> Optional[bytes]:
+    if PurePosixPath(row.path).suffix.lower() not in IMAGES or (row.size or 0) > MAX_PREVIEW:
         return None
-    async with _thumbs:
-        return await asyncio.to_thread(_thumbnail, path, row.path)
+    name = row.path
+    with offsite.hold():
+        found = await offsite.source(db, tenant_id, row.sha256)
+        await db.commit()                       # nicht mit offener Transaktion auf den Ablageort warten
+        if found is None:
+            return None
+        async with _thumbs:
+            return await asyncio.to_thread(_thumbnail, found, name)

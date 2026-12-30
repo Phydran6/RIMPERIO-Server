@@ -1617,6 +1617,23 @@ class MdmDataBackup(Base):
     seen_at = Column(DateTime, nullable=True)                # zuletzt unverändert
 
 
+class MdmBlob(Base):
+    """Eine Datei aus den Sicherungen der Handys, die an einem Backup-Ort liegt statt auf dem Server (app/mdm/offsite.py).
+    Wie bei ``mdm_secrets`` fragt keine Anfrage diese Zeilen beim Namen ab, sondern nur dieses Modul."""
+    __tablename__ = "mdm_blobs"
+    id = Column(Integer, primary_key=True)
+    tenant_id = Column(Integer, nullable=True)
+    name = Column(String(64), nullable=False)                # wie in der Ablage auf dem Server: Prüfsumme oder zufällig
+    target_id = Column(Integer, nullable=False, index=True)  # BackupTarget
+    folder = Column(String(120), nullable=False)
+    object = Column(String(32), nullable=False)              # Name am Ort (zufällig), dazu .0001, .0002 ...
+    parts = Column(Integer, default=1)
+    size = Column(BigInteger, default=0)
+    gone = Column(Boolean, default=False, nullable=False, index=True)   # am Ort noch zu löschen
+    created_at = Column(DateTime, default=datetime.utcnow)
+    __table_args__ = (Index("ix_mdm_blobs_tenant_name", "tenant_id", "name"),)
+
+
 class MdmCommand(Base):
     """Warteschlange und Verlauf der Befehle an ein Gerät."""
     __tablename__ = "mdm_commands"
@@ -1856,6 +1873,7 @@ class MdmAdeDevice(Base):
 MDM_TABLES = [MdmOrg.__table__, MdmSecret.__table__, MdmDevice.__table__, MdmGroup.__table__,
               MdmGroupMember.__table__, MdmProfile.__table__, MdmApp.__table__, MdmAssignment.__table__,
               MdmDeviceProfile.__table__, MdmDeviceApp.__table__, MdmAppBackup.__table__, MdmMedia.__table__, MdmDataBackup.__table__,
+              MdmBlob.__table__,
               MdmCommand.__table__, MdmEvent.__table__,
               MdmDeviceDetail.__table__, MdmDeviceControl.__table__, MdmLog.__table__,
               MdmEnrollment.__table__, MdmCertificate.__table__, MdmChallenge.__table__, MdmPushCert.__table__,

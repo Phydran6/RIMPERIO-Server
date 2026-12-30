@@ -2,6 +2,16 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.95.0 — Ablageort für die Sicherungen der Handys
+
+### Added
+- `mdm/offsite.py`, Tabelle `mdm_blobs`, Einstellung `backup_target`: Gesichertes geht in verschlüsselten Stücken von 32 MB an einen Backup-Ort und wird auf dem Server gelöscht. `offsite.source` liest eine Datei, egal wo sie liegt; `offsite.loop` bringt hin und löscht dort.
+- `place` in `GET /api/mdm/backups`. `DELETE /api/backups/targets/{id}` lehnt ab, solange dort Sicherungen von Handys liegen.
+
+### Changed
+- `appbackup.missing`, `databackup.complete`: bekommen, was es gibt (`present`), statt selbst auf der Platte nachzusehen.
+- Mit Ablageort bleibt 1 GB frei statt 5 GB; Übertragungen warten bis zu 8 Minuten auf Platz.
+
 ## 0.94.4 — Einladungs-Mail im RIMPERIO-Stil
 
 ### Changed

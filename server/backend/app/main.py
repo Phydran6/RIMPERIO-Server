@@ -1342,6 +1342,9 @@ async def _start_background_tasks_now():
     # erneuern (app/mdm/engine.py).
     from .mdm import engine as mdm_engine
     background.spawn(mdm_engine.loop())
+    # Sicherungen der Handys an ihren Ablageort bringen (app/mdm/offsite.py).
+    from .mdm import offsite as mdm_offsite
+    background.spawn(mdm_offsite.loop())
     # Kindersicherung: Zeiten umschalten, Internet sperren (app/family/engine.py).
     from .family import engine as family_engine
     background.spawn(family_engine.loop())

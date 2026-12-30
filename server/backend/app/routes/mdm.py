@@ -35,7 +35,7 @@ from .. import journal, tenancy
 from ..auth import get_current_admin, get_current_user, get_operator_admin
 from ..database import get_db
 from ..mdm import (ade, agentapk, alerting, android, androidpolicy, apns, appbackup, appcontrol, apps, catalog, commands, compliance,
-                   controls, databackup, devicelogs, engine, enroll, groups, invites, links, osupdates, pki, profiles, store, templates,
+                   controls, databackup, devicelogs, engine, enroll, groups, invites, links, offsite, osupdates, pki, profiles, store, templates,
                    transfer, views, vpp)
 from ..mdm import org as orgs
 from ..models import (FamilyChild, MdmAdeDevice, MdmAdeProfile, MdmApp, MdmAppBackup, MdmAssignment, MdmCertificate, MdmCommand,
@@ -133,10 +133,16 @@ async def put_org(data: OrgIn, db: AsyncSession = Depends(get_db), admin: User =
         values = dict(data.settings)
         if values.get("mode") in orgs.MODES and not (org.settings or {}).get("mode"):
             values = {**orgs.MODES[values["mode"]], **values}       # erste Wahl: passende Vorgaben dazu
-        org.settings = orgs.clean_settings(values, org.settings or {})
+        old = offsite.place(org)
+        settings = orgs.clean_settings(values, org.settings or {})
+        if settings.get("backup_target") and settings["backup_target"] != old:
+            await offsite.check(db, org.tenant_id, settings["backup_target"])
+        org.settings = settings
     except ValueError as exc:
         raise _bad(exc) from exc
     await db.commit()
+    if offsite.place(org) != old:
+        offsite.again(org.tenant_id, offsite.place(org))
     _log(admin, "org.updated", "Grunddaten der Mobilgeräte geändert")
     await engine.touch_tenant(db, org.tenant_id)
     out = orgs.public(org)

@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.95.0 — Ablageort für die Sicherungen der Handys
+
+### Added
+- `MdmSetup.vue`: *Ablageort*. `MdmBackups.vue`: wo das Gesicherte liegt, was noch unterwegs ist und was klemmt.
+
 ## 0.94.3 — Apps umbenannt: „MDM RIMPERIO“ / „MGMT RIMPERIO“
 
 ### Changed

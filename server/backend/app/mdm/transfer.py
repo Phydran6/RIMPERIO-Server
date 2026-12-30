@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.21.05.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Handy kaputt oder neu: alles Gesicherte eines Handys auf ein anderes holen (nur Family)
 # ==============================================================================
 """
@@ -50,8 +50,10 @@ def _kind_obstacle(kind: str, target: MdmDevice, same: bool) -> str:
 async def _apps(db: AsyncSession, source: MdmDevice) -> List[MdmAppBackup]:
     """Je App der jüngste vollständige Stand."""
     out: Dict[str, MdmAppBackup] = {}
-    for row in await appbackup._rows(db, source.id):
-        if row.status == "ready" and row.package not in out and not appbackup.missing(row, source.tenant_id):
+    rows = await appbackup._rows(db, source.id)
+    here = await appbackup.present(db, source.tenant_id, rows)
+    for row in rows:
+        if row.status == "ready" and row.package not in out and not appbackup.missing(row, here):
             out[row.package] = row
     return sorted(out.values(), key=lambda r: (r.name or r.package).casefold())
 
@@ -147,8 +149,9 @@ async def plan(db: AsyncSession, device: MdmDevice) -> Dict[str, Any]:
         return list((await db.execute(select(model).where(model.id.in_(payload.get(name) or [0]), model.status == "ready").order_by(model.id)
                                       .execution_options(**ALL))).scalars())
 
-    apps = [r for r in await pick(MdmAppBackup, "apps") if not appbackup.missing(r, device.tenant_id)]
-    data = [r for r in await pick(MdmDataBackup, "data") if databackup.complete(r, device.tenant_id)]
+    apps, data = await pick(MdmAppBackup, "apps"), await pick(MdmDataBackup, "data")
+    here, there = await appbackup.present(db, device.tenant_id, apps), await databackup.present(db, device.tenant_id, data)
+    apps, data = [r for r in apps if not appbackup.missing(r, here)], [r for r in data if databackup.complete(r, there)]
     return {"uuid": command.uuid, "name": payload.get("name") or "",
             "apps": [{"id": r.id, "package": r.package, "name": r.name or r.package, "version_code": r.version_code or "", "size": r.size or 0,
                       "files": bool(r.data), "permissions": bool(r.permissions)}

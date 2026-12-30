@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.30.00.30.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Einstellungen ... sichern, dazu der Umzug auf ein anderes Handy
 # ==============================================================================
 """
@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import get_current_admin
 from ..database import async_session, get_db
 from ..limiter import limiter
-from ..mdm import alerting, appbackup, commands, databackup, engine, mediabackup, transfer
+from ..mdm import alerting, appbackup, commands, databackup, engine, mediabackup, offsite, transfer
 from ..mdm import org as orgs
 from ..models import MdmDataBackup, User
 from .mdm import _device, _get, _log
@@ -205,9 +205,11 @@ async def content(request: Request, backup_id: int, db: AsyncSession = Depends(g
     try:
         device, org = await _who(request, db)
         row = await databackup.allowed(db, device, org, backup_id)
-        path, secret = await databackup.content(db, row, device, org)
+        with offsite.hold():
+            path, secret = await databackup.content(db, row, device, org)
+            blocks = await offsite.eager(databackup.read(path, secret))
         # „identity“: Der Stand ist schon gepackt, und die Länge soll stehen bleiben.
-        return StreamingResponse(databackup.read(path, secret), media_type="application/octet-stream",
+        return StreamingResponse(blocks, media_type="application/octet-stream",
                                  headers={"Content-Length": str(row.size), "Content-Encoding": "identity", "Cache-Control": "no-store"})
     except TROUBLE as exc:
         return _no(exc)
