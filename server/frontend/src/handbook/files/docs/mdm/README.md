@@ -208,8 +208,8 @@ wird* wählen, in Firmen *Android ohne Arbeitsprofil*. Link am Handy öffnen, Ap
 - **Jede Installation und jedes Entfernen bestätigt die Person.** Updates für Apps, die RIMPERIO installiert hat, laufen ab
   Android 12 meist ohne Rückfrage.
 - Den Standort gibt es nur, wenn das Gerät laut *Übersicht → Zuordnung* nicht der Person gehört.
-- Das Gerät hält die Verbindung offen, sobald unter *Freigaben* „Im Hintergrund melden“ an ist. Sonst meldet es sich etwa alle
-  15 Minuten und beim Öffnen der App.
+- Das Gerät meldet sich etwa alle 15 Minuten und beim Öffnen der App. Dafür unter *Freigaben* „Im Hintergrund melden“ einschalten,
+  sonst verschiebt Android die Meldungen um Stunden.
 - Die Person kann die App jederzeit löschen. Wer mehr braucht, muss das Gerät **vollständig verwalten**: am Handy selbst
   [ohne Zurücksetzen](#volle-verwaltung-ohne-zurücksetzen), per USB-Kabel oder per QR-Code nach dem Zurücksetzen.
 
@@ -252,13 +252,23 @@ adb shell "am start -a android.intent.action.VIEW -d 'rimperio-mdm://enroll?…'
 **Homelab mit eigener Zertifizierungsstelle:** Ist sie unter *Einrichtung → Grunddaten* hinterlegt, steckt ihr Fingerabdruck in
 QR-Code und Link. Die App nimmt dann genau dieses Zertifikat an und kein anderes.
 
-**Erreichbarkeit:** Mit der Vorgabe *Verbindung offen halten* kommen Befehle in Sekunden an. Schläft das Gerät tief, bündelt
-Android den Netzverkehr – dann kann es bis zu einigen Minuten dauern. Ohne die Vorgabe meldet sich das Gerät etwa alle 15 Minuten.
+**Erreichbarkeit:** Ab Werk läuft *MDM RIMPERIO* nur bei Bedarf (Server ab 0.95.0): Sie meldet sich etwa alle 15 Minuten, erledigt, was
+ansteht, und ruht wieder. Liegt das Handy lange unbenutzt, verschiebt Android die Meldung weiter. **Auch „Sperren“, „Orten“ und „Verloren“
+warten so lange.** Am Handy geht es sofort: *MDM RIMPERIO* öffnen und abgleichen.
+
+Wer Befehle in Sekunden braucht, schaltet unter *Einrichtung → Vorgaben* ein: *Android-Geräte halten dauernd eine Verbindung offen*. Dann läuft
+die App ununterbrochen, ohne volle Verwaltung mit einer festen Benachrichtigung, und braucht mehr Akku. Unabhängig davon läuft sie dauerhaft
+
+- auf Kindergeräten, denn sie zählt die Zeit und sperrt; die Verbindung hält sie auf vollständig verwalteten nur bei eingeschaltetem Bildschirm,
+- im Verloren-Modus, damit Orten und Aufheben sofort gehen,
+- auf vollständig verwalteten Geräten und im Arbeitsprofil, solange Einstellungen festgehalten werden oder Regeln für Apps gelten.
+
+Damit Android die App auch auf vollständig verwalteten Geräten zwischendurch beendet, braucht es *MDM RIMPERIO* ab 1.17.0.
 
 ## Einstellungen steuern (Android)
 
 *Geräte → Gerät → Einstellungen*, in der App wie im Web (Server ab 0.85.0, App ab 0.47.0, „MDM RIMPERIO“ ab 1.9.0): sehen,
-was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen in Sekunden an.
+was am Handy gerade gilt, und es aus der Ferne ändern. Änderungen kommen mit der nächsten Meldung an, siehe *Erreichbarkeit* oben.
 
 | Bereich | Beispiele |
 |---|---|

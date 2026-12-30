@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.23.55.00
+# Version:     2026.12.29.22.30.00
 # Beschreibung: RIMPERIO - Mobilgeräte: Prüfungen ohne Datenbank
 # ==============================================================================
 """Rechnende Teile von app/mdm. Der ganze Ablauf mit einem simulierten iPhone steht in tests/db/."""
@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AttributeOID, NameOID
 
-from app.mdm import (ade, apps, catalog, commands, compliance, databackup, enroll, groups, osupdates, pages, pki, profiles, scep,
+from app.mdm import (ade, android, apps, catalog, commands, compliance, databackup, enroll, groups, osupdates, pages, pki, profiles, scep,
                      templates)
 from app.mdm import org as orgs
 from app.models import MdmAssignment, MdmDevice, MdmOrg, MdmUpdatePlan
@@ -147,6 +147,23 @@ class TestUpdates(unittest.TestCase):
                 osupdates.clean("apple", bad)
         with self.assertRaises(ValueError):
             osupdates.clean("android", {"type": "automatic", "freeze": [{"start": "01-01", "end": "06-01"}]})
+
+
+class TestConnection(unittest.TestCase):
+    """Android: Die App soll nur dauernd laufen, wo es jemand will oder ein Kind geschützt wird."""
+
+    def test_rests_by_default(self):
+        old = MdmOrg(settings={"android_instant": True})            # von früher mitgespeichert, nie gewählt
+        self.assertEqual(android.connection(orgs.settings(old), False), {"instant": False, "awake": False})
+
+    def test_children_only_while_in_use(self):
+        self.assertEqual(android.connection(orgs.settings(None), True), {"instant": True, "awake": True})
+
+    def test_on_request(self):
+        chosen = orgs.settings(MdmOrg(settings=orgs.clean_settings({"android_live": True}, {"android_instant": False})))
+        self.assertNotIn("android_instant", chosen)
+        for guarded in (False, True):
+            self.assertEqual(android.connection(chosen, guarded), {"instant": True, "awake": False})
 
 
 class TestCommands(unittest.TestCase):

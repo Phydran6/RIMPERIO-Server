@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.22.05.00
+# Version:     2026.12.29.22.30.00
 # Beschreibung: RIMPERIO - Android: Registrierung, Soll-Zustand, Befehle und Rückmeldungen
 # ==============================================================================
 """
@@ -19,7 +19,9 @@ Ablauf
   des Soll-Zustands, den es hat. Zurück kommen offene Befehle und - nur wenn
   sich etwas geändert hat - der ganze neue Soll-Zustand.
 * **Warten** (``/android/wait``): Eine offene Verbindung statt Googles Push.
-  Was hier geschieht, ist nach Bruchteilen einer Sekunde auf dem Gerät.
+  Was hier geschieht, ist nach Bruchteilen einer Sekunde auf dem Gerät. Dafür
+  muss die App dauernd laufen, darum nur auf Wunsch (``android_live``), auf
+  Kindergeräten bei eingeschaltetem Bildschirm und im Verloren-Modus.
 
 Der Soll-Zustand liegt nirgends, er wird bei jeder Meldung aus den
 Zuweisungen gerechnet (``desired``); seine Prüfsumme sagt, ob sich etwas
@@ -95,7 +97,7 @@ def wake(device: MdmDevice) -> Tuple[bool, str]:
     agentwake.notify(wait_id(device.id), delay=0.2)
     if agentwake.is_live(wait_id(device.id)):
         return True, ""
-    return False, f"Das Gerät hält gerade keine Verbindung. Es meldet sich spätestens nach {CHECKIN_MINUTES} Minuten."
+    return False, f"Das Gerät hält gerade keine Verbindung. Es meldet sich etwa alle {CHECKIN_MINUTES} Minuten, im Ruhezustand später."
 
 
 async def identify(db: AsyncSession, header: str, *, lock: bool = False) -> Tuple[MdmDevice, MdmOrg]:
@@ -389,6 +391,13 @@ async def _apps(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: grou
     return out
 
 
+def connection(settings: Dict[str, Any], guarded: bool) -> Dict[str, bool]:
+    """Hält die App eine Verbindung offen? ``guarded``: Kindersicherung - eine Pause soll sofort gelten, aber nur, solange jemand
+    das Handy benutzt (``awake``)."""
+    live = bool(settings["android_live"])
+    return {"instant": live or guarded, "awake": guarded and not live}
+
+
 async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Optional[groups.Assigned] = None
                   ) -> Tuple[Dict[str, Any], str, androidpolicy.Builder, Dict[str, str]]:
     """(Soll-Zustand, Prüfsumme, Übersetzer, Fehler je Baustein)"""
@@ -414,7 +423,7 @@ async def desired(db: AsyncSession, device: MdmDevice, org: MdmOrg, assigned: Op
     if device.channel == "owner" and settings["mode"] == "home" and "backup_service" not in (policy.get("off") or []):
         policy["backup"] = True
     policy["report"] = {"apps": "all" if child is not None or saving is not None or inventory.personal_apps_allowed(device, org) else "managed",
-                        "instant": bool(settings["android_instant"]), "minutes": CHECKIN_MINUTES,
+                        **connection(settings, device.channel == "owner" and child is not None), "minutes": CHECKIN_MINUTES,
                         **devicelogs.wanted(device, settings)}
     if device.channel == "app":                 # soll die App nach dem Standort fragen, volle Verwaltung anbieten?
         policy["report"]["locate"] = settings["location"] == "always" and device.ownership != "personal"
