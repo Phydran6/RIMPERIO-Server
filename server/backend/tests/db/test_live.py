@@ -5,8 +5,11 @@
 # Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Live zusehen: Handy-Sicherung, Aufträge an Rechner, Läufe aus der Datenbank, Mandanten
 # ==============================================================================
+import tempfile
 import unittest
 from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
 
 from test_app_backup import APP, WA, sha
 from test_data_backup import DataCase, contacts
@@ -234,13 +237,12 @@ class TestSources(LiveCase):
 
     async def test_own_backup_can_be_watched(self):
         from app import backup, live
-        async with self.session() as db:
-            try:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(backup, "BACKUP_DIR", Path(folder)):
+            async with self.session() as db:
                 await backup.create_backup(db, scopes=["settings"], passphrase="Ein-langes-Passwort-1")
-            except ValueError:
-                pass
+            self.assertEqual(len(list(Path(folder).glob("*.zip"))), 1)
         run = live.every()[0].public()
-        self.assertEqual((run["title"], run["open"]), ("Sicherung von RIMPERIO", False))
+        self.assertEqual((run["title"], run["state"]), ("Sicherung von RIMPERIO", "done"))
 
 
 del LiveCase, DataCase
