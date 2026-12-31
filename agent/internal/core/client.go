@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.25.07.03.46
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Der schmale HTTP-Weg zum Server. Anmeldung (enroll), Check-in
 //               mit Messwerten, Inventur, Ergebnisse, Abmeldung und der
@@ -129,6 +129,9 @@ type PendingCommand struct {
 	Command string `json:"command"`
 	Timeout int    `json:"timeout"`
 	Kind    string `json:"kind"` // shell | patch_scan | patch_apply | docker_scan | docker_update | docker_release | health_snapshot | reboot | software_inventory | uninstall | tunnel
+
+	// Wohin die Ausgabe schon beim Entstehen geht (progress.go).
+	out, errOut io.Writer
 }
 
 type CheckSpec struct {
@@ -296,6 +299,11 @@ func (c *Client) SendResults(results []CommandResult) error {
 		return nil
 	}
 	return c.doJSON(http.MethodPost, "/api/rmm/agent/results", c.Token, results, nil)
+}
+
+// SendProgress schickt Ausgabe laufender Aufträge (progress.go).
+func (c *Client) SendProgress(items []progressItem) error {
+	return c.doJSON(http.MethodPost, "/api/rmm/agent/progress", c.Token, items, nil)
 }
 
 func (c *Client) SendCheckResults(results []CheckResultOut) error {

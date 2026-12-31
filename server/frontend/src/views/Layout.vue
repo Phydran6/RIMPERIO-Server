@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.21.00.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Hauptlayout: linkes Menue, Kopfzeile, Inhalt.
 
@@ -302,6 +302,9 @@
           </select>
         </label>
 
+        <router-link v-if="liveCount" to="/live" class="btn-icon live-link" :title="t('nav.liveRunning', { n: liveCount })" :aria-label="t('nav.liveRunning', { n: liveCount })">
+          <span class="live-dot is-on"></span><span class="live-count">{{ liveCount }}</span>
+        </router-link>
         <NotificationBell />
       </header>
 
@@ -598,6 +601,14 @@ async function loadCounters() {
   }
 }
 
+// Wie viele Vorgänge laufen gerade? (Kopfzeile, führt zur Seite „Live“)
+const liveCount = ref(0)
+let liveTimer = null
+async function loadLive() {
+  if (!auth.isAdmin) return
+  try { liveCount.value = (await auth.api('/api/live')).running } catch { /* Beiwerk */ }
+}
+
 function badgeFor(key) {
   const c = counters.value
   if (key === 'alarms' && c.alarms) return { value: c.alarms, tone: 'is-danger', title: `${c.alarms} Alarme nicht quittiert` }
@@ -707,6 +718,8 @@ onMounted(() => {
   adoptExternalProxy()
   loadCounters()
   counterTimer = every(loadCounters, 60000)
+  loadLive()
+  liveTimer = every(loadLive, 10000)
 })
 
 onBeforeUnmount(() => {
@@ -714,6 +727,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   updateStream?.close()
   counterTimer?.()
+  liveTimer?.()
 })
 
 function toggleTheme() {
@@ -728,6 +742,8 @@ function handleLogout() {
 </script>
 
 <style scoped>
+.live-link { display: inline-flex; align-items: center; gap: .35rem; width: auto; padding-inline: .5rem; }
+.live-count { font-size: .8rem; font-variant-numeric: tabular-nums; }
 /* ------------------------------------------------------------------ Sidebar */
 .sidebar {
   position: fixed;

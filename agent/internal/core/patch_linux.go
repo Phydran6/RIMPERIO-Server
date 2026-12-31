@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.27.16.30.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Patchmanagement unter Linux über den vorhandenen Paketmanager
 //               (apt / dnf / yum). Die Suche liefert je Paket installierte und
@@ -34,6 +34,7 @@ const aptOpts = "-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-c
 // refreshLists frischt die Paketlisten auf (braucht root). Scheitert das, wird
 // mit den vorhandenen Listen weitergesucht — apt-daily hält sie meist aktuell.
 func refreshLists(direct string) {
+	sayLive("Paketlisten werden aufgefrischt …")
 	r := Execute(PendingCommand{Shell: "sh", Command: asRoot(direct, "pkg-refresh"), Timeout: 600})
 	if hint := privilegeHint(r); hint != "" {
 		logf("Paketlisten nicht aufgefrischt: %s", hint)
@@ -110,11 +111,11 @@ func packageApply(ids []string) (*PatchApplyResult, error) {
 	case hasCmd("apt-get"):
 		refreshLists(aptEnv + "apt-get update -qq")
 		if len(ids) == 0 {
-			r = Execute(PendingCommand{Shell: "sh", Command: asRoot(aptEnv+"apt-get -y "+aptOpts+" upgrade", task...), Timeout: 7200})
+			r = Execute(PendingCommand{Shell: "sh", Command: asRoot(aptEnv+"apt-get -y "+aptOpts+" upgrade", task...), Timeout: 7200, out: liveJob.Load(), errOut: liveJob.Load()})
 		} else {
 			// install --only-upgrade zieht neue Abhängigkeiten nach (etwa ein
 			// neues linux-image-*), fasst aber nichts an, was nicht genannt ist.
-			r = Execute(PendingCommand{Shell: "sh", Command: asRoot(aptEnv+"apt-get -y "+aptOpts+" install --only-upgrade "+pkgs, task...), Timeout: 7200})
+			r = Execute(PendingCommand{Shell: "sh", Command: asRoot(aptEnv+"apt-get -y "+aptOpts+" install --only-upgrade "+pkgs, task...), Timeout: 7200, out: liveJob.Load(), errOut: liveJob.Load()})
 		}
 		left := Execute(PendingCommand{Shell: "sh", Command: "apt list --upgradable 2>/dev/null", Timeout: 180})
 		classify(res, ids, parseApt(left.Stdout))
@@ -123,7 +124,7 @@ func packageApply(ids []string) (*PatchApplyResult, error) {
 		if !hasCmd("dnf") {
 			pm = "yum"
 		}
-		r = Execute(PendingCommand{Shell: "sh", Command: asRoot(pm+" -y upgrade "+pkgs, task...), Timeout: 7200})
+		r = Execute(PendingCommand{Shell: "sh", Command: asRoot(pm+" -y upgrade "+pkgs, task...), Timeout: 7200, out: liveJob.Load(), errOut: liveJob.Load()})
 		left := Execute(PendingCommand{Shell: "sh", Command: pm + " -q check-update", Timeout: 600})
 		classify(res, ids, parseDnf(left.Stdout, nil))
 	default:

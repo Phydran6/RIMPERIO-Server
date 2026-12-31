@@ -63,7 +63,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import backupsecrets, retention
+from . import backupsecrets, live, retention
 from .config import settings
 from .versioning import version_key
 
@@ -562,6 +562,7 @@ def _write_files(entries: Iterable[Tuple[str, bytes]]) -> int:
 # =============================================================================
 # Sicherung erstellen
 # =============================================================================
+@live.traced("backup", "rimperio", "Sicherung von RIMPERIO", link="/backup")
 async def create_backup(
     session: AsyncSession,
     scopes: Optional[Iterable[str]] = None,
@@ -605,9 +606,10 @@ async def create_backup(
     vault_info: Optional[Dict[str, Any]] = None
 
     with zipfile.ZipFile(payload_buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as payload:
-        for scope in selected:
+        for number, scope in enumerate(selected):
             spec = SCOPES[scope]
             scope_counts: Dict[str, int] = {}
+            live.progress(number, len(selected), f"Bereich {spec.get('label') or scope}")
 
             for table in spec.get("tables", []):
                 # Gleich beim Lesen packen: unkomprimiert waeren die Logs einer
@@ -623,6 +625,7 @@ async def create_backup(
                 file_count += 1
 
             counts[scope] = scope_counts
+            live.say(f"Bereich {spec.get('label') or scope}: {sum(scope_counts.values())} Einträge in {len(scope_counts)} Tabellen")
 
             # Geheimnisse aus OpenBao (ab 0.56): sonst trüge die Sicherung nur
             # die Verweise ("@openbao") - auf einem neuen Server ins Leere.
@@ -647,6 +650,7 @@ async def create_backup(
         digest = hashlib.sha256(plain).hexdigest()
         return (*encrypt_bytes(plain, passphrase), digest) if passphrase else (plain, None, digest)
 
+    live.say("Wird verschlüsselt …" if passphrase else "Wird zusammengefasst …")
     payload_bytes, encryption, checksum = await asyncio.to_thread(seal)
     payload_buffer.close()
 
@@ -703,6 +707,8 @@ async def create_backup(
     manifest["duration_seconds"] = round(time.time() - started, 1)
     logger.warning("Sicherung erstellt: %s (%s Bereiche, %.1f MB)",
                    name, len(selected), manifest["size_bytes"] / 1024 / 1024)
+    live.progress(len(selected), len(selected))
+    live.say(f"Erstellt: {name} ({live.size(manifest['size_bytes'])})")
     return manifest
 
 
@@ -832,6 +838,7 @@ async def _vault_restore(raw: bytes, shares: List[str]) -> Dict[str, Any]:
     return res if isinstance(res, dict) else {"restored": True}
 
 
+@live.traced("backup", "rimperio", "RIMPERIO zurückspielen", link="/backup")
 async def restore_backup(
     session: AsyncSession,
     name: str,
@@ -868,6 +875,7 @@ async def restore_backup(
             f"das, was dieser Server lesen kann (v{FORMAT_VERSION}). Erst aktualisieren."
         )
 
+    live.say(f"Sicherung {name} wird gelesen und geprüft …")
     with zipfile.ZipFile(path) as container:
         names = container.namelist()
         if manifest.get("encrypted"):
@@ -921,6 +929,7 @@ async def restore_backup(
                     continue
                 with payload.open(entry) as packed, gzip.open(packed) as lines:
                     report.append(await _restore_table(session, table, lines, mode))
+                live.say(f"Tabelle {table}: {report[-1].get('inserted', 0)} zurückgespielt")
 
         for scope in selected:
             prefix = f"files/{scope}/"

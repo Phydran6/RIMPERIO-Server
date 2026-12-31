@@ -58,7 +58,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import journal, notify, rmm
+from . import journal, live, notify, rmm
 from .database import Base, async_session, engine
 from .models import Advisory, Agent, OsvCache, PatchReport, RmmAlert, Setting, UpdateSource
 
@@ -821,8 +821,10 @@ async def _report_source(db: AsyncSession, text: str) -> None:
                       body=text, link="/rmm/vulns", event="security_config")
 
 
+@live.traced("patch", "vulns", "Schwachstellen-Abgleich", link="/rmm/vulns")
 async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
     if _status["running"]:
+        live.drop()
         return 0
     _status["running"], _status["last_error"] = True, None
     done = 0
@@ -830,6 +832,7 @@ async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
         async with async_session() as db:
             cfg = await load_config(db)
             if not cfg["enabled"] and not force:
+                live.drop()
                 return 0
             kev = await kev_cves(db)
             q = select(Agent).where(Agent.agent_uid.is_not(None))
@@ -838,6 +841,7 @@ async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
             agents = (await db.execute(q)).scalars().all()
             agents = [a for a in agents if force or due(a, cfg)]
             if not agents:
+                live.drop()
                 return 0
             async with httpx.AsyncClient(timeout=60.0, headers={"User-Agent": USER_AGENT}) as client:
                 try:
@@ -849,17 +853,21 @@ async def scan_all(force: bool = False, agent_uid: Optional[str] = None) -> int:
                     logger.info("Schwachstellen: Gegenprobe nicht möglich: %s", exc)
                 else:
                     _status["source_error"] = None
-                for agent in agents:
+                for number, agent in enumerate(agents, 1):
+                    live.progress(number - 1, len(agents), agent.hostname)
                     try:
                         await scan_agent(db, agent, client, cfg, kev)
                         await db.commit()
                         done += 1
+                        live.say(f"{agent.hostname}: geprüft ({number} von {len(agents)})")
                     except (httpx.HTTPError, ValueError) as exc:
                         await db.rollback()
                         _status["last_error"] = f"{agent.hostname}: {exc}"[:300]
+                        live.say(_status["last_error"], "error")
                         logger.warning("Schwachstellen-Abgleich %s: %s", agent.hostname, exc)
     except Exception as exc:                                        # defensiv: Schleife läuft weiter
         _status["last_error"] = str(exc)[:300]
+        live.close("error", exc)
         logger.warning("Schwachstellen-Abgleich fehlgeschlagen: %s", exc)
     finally:
         _status["running"] = False

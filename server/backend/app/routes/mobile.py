@@ -53,6 +53,8 @@ router = APIRouter(prefix="/api/app", tags=["Mobile App"])
 API_LEVEL = 4
 CAPABILITIES = [
     "modules",           # ab 0.88.0: server.modules in /bootstrap - welche von rmm, mdm, logs laufen
+    "live",              # ab 0.98.0: Live zusehen - GET /api/live (was läuft, `about`=mdm:12|nas:3|agent:<uid> ...) und
+                         # GET /api/live/{id}?after=&mark= (Protokoll in Teilen)
     "tenants",           # Mandanten: X-Rimperio-Tenant, bootstrap.tenancy (Gaeste ab 0.80.0:
                          # is_provider=false, "tenants" = wohin sie umschalten koennen)
     "notifications",     # /api/app/notifications - Eingang (Freigaben, Fehlschlaege)

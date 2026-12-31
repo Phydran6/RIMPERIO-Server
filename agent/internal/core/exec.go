@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.01.20.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Führt die Befehle aus, die der Server im Check-in mitgibt — in
 //               der gewünschten Shell, mit Zeitlimit, und meldet Rückgabecode,
@@ -13,6 +13,7 @@
 //               gestartet hat) die Ausgabe offen, wartet der Agent höchstens
 //               execWaitDelay darauf - ein Auftrag kann ihn nicht blockieren.
 //               Beim Zeitlimit endet unter Windows der ganze Prozessbaum.
+//               Die Ausgabe geht schon beim Entstehen an den Server (progress.go).
 // ---------------------------------------------------------------------------
 
 package core
@@ -22,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -79,6 +81,12 @@ func Execute(pc PendingCommand) CommandResult {
 	var out, errb bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errb
+	if pc.out != nil { // jemand sieht zu (progress.go)
+		cmd.Stdout = io.MultiWriter(&out, pc.out)
+	}
+	if pc.errOut != nil {
+		cmd.Stderr = io.MultiWriter(&errb, pc.errOut)
+	}
 	runErr := cmd.Run()
 
 	res.Stdout = truncate(out.String(), 200_000)

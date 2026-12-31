@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.26.17.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Patchmanagement — plattformunabhängiger Teil. Führt die
 //               eingebauten Befehlsarten aus und ruft dafür die
@@ -132,6 +132,20 @@ func decodePayload(raw string, out any) {
 // HandleCommand führt einen Befehl aus — entweder eine eingebaute Aktion oder,
 // bei kind=="shell", den gewöhnlichen Shell-Befehl.
 func HandleCommand(pc PendingCommand, client *Client) CommandResult {
+	if pc.Kind != "tunnel" {
+		p := startProgress(client, pc.ID)
+		defer p.stop()
+		if longRunning(pc.Kind) {
+			liveJob.Store(p)
+			defer liveJob.Store(nil)
+		} else if p != nil {
+			pc.out, pc.errOut = p, p
+		}
+	}
+	return handleCommand(pc, client)
+}
+
+func handleCommand(pc PendingCommand, client *Client) CommandResult {
 	switch pc.Kind {
 	case "patch_scan":
 		res, err := patchScan()

@@ -57,11 +57,12 @@ import logging
 import os
 import re
 import time
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import httpx
 
-from . import dockerapi, hostd
+from . import dockerapi, hostd, live
 
 logger = logging.getLogger("rimperio.containers")
 
@@ -774,6 +775,7 @@ async def pull_and_recreate(component: str) -> dict:
     pull_ok, pull_out = await compose_run("pull", service, timeout=900.0)
     if not pull_ok:
         raise RuntimeError(f"Das Image konnte nicht geholt werden: {pull_out[-1500:]}")
+    live.say("Image ist da. Der Container wird neu erzeugt …")
 
     up_ok, up_out = await compose_run("up", service, timeout=600.0)
     if not up_ok:
@@ -921,22 +923,33 @@ def start_job(component: str, *, kind: str, actor: str, step: str, message: str,
         "finished_at": None,
         "actor": actor,
         "output": "",
+        "log": [],
         "pre_backup": None,
     }
     _jobs[component] = state
 
+    def write(text: str) -> None:
+        state["log"].append({"at": live.iso(datetime.utcnow()), "text": text})
+
     async def run() -> None:
+        with live.into(write):
+            await steps()
+
+    async def steps() -> None:
+        write(state["message"])
         try:
             if prepare:
                 state["pre_backup"] = await prepare()
                 state["step"] = step
                 state["message"] = message
+                write(message)
             result = await work()
             state.update(status="done", step="done", message=result["message"],
                          output=result.get("output", ""))
         except Exception as exc:                                    # Auftrag darf nie haengen bleiben
             detail = getattr(exc, "detail", None) or str(exc)
             state.update(status="failed", step="failed", message=str(detail)[:2000])
+            state["log"].append({"at": live.iso(datetime.utcnow()), "level": "error", "text": state["message"]})
         finally:
             state["finished_at"] = time.time()
             _probe_cache.pop(component, None)

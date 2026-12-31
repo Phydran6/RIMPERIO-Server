@@ -27,6 +27,7 @@
         </button>
       </div>
     </div>
+    <LiveStrip about="vulns" auto />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="status.last_error" class="rmm-note is-info">Letzter Fehler beim Abgleich: {{ status.last_error }}</p>
@@ -149,6 +150,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo } from '../utils/rmm'

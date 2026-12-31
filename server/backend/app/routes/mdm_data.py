@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Kontakte, Kalender, Einstellungen ... sichern, dazu der Umzug auf ein anderes Handy
 # ==============================================================================
 """
@@ -25,6 +25,7 @@ from ..database import async_session, get_db
 from ..limiter import limiter
 from ..mdm import alerting, appbackup, commands, databackup, engine, mediabackup, offsite, transfer
 from ..mdm import org as orgs
+from ..mdm import watch
 from ..models import MdmDataBackup, User
 from .mdm import _device, _get, _log
 from .mdm_backup import TROUBLE, _no, _who
@@ -128,6 +129,7 @@ async def declare(request: Request, db: AsyncSession = Depends(get_db)):
         data = await _json(request, SCEP_LIMIT)
         device, org = await _who(request, db, lock=True)
         out = await databackup.declare(db, device, org, data)
+        watch.record(device, str(data.get("kind") or ""), data.get("count"), out["missing"])
         await db.commit()
         return out
     except TROUBLE as exc:
@@ -208,6 +210,7 @@ async def content(request: Request, backup_id: int, db: AsyncSession = Depends(g
         with offsite.hold():
             path, secret = await databackup.content(db, row, device, org)
             blocks = await offsite.eager(databackup.read(path, secret))
+        watch.fetching(device, databackup.KINDS[row.kind].label, row.size, None)
         # „identity“: Der Stand ist schon gepackt, und die Länge soll stehen bleiben.
         return StreamingResponse(blocks, media_type="application/octet-stream",
                                  headers={"Content-Length": str(row.size), "Content-Encoding": "identity", "Cache-Control": "no-store"})

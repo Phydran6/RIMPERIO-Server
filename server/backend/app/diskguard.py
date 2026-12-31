@@ -65,7 +65,7 @@ from typing import Optional, Tuple
 
 from sqlalchemy import delete, func, select, text
 
-from . import dockerapi, hostd, journal, logquery
+from . import dockerapi, hostd, journal, live, logquery
 from .events import DISK_PRESSURE, bus
 from .models import Log, Setting
 
@@ -501,6 +501,7 @@ async def retention_pass() -> None:
 # =============================================================================
 # Ein Aufraeumlauf
 # =============================================================================
+@live.traced("server", "disk", "Speicher aufräumen", link="/storage", again=3600)
 async def cleanup(reason: str = "automatisch", force: bool = False,
                   actor: str = "system") -> dict:
     """Raeumt so weit auf, bis das Ziel erreicht ist - oder nichts mehr geht.
@@ -514,7 +515,7 @@ async def cleanup(reason: str = "automatisch", force: bool = False,
     global _last_journaled
     started = datetime.utcnow()
     before = usage()
-    steps: list = []
+    steps: list = live.Steps()
     deleted_logs = 0
 
     async with async_session() as session:

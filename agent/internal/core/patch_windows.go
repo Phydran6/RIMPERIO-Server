@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.11.07.12.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Patchmanagement unter Windows über den eingebauten Windows
 //               Update Agent (COM: Microsoft.Update.Session) via PowerShell —
@@ -89,6 +89,8 @@ foreach ($u in $result.Updates) {
 const winApplyScript = winClassMap + `
 $ErrorActionPreference = 'Stop'
 $want = @(%s)
+function Say($t) { [Console]::Error.WriteLine('@@LIVE ' + $t) }
+Say 'Windows Update wird gefragt ...'
 $session  = New-Object -ComObject Microsoft.Update.Session
 $searcher = $session.CreateUpdateSearcher()
 $result   = $searcher.Search("IsInstalled=0 and IsHidden=0")
@@ -97,6 +99,7 @@ foreach ($u in $result.Updates) {
   if ($want.Count -eq 0 -or $want -contains [string]$u.Identity.UpdateID) {
     if (-not $u.EulaAccepted) { $u.AcceptEula() }
     [void]$coll.Add($u)
+    Say ('Update: ' + [string]$u.Title)
   }
 }
 $out = [ordered]@{ installed = @(); failed = @(); reboot_required = $false; message = '' }
@@ -106,11 +109,14 @@ if ($coll.Count -eq 0) {
   [pscustomobject]$out | ConvertTo-Json -Compress -Depth 5
   exit 0
 }
+Say ('{0} Updates werden geladen ...' -f $coll.Count)
 $dl = $session.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
+Say 'Geladen. Die Installation laeuft, das kann lange dauern ...'
 $inst = $session.CreateUpdateInstaller(); $inst.Updates = $coll
 $r = $inst.Install()
 for ($i = 0; $i -lt $coll.Count; $i++) {
   $u = $coll.Item($i); $ur = $r.GetUpdateResult($i)
+  Say ('Ergebnis {0}: {1}' -f [int]$ur.ResultCode, [string]$u.Title)
   if ([int]$ur.ResultCode -eq 2 -or [int]$ur.ResultCode -eq 3) { $out.installed += [string]$u.Identity.UpdateID }
   else {
     $out.failed += [pscustomobject]@{ id = [string]$u.Identity.UpdateID; title = [string]$u.Title;
@@ -123,9 +129,13 @@ $out.message = ('{0} installiert, {1} fehlgeschlagen.' -f $out.installed.Count, 
 `
 
 func runPS(script string, timeout int) (string, error) {
-	r := Execute(PendingCommand{Shell: "powershell", Command: script, Timeout: timeout})
+	pc := PendingCommand{Shell: "powershell", Command: script, Timeout: timeout}
+	if p := liveJob.Load(); p != nil && strings.Contains(script, liveMark) {
+		pc.errOut = &markedLines{to: p}
+	}
+	r := Execute(pc)
 	if r.ExitCode == nil || *r.ExitCode != 0 {
-		return r.Stdout, fmt.Errorf("PowerShell: %s", strings.TrimSpace(r.Stderr))
+		return r.Stdout, fmt.Errorf("PowerShell: %s", strings.TrimSpace(withoutMarks(r.Stderr)))
 	}
 	return strings.TrimSpace(r.Stdout), nil
 }

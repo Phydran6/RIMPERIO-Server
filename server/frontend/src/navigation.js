@@ -1,7 +1,7 @@
 // ==============================================================================
 // Name:        Phydran6
 // Kontakt:     Phydran6
-// Version:     2026.12.28.21.00.00
+// Version:     2026.12.31.12.00.00
 // Changelog:   docs/changelog/frontend.md
 // Beschreibung: RIMPERIO - Das linke Menue. Eine Stelle fuer alle Menuepunkte.
 //
@@ -60,6 +60,7 @@ export const NAV_SECTIONS = [
     flat: true,            // ohne Ueberschrift - steht ganz oben
     items: [
       { key: 'dashboard', to: '/', name: 'Dashboard', icon: 'dashboard', label: 'overview' },
+      { key: 'live', to: '/live', name: 'Live', icon: 'play', label: 'live', admin: true },
       { key: 'ai-chat', to: '/chat', name: 'AiChat', icon: 'ai', label: 'aiChat' },
     ],
   },

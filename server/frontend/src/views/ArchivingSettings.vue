@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.11.47.27
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Archivierung alter Logs auf FTP/SFTP/SMB einrichten.
      ============================================================================== -->
@@ -20,6 +20,7 @@
         {{ form.enabled ? 'aktiv' : 'aus' }}
       </span>
     </div>
+    <LiveStrip about="archiving" auto />
 
     <div v-if="message" class="card mb-4" :style="{ borderColor: messageOk ? 'var(--color-success)' : 'var(--color-danger)' }">
       <div class="card-body flex items-start gap-2 text-sm" :style="{ color: messageOk ? 'var(--color-success)' : 'var(--color-danger)' }">
@@ -214,6 +215,7 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { serverDate } from '../utils/time'

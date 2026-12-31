@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.30.00.30.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Sicherungen: je Handy, was gesichert ist und was noch fehlt; alles auf einmal einschalten (nur Family).
      ============================================================================== -->
@@ -9,6 +9,7 @@
   <div class="page">
     <div class="page-header"><div><h1 class="page-title">Sicherungen</h1>
       <p class="page-subtitle">Alles, was Android von einem Handy herausgibt: Apps, Bilder und Dateien, Kontakte, Kalender, Anrufliste, Einstellungen. Ist etwas gelöscht, kaputt oder das Handy neu, kommt es von hier zurück.</p></div></div>
+    <LiveStrip area="phone" auto />
     <p v-if="error" class="rmm-note is-error">{{ error }}</p><p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
     <template v-if="data">
       <p v-if="data.mode !== 'home'" class="rmm-note is-info">Sicherungen der Handys gibt es nur im Family-Betrieb. Umstellen unter <router-link to="/mdm/setup">Einrichtung</router-link>.</p>
@@ -46,6 +47,7 @@
 
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import LiveStrip from '../../components/LiveStrip.vue'
 import { useAuthStore } from '../../stores/auth'
 import { fmtAgo } from '../../utils/rmm'
 import { backupConsent, backupGaps, everything, kb } from '../../utils/mdm'

@@ -2,6 +2,19 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.98.0 — Live zusehen
+
+### Added
+- `live.py`: laufende Vorgänge im Speicher (`start`, `watch`, `traced`, `say`, `progress`, `counted`), Mitschrift von Protokollen, die sonst erst am Ende gespeichert werden (`note`), Zwischenausgaben der Agents (`output`).
+- `livesources.py`: alles, was läuft, in einer Form – aus dem Speicher und aus Backup-, NAS-, Patch-, Datenbank-, Agent- und Handy-Aufträgen, Proxmox, Containern, Netzwerksuche und Updater. Der Befehlstext eines Auftrags steht nie darin.
+- `GET /api/live` (`about`, `area`) und `GET /api/live/{id}` (`after`, `mark`), nur für Admins, je Mandant getrennt. Fähigkeit `live` in `/api/app/bootstrap`.
+- `mdm/watch.py`: Handy-Sicherung, Zurückholen und Umzug aus den Anfragen des Handys; `POST /api/mdm/android/live` für das, was nur das Handy weiß.
+- `POST /api/rmm/agent/progress`: Ausgabe laufender Aufträge.
+
+### Known limits
+- Das Holen eines Images durch den Host-Helfer zeigt nur die Schritte und am Ende die Ausgabe.
+- Nach einem Neustart des Backends fehlt, was nur im Speicher stand.
+
 ## 0.97.0 — Aufräumen, das wirklich Platz schafft
 
 ### Added

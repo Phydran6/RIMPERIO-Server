@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Mandantenfaehigkeit (Kunden in einer Instanz trennen)
 # ==============================================================================
 """Mandanten: eine RIMPERIO-Instanz, mehrere Kunden - sauber getrennt.
@@ -223,6 +223,7 @@ TENANT_PATHS = [
     r"/api/backups(/.*)?",                   # eigene Sicherungen (Ziele/Auftraege: Betreiber)
     r"/api/mdm(/.*)?",                       # eigene Mobilgeraete
     r"/api/family(/.*)?",                    # Kindersicherung
+    r"/api/live(/.*)?",                      # Live zusehen: eigene Vorgaenge (app/livesources.py)
 ]
 # Ausnahmen innerhalb der erlaubten Bereiche: Einstellungen, die fuer die
 # ganze Instanz gelten, und Wege, die den Server selbst betreffen.

@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.27.18.00.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Geraete -> Provider-Check: alle Internetleitungen
                    auf einen Blick (gemessen gegen Modem bzw. Vertrag), eine
@@ -19,6 +19,7 @@
             <template v-if="current.device.model"> · {{ current.device.model }}</template></p>
         </div>
       </div>
+      <LiveStrip :about="`line:${route.params.id}`" auto />
       <LineCheckCard :check-id="route.params.id" title="Leitung" @loaded="current = $event" @removed="router.push('/devices/linechecks')" />
     </template>
 
@@ -96,6 +97,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { useTenantStore } from '../stores/tenantStore'
 import AppIcon from '../components/AppIcon.vue'

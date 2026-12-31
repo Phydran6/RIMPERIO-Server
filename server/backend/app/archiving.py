@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.25.11.47.27
+# Version:     2026.12.31.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Archivierung alter Logs auf externe Ziele (FTP/SFTP/SMB)
 # ==============================================================================
@@ -40,7 +40,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import and_, not_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import loghandling, secretstore, tenancy
+from . import live, loghandling, secretstore, tenancy
 from .models import Log, Setting
 
 logger = logging.getLogger("rimperio.archiving")
@@ -363,12 +363,14 @@ async def _write_archive(db: AsyncSession, cutoff: datetime, temp_path: str, don
             ids.extend(row.id for row in rows)
 
 
+@live.traced("logs", "archiving", "Logs archivieren", link="/settings/archiving")
 async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "manuell") -> dict:
     """Führt einen Archivierungslauf aus und schreibt das Ergebnis in die Historie."""
     started = datetime.utcnow()
     age_days = int(config.get("age_days") or 0)
     if age_days <= 0:
         result = {"success": False, "message": "Ungültiges Alter (age_days muss > 0 sein)"}
+        live.close("error", result["message"])
         await add_history(db, {**result, "at": started.isoformat(), "triggered_by": triggered_by})
         return result
 
@@ -384,6 +386,7 @@ async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "man
 
     try:
         done = None if config.get("delete_after") else await _already_archived(db, config)
+        live.say(f"Logs bis {cutoff:%d.%m.%Y} werden zusammengestellt …")
         ids = await _write_archive(db, cutoff, temp_path, done)
         written = len(ids)
 
@@ -398,6 +401,7 @@ async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "man
             return result
 
         size = os.path.getsize(temp_path)
+        live.say(f"{written} Logs ({live.size(size)}) werden übertragen …")
         target = await asyncio.to_thread(upload_sync, config, temp_path, filename)
 
         deleted = 0
@@ -440,5 +444,6 @@ async def run_archiving(db: AsyncSession, config: dict, triggered_by: str = "man
             os.unlink(temp_path)
 
     result["duration_seconds"] = round((datetime.utcnow() - started).total_seconds(), 1)
+    live.close("done" if result["success"] else "error", result["message"])
     await add_history(db, {**result, "at": started.isoformat(), "triggered_by": triggered_by})
     return result

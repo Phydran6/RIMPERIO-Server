@@ -18,6 +18,7 @@
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load">Aktualisieren</button>
     </div>
+    <LiveStrip area="database" auto />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -182,6 +183,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime } from '../utils/rmm'
 import { every } from '../utils/poll'

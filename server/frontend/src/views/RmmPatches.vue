@@ -20,6 +20,7 @@
         <button class="btn btn-secondary btn-sm" :disabled="busy" @click="scanAll">Jetzt überall suchen</button>
       </div>
     </div>
+    <LiveStrip area="patch" />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -400,6 +401,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime, PATCH_STATUS, RISK, RUN_STATUS, TIER, URGENCY } from '../utils/rmm'
 import { every } from '../utils/poll'

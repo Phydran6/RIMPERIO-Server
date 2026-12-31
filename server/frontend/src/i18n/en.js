@@ -128,6 +128,8 @@ export default {
     scripts: 'Scripts',
     webhooks: 'Webhooks',
     ai: 'AI providers',
+    live: 'Live',
+    liveRunning: '{n} running – watch live',
     aiChat: 'AI chat',
     users: 'Users',
     tenants: 'Tenants',

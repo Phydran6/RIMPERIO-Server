@@ -89,7 +89,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import agentwake, ai, containerbackup, journal, notify, pve
+from . import agentwake, ai, containerbackup, journal, live, notify, pve
 from .database import Base, async_session, engine
 from .models import DB_MIGRATION_TABLES, Agent, Command, DbMigration, PatchItem, PveHost
 
@@ -722,6 +722,7 @@ def _log(m: DbMigration, text: str, level: str = "info") -> None:
     entries = list(m.log or [])
     entries.append({"ts": datetime.utcnow().isoformat(timespec="seconds") + "Z", "level": level, "text": text})
     m.log = entries[-300:]
+    live.note("db", m.id, m.log)
 
 
 def _stage(m: DbMigration, status: str, text: str = "", level: str = "info") -> None:

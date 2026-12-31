@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.28.06.40.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Befehle an Mobilgeräte: was gibt es, wer darf was, Warteschlange
 # ==============================================================================
 """
@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import secretbox
 from ..models import MdmCommand, MdmDevice, MdmEvent
-from . import catalog
+from . import catalog, watch
 
 OPEN = ("queued", "sent", "notnow")
 APPROVAL = "approval"                   # wartet auf die Freigabe durch eine zweite Person
@@ -322,6 +322,7 @@ def finish(command: MdmCommand, status: str, *, error: str = "", result: Optiona
     command.finished_at = datetime.utcnow()
     if result is not None:
         command.result = result
+    watch.finished(command)
     # Kennwörter haben nach der Zustellung nichts mehr im Verlauf verloren.
     if command.payload and any(k in command.payload for k in SECRET_FIELDS):
         command.payload = {k: ("***" if k in SECRET_FIELDS else v) for k, v in command.payload.items()}

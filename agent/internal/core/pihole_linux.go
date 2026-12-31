@@ -5,7 +5,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.27.16.30.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Pi-hole suchen und aktualisieren. Beides braucht root und geht
 //               über das Hilfsskript (Aufgaben pihole-check, pihole-update).
@@ -94,7 +94,7 @@ func piholeApply(res *PatchApplyResult) error {
 		return done("ist schon aktuell.")
 	}
 	ran := ftlRunning()
-	r := Execute(PendingCommand{Shell: "sh", Command: asRoot(piholeProgram+" -up", "pihole-update"), Timeout: 3600})
+	r := Execute(PendingCommand{Shell: "sh", Command: asRoot(piholeProgram+" -up", "pihole-update"), Timeout: 3600, out: liveJob.Load(), errOut: liveJob.Load()})
 	log := ansiCodes.ReplaceAllString(combine(r), "")
 	res.Log = truncate(strings.TrimSpace(res.Log+"\n\n== pihole -up\n"+log), 100_000)
 	if hint := privilegeHint(r); hint != "" {

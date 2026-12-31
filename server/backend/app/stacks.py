@@ -35,7 +35,7 @@ import re
 import secrets
 from typing import Dict, List, Optional
 
-from . import containers, dockerapi, hostd, hostexec
+from . import containers, dockerapi, hostd, hostexec, live
 from .config import RAM_RECOMMENDED_MB, RAM_SLACK_MB, settings
 
 logger = logging.getLogger("rimperio.stacks")
@@ -350,6 +350,7 @@ async def _ensure_optional_file_listed(env: Dict[str, str]) -> None:
     await write_env_values({"COMPOSE_FILE": ":".join(files)})
 
 
+@live.traced("container", "stacks", "Zusatzdienst ein- oder ausschalten", link="/stacks")
 async def toggle(stack: str, enable: bool) -> dict:
     """Schaltet einen Zusatzdienst ein oder aus und wendet es sofort an."""
     if stack in RETIRED and enable:
@@ -396,6 +397,8 @@ async def toggle(stack: str, enable: bool) -> dict:
     if not await write_env_values({"COMPOSE_PROFILES": ",".join(profiles)}):
         raise RuntimeError("Die .env auf dem Host konnte nicht geschrieben werden.")
 
+    live.say(f"{spec['label']} wird gestartet – beim ersten Mal dauert das Laden einige Minuten …" if enable
+             else f"{spec['label']} wird gestoppt …")
     if enable:
         ok, output = await containers.compose_run("up", stack, timeout=600.0)
         action = "gestartet"
@@ -411,6 +414,7 @@ async def toggle(stack: str, enable: bool) -> dict:
         raise RuntimeError(f"{spec['label']} konnte nicht {action} werden: {output}")
 
     logger.warning("Zusatzdienst '%s' %s", stack, action)
+    live.close("done", f"{spec['label']} {action}.")
     return {"stack": stack, "enabled": enable, "action": action, "output": output}
 
 

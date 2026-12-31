@@ -340,6 +340,15 @@ Sonderbehandlung durch jeden Reverse Proxy.
 
 ---
 
+## Live zusehen
+
+Nur für Administratoren, regelmäßig abzufragen (die Oberfläche fragt alle 1,5 bis 4 Sekunden).
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| `GET` | `/api/live?about=&area=` | Was läuft und was in der letzten Stunde fertig wurde. `about` z. B. `mdm:12`, `nas:3`, `agent:<uid>`; `area` z. B. `phone,backup` |
+| `GET` | `/api/live/{id}?after=&mark=` | Ein Vorgang mit Protokoll. `after` und `mark` aus der letzten Antwort mitschicken; bei `reset: true` ersetzt `lines` alles Bisherige |
+
 ## GitHub-Webhook
 
 ```

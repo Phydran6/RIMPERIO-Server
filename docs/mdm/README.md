@@ -559,6 +559,13 @@ Alles Gesicherte eines Handys geht als [Backup-Auftrag](../backup/jobs.md) an be
 - Ohne volle Verwaltung bestätigt die Person jede App, die zurückkommt, und erteilt die Rechte selbst.
 - Braucht „MDM RIMPERIO“ ab 1.10.0, für Apps ab 1.4.0, für Bilder ab 1.5.0. Sie aktualisiert sich selbst.
 
+### Der Sicherung zusehen
+
+Beim Gerät und unter *Mobilgeräte → Sicherungen* steht oben „Läuft gerade“, sobald ein Handy sichert, etwas zurückholt oder umzieht: welche App,
+welche Datei, wie viel schon da ist und was nicht ging. Nach „Jetzt sichern“ steht dort „Wartet auf das Handy“, bis es sich meldet, ohne
+dauernde Verbindung also bis zu etwa 15 Minuten. Mit MDM RIMPERIO ab 1.18.0 sagt das Handy auch, was es gerade prüft oder packt; bei älteren
+Fassungen ist nur zu sehen, was beim Server ankommt. Alles andere, was gerade läuft: [Live zusehen](../operate/README.md#live-zusehen).
+
 ## Datenschutz
 
 Im Arbeitsprofil sieht RIMPERIO keine privaten Apps, Daten oder Rufnummern. **Ohne Arbeitsprofil** gibt es diese Trennung nicht.

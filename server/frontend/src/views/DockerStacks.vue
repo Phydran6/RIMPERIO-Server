@@ -21,6 +21,7 @@
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="busy" @click="loadHosts"><AppIcon name="refresh" :size="15" /> Neu laden</button>
     </div>
+    <LiveStrip area="container,command" />
     <p v-if="error" class="rmm-note is-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
 
@@ -143,6 +144,7 @@
 <script setup>
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import yaml from 'js-yaml'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'

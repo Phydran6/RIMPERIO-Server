@@ -83,7 +83,7 @@ from typing import Any, AsyncIterator, BinaryIO, Dict, Iterator, List, Optional,
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import backupcloud, journal, retention, vault
+from . import backupcloud, journal, live, retention, vault
 from .models import (Agent, BackupJob, BackupRun, BackupTarget, Command, FritzDevice, MdmDevice, NasDevice, PveHost,
                      PveLink, Setting, StoredSecret)
 
@@ -1311,6 +1311,7 @@ def _log(run: BackupRun, text: str) -> None:
     entries = list(run.log or [])
     entries.append({"at": _iso(datetime.utcnow()), "text": str(text)[:2000]})
     run.log = entries[-200:]
+    live.note("backup", run.id, run.log)
 
 
 def _file_name(job: BackupJob, ext: str, encrypted: bool) -> str:
@@ -1898,9 +1899,10 @@ async def _run_rimperio(db: AsyncSession, job: BackupJob, run: BackupRun) -> Non
     _log(run, "Sicherung von RIMPERIO wird erstellt …")
     # Die Zwischendatei verschluesselt gleich danach _store_bytes_or_file (RIMPBAK1)
     # und sie wird im finally geloescht.
-    manifest = await backup_module.create_backup(db, scopes=scopes, note=f"Auftrag {job.name}",
-                                                 trigger="backupjob", created_by=run.created_by or "Zeitplan",
-                                                 outer_encrypted=bool(job.encrypt))
+    with live.into(lambda text: _log(run, text)):
+        manifest = await backup_module.create_backup(db, scopes=scopes, note=f"Auftrag {job.name}",
+                                                     trigger="backupjob", created_by=run.created_by or "Zeitplan",
+                                                     outer_encrypted=bool(job.encrypt))
     path = backup_module.backup_path(manifest["name"])
     try:
         run.detail = {"scopes": manifest.get("scopes"), "counts": manifest.get("counts"),
@@ -2062,7 +2064,8 @@ async def _run_mdm_device(db: AsyncSession, job: BackupJob, run: BackupRun) -> N
     path = WORK_DIR / f"{run.id}-geraet.zip"
     try:
         run.detail = await export.create(db, device, path, media=src.get("media", True) is not False,
-                                         log=lambda text: _log(run, text))
+                                         log=lambda text: _log(run, text),
+                                         tick=lambda done, total: live.flow("backup", run.id, done, total, "gepackt"))
         await _store_bytes_or_file(db, job, run, src=path, ext="zip", content="rimperio-mobile")
     finally:
         path.unlink(missing_ok=True)
@@ -2450,6 +2453,7 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
                 else:
                     out.write(chunk)
                 plain += len(chunk)
+                live.flow("backup", run.id, plain, expected or None)
             if enc:
                 enc.close()
         if plain < 20:

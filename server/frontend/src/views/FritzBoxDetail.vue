@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.25.12.18.29
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Eine FRITZ!Box im Detail: System, Internet, WLAN,
                    Geraete im Heimnetz (Wake-on-LAN), Neustart, FRITZ!OS-Update,
@@ -36,6 +36,7 @@
         <button class="btn btn-ghost btn-sm" @click="openEdit">Einstellungen</button>
       </div>
     </div>
+    <LiveStrip :about="`fritz:${route.params.id}`" auto />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -208,6 +209,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import FritzBackup from '../components/fritz/FritzBackup.vue'
