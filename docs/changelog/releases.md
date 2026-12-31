@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.98.1 (2026-12-31) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Sicherheit: Bump fastapi from 0.168.5 to 0.169.1 in /server/backend in the python group across 1 directory (#204)
+
 ## v0.98.0 (2026-12-31) – Live zusehen, was gerade passiert
 
 - **Neu: „Live“** im Menü und in der App MGMT RIMPERIO. Dort steht, was gerade läuft, mit Fortschritt, Tempo und einem Protokoll, das mitläuft.
