@@ -80,7 +80,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, containerbackup, journal, notify, pve, schema, svcrating, systemlist
+from . import advisories, agentwake, ai, containerbackup, journal, live, notify, pve, schema, svcrating, systemlist
 from .database import Base, async_session, engine
 from .models import (AGENT_NO_INVENTORY, AGENT_SLIM, PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -1352,6 +1352,7 @@ def _log(run: PatchRun, text: str, level: str = "info") -> None:
     entries = list(run.log or [])
     entries.append({"ts": datetime.utcnow().isoformat(timespec="seconds") + "Z", "level": level, "text": text})
     run.log = entries[-200:]
+    live.note("patch", run.id, run.log)
 
 
 def _stage(run: PatchRun, status: str, text: str = "", level: str = "info") -> None:

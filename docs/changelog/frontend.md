@@ -2,6 +2,12 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.98.0 — Live zusehen
+
+### Added
+- `Live.vue` (`/live`), `LiveLog.vue` (Protokoll, das mitläuft), `LiveStrip.vue` („Läuft gerade“, auf den Seiten der Geräte, Backups, Updates, Container …), `utils/live.js`.
+- `Layout.vue`: Zahl der laufenden Vorgänge in der Kopfzeile.
+
 ## 0.97.0 — Aufräumen, das wirklich Platz schafft
 
 ### Added

@@ -75,7 +75,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import journal, nascontainers, nasplan, relay, vault
+from . import journal, live, nascontainers, nasplan, relay, vault
 from .models import (Agent, DiscoveredDevice, NasDevice, NasJob, SnmpCredential, SnmpDevice)
 
 logger = logging.getLogger("rimperio.nas")
@@ -1008,6 +1008,7 @@ def _logger(job: NasJob):
         entries = list(job.log or [])
         entries.append({"at": _iso(datetime.utcnow()), "text": str(text)[:2000]})
         job.log = entries[-300:]
+        live.note("nas", job.id, job.log)
         logger.info("NAS-Vorgang %s: %s", job.id, text)
     return log
 

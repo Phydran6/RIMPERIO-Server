@@ -21,6 +21,7 @@
       </div>
       <button class="btn btn-secondary btn-sm" :disabled="loading" @click="load(true)">Neu abfragen</button>
     </div>
+    <LiveStrip area="proxmox" auto />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -171,6 +172,7 @@
 
 <script setup>
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtTime } from '../utils/rmm'
 import { every } from '../utils/poll'

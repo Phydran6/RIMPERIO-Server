@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:           Phydran6
  * Kontakt:        Phydran6
- * Version:        2026.12.28.21.00.00
+ * Version:        2026.12.31.12.00.00
  * Changelog:      docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -96,6 +96,7 @@ const routes = [
         name: 'DeviceLogs',
         component: () => import('../views/DeviceLogs.vue')
       },
+      { path: 'live', name: 'Live', component: () => import('../views/Live.vue'), meta: { admin: true } },
       // Was im Netz haengt und ob es schon liefert. Nur fuer Administratoren:
       // die Liste ist eine Landkarte des Netzes.
       {

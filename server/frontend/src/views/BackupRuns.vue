@@ -26,6 +26,7 @@
         <button class="btn btn-secondary btn-sm" @click="load"><AppIcon name="refresh" :size="15" /></button>
       </div>
     </div>
+    <LiveStrip area="backup" auto @done="load" />
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }} <router-link v-if="restoreName" to="/backup">Zur Sicherung → Zurückspielen</router-link></p>
 
@@ -88,6 +89,7 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import { fmtTime } from '../utils/rmm'

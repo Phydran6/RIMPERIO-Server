@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, vulns, logingest, modules, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
+from .. import agentwake, background, cluster, dbserver, diskguard, gpopackage, hwhealth, hypervisor, live, vulns, logingest, modules, noisefilter, patchmgmt, raid, relay, rmm, snmpmon, sshharden, tenancy, tokens, vulnfix
 from ..auth import get_current_admin, get_current_user
 from ..database import get_db
 from ..family import engine as family
@@ -118,6 +118,12 @@ class CheckinIn(BaseModel):
     log_noise: Optional[Dict[str, Any]] = None
     # Kindersicherung (Agent ab 0.67.0): Benutzer und Minuten - app/family/engine.py
     family: Optional[Dict[str, Any]] = None
+
+
+class ProgressIn(BaseModel):
+    id: int
+    offset: int = Field(default=0, ge=0)
+    text: str = Field(default="", max_length=100_000)
 
 
 class CommandResultIn(BaseModel):
@@ -655,6 +661,18 @@ async def inventory(payload: dict = Body(...), agent: Agent = Depends(current_ag
     return {"status": "ok"}
 
 
+@agent_router.post("/progress")
+async def command_progress(items: List[ProgressIn], agent: Agent = Depends(current_agent), db: AsyncSession = Depends(get_db)) -> dict:
+    """Ausgabe laufender Aufträge, während sie entsteht (ab Agent 0.98.0) - nur zum Zusehen, app/live.py.
+
+    ``offset`` zählt Zeichen. Zurück kommt je Auftrag, wie weit der Server ist. Was am Ende gilt, kommt mit /results.
+    """
+    ids = [i.id for i in items[:20]]
+    mine = set((await db.execute(select(Command.id).where(
+        Command.id.in_(ids or [0]), Command.agent_id == agent.id, Command.status == "running"))).scalars())
+    return {"offsets": {str(i.id): live.output(i.id, i.offset, i.text) for i in items[:20] if i.id in mine}}
+
+
 @agent_router.post("/results")
 async def results(items: List[CommandResultIn], agent: Agent = Depends(current_agent),
                   db: AsyncSession = Depends(get_db)) -> dict:
@@ -672,6 +690,7 @@ async def results(items: List[CommandResultIn], agent: Agent = Depends(current_a
         cmd.stderr = (item.stderr or "")[:200_000]
         cmd.finished_at = _now()
         updated += 1
+        live.forget_output(cmd.id)
         touched.append(cmd)
         if cmd.kind in ("patch_scan", "docker_scan") and cmd.status == "done":
             scans.append(cmd)

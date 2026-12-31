@@ -23,6 +23,7 @@
       </div>
       <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" :disabled="!targets.length && false" @click="openForm()"><AppIcon name="plus" :size="16" /> Auftrag anlegen</button>
     </div>
+    <LiveStrip area="backup,phone" />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -248,6 +249,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import RetentionEditor from '../components/RetentionEditor.vue'

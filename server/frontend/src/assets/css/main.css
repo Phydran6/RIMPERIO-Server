@@ -2,7 +2,7 @@
  * ==============================================================================
  * Name:        Phydran6
  * Kontakt:     Phydran6
- * Version:     2026.12.22.02.00.00
+ * Version:     2026.12.31.12.00.00
  * Changelog:   docs/changelog/frontend.md
  * ==============================================================================
  *
@@ -764,3 +764,10 @@ td.rmm-actions[style*="flex-end"] { text-align: right; }
 .rmm-remove-option { display: flex; gap: .5rem; align-items: center; font-weight: 500; cursor: pointer; }
 .rmm-remove-text { margin: .75rem 0 1rem; max-width: 48rem; }
 .rmm-badge-removing { margin-left: .5rem; }
+
+/* Live zusehen: Punkt, der pulsiert, solange etwas läuft (Live.vue, LiveStrip.vue, Kopfzeile) */
+.live-dot { width: .55rem; height: .55rem; border-radius: 9999px; background: var(--color-text-muted); flex: none; display: inline-block; }
+.live-dot.is-on { background: var(--color-success); animation: live-pulse 1.6s ease-in-out infinite; }
+.live-dot.is-bad { background: var(--color-danger); }
+@keyframes live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot.is-on { animation: none; } }

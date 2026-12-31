@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Sicherungen der Handys: Apps, Bilder und Dateien; Adressen für die Verwaltung und für das Gerät selbst
 # ==============================================================================
 """
@@ -12,6 +12,7 @@ Sicherungen (oder an die eine, die ihm gerade jemand zurückspielt).
 """
 from __future__ import annotations
 
+import contextlib
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -25,6 +26,7 @@ from ..database import async_session, get_db
 from ..limiter import limiter
 from ..mdm import alerting, android, appbackup, commands, databackup, engine, export, mediabackup, offsite, transfer
 from ..mdm import org as orgs
+from ..mdm import watch
 from ..models import BackupJob, BackupRun, MdmAppBackup, MdmDevice, MdmMedia, User
 from .mdm import _device, _get, _log
 from .mdm_device import SCEP_LIMIT, _json, _refused
@@ -223,26 +225,38 @@ async def _who(request: Request, db: AsyncSession, *, lock: bool = False):
     return await android.identify(db, request.headers.get("authorization") or "", lock=lock)
 
 
+async def _tell(request: Request, db: AsyncSession, what: Any, exc: Exception) -> None:
+    """Abgelehnt: Das soll sehen, wer gerade zusieht."""
+    if isinstance(exc, appbackup.BackupError):
+        with contextlib.suppress(android.Refused):
+            watch.refused((await _who(request, db))[0], what, exc)
+
+
 @router.get("/android/backup/marks", include_in_schema=False)
 async def marks(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         device, _ = await _who(request, db)
-        return await appbackup.marks(db, device)
+        out = await appbackup.marks(db, device)
+        watch.comparing(device, len(out))
+        return out
     except TROUBLE as exc:
         return _no(exc)
 
 
 @router.post("/android/backup", include_in_schema=False)
 async def begin(request: Request, db: AsyncSession = Depends(get_db)):
+    data: Dict[str, Any] = {}
     try:
         await _who(request, db)
-        data: Dict[str, Any] = await _json(request, SCEP_LIMIT)
+        data = await _json(request, SCEP_LIMIT)
         device, org = await _who(request, db, lock=True)
         out = await appbackup.begin(db, device, org, data)
+        watch.app(device, data, out)
         await db.commit()
         return out
     except TROUBLE as exc:
         await db.rollback()
+        await _tell(request, db, data.get("name") or data.get("package"), exc)
         return _no(exc)
 
 
@@ -253,7 +267,8 @@ async def upload(request: Request, sha256: str):
         async with async_session() as db:
             device, _ = await _who(request, db)
             tenant_id, size = device.tenant_id, await appbackup.wanted(db, device, sha256)
-        await appbackup.receive(tenant_id, sha256, size, request.stream())
+            stream, _ = watch.incoming(device, sha256, size, request.stream())
+        await appbackup.receive(tenant_id, sha256, size, stream)
         return {"ok": True}
     except TROUBLE as exc:
         return _no(exc)
@@ -264,6 +279,7 @@ async def done(request: Request, backup_id: int, db: AsyncSession = Depends(get_
     try:
         device, org = await _who(request, db, lock=True)
         await appbackup.finish(db, device, org, backup_id)
+        watch.app_saved(device, backup_id)
         await db.commit()
         return {"ok": True}
     except TROUBLE as exc:
@@ -284,14 +300,28 @@ async def report(request: Request, db: AsyncSession = Depends(get_db)):
             commands.event(db, device, "app_restore", f"„{name}“ am Gerät wiederhergestellt." if not error else
                            f"„{name}“ ließ sich am Gerät nicht wiederherstellen: {error}",
                            level="error" if error else "info", actor=device.user_name or "Gerät")
+            watch.restored(device, name, error)
         else:
             appbackup.note(device, data)
+            watch.reported(device, data)
             await db.commit()
             await databackup.settings(db, device, org)
         await db.commit()
         return {"ok": True}
     except TROUBLE as exc:
         await db.rollback()
+        return _no(exc)
+
+
+@router.post("/android/live", include_in_schema=False)
+@limiter.limit("900/minute")                # mehrere Handys hinter einer Adresse
+async def live(request: Request, db: AsyncSession = Depends(get_db)):
+    """Was die Verwaltungs-App gerade macht (ab 1.18.0), siehe mdm/watch.py. Bleibt nur im Speicher."""
+    try:
+        device, _ = await _who(request, db)
+        watch.phone(device, await _json(request, SCEP_LIMIT))
+        return {"ok": True}
+    except TROUBLE as exc:
         return _no(exc)
 
 
@@ -328,6 +358,8 @@ async def download(request: Request, backup_id: int, sha256: str, db: AsyncSessi
         out = await offsite.deliver(db, owner, sha256) if sha256 in {p["sha256"] for p in appbackup.parts(row)} else None
         if out is None:
             raise android.Refused(404, "Unbekannt")
+        part = next(p for p in appbackup.parts(row) if p["sha256"] == sha256)
+        watch.fetching(device, f"App „{row.name}“ – {part.get('name') or 'Dateien der App'}", part["size"], out)
         return out
     except TROUBLE as exc:
         return _no(exc)
@@ -345,22 +377,27 @@ def _full(exc: Exception) -> JSONResponse:
 async def media_state(request: Request, db: AsyncSession = Depends(get_db)):
     try:
         device, org = await _who(request, db)
-        return await mediabackup.state(db, device, org)
+        out = await mediabackup.state(db, device, org)
+        watch.files(device, len(out))
+        return out
     except TROUBLE as exc:
         return _no(exc)
 
 
 @router.post("/android/media", include_in_schema=False)
 async def media_declare(request: Request, db: AsyncSession = Depends(get_db)):
+    data: Dict[str, Any] = {}
     try:
         await _who(request, db)
         data = await _json(request, SCEP_LIMIT)
         device, org = await _who(request, db, lock=True)
         out = await mediabackup.declare(db, device, org, data)
+        watch.file(device, data, out)
         await db.commit()
         return out
     except TROUBLE as exc:
         await db.rollback()
+        await _tell(request, db, data.get("path"), exc)
         return _full(exc)
 
 
@@ -370,10 +407,12 @@ async def media_upload(request: Request, sha256: str):
         async with async_session() as db:
             device, _ = await _who(request, db)
             tenant_id, size = device.tenant_id, await mediabackup.wanted(db, device, sha256)
-        await appbackup.receive(tenant_id, sha256, size, request.stream())
+            stream, name = watch.incoming(device, sha256, size, request.stream())
+        await appbackup.receive(tenant_id, sha256, size, stream)
         async with async_session() as db:
             device, _ = await _who(request, db, lock=True)
             await mediabackup.uploaded(db, device, sha256)
+            watch.file_saved(device, name, size)
             await db.commit()
         return {"ok": True}
     except TROUBLE as exc:
@@ -387,6 +426,7 @@ async def media_gone(request: Request, db: AsyncSession = Depends(get_db)):
         data = await _json(request, MEDIA_LIMIT)
         device, org = await _who(request, db, lock=True)
         count = await mediabackup.gone(db, device, org, data.get("paths"))
+        watch.gone(device, count)
         await db.commit()
         return {"count": count}
     except TROUBLE as exc:
@@ -428,6 +468,7 @@ async def media_content(request: Request, media_id: int, what: str, db: AsyncSes
         out = await offsite.deliver(db, owner, row.sha256) if what == "file" else None
         if out is None:
             raise android.Refused(404, "Unbekannt")
+        watch.fetching(device, row.path, row.size, out)
         return out
     except TROUBLE as exc:
         return _no(exc)

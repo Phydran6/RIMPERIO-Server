@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.21.00.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Uebersicht: wie steht es um alles, und was muss ich tun?
 
@@ -28,6 +28,7 @@
         Aktualisieren
       </button>
     </div>
+    <LiveStrip />
 
     <!-- ================================================================
          1. KENNZAHLEN
@@ -236,6 +237,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { useModuleStore } from '../stores/moduleStore'
 import { fmtAgo } from '../utils/rmm'

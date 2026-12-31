@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Mobilgerät als Backup-Auftrag: alles in eine Datei packen und wieder zurückholen
 # ==============================================================================
 """
@@ -35,6 +35,7 @@ from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Optional,
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .. import live
 from ..models import MdmAppBackup, MdmCommand, MdmDataBackup, MdmDevice, MdmMedia, MdmOrg
 from . import alerting, appbackup, appcontrol, commands, databackup, engine, mediabackup, offsite, portable, views
 from . import org as orgs
@@ -121,15 +122,16 @@ def _facts(device: MdmDevice, org: Optional[MdmOrg]) -> Dict[str, Any]:
     return {k: v for k, v in views.device_detail(device, org).items() if k not in ("location", "commands", "approval", "users")}
 
 
-async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bool, log: Callable[[str], None]) -> Dict[str, Any]:
+async def create(db: AsyncSession, device: MdmDevice, target: Path, *, media: bool, log: Callable[[str], None],
+                 tick: Callable[[int, int], None] = lambda done, total: None) -> Dict[str, Any]:
     org = await orgs.find(db, device.tenant_id)
     fresh = device.status == "enrolled" and await _refresh(db, device, org, log)
     with offsite.hold():                        # sonst zögen Dateien um, während sie gepackt werden
-        return await _create(db, device, org, target, media=media, log=log, fresh=fresh)
+        return await _create(db, device, org, target, media=media, log=log, fresh=fresh, tick=tick)
 
 
 async def _create(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg], target: Path, *, media: bool, log: Callable[[str], None],
-                  fresh: bool) -> Dict[str, Any]:
+                  fresh: bool, tick: Callable[[int, int], None]) -> Dict[str, Any]:
     """Sicherung nach ``target`` schreiben. Rückgabe: Zahlen für den Lauf - bewusst ohne Namen von Apps und Dateien."""
     if device.status != "enrolled":
         raise ExportError("Das Gerät wird nicht mehr verwaltet. Frühere Sicherungen bleiben liegen.")
@@ -177,7 +179,7 @@ async def _create(db: AsyncSession, device: MdmDevice, org: Optional[MdmOrg], ta
         raise ExportError(f"Zum Packen fehlt Platz auf dem Server (nötig: {(2 * size + SPARE) / 1024 ** 3:.1f} GB).")
     await db.commit()
     log(", ".join([f"Wird gepackt: {len(newest)} Apps", f"{len(pictures)} Dateien", *(databackup.KINDS[k].label for k in data)]) + ".")
-    lost = await asyncio.to_thread(_pack, target, manifest, facts, files)
+    lost = await asyncio.to_thread(_pack, target, manifest, facts, files, lambda done: tick(done, size))
     if lost:
         log(f"{lost} Dateien fehlten und sind nicht dabei.")
     for part in parts(device, org):
@@ -214,8 +216,9 @@ def _readable(row: MdmDataBackup, path: offsite.Source, secret: str) -> List[Tup
         return []
 
 
-def _pack(target: Path, manifest: Dict[str, Any], facts: Dict[str, Any], files: List[Tuple[str, Iterator[bytes]]]) -> int:
-    lost, row = 0, 0
+def _pack(target: Path, manifest: Dict[str, Any], facts: Dict[str, Any], files: List[Tuple[str, Iterator[bytes]]],
+          tick: Callable[[int], None] = lambda done: None) -> int:
+    lost, row, done = 0, 0, 0
     with zipfile.ZipFile(target, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:      # APKs, JPEGs: längst gepackt
         for name, value in (("manifest.json", manifest), ("geraet.json", facts)):
             archive.writestr(name, json.dumps(value, ensure_ascii=False, indent=1, default=str), zipfile.ZIP_DEFLATED)
@@ -231,6 +234,8 @@ def _pack(target: Path, manifest: Dict[str, Any], facts: Dict[str, Any], files: 
             with archive.open(zipfile.ZipInfo(name, datetime.now().timetuple()[:6]), "w", force_zip64=True) as out:
                 while block:
                     out.write(block)
+                    done += len(block)
+                    tick(done)
                     block = next(blocks, None)
     return lost
 
@@ -260,8 +265,12 @@ async def _import(run_id: int, device_id: int, user: str) -> None:
         async with async_session() as db:
             device = await db.get(MdmDevice, device_id)
             try:
-                path, _ = await backupjobs.fetch(db, await db.get(BackupRun, run_id), decrypt=True)
-                text, level = await bring_back(db, device, path), "info"
+                with live.watch("phone", f"mdm:{device_id}", "Sicherung vom Backup-Ort holen", target=alerting.device_name(device),
+                                tenant_id=device.tenant_id, link=f"/mdm/devices/{device_id}") as seen:
+                    live.say("Die Datei wird vom Ort geladen und entschlüsselt …")
+                    path, _ = await backupjobs.fetch(db, await db.get(BackupRun, run_id), decrypt=True)
+                    text, level = await bring_back(db, device, path), "info"
+                    seen.finish("done", text)
             except Exception as exc:            # Ort nicht erreichbar, Schlüssel fehlt, Datei beschädigt ...
                 await db.rollback()
                 logger.warning("Sicherung aus Lauf %s nicht zurückgeholt: %s", run_id, exc)
@@ -371,6 +380,7 @@ async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
             db.add(row)
             await db.commit()                   # sonst räumte „cleanup“ frisch abgelegte Dateien wieder weg
             apps += 1
+            live.say(f"App „{row.name}“")
         have = {(r.path, r.sha256) for r in await mediabackup.rows(db, device.id) if r.status == "ready"}
         for item in manifest.get("media") or []:
             try:
@@ -390,6 +400,7 @@ async def bring_back(db: AsyncSession, device: MdmDevice, path: Path) -> str:
                                 modified=modified if type(modified) is int else 0, deleted_at=datetime.utcnow()))
                 await db.commit()
             pictures += 1
+            live.say(name)
         came, bad = await _bring_data(db, device, await orgs.ensure(db, tenant_id), archive, manifest.get("data") or [])
         broken += bad
     text = ", ".join([f"Vom Backup-Ort zurückgeholt: {apps} Apps", f"{pictures} Bilder und Dateien", *came]) + ". Das steht jetzt unter Sicherungen zur Auswahl."

@@ -2,6 +2,11 @@
 
 Installer & Log-Forwarder für Linux/Windows (`agents/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.98.0 — Ausgabe schon während der Arbeit
+
+### Added
+- `internal/core/progress.go`: schickt die Ausgabe laufender Aufträge alle zwei Sekunden an `POST /api/rmm/agent/progress` – Befehle, Paket-Updates, Pi-hole, Docker-Updates (Schritte und geladene MB), Windows Update (gefundene Updates und Ergebnisse). Kennt der Server den Weg nicht, ruht das zehn Minuten.
+
 ## 0.79.0 — RAID: schnelle Meldung, Seriennummern
 
 ### Added

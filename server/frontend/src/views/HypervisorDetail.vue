@@ -36,6 +36,7 @@
       </button>
     </div>
 
+    <LiveStrip v-if="s.pve_host_id" :about="`pve:${s.pve_host_id}`" />
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="s.error" class="rmm-note is-error">Letzte Abfrage fehlgeschlagen ({{ s.fails }}×): {{ s.error }}</p>
     <p v-for="e in (r.errors || []).slice(0, 5)" :key="e" class="rmm-note">Nicht lesbar: {{ e }}</p>
@@ -402,6 +403,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import HvChart from '../components/HvChart.vue'
 import { useAuthStore } from '../stores/auth'
 import { fmtAgo, fmtTime, fmtUptime } from '../utils/rmm'

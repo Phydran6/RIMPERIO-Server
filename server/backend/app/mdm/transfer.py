@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.00.30.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Handy kaputt oder neu: alles Gesicherte eines Handys auf ein anderes holen (nur Family)
 # ==============================================================================
 """
@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import tenancy
 from ..models import MdmAppBackup, MdmCommand, MdmDataBackup, MdmDevice, MdmMedia, MdmOrg
-from . import alerting, appbackup, commands, databackup
+from . import alerting, appbackup, commands, databackup, watch
 from .appbackup import BackupError
 
 ALL = tenancy.ALL_TENANTS
@@ -174,6 +174,7 @@ async def files(db: AsyncSession, device: MdmDevice, after: int) -> List[Dict[st
 async def report(db: AsyncSession, device: MdmDevice, data: Dict[str, Any]) -> bool:
     """Zwischenstand oder Ergebnis (ohne commit). Rückgabe: Ist der Auftrag damit erledigt?"""
     command, text = await _order(db, device), appbackup._text(data.get("text"), 500)
+    watch.moving(device, text, str(data.get("state") or ""))
     command.result = {"text": text}
     if data.get("state") not in ("done", "stopped"):
         command.status = "sent"

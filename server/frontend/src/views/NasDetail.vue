@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.08.23.45.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Ein NAS im Detail: Gesamtzustand, Speicher, Platten,
                    Updates (DSM und Pakete) samt Automatik, Container (Container
@@ -32,6 +32,7 @@
         <button class="btn btn-ghost btn-sm" @click="openEdit">Einstellungen</button>
       </div>
     </div>
+    <LiveStrip :about="`nas:${route.params.id}`" auto />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -486,6 +487,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import SystemAccess from '../components/SystemAccess.vue'

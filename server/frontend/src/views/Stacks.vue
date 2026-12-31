@@ -21,6 +21,7 @@
         {{ t('common.refresh') }}
       </button>
     </div>
+    <LiveStrip about="stacks" auto />
 
     <p v-if="error" class="alert alert-danger">{{ error }}</p>
     <p v-if="message" class="alert alert-success">{{ message }}</p>
@@ -145,6 +146,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
 import AppIcon from '../components/AppIcon.vue'

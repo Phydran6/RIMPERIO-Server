@@ -11,6 +11,18 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.98.0 (2026-12-31) – Live zusehen, was gerade passiert
+
+- **Neu: „Live“** im Menü und in der App MGMT RIMPERIO. Dort steht, was gerade läuft, mit Fortschritt, Tempo und einem Protokoll, das mitläuft.
+  Fertiges bleibt noch etwa eine Stunde stehen. Oben in der Kopfzeile zeigt ein grüner Punkt, wie viel gerade läuft.
+- **Handy-Sicherung zum Zusehen:** welche App, welches Bild, wie viel schon da ist, was nicht ging und warum. Auch beim Zurückholen, beim Umzug
+  auf ein anderes Handy und auf dem Weg an den Ablageort. Mit MDM RIMPERIO 1.18.0 sagt das Handy zusätzlich, was es gerade prüft oder packt.
+- **Außerdem live:** Backups, NAS-Updates und -Aufträge, Updates auf Rechnern, Datenbank-Updates, Proxmox, Befehle an Rechner,
+  Netzwerksuche, Provider-Check, Log-Archivierung, Schwachstellen-Abgleich, Container und das Update von RIMPERIO selbst.
+  Die Ausgabe eines Befehls erscheint, während er läuft, nicht erst am Ende (mit dem Agent aus dieser Version).
+- Auf der Seite eines Geräts oder Auftrags steht oben „Läuft gerade“, sobald sich dort etwas tut.
+- Sehen können das nur Administratoren, Kunden-Konten nur ihre eigenen Vorgänge. [Mehr dazu](../operate/README.md#live-zusehen)
+
 ## v0.97.0 (2026-12-30) – Aufräumen, das wirklich Platz schafft
 
 - **Docker räumt mit auf.** Jedes Update baut RIMPERIO auf dem Server neu, und der Build-Cache davon blieb für immer liegen. Der

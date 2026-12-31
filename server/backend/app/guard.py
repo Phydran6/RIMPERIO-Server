@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import backup as backup_module
+from . import live
 
 logger = logging.getLogger("rimperio.guard")
 
@@ -88,6 +89,7 @@ async def ensure_backup_decision(
             sid = await backupjobs.default_key(session)
             passphrase = (await vault.get(session, sid)).get("password") or ""
             key_hint = "backup_key"
+        live.say(f"Sicherung vor: {operation}")
         manifest = await backup_module.create_backup(
             session,
             scopes=scopes,

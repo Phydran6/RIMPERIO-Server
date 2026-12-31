@@ -103,6 +103,21 @@ sich die lesbare Darstellung ab — darüber kostet das Zerlegen mehr, als es be
 
 ---
 
+## Live zusehen
+
+Unter *Live* steht alles, was RIMPERIO gerade tut: Handy-Sicherungen, Backups, NAS-Aufträge, Updates auf Rechnern, Datenbank-Updates,
+Proxmox, Befehle an Rechner, Netzwerksuche, Provider-Check, Archivierung, Container und das eigene Update. Ein Klick auf einen Vorgang zeigt
+Fortschritt, Tempo und das Protokoll, das von selbst mitläuft. Wer nach oben blättert, hält es an; „Neueste“ springt zurück ans Ende.
+
+- Dasselbe steht als „Läuft gerade“ oben auf den passenden Seiten, etwa beim Handy, beim NAS oder unter *Backup*. In der Kopfzeile zeigt ein
+  grüner Punkt, wie viele Vorgänge laufen.
+- In der App MGMT RIMPERIO: *Mehr → Live* und auf denselben Seiten.
+- Fertiges bleibt etwa eine Stunde stehen. Dauerhafte Protokolle stehen wie bisher beim Backup-Verlauf, beim Patch-Lauf und im Systemtagebuch.
+- Nur Administratoren sehen das, denn im Protokoll stehen Datei- und App-Namen und was Befehle ausgeben. Kunden-Konten sehen nur ihre eigenen
+  Vorgänge. Der Text eines Befehls selbst erscheint nicht.
+- **Was es nicht zeigt:** Holt der Server für sich ein neues Container-Image, siehst du die Schritte, die Ausgabe von Docker aber erst am Ende.
+  Startet das Backend neu, fehlen Vorgänge, die nur im Speicher standen; das Handy meldet sich mit dem nächsten Schritt wieder.
+
 ## Systemcheck
 
 *System → Systemzustand → **Systemcheck starten***

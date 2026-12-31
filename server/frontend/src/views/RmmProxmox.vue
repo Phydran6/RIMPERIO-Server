@@ -26,6 +26,7 @@
       </div>
       <button v-if="auth.isAdmin" class="btn btn-primary btn-sm" @click="form = blank()"><AppIcon name="plus" :size="16" /> Host verbinden</button>
     </div>
+    <LiveStrip area="proxmox" />
 
     <p v-if="error" class="rmm-note is-error">{{ error }}</p>
     <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
@@ -344,6 +345,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'

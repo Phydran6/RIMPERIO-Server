@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.30.23.00.00
+# Version:     2026.12.31.12.00.00
 # Beschreibung: RIMPERIO - Sicherungen der Handys an einem Backup-Ort (Cloud, NAS) statt auf dem Server ablegen (nur Family)
 # ==============================================================================
 """
@@ -36,7 +36,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, tenancy
+from .. import journal, live, tenancy
 from ..models import BackupTarget, MdmBlob, MdmOrg
 from . import appbackup
 from . import org as orgs
@@ -459,6 +459,8 @@ async def _bring(db: AsyncSession, tenant_id: Optional[int], target_id: int, sta
     label, kind = target.name, target.kind
     store, secret = await store_for(db, target_id), await _secret(db, tenant_id)
     await db.commit()
+    seen = _seen(tenant_id, label)
+    seen.progress(step=f"Noch {state.count} Dateien ({live.size(state.waiting)})")
     folder, batch = f"Handys/t{tenant_id or 0}/{datetime.utcnow():%Y-%m}", todo[:BATCH]
     lanes = asyncio.Semaphore(4 if kind == "s3" or store.cloud is not None else 2)
 
@@ -466,6 +468,8 @@ async def _bring(db: AsyncSession, tenant_id: Optional[int], target_id: int, sta
         async with lanes:
             await _move(tenant_id, target_id, store, secret, entry[2], folder)
             state.waiting, state.count = max(0, state.waiting - entry[1]), max(0, state.count - 1)
+            seen.got(entry[1])
+            seen.progress(step=f"Noch {state.count} Dateien ({live.size(state.waiting)})")
 
     results: List[Any] = []
     if (target_id, folder) not in _folders:     # den Ordner legt genau eine Übertragung an: Google Drive nähme sonst zwei gleichen Namens
@@ -477,10 +481,19 @@ async def _bring(db: AsyncSession, tenant_id: Optional[int], target_id: int, sta
             batch = []
     results += await asyncio.gather(*(one(e) for e in batch), return_exceptions=True)
     failed = [r for r in results if r is not None]
+    seen.say(f"{len(results) - len(failed)} Dateien nach „{label}“ gebracht, noch {state.count} ({live.size(state.waiting)})")
     if failed:
         logger.warning("%s von %s Dateien nicht nach „%s“ gebracht: %s", len(failed), len(results), label, failed[0])
         raise appbackup.BackupError(f"„{label}“: {_text(failed[0])}")
     return state.count > 0
+
+
+def _seen(tenant_id: Optional[int], label: str = "") -> Optional[live.Run]:
+    """Lauf zum Zusehen: Während ein Handy sichert, geht es in vielen kleinen Schüben an den Ort - das ist ein Lauf."""
+    about = f"place:{tenant_id or 0}"
+    if label:
+        return live.start("phone", about, "Handy-Sicherungen an den Ablageort bringen", target=label, tenant_id=tenant_id, link="/mdm/backups", again=900)
+    return live.find("phone", about)
 
 
 async def run(db: AsyncSession) -> bool:
@@ -496,8 +509,10 @@ async def run(db: AsyncSession) -> bool:
         if state.retry > time.monotonic():
             continue
         try:
-            more = await _bring(db, tenant_id, target_id, state) or more
-            state.error = ""
+            left = await _bring(db, tenant_id, target_id, state)
+            more, state.error = left or more, ""
+            if not left and (seen := _seen(tenant_id)) is not None:
+                seen.finish("done", "Alles liegt am Ort.")
         except Exception as exc:                # Ort nicht erreichbar, voll, Zugang abgelaufen ...
             await db.rollback()
             _stores.pop(target_id, None)
@@ -506,6 +521,8 @@ async def run(db: AsyncSession) -> bool:
                 journal.fire(category="mdm", event="backup.place_failed", level="warning",
                              message=f"Sicherungen der Handys kommen nicht an ihren Ablageort: {_text(exc)}")
             state.error, state.retry = _text(exc), time.monotonic() + RETRY
+            if (seen := _seen(tenant_id)) is not None:
+                seen.finish("error", state.error)
     return more
 
 

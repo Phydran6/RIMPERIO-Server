@@ -128,6 +128,8 @@ export default {
     scripts: 'Skripte',
     webhooks: 'Webhooks',
     ai: 'KI-Anbieter',
+    live: 'Live',
+    liveRunning: '{n} läuft gerade – live ansehen',
     aiChat: 'KI-Chat',
     users: 'Benutzer',
     tenants: 'Mandanten',

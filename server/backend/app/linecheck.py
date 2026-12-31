@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.28.21.00.00
+# Version:     2026.12.31.12.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Provider-Check: misst alle 30 Minuten Download und
 #               Upload der Internetleitung (ueber einen Agent im Netz des
@@ -61,7 +61,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import alerts, background, journal, relay, vault
+from . import alerts, background, journal, live, relay, vault
 from .models import Agent, FritzDevice, LineCheck, LineSample, Notification, SnmpDevice, SnmpMetric
 
 logger = logging.getLogger("rimperio.linecheck")
@@ -576,7 +576,11 @@ async def run(db: AsyncSession, c: LineCheck, manual: bool = False) -> dict:
     # und Aendern oder Entfernen wartet so lange.
     await db.commit()
     try:
-        m = await measure(db, c, agent)
+        with live.watch("network", f"line:{c.id}", "Leitung messen", target=c.name, tenant_id=c.tenant_id, link=f"/devices/linechecks/{c.id}") as seen:
+            seen.say(f"Speedtest über {agent.hostname}, rund 30 Sekunden …")
+            m = await measure(db, c, agent)
+            down, up = _mbps((m.get("down") or {}).get("down_bps")), _mbps((m.get("up") or {}).get("up_bps"))
+            seen.finish("done", m.get("skipped") or f"Download {fmt_mbps(down)}, Upload {fmt_mbps(up)}")
     except relay.RelayError as exc:
         if await _gone(db, c.id):
             return {"ok": False, "error": REMOVED_TEXT}

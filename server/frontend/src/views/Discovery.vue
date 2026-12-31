@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.29.12.00.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Systeme im Netz. Zeigt, was die Netzwerksuche
                    gefunden hat, ob es schon Logs liefert und wie man es
@@ -29,6 +29,7 @@
         </button>
       </div>
     </div>
+    <LiveStrip area="network" auto />
 
     <!-- ================================================================
          LAUFENDE SUCHE / LETZTER LAUF
@@ -728,6 +729,7 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount, h } from 'vue'
 import { useRoute } from 'vue-router'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import { useInstallCommands } from '../utils/installCommands'
 import AppIcon from '../components/AppIcon.vue'

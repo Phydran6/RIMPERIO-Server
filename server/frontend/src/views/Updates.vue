@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.29.12.00.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
                    zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
@@ -22,6 +22,7 @@
         {{ checking ? 'Prüfe…' : 'Auf Updates prüfen' }}
       </button>
     </div>
+    <LiveStrip about="rimperio" auto />
 
     <p v-if="error" class="note note-fail">{{ error }}</p>
 
@@ -518,6 +519,7 @@
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'

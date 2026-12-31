@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.28.19.01.00
+     Version:     2026.12.31.12.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -29,6 +29,7 @@
           <button class="btn btn-secondary btn-sm" :aria-expanded="menu" @click="menu = !menu">Weitere Befehle</button>
         </div>
       </div>
+      <LiveStrip :about="`mdm:${route.params.id}`" auto />
       <p v-if="notice" class="rmm-note is-ok">{{ notice }}</p>
       <p v-if="d.status !== 'enrolled' && d.status_reason" class="rmm-note is-info">{{ d.status_reason }}</p>
       <p v-if="d.push_error" class="rmm-note is-warning">Das Gerät lässt sich gerade nicht wecken: {{ d.push_error }}</p>
@@ -133,6 +134,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import LiveStrip from '../../components/LiveStrip.vue'
 import { useAuthStore } from '../../stores/auth'
 import MdmAppBackups from '../../components/mdm/MdmAppBackups.vue'
 import MdmAppControl from '../../components/mdm/MdmAppControl.vue'

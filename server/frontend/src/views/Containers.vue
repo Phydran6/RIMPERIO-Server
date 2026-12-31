@@ -46,6 +46,7 @@
         </button>
       </div>
     </div>
+    <LiveStrip area="container" auto />
 
     <div v-if="error" class="card mb-4" style="border-color: var(--color-danger)">
       <div class="card-body text-sm" style="color: var(--color-danger)">{{ error }}</div>
@@ -337,6 +338,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'

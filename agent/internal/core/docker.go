@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Agent
 // Paket:        core
 // Autor:        Phydran6
-// Version:      2026.12.26.17.00.00
+// Version:      2026.12.31.12.00.00
 //
 // Beschreibung: Container-Updates auf dem Host — das, was Watchtower und
 //               Tugtainer tun, gesteuert vom Server:
@@ -229,13 +229,24 @@ func (d *dockerClient) pull(ref imageRef) error {
 	}
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 0, 64*1024), 4<<20)
+	var steps pullSteps
 	for sc.Scan() {
 		var line struct {
-			Error string `json:"error"`
+			Error    string `json:"error"`
+			ID       string `json:"id"`
+			Status   string `json:"status"`
+			Progress struct {
+				Current int64 `json:"current"`
+				Total   int64 `json:"total"`
+			} `json:"progressDetail"`
 		}
-		if json.Unmarshal(sc.Bytes(), &line) == nil && line.Error != "" {
+		if json.Unmarshal(sc.Bytes(), &line) != nil {
+			continue
+		}
+		if line.Error != "" {
 			return fmt.Errorf("Image holen: %s", line.Error)
 		}
+		steps.see(line.ID, line.Status, line.Progress.Current, line.Progress.Total)
 	}
 	return sc.Err()
 }
@@ -553,7 +564,9 @@ func dockerUpdate(req DockerUpdateRequest) (*DockerUpdateResult, error) {
 	res := &DockerUpdateResult{Results: []DockerUpdateOutcome{}}
 	failed := 0
 	for _, name := range req.Containers {
+		sayLive("== %s", strings.TrimSpace(name))
 		o := dc.updateOne(strings.TrimSpace(name), req, useCompose)
+		sayLive("%s: %s", o.Status, o.Message)
 		switch o.Status {
 		case "updated", "unchanged", "skipped", "needs_approval":
 		default:
@@ -651,6 +664,7 @@ func (d *dockerClient) updateOne(name string, req DockerUpdateRequest, useCompos
 		s.o.Status, s.o.Message = status, msg
 		return s.o
 	}
+	sayLive("Image %s wird geholt …", image)
 	if err := d.pull(ref); err != nil {
 		return unchanged("failed", err.Error())
 	}
@@ -669,6 +683,7 @@ func (d *dockerClient) updateOne(name string, req DockerUpdateRequest, useCompos
 	}
 
 	if len(s.plan.Mounts) > 0 && s.plan.Problem == "" {
+		sayLive("Container wird angehalten, seine Daten werden gesichert …")
 		// Nur angehalten ist eine SQLite-Datei samt -wal sicher vollständig.
 		err := s.stop(str(old["Id"]))
 		if err == nil {
@@ -688,6 +703,7 @@ func (d *dockerClient) updateOne(name string, req DockerUpdateRequest, useCompos
 		s.o.BackupBytes = s.plan.Bytes
 	}
 
+	sayLive("Neuer Container wird erzeugt …")
 	if compose {
 		s.updateCompose()
 	} else {
@@ -788,6 +804,8 @@ func (s *swap) mayGoBack() bool {
 // dataBack spielt die Daten zurück, nachdem die neuen Container stehen.
 // Falsch = der alte Container darf nicht starten.
 func (s *swap) dataBack(newIDs []string) bool {
+	sayLive("%s", s.o.Message)
+	sayLive("Es geht zurück auf den alten Stand …")
 	for _, id := range newIDs {
 		if err := s.stop(id); err != nil {
 			s.o.Message += " | neuer Container lässt sich nicht anhalten, darum kein Rückweg: " + err.Error()
@@ -823,6 +841,7 @@ func (s *swap) wentBack(id string) {
 
 // judge wartet auf den neuen Container. Wahr = kaputt, es geht zurück.
 func (s *swap) judge(id, done string) (broken bool) {
+	sayLive("Warten, bis der neue Container gesund ist …")
 	h, why := s.d.waitHealthy(id, s.req.HealthTimeout, startingLimit)
 	switch h {
 	case healthOK:
