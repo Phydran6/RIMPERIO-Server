@@ -12,6 +12,7 @@ sortiert, nicht nach Bauteilen.
 |------------|----------|
 | RIMPERIO aufsetzen | [Installation](install/README.md) |
 | nur RMM, MDM oder LogM nutzen | [Module](install/modules.md) |
+| wissen, wie groß die VM sein muss, und sie in Proxmox VE, VMware oder Hyper-V anlegen | [Systemvoraussetzungen](install/requirements.md) |
 | wissen, ob mein Server reicht | [Installation → Systemprüfung](install/README.md#systemprüfung) |
 | mehrere Kunden betreuen (Mandanten oder eine Instanz je Kunde) | [Mandanten](tenants/README.md) |
 | Portainer, n8n, Open WebUI, Postfix dazunehmen | [Installation → Zusatzdienste](install/README.md#zusatzdienste) |

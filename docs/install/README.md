@@ -4,6 +4,9 @@
 
 ---
 
+> **Noch keine VM?** Größe (CPU, RAM, Platte) und Anleitung für Proxmox VE, VMware und Hyper-V:
+> [Systemvoraussetzungen und VM anlegen](requirements.md).
+
 ## Der kurze Weg
 
 Mit Führung: Der Setup-Assistent fragt jede Option ab und zeigt vor dem Start
@@ -153,6 +156,9 @@ noch, aber bei Lastspitzen beendet der Kernel das Backend. Das gehört gesagt
 ---
 
 ## Hardware-Bedarf
+
+Was die Bausteine mindestens brauchen. Empfohlene Größen je Gerätezahl, Platte ausrechnen, VM anlegen:
+[Systemvoraussetzungen](requirements.md).
 
 | Baustein | RAM | Platte |
 |----------|----:|-------:|

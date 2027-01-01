@@ -11,6 +11,14 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.99.2 (2027-01-01) – Doku: Systemvoraussetzungen und VM anlegen
+
+- **Neue Seite im Handbuch:** wie groß die VM sein muss (CPU, RAM, Platten, je nach Zahl der Geräte) und wie man sie in **Proxmox VE, VMware
+  und Hyper-V** anlegt, für die Appliance und für ein eigenes Linux. Dazu Ports, Cluster, Datenbankserver und wie man Platten später
+  vergrößert. [Zur Seite](../install/requirements.md)
+- Berichtigt: Die Systemplatte der Appliance braucht **30 GB**, nicht 25. Mit 25 GB läuft die Installation durch, aber die Prüfung beim
+  ersten Start schlägt fehl.
+
 ## v0.99.1 (2027-01-01) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:
