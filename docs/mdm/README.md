@@ -192,6 +192,8 @@ Einladungen aus der Zeit vor dem Wechsel zu Family. Solange weder Family noch En
 RIMPERIO bringt eine eigene Verwaltungs-App mit (*MDM RIMPERIO*, Quelltext im Repository der App; früher hieß
 sie *RIMPERIO Verwaltung*). Der Server holt die neueste Version aus den Releases, prüft Paket und Signatur und verteilt sie samt Updates an die Geräte.
 
+**MDM RIMPERIO ist bis Version 2.0.0 eine Beta:** Nicht alles läuft auf jedem Handy zuverlässig ([Versionsschema](../changelog/README.md#hauptversion)).
+
 **Warum eine zweite App?** Android gibt Verwaltungsrechte nur einer App, die auf dem verwalteten Gerät selbst sitzt und das
 Arbeitsprofil angelegt hat. MGMT RIMPERIO (blaues Logo mit Monitor) ist die Fernbedienung für die Administration; *MDM RIMPERIO* (grünes Logo mit Handy) gehört auf die
 Geräte der anderen und kommt ohne Anmeldung am Server aus.

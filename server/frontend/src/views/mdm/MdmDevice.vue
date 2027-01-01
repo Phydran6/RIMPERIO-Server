@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.31.12.00.00
+     Version:     2027.01.01.22.40.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Mobilgeraete -> Ein Geraet: Zustand, Befehle, Richtlinien, Apps, Sicherungen, Verlauf, alle Daten, Logs.
      ============================================================================== -->
@@ -148,6 +148,7 @@ import MdmMedia from '../../components/mdm/MdmMedia.vue'
 import MdmTransfer from '../../components/mdm/MdmTransfer.vue'
 import { fmtAgo, fmtTime } from '../../utils/rmm'
 import { badge, COMMAND, COMPLIANCE, day, DEVICE_STATUS, deviceName, PLATFORM, STATE } from '../../utils/mdm'
+import { isBeta } from '../../utils/mdmBeta'
 import { every } from '../../utils/poll'
 
 const QUICK = ['sync', 'lock', 'lost_on', 'lost_off', 'locate']
@@ -201,7 +202,7 @@ const facts = computed(() => {
     ['Netz', [x.info.network, x.info.carrier, x.info.ip].filter(Boolean).join(' · ')], ['Akku', x.battery !== null && x.battery !== undefined ? `${Math.round(x.battery)} %` : null],
     ['Speicher', x.storage_total ? `${Math.round(x.storage_free || 0)} von ${Math.round(x.storage_total)} GB frei` : null],
     ['Registriert', `${fmtTime(x.enrolled_at)} · ${x.channel_label}`], [x.platform === 'android' ? 'Vollständig verwaltet' : 'Betreut', yes(x.supervised)], ['Sicherheitsstand', x.security_patch ? day(x.security_patch) : null],
-    ['Verwaltung', x.platform === 'android' ? `MDM RIMPERIO ${x.agent_version}` : x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
+    ['Verwaltung', x.platform === 'android' ? `MDM RIMPERIO ${x.agent_version}${isBeta(x.agent_version) ? ' (Beta)' : ''}` : x.ddm.ready ? 'deklarativ – das Gerät meldet Änderungen selbst' : 'klassisch'], ['Bestand gelesen', fmtAgo(x.inventory_at)]])
 })
 const security = computed(() => {
   const s = d.value.security

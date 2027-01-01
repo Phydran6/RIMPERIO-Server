@@ -3,14 +3,14 @@
 # Datei:        scripts/version.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.11.27.14.00.00
+# Version:      2027.01.01.22.40.00
 # Beschreibung: Projektversion setzen, hochzaehlen und pruefen - nach
 #               Semantic Versioning 2.0.0 (https://semver.org/lang/de/).
 #
 #   scripts/version.sh                  zeigt die aktuelle Version
 #   scripts/version.sh bump patch       0.0.1 -> 0.0.2   Fehlerbehebung
 #   scripts/version.sh bump minor       0.0.2 -> 0.1.0   neue Funktion, abwaertskompatibel
-#   scripts/version.sh bump major       0.1.0 -> 1.0.0   inkompatible Aenderung
+#   scripts/version.sh bump major       0.1.0 -> 1.0.0   nur im Auftrag des Besitzers (s. u.)
 #   scripts/version.sh set 0.2.0-rc.1   genau diese Version (Vorab-Stand -> Prerelease)
 #   scripts/version.sh check            stimmen alle Stellen mit VERSION ueberein? (CI)
 #
@@ -22,6 +22,10 @@
 #   server/frontend/package.json         Version der Oberflaeche
 #   server/frontend/package-lock.json    dito
 #   install.sh                           RIMPERIO_VERSION (Installer-Ausgabe)
+#
+# Hauptversion: Mehr als in .github/hauptversion steht, lehnen set, bump und
+# check ab. Die Zahl dort aendert sich nur im ausdruecklichen Auftrag des
+# Besitzers (docs/changelog/README.md#hauptversion).
 #
 # Agent (exe, MSI, Linux-Binary) liest VERSION beim Bauen selbst.
 # Danach: Eintrag "## v<VERSION> (Datum) – Titel" in docs/changelog/releases.md,
@@ -40,6 +44,13 @@ is_semver() {
     # Vierstellige Jahreszahl vorne = altes Zeitstempel-Schema, nie SemVer.
     [[ "$1" =~ $SEMVER ]] && ! [[ "$1" =~ ^(19|20|21)[0-9]{2}\. ]]
 }
+
+# Die 1.0.0 (und jede weitere Hauptversion) erklaert der Besitzer, nie ein Skript nebenbei.
+major_allowed() {
+    local max; max="$(sed -n 's/^server=\([0-9]\{1,3\}\)$/\1/p' .github/hauptversion 2>/dev/null)"
+    [ -n "$max" ] && [ "${1%%.*}" -le "$max" ]
+}
+MAJOR_HINT="Hauptversion nicht freigegeben (.github/hauptversion). Sie aendert sich nur im ausdruecklichen Auftrag des Besitzers: docs/changelog/README.md#hauptversion"
 
 current() { tr -d '[:space:]' < VERSION; }
 
@@ -61,6 +72,7 @@ check() {
         echo "Umstellen mit: scripts/version.sh bump patch"
         return 0
     fi
+    major_allowed "$v" || die "$v: $MAJOR_HINT"
     probe() { # Ort, gefundener Wert
         if [ "$2" = "$v" ]; then echo "ok    $1 ($2)"; else echo "FALSCH $1: '$2' statt '$v'"; bad=1; fi
     }
@@ -109,10 +121,12 @@ case "${1:-show}" in
     set)
         [ -n "${2:-}" ] || die "set braucht eine Version, z. B. 0.1.0"
         is_semver "$2" || die "'$2' ist keine SemVer-Version (MAJOR.MINOR.PATCH[-vorab], ohne fuehrendes v)."
+        major_allowed "$2" || die "$2: $MAJOR_HINT"
         write_all "$2"; echo "Version: $2" ;;
     bump)
         old="$(current)"; new="$(bump "${2:-}")"
+        major_allowed "$new" || die "$new: $MAJOR_HINT"
         write_all "$new"; echo "Version: $old -> $new" ;;
-    -h|--help|help) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' ;;
+    -h|--help|help) sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//' ;;
     *) die "Unbekannt: $1 (show|bump|set|check)" ;;
 esac

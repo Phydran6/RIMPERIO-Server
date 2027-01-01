@@ -1,0 +1,3 @@
+# Höchste erlaubte Hauptversion (MAJOR) des Servers. scripts/version.sh lehnt alles darüber ab, auch in der CI.
+# Ändert nur, wer den ausdrücklichen Auftrag des Besitzers dafür hat: docs/changelog/README.md#hauptversion
+server=0
