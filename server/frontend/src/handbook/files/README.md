@@ -44,7 +44,7 @@ Kindersicherung) und **LogM** (Logs). Bei der Installation wählst du eines, zwe
 ## Schnellstart
 
 **Server** – auf einem Linux-Host als root, mit **mindestens 4 GB RAM** (Zusatzdienste kommen
-dazu, [Hardware-Bedarf](docs/install/README.md#hardware-bedarf)). Der Assistent zeigt, was schon
+dazu, [Systemvoraussetzungen](docs/install/requirements.md)). Der Assistent zeigt, was schon
 installiert ist, und fragt alles Weitere ab:
 
 ```bash
@@ -77,6 +77,7 @@ nicht als root, und liegen unter `/opt/RMM/rimperio`
 | Ich will … | Hier |
 |---|---|
 | installieren, aktualisieren, deinstallieren | [docs/install](docs/install/README.md) · [docs/updates](docs/updates/README.md) |
+| die VM richtig anlegen (CPU, RAM, Platten; Proxmox VE, VMware, Hyper-V) | [docs/install/requirements.md](docs/install/requirements.md) |
 | RIMPERIO als Appliance aus dem ISO aufsetzen | [docs/install/iso.md](docs/install/iso.md) |
 | mehrere Kunden betreuen | [docs/tenants](docs/tenants/README.md) |
 | zwei Server als Cluster betreiben (Cluster-IP oder DNS-Failover, Ausfallsicherheit) | [docs/cluster](docs/cluster/README.md) · [Konzept und Stand](docs/concept/iso-cluster.md) |

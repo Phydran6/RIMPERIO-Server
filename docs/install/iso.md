@@ -21,11 +21,15 @@ sha256sum -c rimperio-0.29.0-amd64.iso.sha256
 |---|---|---|
 | CPU | 2 vCPU (x86_64) | |
 | RAM | 4 GB | |
-| Platte 1 (System) | 25 GB | die **kleinere** Platte; LVM `vg-system`, ext4 |
+| Platte 1 (System) | 30 GB | die **kleinere** Platte; LVM `vg-system`, ext4 |
 | Platte 2 (Daten) | 40 GB | die **größere** Platte; LVM `vg-data`, **XFS** unter `/srv/rimperio` – Docker, Datenbank, Sicherungen |
 | Firmware | BIOS oder UEFI | Secure Boot geht: die signierte Ubuntu-Kette (shim, GRUB, Kernel) bleibt unverändert |
 | TPM 2.0 | empfohlen (vTPM) | Damit entsperrt sich der Tresor (OpenBao) beim Start über den TPM; ohne nur über den Host-Schlüssel. Hyper-V: „Trusted Platform Module“, Proxmox: TPM-State v2.0, VMware: vTPM |
 | Netzwerk | Internet während der Installation | siehe unten |
+
+**Empfohlen: 4 vCPU, 8 GB RAM, 32 GB + 100 GB.** Größen je Gerätezahl und Schritt für Schritt für
+[Proxmox VE](requirements.md#proxmox-ve), [VMware](requirements.md#vmware-esxi-und-vcenter) und
+[Hyper-V](requirements.md#hyper-v): [Systemvoraussetzungen](requirements.md).
 
 Die Installation **löscht beide Platten**. Fehlt eine Platte oder ist eine zu klein, bricht sie
 ab, **bevor** etwas verändert wurde, und sagt warum.

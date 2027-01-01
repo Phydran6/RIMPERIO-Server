@@ -12,7 +12,7 @@ erlaubten Netzen erreichbar. Einrichten und verwalten geht mit einem Skript, `ri
 
 ## Einrichten
 
-Eigene VM mit Ubuntu Server, dann:
+Eigene VM mit Ubuntu Server ([wie groß?](../install/requirements.md#cluster-datenbankserver-geräte)), dann:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/Phydran6/RIMPERIO-Server/main/server/dbserver/rimperio-db.sh
