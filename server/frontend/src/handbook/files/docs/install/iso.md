@@ -31,8 +31,10 @@ sha256sum -c rimperio-0.29.0-amd64.iso.sha256
 [Proxmox VE](requirements.md#proxmox-ve), [VMware](requirements.md#vmware-esxi-und-vcenter) und
 [Hyper-V](requirements.md#hyper-v): [Systemvoraussetzungen](requirements.md).
 
-Die Installation **löscht beide Platten**. Fehlt eine Platte oder ist eine zu klein, bricht sie
-ab, **bevor** etwas verändert wurde, und sagt warum.
+Die Installation **löscht beide Platten**. Fehlt eine Platte oder ist eine zu klein, hält sie
+an, **bevor** etwas verändert wurde, und zeigt auf dem Bildschirm die gefundenen Platten und was fehlt.
+Platte in der VM ergänzen oder vergrößern, dann mit Enter erneut prüfen (ab 0.101.1; vorher stand dort nur
+„Sorry, an unknown error occurred“).
 
 ## Bootmenü
 
@@ -40,7 +42,9 @@ ab, **bevor** etwas verändert wurde, und sagt warum.
 |---|---|
 | **RIMPERIO installieren** | Neuinstallation (Deploy) |
 | **RIMPERIO wiederherstellen** | Neuinstallation; der Assistent holt danach eine Sicherung (USB, SMB, NFS oder später im Browser hochladen) |
-| **Von Festplatte starten** | Standard nach 30 s – ein vergessenes ISO im Laufwerk löscht so nie eine laufende Appliance |
+| **Von Festplatte starten** | Ist die Appliance schon installiert: Standard nach 30 s – ein vergessenes ISO im Laufwerk löscht so nie eine laufende Appliance |
+
+Auf einer leeren VM wartet das Menü ohne Zeitlimit auf deine Auswahl.
 
 ## Installation
 

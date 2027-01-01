@@ -3,7 +3,7 @@
 # Datei:        server/iso/build-iso.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.21.57.00
+# Version:      2027.01.01.21.57.35
 # Beschreibung: Baut das RIMPERIO-ISO aus dem offiziellen Ubuntu-Server-ISO.
 #
 #   Schritte (Konzept "ISO- und Cluster-Konzept"):
@@ -111,6 +111,16 @@ git -C "$REPO" archive --format=tar --prefix=src/ "$REF" | gzip -9 > "$TREE/rimp
 printf '%s\n' "$VERSION" > "$TREE/rimperio/VERSION"
 sed "s/@VERSION@/$VERSION/g" "$HERE/grub/grub.cfg" > "$TREE/boot/grub/grub.cfg"
 install -m 644 "$HERE/grub/theme/theme.txt" "$TREE/boot/grub/theme/theme.txt"
+# Einfarbiger Hintergrund (16x16, #0f172a) - GRUB verlangt ein desktop-image.
+python3 -I - "$TREE/boot/grub/theme/background.png" <<'PY'
+import struct, sys, zlib
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+rows = (b"\0" + bytes.fromhex("0f172a") * 16) * 16
+with open(sys.argv[1], "wb") as fh:
+    fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 8, 2, 0, 0, 0))
+             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PY
 # loopback.cfg (Start des ISO als Datei aus einem anderen GRUB) nennt die
 # entfernten HWE-Eintraege - auf das neue Menue umlenken.
 printf 'source /boot/grub/grub.cfg\n' > "$TREE/boot/grub/loopback.cfg"

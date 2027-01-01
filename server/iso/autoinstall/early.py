@@ -2,7 +2,7 @@
 # Datei:        server/iso/autoinstall/early.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2027.01.01.15.30.00
+# Version:      2027.01.01.21.57.35
 # Beschreibung: early-command des RIMPERIO-Autoinstall.
 #
 #   Laeuft im Installer, bevor Subiquity die Konfiguration (/autoinstall.yaml)
@@ -11,8 +11,10 @@
 #     * Platten waehlen und pruefen: die kleinere ist die Systemplatte
 #       (GPT, /boot, LVM vg-system -> ext4 /), die groessere die Datenplatte
 #       (GPT, LVM vg-data -> XFS /srv/rimperio). Das Installationsmedium wird
-#       nie gewaehlt. Weniger als zwei Platten oder zu klein: Abbruch mit
-#       klarer Meldung auf der Konsole - bevor etwas geloescht wird.
+#       nie gewaehlt. Weniger als zwei Platten oder zu klein: eigener
+#       Bildschirm (Konsole 9) mit Ursache und Abhilfe; nach dem Aendern der
+#       VM "erneut pruefen", neu starten oder ausschalten. Ein Abbruch in
+#       Subiquity zeigte nur "Sorry, an unknown error occurred".
 #     * BIOS oder UEFI erkennen (bios_grub- bzw. EFI-Partition).
 #     * Testmodus (rimperio.unattended=1 auf der Kernel-Zeile, nur fuer den
 #       QEMU-Boottest im Release-Workflow): Netzwerk nicht fragen, danach
@@ -22,10 +24,13 @@
 # ---------------------------------------------------------------------------
 """Plattenauswahl und Testmodus fuer das RIMPERIO-Autoinstall."""
 
+import glob
 import json
 import os
 import subprocess
 import sys
+import time
+import traceback
 
 CONFIG = "/autoinstall.yaml"
 # 30 GB: davon gehen bei UEFI 3 GiB fuer ESP und /boot ab; der Erststart
@@ -35,6 +40,11 @@ MIN_DATA_GB = 40
 GB = 1000 ** 3
 MIB = 1024 ** 2
 GIB = 1024 ** 3
+ERROR_VT = 9          # eigene Konsole: auf tty1 zeichnet Subiquity
+
+
+class DiskError(Exception):
+    """Die Platten der VM passen nicht - der Text geht an den Menschen davor."""
 
 
 def lv_size(disk_bytes, used_before_pv):
@@ -58,10 +68,89 @@ def say(msg):
         pass
 
 
-def fail(msg):
-    say("FEHLER - " + msg)
-    say("Die Installation wurde abgebrochen, bevor eine Platte veraendert wurde.")
-    sys.exit(1)
+def describe(found):
+    return ", ".join(f"{dev} {size // GB} GB" for size, dev in found) or "keine"
+
+
+def choose(found):
+    """(Systemplatte, Datenplatte) als (Groesse, Geraet) - oder DiskError."""
+    if len(found) < 2:
+        raise DiskError("Die Appliance braucht zwei Platten, gefunden: "
+                        f"{len(found)}.")
+    (sys_size, sys_dev), (data_size, data_dev) = found[0], found[-1]
+    if sys_size < MIN_SYS_GB * GB:
+        raise DiskError(f"Systemplatte {sys_dev} hat {sys_size // GB} GB - mindestens {MIN_SYS_GB} GB.")
+    if data_size < MIN_DATA_GB * GB:
+        raise DiskError(f"Datenplatte {data_dev} hat {data_size // GB} GB - mindestens {MIN_DATA_GB} GB.")
+    return found[0], found[-1]
+
+
+def error_screen(msg, found):
+    """Text des Fehlerbildschirms (nur ASCII: Schrift der Konsole unbekannt)."""
+    return "\n".join([
+        "", "  RIMPERIO - Installation angehalten", "  " + "=" * 34, "",
+        "  " + msg, "",
+        "  Gefundene Platten: " + describe(found), "",
+        "  Gebraucht werden zwei Platten:",
+        f"    - Systemplatte, mindestens {MIN_SYS_GB} GB (die kleinere)",
+        f"    - Datenplatte,  mindestens {MIN_DATA_GB} GB (die groessere)", "",
+        "  Abhilfe: in den Einstellungen der VM eine Platte hinzufuegen oder",
+        "  vergroessern (Proxmox VE: Hardware > Hinzufuegen > Festplatte).", "",
+        "  Es wurde noch keine Platte veraendert.", "",
+        "    [Enter]  erneut pruefen",
+        "    [n]      neu starten      (danach Enter)",
+        "    [a]      ausschalten      (danach Enter)", "", "  > "])
+
+
+def rescan():
+    """SCSI/SATA neu absuchen: im Betrieb angehaengte oder vergroesserte Platten."""
+    for path, value in ([(p, "- - -") for p in glob.glob("/sys/class/scsi_host/host*/scan")]
+                        + [(p, "1") for p in glob.glob("/sys/class/block/sd*/device/rescan")]):
+        try:
+            with open(path, "w", encoding="ascii") as fh:
+                fh.write(value)
+        except OSError:
+            pass
+    subprocess.run(["udevadm", "settle", "--timeout=10"], check=False)
+
+
+def ask_again(msg, found):
+    """Fehler zeigen und warten, bis erneut geprueft werden soll."""
+    with open(f"/dev/tty{ERROR_VT}", "r+b", buffering=0) as tty:
+        tty.write(b"\x1b[2J\x1b[H" + error_screen(msg, found).replace("\n", "\r\n").encode("ascii", "replace"))
+        subprocess.run(["chvt", str(ERROR_VT)], check=True)
+        answer = tty.readline()
+        if not answer:
+            raise OSError("Konsole geschlossen")
+        action = {b"n": "reboot", b"a": "poweroff"}.get(answer.strip().lower())
+        if action:
+            tty.write(b"\r\n  Einen Moment ...\r\n")
+            subprocess.run(["systemctl", action], check=True)
+            while True:          # bis systemd uns beendet - Subiquity darf nicht weiterlaufen
+                time.sleep(60)
+        tty.write(b"\r\n  Platten werden geprueft ...\r\n")
+    rescan()
+
+
+def select_disks(interactive):
+    """Platten waehlen; passt es nicht, fragen (interaktiv) oder abbrechen."""
+    asked = False
+    while True:
+        found = disks()
+        say(f"Platten: {describe(found)}")
+        try:
+            chosen = choose(found)
+            break
+        except DiskError as exc:
+            say(f"FEHLER - {exc}")
+            if not interactive:
+                say("Die Installation wurde abgebrochen, bevor eine Platte veraendert wurde.")
+                sys.exit(1)
+            ask_again(str(exc), found)
+            asked = True
+    if asked:
+        subprocess.run(["chvt", "1"], check=False)
+    return chosen
 
 
 def install_media():
@@ -149,17 +238,9 @@ def main():
 
     cmdline = open("/proc/cmdline", encoding="utf-8").read().split()
     efi = os.path.isdir("/sys/firmware/efi")
-    found = disks()
-    say(f"Firmware: {'UEFI' if efi else 'BIOS'}; Platten: "
-        + (", ".join(f"{dev} {size // GB} GB" for size, dev in found) or "keine"))
-    if len(found) < 2:
-        fail("Die Appliance braucht zwei Platten: eine Systemplatte "
-             f"(mind. {MIN_SYS_GB} GB) und eine Datenplatte (mind. {MIN_DATA_GB} GB).")
-    (sys_size, sys_dev), (data_size, data_dev) = found[0], found[-1]
-    if sys_size < MIN_SYS_GB * GB:
-        fail(f"Systemplatte {sys_dev} hat {sys_size // GB} GB - mindestens {MIN_SYS_GB} GB.")
-    if data_size < MIN_DATA_GB * GB:
-        fail(f"Datenplatte {data_dev} hat {data_size // GB} GB - mindestens {MIN_DATA_GB} GB.")
+    unattended = "rimperio.unattended=1" in cmdline
+    say(f"Firmware: {'UEFI' if efi else 'BIOS'}")
+    (sys_size, sys_dev), (data_size, data_dev) = select_disks(not unattended)
     say(f"Systemplatte {sys_dev} (ext4, LVM), Datenplatte {data_dev} (XFS, LVM, /srv/rimperio)")
 
     with open(CONFIG, encoding="utf-8") as fh:
@@ -167,7 +248,7 @@ def main():
     # Je nach Subiquity-Stand mit oder ohne die Ebene "autoinstall:".
     conf = doc["autoinstall"] if isinstance(doc.get("autoinstall"), dict) else doc
     conf["storage"] = storage(sys_dev, sys_size, data_dev, data_size, efi)
-    if "rimperio.unattended=1" in cmdline:
+    if unattended:
         say("Testmodus: Netzwerk per DHCP, danach ausschalten.")
         conf.pop("interactive-sections", None)
         conf["shutdown"] = "poweroff"
@@ -177,4 +258,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as err:    # sonst steht der Grund nur im Protokoll von Subiquity
+        say(f"FEHLER - early.py: {type(err).__name__}: {err}")
+        traceback.print_exc()
+        sys.exit(1)
