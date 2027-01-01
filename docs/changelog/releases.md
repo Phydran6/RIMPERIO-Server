@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.99.1 (2027-01-01) – Sicherheitsupdates der Abhängigkeiten
+
+Automatisch von Dependabot, CI und Smoke grün:
+
+- Bump the python group across 1 directory with 2 updates (#207)
+- Sicherheit: Bump github.com/creack/pty from 1.1.24 to 1.1.25 in /agent in the agent group (#206)
+
 ## v0.99.0 (2027-01-01) – Proxmox-Sicherungen: alles live, mit dem echten Fehler
 
 - **Das ganze Protokoll von Proxmox, live.** Bei der Sicherung einer VM oder eines Containers läuft jetzt jede Zeile mit, die auch Proxmox
