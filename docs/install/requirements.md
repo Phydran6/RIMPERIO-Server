@@ -39,9 +39,8 @@ dann die Anleitung für den eigenen Hypervisor.
   drei Hypervisoren dasselbe.
 - **GB** heißt hier, was der Hypervisor so nennt (1 GB = 1024 MB).
 
-> **Warum 30 GB für das System?** Der Installer nimmt schon eine Platte mit 25 GB an. Davon gehen aber bis zu 3 GB für
-> Startpartitionen ab, und die Prüfung beim ersten Start verlangt 25 GB **für das System selbst**. Mit 25 GB meldet sie
-> „FEHLT“, und der Assistent im Browser startet nicht.
+> **Warum 30 GB für das System?** Bis zu 3 GB gehen für Startpartitionen ab, für das System selbst müssen 25 GB bleiben. Kleinere
+> Platten lehnt der Installer ab, bevor er etwas löscht. Ein ISO bis 0.99.2 nahm noch 25 GB an und meldete erst beim ersten Start „FEHLT“.
 
 ## Welche Größe für wie viele Geräte?
 

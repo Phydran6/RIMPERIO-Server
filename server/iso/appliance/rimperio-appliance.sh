@@ -3,7 +3,7 @@
 # Datei:        server/iso/appliance/rimperio-appliance.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.22.45.00
+# Version:      2027.01.01.15.30.00
 # Beschreibung: RIMPERIO-Appliance - gemeinsames Backend fuer den Erststart,
 #               den Konsolen-Assistenten und den Web-Assistenten des ISO.
 #
@@ -64,7 +64,8 @@ CREDS="$STATE/zugang.txt"
 CODE_TTL=86400
 
 # Mindestanforderungen (offener Punkt im Konzept - hier der Vorschlag):
-# 2 vCPU, 4 GiB RAM, Systemplatte 25 GB, Datenplatte 40 GB.
+# 2 vCPU, 4 GiB RAM, Systemplatte 30 GB, Datenplatte 40 GB. Gemessen wird hier
+# das Dateisystem / - ohne ESP und /boot bleiben von 30 GB mindestens 25 GB.
 MIN_CPU=2
 MIN_RAM_MB=3800
 MIN_SYS_GB=25

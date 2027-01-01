@@ -47,7 +47,7 @@ Stand der Umsetzung (v0.29.0) zuerst, darunter das Konzept unverändert.
 | Punkt | Vorschlag / Stand |
 |---|---|
 | DNS-Anbieter/API | eingebaut: RFC 2136 (eigener DNS), Cloudflare, eigenes Skript (Pi-hole u. a.) |
-| Mindestanforderungen | 2 vCPU, 4 GB RAM, System 25 GB, Daten 40 GB (geprüft bei Installation und Erststart) |
+| Mindestanforderungen | 2 vCPU, 4 GB RAM, System 30 GB, Daten 40 GB (geprüft bei Installation und Erststart) |
 | Ports | 80/443 (Web, Agents), 514 UDP/TCP (Syslog), 22 (SSH, Cluster), VRRP (Cluster `vip`), 8099 (Prüfport `vip`), 8443 (nur Einrichtung) |
 | Web-Wizard Technik/Design | Python-Standardbibliothek, kein JavaScript, gleiche Farben wie das Bootmenü – Design kann später an die Oberfläche angeglichen werden |
 | Container-Images im ISO | passen nicht (Ubuntu-Basis allein ~1,4 GiB) – werden beim Setup geladen |

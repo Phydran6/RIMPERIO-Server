@@ -2,7 +2,7 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.28.22.45.00
+# Version:      2027.01.01.15.30.00
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
 #               und Code-Sperre des Web-Assistenten (webwizard.py),
@@ -18,7 +18,9 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import os
+import re
 import stat
 import struct
 import subprocess
@@ -89,12 +91,17 @@ class StorageLayoutTest(unittest.TestCase):
 
     def test_lv_passen_auf_die_platte(self):
         for efi in (True, False):
-            cfg = early.storage("/dev/vda", 25 * GB, "/dev/vdb", 40 * GB, efi)
+            cfg = early.storage("/dev/vda", early.MIN_SYS_GB * GB, "/dev/vdb", 40 * GB, efi)
             ids = self.ids(cfg)
             first = early.GIB if efi else early.MIB
-            self.assertLess(ids["lv-root"]["size"] + first + 2 * early.GIB, 25 * GB)
+            self.assertLess(ids["lv-root"]["size"] + first + 2 * early.GIB, early.MIN_SYS_GB * GB)
             self.assertLess(ids["lv-data"]["size"], 40 * GB)
             self.assertEqual(ids["lv-root"]["size"] % (4 * early.MIB), 0)
+            # Was der Installer annimmt, muss auch der Erststart annehmen: er misst
+            # / mit "df -BG" (GiB, aufgerundet; ext4 braucht rund 2 % fuer sich).
+            with open(os.path.join(HERE, "..", "appliance", "rimperio-appliance.sh"), encoding="utf-8") as fh:
+                need = int(re.search(r"^MIN_SYS_GB=(\d+)$", fh.read(), re.M).group(1))
+            self.assertGreaterEqual(math.ceil(ids["lv-root"]["size"] * 0.98 / early.GIB), need)
 
 
 class WizardTest(unittest.TestCase):
