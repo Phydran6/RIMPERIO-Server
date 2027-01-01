@@ -11,6 +11,12 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.99.3 (2027-01-01) – ISO: zu kleine Systemplatte fällt sofort auf
+
+- Der Installer der Appliance verlangt jetzt **30 GB** für die Systemplatte. Bisher nahm er 25 GB an, und erst nach der Installation kam die
+  Meldung, dass die Platte zu klein ist. Jetzt bricht er vorher ab, ohne etwas zu löschen. Vorhandene Appliances betrifft das nicht.
+  [Systemvoraussetzungen](../install/requirements.md)
+
 ## v0.99.2 (2027-01-01) – Doku: Systemvoraussetzungen und VM anlegen
 
 - **Neue Seite im Handbuch:** wie groß die VM sein muss (CPU, RAM, Platten, je nach Zahl der Geräte) und wie man sie in **Proxmox VE, VMware

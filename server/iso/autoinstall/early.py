@@ -2,7 +2,7 @@
 # Datei:        server/iso/autoinstall/early.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
+# Version:      2027.01.01.15.30.00
 # Beschreibung: early-command des RIMPERIO-Autoinstall.
 #
 #   Laeuft im Installer, bevor Subiquity die Konfiguration (/autoinstall.yaml)
@@ -28,7 +28,9 @@ import subprocess
 import sys
 
 CONFIG = "/autoinstall.yaml"
-MIN_SYS_GB = 25
+# 30 GB: davon gehen bei UEFI 3 GiB fuer ESP und /boot ab; der Erststart
+# (rimperio-appliance check) verlangt danach 25 GB fuer / selbst.
+MIN_SYS_GB = 30
 MIN_DATA_GB = 40
 GB = 1000 ** 3
 MIB = 1024 ** 2
