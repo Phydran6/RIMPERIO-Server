@@ -167,8 +167,8 @@ Eine VM oder ein Container auf Proxmox VE lässt sich wie jedes andere Gerät an
 z. B. zu **STRATO HiDrive**, in einen S3-Speicher oder aufs NAS, auch auf mehrere Orte zugleich:
 
 1. *Backup → Aufträge → Auftrag anlegen*, Art **Proxmox-VM/-Container**.
-2. Proxmox-Host und VM/Container wählen. *Speicher in Proxmox* leer lassen (dann `local` bzw. der erste
-   Datei-Speicher des Knotens) oder einen Datei-Speicher nennen (Verzeichnis, NFS, CIFS).
+2. Proxmox-Host und VM/Container wählen. *Speicher in Proxmox* leer lassen (dann `local`; sind die
+   Platten des Gasts größer als der freie Platz dort, der Datei-Speicher mit dem meisten freien Platz) oder einen Datei-Speicher nennen (Verzeichnis, NFS, CIFS).
 3. Unter **Wohin** den Ort anhaken (z. B. *HiDrive*). Kein Ort angehakt = wie bisher, die Sicherung bleibt
    nur auf dem Proxmox-Speicher.
 4. Verschlüsselung, Zeitplan und Aufbewahrung wie bei den anderen Aufträgen.
@@ -176,6 +176,7 @@ z. B. zu **STRATO HiDrive**, in einen S3-Speicher oder aufs NAS, auch auf mehrer
 So läuft ein Lauf:
 
 1. Proxmox legt die Sicherung mit `vzdump` auf dem Speicher ab (Proxmox-Task, Ergebnis wird geprüft).
+   Das Protokoll des Tasks läuft unter *Live* mit, bei VMs mit Fortschritt, und steht danach im *Verlauf*.
 2. Über die Knoten-Shell startet RIMPERIO auf dem Knoten einen Upload (`curl`, losgelöst im Hintergrund):
    Die Datei geht per HTTPS mit einem **Einmal-Schlüssel** an `PUT /api/backup-upload/<Lauf>` – wie bei
    Rechner-Sicherungen. **Proxmox bekommt nie Zugang zum Ort.**
@@ -195,6 +196,15 @@ So läuft ein Lauf:
   selbstsignierten Zertifikat nicht (Fehler `curl 60`), im Auftrag *Zertifikat von RIMPERIO nicht prüfen*
   einschalten.
 * Auf RIMPERIO ist kurzzeitig Platz für eine ganze Sicherung nötig (`/backups`).
+
+**Wenn vzdump scheitert:** Der Lauf nennt den Grund aus dem Protokoll von Proxmox und was hilft. Am häufigsten:
+
+| Meldung | Abhilfe |
+|---|---|
+| `No space left on device` | Speicher in Proxmox aufräumen oder im Auftrag einen größeren nennen (z. B. NFS/CIFS vom NAS) |
+| `VM is locked` / `CT is locked` | läuft noch ein Vorgang? Sonst auf dem Knoten `qm unlock <ID>` bzw. `pct unlock <ID>` |
+| `storage … is not online` | Speicher in Proxmox prüfen (NAS aus, Freigabe weg) |
+| `Input/output error` | Platte des Knotens prüfen (SMART, `dmesg`) |
 
 **Zurückspielen:** Im *Verlauf* die Sicherung herunterladen (RIMPERIO entschlüsselt dabei), die Datei
 nach `/var/lib/vz/dump/` auf den Knoten kopieren und in Proxmox unter *Speicher local → Backups →

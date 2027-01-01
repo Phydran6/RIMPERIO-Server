@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.31.12.00.00
+# Version:     2027.01.01.04.00.00
 # Beschreibung: RIMPERIO - Live zusehen: Backup-Läufe, NAS, Patches, Proxmox, Container ... in der Form von live.py
 # ==============================================================================
 """
@@ -119,14 +119,24 @@ async def _run(db: AsyncSession, key: str, after: int) -> Optional[Tuple[Row, Li
 BACKUP_STATE = {"running": "running", "waiting": "running", "paused": "waiting", "done": "done", "error": "error", "deleted": "done"}
 
 
-def _backup(r: BackupRun, job: BackupJob) -> Row:
-    log, det, src = live.noted("backup", r.id) if r.status in ("running", "waiting", "paused") else None, r.detail or {}, job.source or {}
+def _backup_entries(r: BackupRun) -> List[dict]:
+    """Protokoll, wie es gerade ist. Bei mehreren Orten holt der erste Lauf die Daten: Bis ein Ort dran ist, zeigt er dessen Protokoll."""
+    if r.status not in ("running", "waiting", "paused"):
+        return r.log or []
+    log = live.noted("backup", r.id)
     log = log if log is not None and len(log) >= len(r.log or []) else r.log or []
+    return log or (live.noted("backup", r.batch_id) if r.batch_id else None) or []
+
+
+def _backup(r: BackupRun, job: BackupJob) -> Row:
+    log, det, src = _backup_entries(r), r.detail or {}, job.source or {}
     about = [f"backupjob:{job.id}"]
     about += [f"{name}:{src[key]}" for key, name in (("device_id", "mdm"), ("nas_id", "nas"), ("agent_uid", "agent"), ("host_id", "pve"),
                                                      ("fritz_id", "fritz")) if src.get(key)]
     parts, state = det.get("parts_total"), BACKUP_STATE.get(r.status, "running")
     flow = live.flowing("backup", r.id) if state == "running" else None
+    if flow is None and state == "running" and r.batch_id and not r.log and not live.noted("backup", r.id):
+        flow = live.flowing("backup", r.batch_id)
     done, total, percent = (len(det.get("parts_done") or []), parts, None) if parts else (None, None, None)
     if flow and flow["total"]:
         percent = min(100, int(100 * flow["done"] / flow["total"]))
@@ -135,7 +145,7 @@ def _backup(r: BackupRun, job: BackupJob) -> Row:
         step = f"{live.size(flow['done'])}{' von ' + live.size(flow['total']) if flow['total'] else ''} {flow['verb']}"
     return live.view(f"backup:{r.id}", "phone" if job.kind == "mdm_device" and allowed("phone") else "backup", about, "Backup", job.name,
                      f"/backups/runs?job={job.id}", state, step=r.error or step if state == "error" else step, done=done, total=total,
-                     percent=percent, size_done=flow["done"] if flow else None, started=r.started_at, finished=r.finished_at, last=_last(log))
+                     percent=percent, size_done=flow["done"] if flow else None, rate=flow["rate"] if flow else None, started=r.started_at, finished=r.finished_at, last=_last(log))
 
 
 async def _backups(db: AsyncSession) -> List[Row]:
@@ -151,9 +161,8 @@ async def _backup_log(db: AsyncSession, key: str) -> Optional[Tuple[Row, List[Ro
     if found is None:
         return None
     r, job = found
-    head, log = _backup(r, job), live.noted("backup", r.id) or []
-    out = lines(log if len(log) >= len(r.log or []) and head["open"] else r.log)
-    return head, out + await _command_output(db, r.command_id if head["open"] else None)
+    head = _backup(r, job)
+    return head, lines(_backup_entries(r)) + await _command_output(db, r.command_id if head["open"] else None)
 
 
 # =============================================================================

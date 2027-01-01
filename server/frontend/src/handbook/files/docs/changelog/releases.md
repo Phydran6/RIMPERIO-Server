@@ -11,6 +11,19 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.99.0 (2027-01-01) – Proxmox-Sicherungen: alles live, mit dem echten Fehler
+
+- **Das ganze Protokoll von Proxmox, live.** Bei der Sicherung einer VM oder eines Containers läuft jetzt jede Zeile mit, die auch Proxmox
+  selbst zeigt. Bei VMs dazu Fortschrittsbalken, Datenmenge und Tempo. Bisher stand dort nur „vzdump gestartet“ und am Ende das Ergebnis.
+- **Der eigentliche Fehler statt „job errors“.** RIMPERIO liest den Grund aus dem Protokoll und sagt, was hilft, etwa bei vollem Speicher oder
+  gesperrtem Gast. Das gilt auch für die Sicherung vor Updates und für die Benachrichtigung.
+- **Platz wird vorher angesehen.** Im Protokoll steht, wie viel auf dem Speicher frei ist und wie groß die Platten des Gasts sind. Ist im
+  Auftrag kein Speicher gewählt und „local“ womöglich zu klein, nimmt RIMPERIO den mit dem meisten freien Platz.
+- Der Weg an den Ablageort zeigt Fortschritt und Tempo, bei jeder Art von Ort.
+- Antwortet Proxmox während der Sicherung kurz nicht, wartet RIMPERIO bis zu 5 Minuten, statt den Lauf abzubrechen.
+- Behoben: Bei mehreren Orten stand der Fehler doppelt im Protokoll, und während des Laufs blieb es bei den weiteren Orten leer.
+  [Mehr dazu](../backup/jobs.md#proxmox-vms-in-die-cloud-sichern)
+
 ## v0.98.1 (2026-12-31) – Sicherheitsupdates der Abhängigkeiten
 
 Automatisch von Dependabot, CI und Smoke grün:

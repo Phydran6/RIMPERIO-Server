@@ -76,9 +76,10 @@ import shlex
 import shutil
 import struct
 import tempfile
+import threading
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, AsyncIterator, BinaryIO, Dict, Iterator, List, Optional, Tuple
+from typing import Any, AsyncIterator, BinaryIO, Callable, Dict, Iterator, List, Optional, Tuple
 
 from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -91,6 +92,7 @@ logger = logging.getLogger("rimperio.backupjobs")
 
 MAGIC = b"RIMPBAK1"
 CHUNK = 1024 * 1024
+LOG_LINES = 400                          # je Lauf - ein vzdump mit Fortschritt je Prozent passt hinein
 MAX_HEADER, MAX_BLOCK, MAX_KDF_ITER = 64 * 1024, 64 * 2**20, 10_000_000   # Grenzen beim Lesen fremder Dateien
 KDF_ITER = 600_000          # OWASP 2023; alte Dateien tragen ihre Rundenzahl im Kopf
 LOCAL_ROOT = Path(os.getenv("RIMPERIO_BACKUP_DIR", "/backups")) / "jobs"
@@ -309,6 +311,20 @@ def _safe_part(text: str) -> str:
     return out.strip("-.")[:80] or "auftrag"
 
 
+class _Counted:
+    """Datei, die beim Lesen mitzaehlt - fuer den Fortschritt einer Uebertragung."""
+
+    def __init__(self, fh: BinaryIO, tell: Callable[[int], None]) -> None:
+        self._fh, self._tell, self._done = fh, tell, 0
+        tell(0)                                  # ein neuer Versuch faengt von vorn an
+
+    def read(self, size: int = -1) -> bytes:
+        block = self._fh.read(size)
+        self._done += len(block)
+        self._tell(self._done)
+        return block
+
+
 class Store:
     """Ablage an einem Ort. Blockierend - mit asyncio.to_thread benutzen."""
 
@@ -343,6 +359,16 @@ class Store:
                 self.part_bytes = (part_mb or (DEFAULT_PART_MB if opts.get("window") else 0)) * 2**20
         default_streams = 4 if target.kind == "hidrive" else 2
         self.streams = max(1, min(8, int(opts.get("streams") or default_streams))) if self.part_bytes else 1
+        self.on_sent: Optional[Callable[[int], None]] = None    # bekommt laufend, wie viele Bytes schon weg sind
+        self._sent: Dict[int, int] = {}                         # Teil -> Bytes (0 = Datei am Stueck)
+
+    def _tell(self, done: int, part: int = 0) -> None:
+        self._sent[part] = done
+        if self.on_sent is not None:
+            self.on_sent(sum(list(self._sent.values())))
+
+    def _counted(self, fh: BinaryIO, part: int = 0) -> "_Counted":
+        return _Counted(fh, lambda done: self._tell(done, part))
 
     # --- Pfade -----------------------------------------------------------
     def _local_dir(self, sub: str) -> Path:
@@ -607,7 +633,8 @@ class Store:
     def _dav_put(self, local: Path, sub: str, name: str) -> str:
         d = self._remote(sub)
         size = local.stat().st_size
-        with self._dav() as c, open(local, "rb") as fh:
+        with self._dav() as c, open(local, "rb") as raw:
+            fh = self._counted(raw)
             self._dav_mkdirs(c, d)
             if self.part_bytes and size > self.part_bytes:
                 n, off = 0, 0
@@ -804,8 +831,9 @@ class Store:
         off = (n - 1) * part_bytes
         length = max(0, min(part_bytes, size - off))
         path = posixpath.join(self._remote(sub), self.remote_name(name, n, total))
-        with open(local, "rb") as fh:
-            fh.seek(off)
+        with open(local, "rb") as raw:
+            raw.seek(off)
+            fh = self._counted(raw, n)
             if self.proto == "webdav":
                 with self._dav() as c:
                     self._dav_upload(c, path, fh, length)
@@ -843,15 +871,21 @@ class Store:
     def put(self, local: Path, sub: str, name: str) -> str:
         k = self.t.kind
         if self.cloud is not None:
+            self.cloud.tell = self._tell
             return self._cloud_call(self.cloud.put, local, sub, name)
         if k == "s3":
             from boto3.s3.transfer import TransferConfig
             key = self._s3_key(sub, name)
-            extra = {}
+            extra, sent, lock = {}, [0], threading.Lock()
+
+            def more(count: int) -> None:                   # kommt aus mehreren Threads
+                with lock:
+                    sent[0] += count
+                    self._tell(sent[0])
             if (self.t.options or {}).get("storage_class"):
                 extra["StorageClass"] = self.t.options["storage_class"]
             try:
-                self._s3().upload_file(str(local), self.t.share, key, ExtraArgs=extra or None,
+                self._s3().upload_file(str(local), self.t.share, key, ExtraArgs=extra or None, Callback=more,
                                        Config=TransferConfig(multipart_threshold=64 * 2**20, multipart_chunksize=64 * 2**20))
             except Exception as exc:
                 raise self._s3_error(exc) from exc
@@ -860,20 +894,21 @@ class Store:
             return self._dav_put(local, sub, name)
         if k == "local":
             dest = self._local_dir(sub) / name
-            shutil.copyfile(local, dest)
+            with open(local, "rb") as src, open(dest, "wb") as dst:
+                shutil.copyfileobj(self._counted(src), dst, CHUNK)
             return str(dest)
         if k == "smb":
             import smbclient
             d = self._smb_dir(sub)
             with open(local, "rb") as src, smbclient.open_file(f"{d}\\{name}", mode="wb", **self._smb_kw()) as dst:
-                shutil.copyfileobj(src, dst, CHUNK)
+                shutil.copyfileobj(self._counted(src), dst, CHUNK)
             return f"{d}\\{name}"
         if self.proto == "sftp":
             tr, s = self._sftp()
             try:
                 d = self._remote(sub)
                 self._mkdirs(s.mkdir, s.stat, d)
-                s.put(str(local), posixpath.join(d, name))
+                s.put(str(local), posixpath.join(d, name), callback=lambda done, _total: self._tell(done))
                 return self.describe(sub, name)
             finally:
                 tr.close()
@@ -884,7 +919,7 @@ class Store:
                 self._mkdirs(ftp.mkd, ftp.cwd, d)
                 ftp.cwd(d or "/")
                 with open(local, "rb") as fh:
-                    ftp.storbinary(f"STOR {name}", fh)
+                    ftp.storbinary(f"STOR {name}", self._counted(fh))
                 return self.describe(sub, name)
             finally:
                 try:
@@ -1307,11 +1342,23 @@ def running(job_id: int) -> bool:
     return bool(t and not t.done())
 
 
-def _log(run: BackupRun, text: str) -> None:
+def _log(run: BackupRun, text: str, level: str = "info") -> None:
     entries = list(run.log or [])
-    entries.append({"at": _iso(datetime.utcnow()), "text": str(text)[:2000]})
-    run.log = entries[-200:]
+    entries.append({"at": _iso(datetime.utcnow()), "level": level, "text": str(text)[:2000]})
+    run.log = entries[-LOG_LINES:]
     live.note("backup", run.id, run.log)
+
+
+def _fail(runs: List[BackupRun], lead: BackupRun, text: str, states: Tuple[str, ...] = ("running",)) -> None:
+    """Die Daten kamen nicht zustande: alle offenen Orte scheitern, jeder mit dem Protokoll bis dahin."""
+    before = list(lead.log or [])
+    for r in runs:
+        if r.status not in states:
+            continue
+        r.status, r.error = "error", text
+        if r is not lead and not r.log:
+            r.log = list(before)
+        _log(r, f"Fehler: {text}", "error")
 
 
 def _file_name(job: BackupJob, ext: str, encrypted: bool) -> str:
@@ -1414,17 +1461,11 @@ async def _execute(job_id: int, run_id: int) -> None:
             logger.exception("Backup-Lauf %s fehlgeschlagen", run_id)
             failure = str(exc) or exc.__class__.__name__
         runs = await _batch(db, run)
+        if failure is not None:
+            _fail(runs, run, failure)
         for r in runs:
-            if r.status != "running":
-                continue
-            if failure is None:
+            if r.status == "running":
                 r.status = "done"
-            else:
-                # Die Daten kamen nicht zustande (oder es ging beim Ablegen schief) - alle Orte offen.
-                r.status, r.error = "error", failure
-                if r is not run and not r.log:
-                    r.log = list(run.log or [])
-                _log(r, f"Fehler: {failure}")
         for r in runs:
             if r.status not in ("paused", "waiting"):
                 await _finish(db, job, r)
@@ -1583,7 +1624,7 @@ async def _deliver_all(db: AsyncSession, job: BackupJob, lead: BackupRun, runs: 
         except Exception as exc:
             msg = str(exc) or exc.__class__.__name__
             r.status, r.error = "error", msg
-            _log(r, f"Fehler: {msg}")
+            _log(r, f"Fehler: {msg}", "error")
             if t is not None:
                 t.last_error = msg[:500]
             errors.append(msg)
@@ -1704,7 +1745,7 @@ async def _deliver(db: AsyncSession, job: BackupJob, run: BackupRun, target: Bac
     """
     digest = await asyncio.to_thread(_sha256, tmp)
     store = await store_for(db, target)
-    size = tmp.stat().st_size
+    size, run_id = tmp.stat().st_size, run.id
     run.file_name = name
     run.size_bytes, run.plain_bytes = float(size), float(plain)
     run.sha256, run.encrypted = digest, bool(job.encrypt)
@@ -1712,7 +1753,11 @@ async def _deliver(db: AsyncSession, job: BackupJob, run: BackupRun, target: Bac
     run.detail = {**(run.detail or {}), "target_id": target.id, "sub": _sub(job), "content": content}
     if not store.part_bytes:
         _log(run, f"Übertrage nach „{target.name}“ …")
-        where = await asyncio.to_thread(store.put, tmp, _sub(job), name)
+        store.on_sent = lambda sent: live.flow("backup", run_id, sent, size, "übertragen")
+        try:
+            where = await asyncio.to_thread(store.put, tmp, _sub(job), name)
+        finally:
+            live.still("backup", run_id)
         run.location = where
         target.last_ok_at, target.last_error = datetime.utcnow(), None
         _log(run, f"Abgelegt: {where} ({_fmt_size(run.size_bytes)}{', verschlüsselt' if job.encrypt else ''})")
@@ -1772,6 +1817,9 @@ async def _transfer(db: AsyncSession, job: BackupJob, run: BackupRun, target: Ba
         await db.commit()
         t0, sent, errors, step = time.monotonic(), 0, [], max(1, total // 10)
         progress_before = len(done)
+        size, run_id = staged.stat().st_size, run.id
+        before = sum(max(0, min(part_bytes, size - (n - 1) * part_bytes)) for n in done)
+        store.on_sent = lambda count: live.flow("backup", run_id, before + count, size, "übertragen")
         while todo:
             if deadline and datetime.utcnow() >= deadline:
                 break
@@ -1791,6 +1839,7 @@ async def _transfer(db: AsyncSession, job: BackupJob, run: BackupRun, target: Ba
             await db.commit()
             if errors:
                 break
+        live.still("backup", run_id)
         if len(done) == total:
             run.location = store.describe(sub, name)
             _drop_staged(run)
@@ -1842,11 +1891,11 @@ async def _resume(job_id: int, run_id: int) -> None:
                 run.status = "done"
         except (BackupError, vault.VaultError, OSError, ValueError) as exc:
             run.status, run.error = "error", str(exc)
-            _log(run, f"Fehler: {exc}")
+            _log(run, f"Fehler: {exc}", "error")
         except Exception as exc:                                    # defensiv
             logger.exception("Backup-Lauf %s: Fortsetzen fehlgeschlagen", run_id)
             run.status, run.error = "error", str(exc) or exc.__class__.__name__
-            _log(run, f"Fehler: {run.error}")
+            _log(run, f"Fehler: {run.error}", "error")
         if run.status == "paused":
             await _job_status(db, job, run)
             await db.commit()
@@ -2180,7 +2229,7 @@ async def _pve_server(host: PveHost) -> Tuple[str, bool]:
 
 
 async def _run_pve(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
-    from . import pve
+    from . import pve, pvetask
     src = job.source or {}
     host = await db.get(PveHost, src.get("host_id"))
     if host is None:
@@ -2205,20 +2254,31 @@ async def _run_pve(db: AsyncSession, job: BackupJob, run: BackupRun) -> None:
                 if not names:
                     raise BackupError(f"Auf {link.node} gibt es keinen Speicher für Sicherungs-Dateien "
                                       "(Inhalt „VZDump backup file“).")
-                storage = "local" if "local" in names else names[0]
-                _log(run, f"Zwischenablage in Proxmox: Speicher „{storage}“")
+            need = await pvetask.guest_size(host, link.node, link.guest_type, link.vmid)
+            chosen = next((i for i in usable if i["storage"] == storage), None) or pvetask.choose(usable, need)
+            automatic, storage = not storage, chosen["storage"]
+            free = int(float(chosen["avail"])) if chosen.get("avail") is not None else None
+            facts = [f"{_fmt_size(free)} frei"] if free is not None else []
+            facts += [f"Platten des Gasts bis {_fmt_size(need)}"] if need else []
+            _log(run, f"Zwischenablage in Proxmox: Speicher „{storage}“" + (f" ({', '.join(facts)})" if facts else ""))
+            if automatic and storage != "local" and "local" in names:
+                _log(run, "Auf „local“ ist für diesen Gast womöglich zu wenig Platz, darum dieser Speicher.")
+            if need and free is not None and free < need:
+                _log(run, f"Auf „{storage}“ könnte der Platz knapp werden. Meist reicht weniger, weil leere Bereiche nicht "
+                          "zählen und gepackt wird.", "warning")
         upid = await pve.vzdump(host, link, storage, f"RIMPERIO {job.name}")
         _log(run, f"vzdump gestartet ({upid})")
         node = pve.node_of_upid(upid, link.node)
-        for _ in range(int(src.get("timeout_hours") or 6) * 120):
-            st = await pve.task_status(host, node, upid)
-            if st["done"]:
-                if not st["ok"]:
-                    raise BackupError(f"vzdump: {st['exitstatus']}")
-                break
-            await asyncio.sleep(30)
-        else:
+        try:
+            st = await pvetask.follow(host, node, upid, lambda text, level: _log(run, text, level),
+                                      lambda done, total: live.flow("backup", run.id, done, total, "gelesen"),
+                                      timeout=int(src.get("timeout_hours") or 6) * 3600)
+        finally:
+            live.still("backup", run.id)
+        if not st["done"]:
             raise BackupError("vzdump ist nach der Wartezeit nicht fertig.")
+        if not st["ok"]:
+            raise BackupError(f"vzdump: {st['reason']}")
         item = await pve.find_backup_item(host, {"node": node, "vmid": link.vmid}, storage, started) if storage else None
         volid = item["volid"] if item else None
         run.location = f"{host.name}: {volid or storage or 'Standard-Speicher'}"
@@ -2468,10 +2528,7 @@ async def receive_upload(db: AsyncSession, run: BackupRun, chunks: AsyncIterator
                 r.status = "done"
     except Exception as exc:
         msg = str(exc) or exc.__class__.__name__
-        for r in runs:
-            if r.status == "running":
-                r.status, r.error = "error", msg
-                _log(r, f"Fehler: {msg}")
+        _fail(runs, run, msg)
         raise
     finally:
         tmp.unlink(missing_ok=True)
@@ -2506,11 +2563,9 @@ async def check_waiting(db: AsyncSession) -> None:
         if reason:
             run.upload_token_hash = ""
             job = await db.get(BackupJob, run.job_id)
-            for r in await _batch(db, run):
-                if r.status != "waiting":
-                    continue
-                r.status, r.error = "error", reason
-                _log(r, reason)
+            failed = [r for r in await _batch(db, run) if r.status == "waiting"]
+            _fail(failed, run, reason, ("waiting",))
+            for r in failed:
                 await _finish(db, job, r)
 
 

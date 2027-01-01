@@ -2,7 +2,7 @@
 # Name:        Phydran6
 # Kontakt:     Phydran6
 # Changelog:   docs/changelog/backend.md
-# Version:     2026.12.31.12.00.00
+# Version:     2027.01.01.04.00.00
 # Beschreibung: RIMPERIO - Live zusehen: was gerade läuft und das Protokoll dazu, für Web und App
 # ==============================================================================
 """
@@ -320,12 +320,26 @@ def noted(kind: str, row_id: int) -> Optional[List[dict]]:
 
 def flow(kind: str, row_id: int, done: int, total: Optional[int] = None, verb: str = "angekommen") -> None:
     """Datenmenge eines Auftrags: so viele Bytes sind angekommen, gepackt ..."""
-    _put(_flows, f"{kind}:{row_id}", {"done": done, "total": total, "verb": verb, "at": time.monotonic()})
+    now, old = time.monotonic(), _flows.get(f"{kind}:{row_id}")
+    pace = old["pace"] if old and old["verb"] == verb and done >= old["done"] else ()
+    if not pace or now - pace[-1][0] >= 1:
+        pace = (*pace[-40:], (now, done))           # neu statt geändert: Übertragungen melden sich aus Threads
+    _put(_flows, f"{kind}:{row_id}", {"done": done, "total": total, "verb": verb, "at": now, "pace": pace})
+
+
+def still(kind: str, row_id: int) -> None:
+    """Dieser Abschnitt ist vorbei, es fließt nichts mehr."""
+    _flows.pop(f"{kind}:{row_id}", None)
 
 
 def flowing(kind: str, row_id: int) -> Optional[Dict[str, Any]]:
     out = _flows.get(f"{kind}:{row_id}")
-    return out if out and time.monotonic() - out["at"] < 60 else None
+    now = time.monotonic()
+    if not out or now - out["at"] >= 60:
+        return None
+    recent = [p for p in out["pace"] if now - p[0] <= 30]
+    took = now - recent[0][0] if recent else 0
+    return {**out, "rate": int((out["done"] - recent[0][1]) / took) or None if took >= 2 else None}
 
 
 def output(command_id: int, offset: int, text: str) -> int:
