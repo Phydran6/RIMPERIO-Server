@@ -80,7 +80,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import advisories, agentwake, ai, containerbackup, journal, live, notify, pve, schema, svcrating, systemlist
+from . import advisories, agentwake, ai, containerbackup, journal, live, notify, pve, pvetask, schema, svcrating, systemlist
 from .database import Base, async_session, engine
 from .models import (AGENT_NO_INVENTORY, AGENT_SLIM, PATCH_TABLES, Agent, CheckResult, Command, PatchItem, PatchKnowledge,
                      PatchPolicy, PatchReport, PatchRun, PveHost)
@@ -1978,6 +1978,9 @@ async def advance(db: AsyncSession, run: PatchRun) -> None:
                 st = {"done": True, "ok": False, "exitstatus": "Zeitüberschreitung"}
             else:
                 return
+        if not st["ok"] and host and snap.get("upid"):
+            node = pve.node_of_upid(snap["upid"], snap.get("node", ""))
+            st["exitstatus"] = await pvetask.explain(host, node, snap["upid"], st["exitstatus"])
         if st["ok"]:
             if snap.get("mode") == "backup" and host:
                 try:

@@ -2,6 +2,22 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.99.0 — Proxmox-Tasks mitlesen
+
+### Added
+- `pvetask.py`: `follow` reicht das Protokoll eines Proxmox-Tasks laufend weiter (Fortschritt, Aussetzer bis 5 min), `reason`/`explain` ziehen den eigentlichen Fehler heraus, `guest_size`/`choose` wählen den Speicher für die Zwischenablage.
+- `live.flow` rechnet das Tempo mit, `live.still` beendet einen Abschnitt. `Store.on_sent`: Fortschritt beim Ablegen an allen Arten von Orten.
+
+### Changed
+- Backup-Läufe: `log` hat je Zeile ein `level` und bis zu 400 Zeilen (vorher 200). vzdump mit `WARNINGS: n` gilt als gelungen.
+- Patch-Läufe nennen bei gescheiterter Sicherung den Grund aus dem Protokoll von Proxmox.
+
+### Fixed
+- Bei mehreren Orten übernahm jeder weitere Lauf die Fehlerzeile des ersten und schrieb sie noch einmal (`_fail`).
+
+### Known limits
+- Bei Containern nennt vzdump keinen Fortschritt, dort laufen nur die Zeilen mit.
+
 ## 0.98.0 — Live zusehen
 
 ### Added

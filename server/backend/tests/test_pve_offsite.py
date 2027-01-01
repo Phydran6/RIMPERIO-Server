@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from app import backupjobs as bj
-from app import pve, pveterm
+from app import pve, pvetask, pveterm
 from app.routes import backupjobs as routes
 
 
@@ -86,14 +86,15 @@ class UploadCommandTest(unittest.TestCase):
 
 
 class RunPveTest(unittest.TestCase):
-    def _go(self, job, terminal, storages=None):
+    def _go(self, job, terminal, storages=None, task=None, need=None):
         run = new_run()
         db = FakeDb({("PveHost", 1): HOST})
         with mock.patch.object(bj, "_target", mock.AsyncMock()), \
                 mock.patch.object(bj, "_pve_server", mock.AsyncMock(return_value=("https://rim.example", False))), \
                 mock.patch.object(pve, "file_storages", mock.AsyncMock(return_value=storages or [{"storage": "local"}])), \
                 mock.patch.object(pve, "vzdump", mock.AsyncMock(return_value="UPID:pve1:1:2:3:vzdump:100:root@pam:")), \
-                mock.patch.object(pve, "task_status", mock.AsyncMock(return_value={"done": True, "ok": True})), \
+                mock.patch.object(pvetask, "guest_size", mock.AsyncMock(return_value=need)), \
+                mock.patch.object(pvetask, "follow", mock.AsyncMock(return_value=task or {"done": True, "ok": True})), \
                 mock.patch.object(pve, "find_backup_item", mock.AsyncMock(return_value=ITEM)), \
                 mock.patch.object(pveterm, "run_on_node", mock.AsyncMock(side_effect=terminal)) as term:
             asyncio.run(bj._run_pve(db, job, run))
@@ -116,6 +117,17 @@ class RunPveTest(unittest.TestCase):
         with self.assertRaises(bj.BackupError) as ctx:
             self._go(pve_job(storage="pbs"), [], storages=[{"storage": "local"}])
         self.assertIn("Datei-Speicher", str(ctx.exception))
+
+    def test_grund_statt_job_errors(self):
+        with self.assertRaises(bj.BackupError) as ctx:
+            self._go(pve_job(), [], task={"done": True, "ok": False, "exitstatus": "job errors", "reason": "VM is locked"})
+        self.assertEqual(str(ctx.exception), "vzdump: VM is locked")
+
+    def test_groesserer_speicher_wenn_local_zu_klein_ist(self):
+        run, _ = self._go(pve_job(), [{"ok": True, "output": PATH}, {"ok": True, "output": "gestartet"}], need=10**12,
+                          storages=[{"storage": "local", "avail": 10**10}, {"storage": "nas", "avail": 10**13}])
+        self.assertEqual(run.detail["pve"]["storage"], "nas")
+        self.assertIn("zu wenig Platz", run.log[1]["text"])
 
     def test_pfad_nicht_ermittelt(self):
         with self.assertRaises(bj.BackupError):

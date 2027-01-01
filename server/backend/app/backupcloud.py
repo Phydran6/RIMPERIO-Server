@@ -47,7 +47,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import quote
 
 import httpx
@@ -158,6 +158,7 @@ class Cloud:
         self.base = (target.path or "").strip().strip("/")
         self._token: Optional[str] = None
         self._token_until = 0.0
+        self.tell: Callable[[int], None] = lambda done: None    # Fortschritt beim Hochladen, in Bytes
         # Neues Geheimnis (gedrehter Refresh-Token) - der Aufrufer speichert es.
         self.rotated: Optional[dict] = None
 
@@ -315,6 +316,7 @@ class GraphDrive(Cloud):
                 length = min(GRAPH_CHUNK, size - off)
                 self._chunk(url, local, off, length, size)
                 off += length
+                self.tell(off)
         except Exception:
             try:
                 _send("DELETE", url, timeout=30)
@@ -471,6 +473,7 @@ class GoogleDrive(Cloud):
         while off < size:
             length = min(GOOGLE_CHUNK, size - off)
             off = self._chunk(url, local, off, length, size)
+            self.tell(off)
         for fid in old:                                             # aeltere Datei gleichen Namens
             self._remove(fid)
         return self.describe(sub, name)
@@ -592,6 +595,7 @@ class Dropbox(Cloud):
             self.request("POST", f"{DCONTENT}/files/upload_session/append_v2", content=_read(local, off, length),
                          headers={**octet, "Dropbox-API-Arg": dropbox_arg({"cursor": cursor, "close": False})})
             off += length
+            self.tell(off)
         self.request("POST", f"{DCONTENT}/files/upload_session/finish", content=b"",
                      headers={**octet, "Dropbox-API-Arg": dropbox_arg(
                          {"cursor": {"session_id": session, "offset": size}, "commit": commit})})
