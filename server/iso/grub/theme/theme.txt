@@ -2,13 +2,17 @@
 # Datei:        server/iso/grub/theme/theme.txt
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.12.15.30.00
-# Beschreibung: GRUB-Theme des RIMPERIO-ISO - ohne Bilder (Groesse), nur Farben
-#               und Schrift aus dem ISO (unicode.pf2).
+# Version:      2027.01.01.21.57.35
+# Beschreibung: GRUB-Theme des RIMPERIO-ISO - nur Farben und Schrift aus dem
+#               ISO (unicode.pf2). background.png ist ein einfarbiges Bild,
+#               das build-iso.sh erzeugt: ohne desktop-image meldet GRUB
+#               "null src bitmap" und haelt mit "Press any key" an.
 # ---------------------------------------------------------------------------
 title-text: "RIMPERIO Appliance"
 title-color: "#60a5fa"
 title-font: "Unifont Regular 16"
+desktop-image: "background.png"
+desktop-image-scale-method: "stretch"
 desktop-color: "#0f172a"
 terminal-font: "Unifont Regular 16"
 message-color: "#94a3b8"

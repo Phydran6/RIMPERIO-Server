@@ -11,6 +11,15 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.101.1 (2027-01-01) – ISO: klare Meldungen statt schwarzem Bild
+
+- **Passt eine Platte nicht, sagt der Installer jetzt, was fehlt.** Bisher stand dort nur „Sorry, an unknown error occurred“. Platte in der VM
+  ergänzen oder vergrößern, Enter drücken, weiter geht es. Gebraucht werden zwei Platten: 30 GB (System) und 40 GB (Daten).
+- **Kein leeres schwarzes Feld mehr nach der Auswahl im Startmenü:** Es zeigt jetzt, dass das Installationssystem lädt, und hält nicht mehr
+  mit einer Fehlermeldung an.
+- Auf einer leeren VM wartet das Startmenü auf deine Auswahl, statt nach 30 Sekunden von der leeren Platte zu starten. Eine fertige Appliance
+  startet weiterhin von selbst. [Installation mit dem ISO](../install/iso.md)
+
 ## v0.101.0 (2027-01-01) – MDM RIMPERIO als Beta gekennzeichnet
 
 - **MDM RIMPERIO heißt jetzt ehrlich „Beta“:** unter *Mobilgeräte → Einrichtung*, am Gerät und in der App selbst. Ab Version 2.0.0 gilt sie

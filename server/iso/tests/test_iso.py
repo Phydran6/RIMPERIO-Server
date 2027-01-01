@@ -2,7 +2,7 @@
 # Datei:        server/iso/tests/test_iso.py
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2027.01.01.15.30.00
+# Version:      2027.01.01.21.57.51
 # Beschreibung: Tests fuer die Teile des Appliance-ISO, die ohne VM laufen:
 #               Plattenauswahl und Speicherlayout (early.py), Eingabepruefung
 #               und Code-Sperre des Web-Assistenten (webwizard.py),
@@ -66,6 +66,42 @@ class DiskSelectionTest(unittest.TestCase):
         raw = lsblk(("sda", 40 * GB, "disk", "sata"), ("sdb", 64 * GB, "disk", "usb"),
                     ("sdc", 100 * GB, "disk", "sata"))
         self.assertEqual([d for _, d in self.run_disks(raw)], ["/dev/sda", "/dev/sdc"])
+
+
+class DiskErrorTest(unittest.TestCase):
+    """Passen die Platten nicht, steht der Grund auf dem Bildschirm."""
+    GOOD = [(32 * GB, "/dev/sda"), (64 * GB, "/dev/sdb")]
+
+    def test_gruende(self):
+        for found, text in (([], "gefunden: 0"), (self.GOOD[:1], "gefunden: 1"),
+                            ([(20 * GB, "/dev/sda"), (64 * GB, "/dev/sdb")], "/dev/sda hat 20 GB"),
+                            ([(32 * GB, "/dev/sda"), (32 * GB, "/dev/sdb")], "/dev/sdb hat 32 GB")):
+            with self.assertRaisesRegex(early.DiskError, text):
+                early.choose(found)
+        self.assertEqual(early.choose(self.GOOD), tuple(self.GOOD))
+
+    def test_bildschirm(self):
+        text = early.error_screen("Grund.", self.GOOD[:1])
+        for part in ("Grund.", "/dev/sda 32 GB", "erneut pruefen", "mindestens 30 GB", "mindestens 40 GB"):
+            self.assertIn(part, text)
+        text.encode("ascii")
+        self.assertLess(text.count("\n"), 25)
+        self.assertLessEqual(max(map(len, text.split("\n"))), 80)
+
+    def test_interaktiv_wird_erneut_geprueft(self):
+        with mock.patch.object(early, "disks", side_effect=[self.GOOD[:1], self.GOOD]), \
+                mock.patch.object(early, "ask_again") as ask, mock.patch.object(early, "say"), \
+                mock.patch.object(early.subprocess, "run") as run:
+            self.assertEqual(early.select_disks(True), tuple(self.GOOD))
+        ask.assert_called_once()
+        run.assert_called_once_with(["chvt", "1"], check=False)
+
+    def test_unbeaufsichtigt_bricht_ab(self):
+        with mock.patch.object(early, "disks", return_value=self.GOOD[:1]), \
+                mock.patch.object(early, "ask_again") as ask, mock.patch.object(early, "say"), \
+                self.assertRaises(SystemExit):
+            early.select_disks(False)
+        ask.assert_not_called()
 
 
 class StorageLayoutTest(unittest.TestCase):
