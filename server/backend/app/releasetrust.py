@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.29.12.00.00
+# Version:     2027.01.01.20.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Unterschriebene Releases: gilt die Pflicht, und
 #               welche Pruefsummen gehoeren zum installierten Stand?
@@ -65,7 +65,7 @@ async def state() -> Dict[str, Any]:
     if _cache["value"] is not None and time.monotonic() - _cache["at"] < TTL:
         return _cache["value"]
     if not os.path.exists(hostd.SOCKET):                 # ohne Host-Helfer gibt es auch keine Pflicht
-        return {"enforced": False, "keys": [], "version": None, "files": {}}
+        return {"enforced": False, "keys": [], "version": None, "files": {}, "passkeys": [], "approved": {}}
     try:
         info = await hostd.call("install.info", timeout=20.0) or {}
     except hostd.HostdError as exc:
@@ -73,10 +73,26 @@ async def state() -> Dict[str, Any]:
     signing = info.get("signing") or {}
     manifest = parse(str(signing.get("manifest") or ""))
     ok = manifest.get("product") == "rimperio-server"
+    approved = {(a.get("product"), a.get("version")): parse(str(a.get("manifest") or "")) for a in signing.get("approvals") or []}
     value = {"enforced": bool(signing.get("enforced")), "keys": list(signing.get("keys") or []),
+             "passkeys": list(signing.get("passkeys") or []), "approved": approved,
              "version": manifest.get("version") if ok else None, "files": manifest["files"] if ok else {}}
     _cache.update(at=time.monotonic(), value=value)
     return value
+
+
+def forget() -> None:
+    """Nach einer Freigabe: den Host neu fragen."""
+    _cache.update(at=0.0, value=None)
+
+
+def accepted(st: Dict[str, Any], product: str, version: str, assets: Optional[List[dict]] = None,
+             signed: Optional[bool] = None) -> bool:
+    """Freigegeben (Passkey) oder unterschrieben? Eine angehaengte Unterschrift zaehlt nur, wenn dieser Server
+    ueberhaupt Schluessel dafuer hat - sonst koennte ein fremder Anhang die Freigabe verstecken."""
+    if (product, version) in st["approved"]:
+        return True
+    return bool(st["keys"]) and (is_signed(assets) if signed is None else signed)
 
 
 async def enforced() -> bool:
@@ -89,8 +105,8 @@ async def pins(version: str) -> Optional[Dict[str, str]]:
     if not st["enforced"]:
         return None
     if st["version"] != version or not st["files"]:
-        raise TrustError(f"Release v{version} ist auf diesem Server nicht als unterschrieben bestätigt – es wird nichts "
-                         "verteilt. Auf dem Server prüfen: sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh verify")
+        raise TrustError(f"Release v{version} ist auf diesem Server nicht als unterschrieben oder freigegeben bestätigt – es "
+                         "wird nichts verteilt. In RIMPERIO unter Updates mit dem Passkey freigeben oder auf dem Server prüfen: sudo bash /opt/rimperio/server/backend/scripts/rimperio-update.sh verify")
     return st["files"]
 
 

@@ -4,7 +4,7 @@
 # ==============================================================================
 #
 # Autor:        Phydran6
-# Version:      2026.12.30.19.30.00
+# Version:      2027.01.01.20.00.00
 #
 # Beschreibung:
 #   Aktualisiert eine RIMPERIO-Installation aus dem Git-Repository und faehrt sie
@@ -116,6 +116,10 @@ BACKUP_ROOT="${DIR}-backups"
 TRUST_DIR="${RIMPERIO_TRUST_DIR:-/etc/rimperio-release}"
 SIGNERS="$TRUST_DIR/allowed_signers"
 SIGN_ID="rimperio-release"
+# Passkeys fuer Freigaben (rimperio-trust.sh passkey). Geprueft werden sie vom
+# installierten Host-Helfer, nie von einem aus dem neuen Stand.
+PASSKEYS="$TRUST_DIR/passkeys.json"
+HOSTD_BIN="${RIMPERIO_HOSTD_BIN:-/usr/local/lib/rimperio/rimperio-hostd}"
 RELEASE_BASE="${RIMPERIO_RELEASE_BASE:-${REPO%.git}/releases/download}"
 VERIFY_ERROR=""
 
@@ -384,7 +388,7 @@ prune_backups() {
 # --- Unterschrift -----------------------------------------------------------
 # Gilt die Pflicht? Schon die Datei allein schaltet sie ein - ist sie leer oder
 # kaputt, passt keine Unterschrift und es wird nichts eingespielt.
-signing_enforced() { [[ -e "$SIGNERS" ]]; }
+signing_enforced() { [[ -e "$SIGNERS" || -e "$PASSKEYS" ]]; }
 
 download() {  # download URL DATEI
     if command -v curl >/dev/null 2>&1; then
@@ -418,12 +422,8 @@ version_older() {
 # Das Manifest nennt Version, Commit und Inhalt (tree); alle drei muessen
 # passen. Ein verschobenes Tag oder ein ausgetauschtes Manifest faellt so auf.
 verify_release() {
-    local repo="$1" commit="$2" ver tree tmp rc=1
+    local repo="$1" commit="$2" ver tree tmp rc=1 by="Unterschrift"
     VERIFY_ERROR=""
-    if ! command -v ssh-keygen >/dev/null 2>&1; then
-        VERIFY_ERROR="ssh-keygen fehlt auf diesem Host (Paket openssh-client)."
-        return 1
-    fi
     ver="$(git -C "$repo" show "$commit:VERSION" 2>/dev/null | head -n1 | tr -d '[:space:]')"
     tree="$(git -C "$repo" rev-parse --verify --quiet "$commit^{tree}")"
     if ! [[ "$ver" =~ $SEMVER_RX ]] || [[ -z "$tree" ]]; then
@@ -431,13 +431,25 @@ verify_release() {
         return 1
     fi
     tmp="$(mktemp -d)" || { VERIFY_ERROR="Kein Platz fuer die Pruefung."; return 1; }
-    if ! download "$RELEASE_BASE/v$ver/release-manifest.txt" "$tmp/manifest" \
+    # Zuerst die Freigabe mit Passkey (liegt auf diesem Host), sonst die
+    # Unterschrift am Release.
+    if [[ -e "$PASSKEYS" && -x "$HOSTD_BIN" ]] \
+       && "$HOSTD_BIN" release-approval rimperio-server "$ver" > "$tmp/manifest" 2>"$tmp/err"; then
+        by="Passkey-Freigabe"
+    elif [[ ! -e "$SIGNERS" ]]; then
+        VERIFY_ERROR="v$ver ist nicht freigegeben ($(tail -n1 "$tmp/err" 2>/dev/null || true)). In RIMPERIO unter System > Updates mit dem Passkey freigeben."
+        [[ -x "$HOSTD_BIN" ]] || VERIFY_ERROR="Der Host-Helfer fehlt ($HOSTD_BIN) - ohne ihn laesst sich die Freigabe nicht pruefen."
+    elif ! command -v ssh-keygen >/dev/null 2>&1; then
+        VERIFY_ERROR="ssh-keygen fehlt auf diesem Host (Paket openssh-client)."
+    elif ! download "$RELEASE_BASE/v$ver/release-manifest.txt" "$tmp/manifest" \
        || ! download "$RELEASE_BASE/v$ver/release-manifest.txt.sig" "$tmp/sig"; then
         VERIFY_ERROR="v$ver ist nicht unterschrieben (release-manifest.txt oder .sig fehlt im Release)."
     elif ! ssh-keygen -Y verify -f "$SIGNERS" -I "$SIGN_ID" -n "$SIGN_ID" -s "$tmp/sig" \
             < "$tmp/manifest" >/dev/null 2>&1; then
         VERIFY_ERROR="Die Unterschrift von v$ver passt zu keinem vertrauten Schluessel. Moeglicherweise hat jemand das Release veraendert."
-    elif [[ "$(manifest_value rimperio-release "$tmp/manifest")" != "1" \
+    fi
+    if [[ -n "$VERIFY_ERROR" ]]; then rm -rf "$tmp"; return 1; fi
+    if [[ "$(manifest_value rimperio-release "$tmp/manifest")" != "1" \
          || "$(manifest_value product "$tmp/manifest")" != "rimperio-server" \
          || "$(manifest_value version "$tmp/manifest")" != "$ver" \
          || "$(manifest_value commit "$tmp/manifest")" != "$commit" \
@@ -449,7 +461,7 @@ verify_release() {
              && install -m 0644 "$tmp/manifest" "$TRUST_DIR/manifests/$ver.txt"; }; then
         VERIFY_ERROR="Das Manifest liess sich nicht unter $TRUST_DIR ablegen."
     else
-        log "Unterschrift von v$ver gueltig (Commit ${commit:0:7})."
+        log "$by von v$ver gueltig (Commit ${commit:0:7})."
         rc=0
     fi
     rm -rf "$tmp"

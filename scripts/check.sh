@@ -3,7 +3,7 @@
 # Datei:        scripts/check.sh
 # Projekt:      RIMPERIO
 # Autor:        Phydran6
-# Version:      2026.12.29.12.00.00
+# Version:      2027.01.01.20.00.00
 # Beschreibung: Die Prüfungen aus .github/workflows/ci.yml lokal - vor jedem
 #               Push laufen lassen, damit die CI nicht erst hinterher meckert.
 #
@@ -177,7 +177,7 @@ check_update() {
         sudo -n true 2>/dev/null || { echo "(kein sudo - Rückfall am echten Stack übersprungen)"; return 0; }
         sudo="sudo -n"
     fi
-    $sudo bash server/backend/scripts/tests/test-release-trust.sh || return 1
+    $sudo env "PATH=$PATH" "CI=${CI:-}" bash server/backend/scripts/tests/test-release-trust.sh || return 1
     docker info >/dev/null 2>&1 \
         || { echo "(docker nicht da - Rückfall am echten Stack übersprungen, die CI prüft es)"; return 0; }
     $sudo bash server/backend/scripts/tests/test-rimperio-update.sh

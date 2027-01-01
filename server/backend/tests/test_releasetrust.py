@@ -84,11 +84,19 @@ class TrustTest(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(updater, "list_releases", mock.AsyncMock(return_value={"releases": rel})):
             with host({"enforced": False}):
                 self.assertEqual((await updater.latest_release())["tag"], "v999.2.0")
-            with host({"enforced": True}):
+            with host({"enforced": True, "keys": ["SHA256:x"]}):
                 self.assertEqual((await updater.latest_release())["tag"], "v999.1.0")
                 self.assertEqual(await updater.unsigned_release(), "v999.2.0")
                 with self.assertRaises(ValueError):
                     await updater.save_channel("edge")
+            # Nur Passkeys hinterlegt: eine angehaengte Unterschrift zaehlt nicht, die Freigabe schon.
+            with host({"enforced": True, "passkeys": [{"id": "x"}]}):
+                self.assertIsNone(await updater.latest_release())
+                self.assertEqual(await updater.unsigned_release(), "v999.2.0")
+            approved = [{"product": "rimperio-server", "version": "999.2.0", "manifest": manifest("999.2.0")}]
+            with host({"enforced": True, "passkeys": [{"id": "x"}], "approvals": approved}):
+                self.assertEqual((await updater.latest_release())["tag"], "v999.2.0")
+                self.assertIsNone(await updater.unsigned_release())
             rel[1]["signed"] = False
             with host({"enforced": True}):
                 self.assertEqual(await updater.resolve_target_ref({"channel": "stable"}), f"v{V}")
@@ -118,14 +126,24 @@ class TrustTest(unittest.IsolatedAsyncioTestCase):
         releases = [release("1.9.0", "gut"), release("1.11.0", "falsch"), release("1.10.0", "gut"),
                     release("1.12.0", "gut", "rimperio-server"), {"tag_name": "mdm-v2.0.0", "assets": []}]
 
-        async def verify(action, timeout, manifest, signature):
+        approvals = []
+
+        async def verify(action, timeout, manifest="", signature=""):
+            if action == "install.info":
+                return {"signing": {"enforced": True, "keys": ["SHA256:x"], "approvals": approvals}}
             return {"valid": signature == "gut"}
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, text=texts[r.url.path]))) as client:
-            with mock.patch.object(hostd, "call", verify):
+            with mock.patch.multiple(hostd, SOCKET="/", call=verify):
                 asset, digest = await agentapk._signed(client, releases)
                 self.assertEqual((asset["name"], digest), ("rimperio-mdm-1.10.0.apk", "1" * 64))
                 with self.assertRaises(agentapk.AgentError):
                     await agentapk._signed(client, releases[1:2])
+                # Mit Passkey freigegeben: gilt ohne angehaengte Unterschrift.
+                approvals.append({"product": "rimperio-mdm", "version": "2.0.0", "manifest": manifest(
+                    "2.0.0", "rimperio-mdm", {"rimperio-mdm-2.0.0.apk": "2" * 64})})
+                releasetrust.forget()
+                releases[-1]["assets"] = [{"name": "rimperio-mdm-2.0.0.apk"}]
+                self.assertEqual((await agentapk._signed(client, releases))[1], "2" * 64)
 
 
 class ScriptTest(unittest.TestCase):

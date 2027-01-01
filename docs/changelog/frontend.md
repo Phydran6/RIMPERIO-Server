@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.100.0 — Releases mit dem Passkey freigeben
+
+### Added
+- `ReleaseApproval.vue` auf der Seite *Updates*: Passkey anlegen, wartendes Release mit Änderungen ansehen, freigeben.
+
 ## 0.98.0 — Live zusehen
 
 ### Added

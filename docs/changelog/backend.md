@@ -2,6 +2,21 @@
 
 FastAPI-API (`backend/`). Versionsformat: [Semantic Versioning](README.md#versionsschema) ab `0.0.1`, davor `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.100.0 — Releases mit dem Passkey freigeben
+
+### Added
+- `releaseapprove.py`: eigener Passkey für Freigaben (ES256, Prüfung der Person Pflicht), Release prüfen und Manifest bauen, Freigabe an den Host (`/api/updates/release/…`).
+- `provenance.py`: Herkunftsnachweis (GitHub Attestation) gegen das fest hinterlegte Fulcio-Zertifikat.
+- Host-Helfer: `release.approve`, `release.approvals`, Unterbefehle `passkey-add|list|remove`, `release-approval`. `rimperio-trust.sh passkey`.
+
+### Changed
+- `rimperio-update.sh` nimmt neben der Unterschrift am Release auch eine gültige Freigabe auf diesem Host.
+- Eine angehängte Unterschrift zählt nur noch, wenn der Server Schlüssel dafür hat.
+
+### Known limits
+- Nicht im Cluster: Die Freigabe gilt nur auf dem Knoten, auf dem sie erteilt wurde.
+- Das Transparenzlog (Rekor) wird nicht abgefragt.
+
 ## 0.99.0 — Proxmox-Tasks mitlesen
 
 ### Added

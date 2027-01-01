@@ -11,6 +11,16 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.100.0 (2027-01-01) – Updates mit dem Passkey freigeben
+
+- **Kein Update mehr ohne dich – und ohne PC:** Unter *RIMPERIO-Server → Updates* siehst du, was ein neues Release ändert, und gibst es am Handy
+  oder PC mit einem **Passkey** frei. Danach installiert es sich sofort. Wer dein GitHub-Konto übernimmt, kommt damit nicht auf deinen Server.
+- **Einmal einrichten:** Passkey in RIMPERIO anlegen und den angezeigten Befehl einmal auf dem Server ausführen.
+  [So geht es](../security/release-signing.md#freigeben-mit-dem-passkey)
+- Vor der Freigabe prüft RIMPERIO, ob die Agent-Programme wirklich von der CI aus genau diesem Stand gebaut wurden.
+- Gilt auch für die Android-App RIMPERIO-MDM. Das Unterschreiben am PC geht weiterhin; im Cluster ist es noch der einzige Weg.
+- Ohne hinterlegten Passkey oder Schlüssel ändert sich nichts.
+
 ## v0.99.3 (2027-01-01) – ISO: zu kleine Systemplatte fällt sofort auf
 
 - Der Installer der Appliance verlangt jetzt **30 GB** für die Systemplatte. Bisher nahm er 25 GB an, und erst nach der Installation kam die

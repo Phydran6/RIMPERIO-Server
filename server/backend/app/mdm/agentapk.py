@@ -144,26 +144,28 @@ def _version(value: Dict[str, Any]) -> tuple:
 
 
 async def _signed(client: httpx.AsyncClient, releases: list) -> tuple:
-    """(Anhang, Pruefsumme) der hoechsten Fassung mit gueltiger Unterschrift. Wirft AgentError."""
-    found = []
+    """(Anhang, Pruefsumme) der hoechsten Fassung mit gueltiger Unterschrift oder Freigabe. Wirft AgentError."""
+    found, st = [], await releasetrust.state()
     for release in releases:
         assets = {str(a.get("name") or ""): a for a in release.get("assets") or []}
         m = re.fullmatch(r"mdm-v(\d+)\.(\d+)\.(\d+)", str(release.get("tag_name") or ""))
-        if m and not release.get("draft") and releasetrust.is_signed(release.get("assets")):
+        if m and not release.get("draft") and releasetrust.accepted(st, "rimperio-mdm", ".".join(m.groups()), release.get("assets")):
             found.append((tuple(map(int, m.groups())), assets))
-    reason = "Noch keine Fassung der Verwaltungs-App ist unterschrieben."
+    reason = "Noch keine Fassung der Verwaltungs-App ist freigegeben (RIMPERIO-Server → Updates)."
     for version, assets in sorted(found, key=lambda f: f[0], reverse=True)[:5]:
         name = "rimperio-mdm-{}.{}.{}.apk".format(*version)
-        texts = []
-        for part in (releasetrust.MANIFEST, releasetrust.SIGNATURE):
-            answer = await client.get(assets[part]["browser_download_url"])
-            answer.raise_for_status()
-            texts.append(answer.text)
-        try:
-            manifest = await releasetrust.verify(*texts)
-        except releasetrust.TrustError as exc:
-            reason = f"{name}: {exc}"
-            continue
+        manifest = st["approved"].get(("rimperio-mdm", name[13:-4]))     # mit Passkey, vom Host geprueft
+        if manifest is None:
+            texts = []
+            for part in (releasetrust.MANIFEST, releasetrust.SIGNATURE):
+                answer = await client.get(assets[part]["browser_download_url"])
+                answer.raise_for_status()
+                texts.append(answer.text)
+            try:
+                manifest = await releasetrust.verify(*texts)
+            except releasetrust.TrustError as exc:
+                reason = f"{name}: {exc}"
+                continue
         if (manifest.get("product"), manifest.get("version")) != ("rimperio-mdm", name[13:-4]) or \
                 name not in manifest["files"] or name not in assets:
             reason = f"{name}: Das unterschriebene Manifest gehört zu etwas anderem."

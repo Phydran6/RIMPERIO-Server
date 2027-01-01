@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.29.12.00.00
+// Version:      2027.01.01.20.00.00
 //
 // Beschreibung: Unterschriebene Releases. Der Helfer sagt dem Backend, ob
 //               dieser Host nur unterschriebene Releases annimmt und welche
@@ -38,15 +38,38 @@ func (h *Host) signersFile() string { return filepath.Join(h.Cfg.TrustDir, "allo
 
 // signingInfo: gilt die Pflicht, mit welchen Schlüsseln, und das geprüfte
 // Manifest des installierten Standes (von rimperio-update.sh abgelegt).
-func (h *Host) signingInfo(version string) map[string]any {
+func (h *Host) signingInfo(ctx context.Context, version string) map[string]any {
 	out := map[string]any{"enforced": false}
 	raw, err := os.ReadFile(h.signersFile())
-	if err != nil {
-		// Nur "gibt es nicht" heißt aus. Unlesbar heißt: Pflicht gilt.
-		out["enforced"] = !os.IsNotExist(err)
+	_, pkErr := os.Stat(passkeyFile(h.Cfg.TrustDir))
+	// Nur "gibt es nicht" heißt aus. Unlesbar heißt: Pflicht gilt.
+	if os.IsNotExist(err) && os.IsNotExist(pkErr) {
 		return out
 	}
 	out["enforced"] = true
+	passkeys := []map[string]any{}
+	if list, err := LoadPasskeys(h.Cfg.TrustDir); err == nil {
+		for _, k := range list {
+			passkeys = append(passkeys, map[string]any{"id": k.ID, "name": k.Name, "rp": k.RP, "origin": k.Origin,
+				"fingerprint": k.Fingerprint()})
+		}
+	}
+	out["passkeys"] = passkeys
+	if len(passkeys) > 0 && h.Privileged != nil {
+		// Die Freigaben liegen im Ordner von root.
+		if res, err := h.Privileged(ctx, "release.approvals", Params{}); err == nil {
+			if m, ok := res.(map[string]any); ok {
+				out["approvals"] = m["approvals"]
+				// Auch der installierte Stand lässt sich freigeben, ohne neues Update.
+				list, _ := m["approvals"].([]any)
+				for _, e := range list {
+					if a, ok := e.(map[string]any); ok && str2(a["product"]) == "rimperio-server" && str2(a["version"]) == version {
+						out["manifest"] = str2(a["manifest"])
+					}
+				}
+			}
+		}
+	}
 	keys := []string{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		f := strings.Fields(line)

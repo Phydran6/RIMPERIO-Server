@@ -12,7 +12,7 @@
 #
 # Autor:        Phydran6
 # Kontakt:      Phydran6
-# Version:      2026.12.28.21.00.00
+# Version:      2027.01.01.20.00.00
 # Erstellt:     Januar 2026
 #
 # Beschreibung:
@@ -53,7 +53,7 @@ NC='\033[0m'
 # Konfiguration (Vorrang: Parameter > Umgebungsvariable > Default)
 # ==============================================================================
 
-RIMPERIO_VERSION="0.99.3"
+RIMPERIO_VERSION="0.100.0"
 
 INSTALL_DIR="${RIMPERIO_DIR:-/opt/rimperio}"
 REPO_URL="${RIMPERIO_REPO:-https://github.com/Phydran6/RIMPERIO-Server.git}"
@@ -1107,7 +1107,7 @@ update_rimperio() {
 
     # Unterschriftspflicht (rimperio-trust.sh)? Dann holt nur das installierte
     # Wartungsskript den neuen Stand - es prueft die Unterschrift.
-    if [[ -e /etc/rimperio-release/allowed_signers ]]; then
+    if [[ -e /etc/rimperio-release/allowed_signers || -e /etc/rimperio-release/passkeys.json ]]; then
         local args=(apply --dir "$INSTALL_DIR")
         [[ -n "$REF" ]] && args+=(--ref "$REF")
         log_info "Dieser Server nimmt nur unterschriebene Releases - weiter mit dem Wartungsskript."
