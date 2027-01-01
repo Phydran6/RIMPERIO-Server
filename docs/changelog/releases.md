@@ -11,6 +11,13 @@ Einzelheiten je Bereich stehen in den [Bereichs-Changelogs](README.md).
 
 ---
 
+## v0.101.0 (2027-01-01) – MDM RIMPERIO als Beta gekennzeichnet
+
+- **MDM RIMPERIO heißt jetzt ehrlich „Beta“:** unter *Mobilgeräte → Einrichtung*, am Gerät und in der App selbst. Ab Version 2.0.0 gilt sie
+  als fertig, dann verschwindet das Wort von selbst.
+- **Klare Regel für Versionen:** Server und MGMT RIMPERIO werden mit 1.0.0 stabil, MDM RIMPERIO mit 2.0.0. Eine neue Hauptversion gibt nur
+  der Besitzer frei; ohne Freigabe lehnt die Prüfung sie ab. [Versionsschema](README.md#hauptversion)
+
 ## v0.100.0 (2027-01-01) – Updates mit dem Passkey freigeben
 
 - **Kein Update mehr ohne dich – und ohne PC:** Unter *RIMPERIO-Server → Updates* siehst du, was ein neues Release ändert, und gibst es am Handy

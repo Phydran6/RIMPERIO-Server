@@ -46,9 +46,20 @@ Claude unterschreibt nie, erzeugt oder verlangt nie den geheimen Schlüssel und 
 Maßstab ist die Datei `VERSION`. Nie einzelne Stellen von Hand ändern, sondern:
 
 ```bash
-bash scripts/version.sh bump patch|minor|major
+bash scripts/version.sh bump patch|minor
 bash scripts/version.sh set 0.8.0
 ```
+
+**Hauptversionen gibt nur der Besitzer frei**, ausdrücklich und je Produkt. Claude hebt `MAJOR` nie von sich aus an, auch nicht bei
+Inkompatiblem oder nach `0.99` (dann kommt `0.100`), senkt nie eine Version und ändert `.github/hauptversion` nur mit dieser Freigabe.
+
+| Produkt | Jetzt | Erste stabile Fassung („alles geht“) |
+|---|---|---|
+| Server | `0.y.z` | `1.0.0`, wenn alle offenen Fehler und Aufgaben erledigt sind |
+| MGMT RIMPERIO | `0.y.z` | `1.0.0`, zusammen mit dem Server |
+| MDM RIMPERIO | `1.y.z` (Beta) | `2.0.0`, sobald dort alles geht – nie zurück auf 0.x oder 1.0.0 |
+
+Ausführlich: `docs/changelog/README.md#hauptversion`.
 
 Dazu gehört ein Eintrag `## v<VERSION> (Datum) – Titel` in
 `docs/changelog/releases.md`, sonst schlägt `scripts/version.sh check` fehl.

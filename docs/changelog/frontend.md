@@ -2,6 +2,11 @@
 
 Vue-3-Weboberfläche (`frontend/`). Versionsformat: `YYYY.MM.DD.HH.MM.SS`.
 
+## 0.101.0 — MDM RIMPERIO als Beta
+
+### Changed
+- `MdmAndroid.vue`, `MdmDevice.vue`: „Beta“, solange MDM RIMPERIO unter 2.0.0 ist (`isBeta` in `utils/mdmBeta.js`).
+
 ## 0.100.0 — Releases mit dem Passkey freigeben
 
 ### Added
