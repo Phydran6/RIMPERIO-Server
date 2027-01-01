@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.29.12.00.00
+// Version:      2027.01.01.20.00.00
 //
 // Beschreibung: Tests: Unterschriftspflicht im Installationsstand und Prüfung
 //               einer Unterschrift mit echtem ssh-keygen.
@@ -22,7 +22,7 @@ import (
 
 func TestSigningInfo(t *testing.T) {
 	h, _ := testHost(t)
-	if h.signingInfo("1.0.0")["enforced"] != false {
+	if h.signingInfo(context.Background(), "1.0.0")["enforced"] != false {
 		t.Fatal("ohne Datei darf keine Pflicht gelten")
 	}
 	if err := os.MkdirAll(filepath.Join(h.Cfg.TrustDir, "manifests"), 0o755); err != nil {
@@ -31,12 +31,12 @@ func TestSigningInfo(t *testing.T) {
 	// Leere Datei: Pflicht gilt, aber es gibt keinen Schlüssel.
 	_ = os.WriteFile(h.signersFile(), nil, 0o644)
 	_ = os.WriteFile(filepath.Join(h.Cfg.TrustDir, "manifests", "1.0.0.txt"), []byte("version 1.0.0\n"), 0o644)
-	got := h.signingInfo("1.0.0")
+	got := h.signingInfo(context.Background(), "1.0.0")
 	if got["enforced"] != true || len(got["keys"].([]string)) != 0 || got["manifest"] != "version 1.0.0\n" {
 		t.Fatalf("unerwartet: %v", got)
 	}
 	for _, v := range []string{"1.0.1", "../manifests/1.0.0", ""} {
-		if _, ok := h.signingInfo(v)["manifest"]; ok {
+		if _, ok := h.signingInfo(context.Background(), v)["manifest"]; ok {
 			t.Errorf("%q: Manifest einer anderen Version geliefert", v)
 		}
 	}
@@ -82,7 +82,7 @@ func TestReleaseVerify(t *testing.T) {
 		t.Fatal("verändertes Manifest angenommen")
 	}
 	out, _ := exec.Command("ssh-keygen", "-lf", key+".pub").Output()
-	if fp := h.signingInfo("")["keys"].([]string)[0]; !strings.Contains(string(out), fp) {
+	if fp := h.signingInfo(context.Background(), "")["keys"].([]string)[0]; !strings.Contains(string(out), fp) {
 		t.Fatalf("Fingerabdruck %s passt nicht zu %s", fp, out)
 	}
 }

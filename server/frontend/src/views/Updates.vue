@@ -1,7 +1,7 @@
 <!-- ==============================================================================
      Name:        Phydran6
      Kontakt:     Phydran6
-     Version:     2026.12.31.12.00.00
+     Version:     2027.01.01.20.00.00
      Changelog:   docs/changelog/frontend.md
      Beschreibung: RIMPERIO - Updates: Stand gegen GitHub prüfen, einspielen,
                    zurückfallen. Inklusive Warnung zum Datenbestand. Autopilot mit
@@ -25,6 +25,16 @@
     <LiveStrip about="rimperio" auto />
 
     <p v-if="error" class="note note-fail">{{ error }}</p>
+
+    <!-- Freigabe mit Passkey (docs/security/release-signing.md) -->
+    <ReleaseApproval
+      v-if="status?.can_update"
+      :signing="status.local?.signing"
+      :unsigned="status.unsigned"
+      :version="status.local?.version"
+      @changed="load(true)"
+      @started="approvedStart"
+    />
 
     <!-- ================================================================
          TERMINAL
@@ -252,9 +262,9 @@
           </p>
           <p v-if="!signing.enforced && status?.can_update" class="note note-warn">
             Dieser Server spielt ein, was auf GitHub liegt. Wer das GitHub-Konto übernimmt, kommt damit auch hierher.
-            Abhilfe: Hilfe → Handbuch → „Releases unterschreiben“.
+            Abhilfe: oben unter „Freigabe“ einen Passkey anlegen.
           </p>
-          <div v-if="status?.unsigned" class="downgrade-note">
+          <div v-if="status?.unsigned && !signing.passkeys?.length" class="downgrade-note">
             <p class="font-semibold mb-1">
               <span class="font-mono">{{ status.unsigned }}</span> wartet auf deine Unterschrift.
             </p>
@@ -523,6 +533,7 @@ import LiveStrip from '../components/LiveStrip.vue'
 import { useAuthStore } from '../stores/auth'
 import AppIcon from '../components/AppIcon.vue'
 import BackupPrompt from '../components/BackupPrompt.vue'
+import ReleaseApproval from '../components/ReleaseApproval.vue'
 import { serverDate } from '../utils/time'
 
 const auth = useAuthStore()
@@ -758,6 +769,14 @@ async function load(force = false) {
   } catch (e) {
     error.value = e.message || 'Der Update-Stand konnte nicht geladen werden.'
   }
+}
+
+/** Nach der Freigabe läuft das Update schon - nur noch zusehen. */
+function approvedStart() {
+  pendingAction.value = 'apply'
+  pendingSince = Date.now()
+  pendingStart.value = true
+  startPolling()
 }
 
 async function check(force) {

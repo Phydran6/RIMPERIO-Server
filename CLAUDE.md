@@ -33,11 +33,12 @@ nächste Stufe vom aktuellen `main` aus.
 
 ## Unterschrift: nur der Besitzer
 
-Der Prod-Server des Besitzers nimmt nur Releases an, die er selbst unterschrieben hat
-(`docs/security/release-signing.md`). Darum darf bei grüner CI sofort gemergt werden.
+Der Prod-Server des Besitzers nimmt nur Releases an, die er selbst unterschrieben oder mit
+seinem Passkey freigegeben hat (`docs/security/release-signing.md`). Darum darf bei grüner CI sofort gemergt werden.
 Claude unterschreibt nie, erzeugt oder verlangt nie den geheimen Schlüssel und fügt keine
 `release-manifest.txt.sig` an Releases an. Änderungen an der Prüfung
 (`rimperio-update.sh`, `rimperio-trust.sh`, `rimperio-sign.sh`, `releasetrust.py`, `trust.go`,
+`passkey.go`, `releaseapprove.py`, `provenance.py`,
 `.github/rulesets/`) im PR-Text ausdrücklich nennen und die Prüfung nie abschwächen.
 
 ## Version (Semantic Versioning)

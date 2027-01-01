@@ -1,7 +1,7 @@
 # ==============================================================================
 # Name:        Phydran6
 # Kontakt:     Phydran6
-# Version:     2026.12.29.12.00.00
+# Version:     2027.01.01.20.00.00
 # Changelog:   docs/changelog/backend.md
 # Beschreibung: RIMPERIO - Patchmanagement: Versionsvergleich, Update, Rueckfall
 # ==============================================================================
@@ -77,7 +77,7 @@ async def local_state() -> dict:
         "host_access": hostexec.host_available(),
         "note": "",
         # Nimmt der Host nur unterschriebene Releases? (rimperio-trust.sh)
-        "signing": {"enforced": False, "keys": [], "verified": False},
+        "signing": {"enforced": False, "keys": [], "passkeys": [], "verified": False},
     }
 
     if not state["host_access"]:
@@ -94,6 +94,8 @@ async def local_state() -> dict:
 
     signing = info.get("signing") or {}
     state["signing"] = {"enforced": bool(signing.get("enforced")), "keys": list(signing.get("keys") or []),
+                        "passkeys": [{k: p.get(k) for k in ("name", "rp", "origin", "fingerprint")}
+                                     for p in signing.get("passkeys") or []],
                         "verified": bool(signing.get("manifest"))
                         and releasetrust.parse(str(signing["manifest"])).get("commit") == str(info.get("commit") or "").strip()}
     version = str(info.get("version") or "").strip()
@@ -882,13 +884,22 @@ def pick_latest(releases: list) -> Optional[dict]:
 async def latest_release(force: bool = False) -> Optional[dict]:
     """Das hoechste veroeffentlichte Release (ohne Prerelease).
 
-    Mit Unterschriftspflicht nur die unterschriebenen. Hier zaehlt, ob eine
-    Unterschrift dranhaengt; ob sie gilt, prueft der Host beim Einspielen.
+    Mit Unterschriftspflicht nur die unterschriebenen oder mit Passkey
+    freigegebenen. Ob das gilt, prueft der Host beim Einspielen noch einmal.
     """
     releases = (await list_releases(force=force)).get("releases") or []
     if await _signing_enforced():
-        releases = [r for r in releases if r.get("signed")]
+        releases = await _accepted(releases)
     return pick_latest(releases)
+
+
+async def _accepted(releases: list) -> list:
+    try:
+        st = await releasetrust.state()
+    except releasetrust.TrustError:
+        return []
+    return [r for r in releases
+            if releasetrust.accepted(st, "rimperio-server", str(r.get("tag") or "").removeprefix("v"), signed=bool(r.get("signed")))]
 
 
 async def _signing_enforced() -> bool:
@@ -899,13 +910,14 @@ async def _signing_enforced() -> bool:
 
 
 async def unsigned_release() -> Optional[str]:
-    """Tag eines Releases, das neuer ist als der installierte Stand, aber noch keine Unterschrift hat."""
+    """Tag eines Releases, das neuer ist als der installierte Stand, aber noch nicht unterschrieben oder freigegeben ist."""
     releases = (await list_releases()).get("releases") or []
-    top = pick_latest([r for r in releases if not r.get("signed")])
+    accepted = await _accepted(releases)
+    top = pick_latest([r for r in releases if r not in accepted])
     tag = (top or {}).get("tag")
     if not tag or not is_newer(tag, settings.app_version):
         return None
-    signed = pick_latest([r for r in releases if r.get("signed")])
+    signed = pick_latest(accepted)
     return tag if not signed or is_newer(tag, signed.get("tag")) else None
 
 

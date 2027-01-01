@@ -9,8 +9,8 @@ passiert.
 
 ---
 
-> **Für den eigenen, echten Server:** [Releases unterschreiben](../security/release-signing.md) – dann kommt nur noch darauf, was du selbst
-> freigegeben hast. Mit hinterlegtem Schlüssel gelten nur die Befehle „aus der Installation heraus“, nicht die mit `curl`; „Rohe Gewalt“
+> **Für den eigenen, echten Server:** [Updates mit dem Passkey freigeben](../security/release-signing.md) – dann kommt nur noch darauf, was du
+> selbst freigegeben hast. Mit hinterlegtem Passkey oder Schlüssel gelten nur die Befehle „aus der Installation heraus“, nicht die mit `curl`; „Rohe Gewalt“
 > umgeht die Prüfung.
 
 ## Einzeiler auf einen Blick

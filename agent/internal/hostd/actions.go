@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        hostd
 // Autor:        Phydran6
-// Version:      2026.12.30.19.30.00
+// Version:      2027.01.01.20.00.00
 //
 // Beschreibung: Die feste Aktionsliste. Es gibt keinen Befehl "führe das hier
 //               aus" - nur benannte Aktionen mit geprüften Werten. Eine
@@ -85,6 +85,26 @@ var Actions = map[string]Action{
 	"install.info": {
 		Timeout: 20 * time.Second,
 		Run:     runInstallInfo,
+	},
+	"release.approve": {
+		Privileged: true, Timeout: 20 * time.Second,
+		Keys: []string{"manifest", "id", "client_data", "authenticator_data", "signature"},
+		Validate: func(h *Host, p Params) error {
+			if m := str(p, "manifest"); m == "" || len(m) > 64<<10 {
+				return errors.New("Manifest fehlt oder ist zu groß")
+			}
+			for _, k := range []string{"id", "client_data", "authenticator_data", "signature"} {
+				if v := str(p, k); v == "" || len(v) > 8<<10 {
+					return fmt.Errorf("%s fehlt oder ist zu groß", k)
+				}
+			}
+			return nil
+		},
+		Run: runReleaseApprove,
+	},
+	"release.approvals": {
+		Privileged: true, Timeout: 20 * time.Second,
+		Run: runReleaseApprovals,
 	},
 	"release.verify": {
 		Timeout: 20 * time.Second, Keys: []string{"manifest", "signature"},
@@ -610,7 +630,7 @@ func runInstallInfo(ctx context.Context, h *Host, p Params) (any, error) {
 	if r := h.Runner.Run(ctx, dir, "", append(git, "log", "-1", "--format=%cI")...); r.OK {
 		out["commit_date"] = r.Output()
 	}
-	out["signing"] = h.signingInfo(str2(out["version"]))
+	out["signing"] = h.signingInfo(ctx, str2(out["version"]))
 	return out, nil
 }
 

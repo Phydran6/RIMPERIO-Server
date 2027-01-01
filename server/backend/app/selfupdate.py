@@ -562,10 +562,11 @@ async def _ensure_host_security(cfg: Optional[dict] = None) -> dict:
 
 
 async def _unsigned_notice() -> None:
-    """Einmal je Version: Dieses Release wartet auf die Unterschrift des Besitzers."""
+    """Einmal je Version: Dieses Release wartet auf die Freigabe des Besitzers."""
     from . import releasetrust, updater
     try:
-        if not await releasetrust.enforced():
+        trust = await releasetrust.state()
+        if not trust["enforced"]:
             return
     except releasetrust.TrustError:
         return
@@ -574,9 +575,11 @@ async def _unsigned_notice() -> None:
         return
     st["unsigned_notified"] = tag
     await _save_state(st)
-    await _notify(f"RIMPERIO {tag} wartet auf deine Unterschrift",
-                  f"Installiert ist {settings.app_version}. Auf deinem Rechner: rimperio-sign.sh server {tag}. Hast du dieses "
-                  "Release nicht selbst veranlasst, unterschreibe es nicht und prüfe dein GitHub-Konto.",
+    how = ("Unter Updates ansehen und mit dem Passkey freigeben." if trust["passkeys"]
+           else f"Auf deinem Rechner: rimperio-sign.sh server {tag}.")
+    await _notify(f"RIMPERIO {tag} wartet auf deine Freigabe",
+                  f"Installiert ist {settings.app_version}. {how} Hast du dieses Release nicht selbst veranlasst, gib es "
+                  "nicht frei und prüfe dein GitHub-Konto.",
                   level="warning", key=f"selfupdate:unsigned:{tag}")
 
 

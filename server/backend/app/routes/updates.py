@@ -29,7 +29,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import journal, updater
+from .. import journal, releaseapprove, updater
 from ..auth import admin_from_token, get_current_admin
 from ..database import get_db
 from ..events import bus
@@ -362,3 +362,56 @@ async def auto_skip(data: AutoVersionIn, admin=Depends(get_current_admin)):
 async def auto_check(_=Depends(get_current_admin)):
     from .. import selfupdate
     return await selfupdate.tick()
+
+
+# =============================================================================
+# Freigabe mit Passkey (docs/security/release-signing.md)
+# =============================================================================
+class ReleaseTagIn(BaseModel):
+    tag: str = Field(..., pattern=r"^(mdm-)?v[0-9A-Za-z.-]{1,60}$")
+
+
+class ReleaseAnswerIn(BaseModel):
+    handle: str = Field(..., max_length=100)
+    credential: dict
+
+
+@router.get("/release/pending")
+async def release_pending(_=Depends(get_current_admin)):
+    """Welche Releases warten auf die Freigabe?"""
+    return await releaseapprove.pending()
+
+
+@router.post("/release/passkey/options")
+async def release_passkey_options(request: Request, admin=Depends(get_current_admin)):
+    from .passkey import _origin_and_rp_id, _require_lib
+    _require_lib()
+    return releaseapprove.register_options(admin.username, *_origin_and_rp_id(request))
+
+
+@router.post("/release/passkey/code")
+async def release_passkey_code(data: ReleaseAnswerIn, admin=Depends(get_current_admin)):
+    """Der Befehl, mit dem root den Passkey auf der Konsole zulaesst. Gespeichert wird hier nichts."""
+    return releaseapprove.register_finish(admin.username, data.handle, data.credential)
+
+
+@router.post("/release/prepare")
+@limiter.limit("20/minute")
+async def release_prepare(request: Request, data: ReleaseTagIn, admin=Depends(get_current_admin)):
+    """Release pruefen: Tag, Herkunft, Aenderungen."""
+    return await releaseapprove.prepare(admin.username, data.tag)
+
+
+@router.post("/release/approve")
+@limiter.limit("20/minute")
+async def release_approve(request: Request, data: ReleaseAnswerIn, db: AsyncSession = Depends(get_db),
+                          admin=Depends(get_current_admin)):
+    """Freigabe an den Host geben; eine neue Serverfassung startet sofort."""
+    res = await releaseapprove.approve(admin.username, data.handle, data.credential)
+    logger.warning("Release %s freigegeben von %s", res["tag"], admin.username)
+    await journal.record(
+        db, category="update", event="release.approved", level="warning",
+        message=f"Release {res['tag']} mit dem Passkey freigegeben."
+                + (" Das Update läuft." if res["started"] else ""),
+        actor=admin.username, source_ip=real_client_ip(request), target=res["tag"], detail=res)
+    return res

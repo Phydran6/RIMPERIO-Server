@@ -101,6 +101,8 @@ Mit root (über sudo, zweite Prüfung):
 | Aktion | wozu | Grenzen |
 |--------|------|---------|
 | `docker.version` | Systemcheck | – |
+| `release.approve` | [Freigabe eines Releases](release-signing.md) mit Passkey ablegen | nur mit gültiger Unterschrift eines Passkeys, den root hinterlegt hat; Passkeys eintragen kann diese Aktion nicht |
+| `release.approvals` | gültige Freigaben lesen | jede wird dabei neu geprüft |
 | `env.read`, `env.set` | `.env` lesen/schreiben (Zusatzdienste) | lesbar nur `COMPOSE_FILE`, `COMPOSE_PROFILES`, `*_PORT` und die Passwörter der Zusatzdienste; schreibbar nur `COMPOSE_FILE` (nur bekannte Dateien), `COMPOSE_PROFILES` (nur bekannte Dienste) und diese Passwörter |
 | `secret.write` | Portainer-Passwort, Postfix-Einstellungen | nur diese zwei Ziele unter `data/` |
 | `compose.run` | `up`, `pull`, `rm`, `start`, `stop`, `restart`, `ps` für **einen** Dienst | nur bekannte Dienste, nie das Backend |

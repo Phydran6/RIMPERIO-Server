@@ -3,7 +3,7 @@
 // Projekt:      RIMPERIO — Host-Helfer (rimperio-hostd)
 // Paket:        main
 // Autor:        Phydran6
-// Version:      2026.12.23.12.30.00
+// Version:      2027.01.01.20.00.00
 //
 // Beschreibung: Kommandozeile des Host-Helfers.
 //
@@ -26,6 +26,12 @@
 //                 bao-unseal, bao-recovery, bao-seal, bao-snapshot, bao-restore
 //                              Entsperren, Wiederherstellungsschlüssel, TPM
 //                              (root; siehe recovery.go)
+//                 passkey-add <code>, passkey-list, passkey-remove <fingerabdruck>
+//                              Passkeys für die Freigabe von Releases (root;
+//                              rimperio-trust.sh, siehe passkey.go)
+//                 release-approval <produkt> <version>
+//                              gültige Freigabe? Dann ihr Manifest ausgeben
+//                              (root; rimperio-update.sh)
 //                 mtls-reset   Token wieder annehmen und die Kopie für das
 //                              Backend neu anlegen (root; Rückfall des Updates
 //                              auf einen Stand ohne mTLS)
@@ -142,6 +148,8 @@ func main() {
 			os.Exit(1)
 		}
 		_ = json.NewEncoder(os.Stdout).Encode(hostd.SSHKeyAccounts())
+	case "passkey-add", "passkey-list", "passkey-remove", "release-approval":
+		os.Exit(passkeyCmd(os.Args[1], os.Args[2:]))
 	case "version", "--version", "-v":
 		fmt.Println("rimperio-hostd", hostd.Version)
 	default:
@@ -151,7 +159,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db] [--cluster]|bao-status|bao-unseal [--boot]|bao-recovery ...|bao-snapshot --out F|bao-restore --bundle F|bao-seal ...|bao-cluster ...|db-static|mtls-reset")
+	fmt.Fprintln(os.Stderr, "Aufruf: rimperio-hostd serve|privileged|actions|version|ssh-setup|terminal-user <konto>|ssh-keys|bao-setup [--no-db] [--cluster]|bao-status|bao-unseal [--boot]|bao-recovery ...|bao-snapshot --out F|bao-restore --bundle F|bao-seal ...|bao-cluster ...|db-static|mtls-reset|passkey-add <code>|passkey-list|passkey-remove <fingerabdruck>|release-approval <produkt> <version>")
 }
 
 func baoCluster(configFile string, args []string) int {
